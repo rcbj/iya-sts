@@ -1155,6 +1155,30 @@
     "en": "40d52233dda92cda",
     "text": "Se rechazó una llamada a la SPIRE Server API por quién la hacía"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "El acceso condicional decidió una emisión"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "Un administrador guardó una directiva de acceso condicional"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "Un administrador eliminó una directiva de acceso condicional"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "Un administrador importó directivas de acceso condicional"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "Un administrador simuló una decisión de acceso condicional"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "Un administrador levantó las restricciones y las señales de acceso condicional de una persona"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "El PDP llegó a una decisión"

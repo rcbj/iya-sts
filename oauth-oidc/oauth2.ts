@@ -3972,29 +3972,91 @@ class OAuth2Server {
   // `applications.get()` resolves an identifier or any of the per-family
   // identifiers to one entry. So the same entry a person edits on
   // /admin/applications is the one read here.
-  private accessTokenTtl(clientId: Json): Json {
-    const { log, config, applications } = this.deps;
-    log.debug("Entering OAuth2Server.accessTokenTtl().");
-    log.debug("Leaving OAuth2Server.accessTokenTtl().");
-    return applications.settingFor(clientId || '', 'oauth2.accessTokenTtlS',
-                                   config);
+  // ---------------------------------------------------------------------------
+  // CONDITIONAL ACCESS'S LIFETIME CAP (#1396) is the `restrictions` the
+  // issuance gate's answers carried, merged by `checkIssuance()` into
+  // `opts.caRestrictions` — recomputed on every issuance and stored
+  // nowhere, so a cap can only ever be about the subject, the client and
+  // the grant it was decided for. It caps all three lifetimes: the access
+  // token's, the refresh token's (a policy that bounds a token's life would
+  // otherwise be undone by the next refresh), and the ID Token's — an ID
+  // Token states an authentication for as long as it lives, and a policy
+  // that bounds how long this service vouches for a sign-in bounds that
+  // statement too; a relying party reads it once at sign-in, so the shorter
+  // `exp` costs nothing. The cap only ever shortens.
+  //
+  // A THROW applying it is a defect, not a decision: in product it refuses
+  // the issuance (`STS-CA-0002`, `IssuanceRefused`), and in development the
+  // application's own lifetime stands and the code is logged.
+  // ---------------------------------------------------------------------------
+  private caCapped(base: Json, restrictions: Json, what: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.caCapped(). " + what);
+    if (!restrictions) {
+      log.debug("Leaving OAuth2Server.caCapped(). No cap.");
+      return base;
+    }
+    let capped = base;
+    try {
+      capped = require('../conditional-access/ca_service').capLifetime(
+        base, restrictions);
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.caCapped(): " +
+                ((e && e.message) || e));
+      this.caFault(e, 'the ' + what + ' lifetime cap');
+      capped = base;
+    }
+    log.debug("Leaving OAuth2Server.caCapped().");
+    return capped;
   }
 
-  private idTokenTtl(clientId: Json): Json {
+  // A conditional access restriction that could not be applied: refused in
+  // product, logged and left as the application had it in development.
+  private caFault(e: Json, what: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.caFault().");
+    const open = require('../common/mode').failsOpenOnPolicyFault() === true;
+    log.error(require('../common/error_codes').tag('STS-CA-0002') +
+      'oauth2: ' + what + ' could not be applied, so the issuance was ' +
+      (open ? 'left as the application had it' : 'refused') + ': ' +
+      ((e && e.message) || e));
+    if (!open) {
+      log.debug("Leaving OAuth2Server.caFault(). Refused.");
+      throw new IssuanceRefused(log, require('../common/error_codes').mark({
+        allowed: false, decision: 'Deny',
+        why: require('../common/sentence').say('refusals.authn.failed')
+      }, 'STS-CA-0002'), 'conditional access');
+    }
+    log.debug("Leaving OAuth2Server.caFault(). Observed.");
+  }
+
+  private accessTokenTtl(clientId: Json, restrictions?: Json): Json {
+    const { log, config, applications } = this.deps;
+    log.debug("Entering OAuth2Server.accessTokenTtl().");
+    const base = applications.settingFor(clientId || '',
+      'oauth2.accessTokenTtlS', config);
+    log.debug("Leaving OAuth2Server.accessTokenTtl().");
+    return this.caCapped(base, restrictions || null, 'access token');
+  }
+
+  private idTokenTtl(clientId: Json, restrictions?: Json): Json {
     const { log, config, applications } = this.deps;
     log.debug("Entering OAuth2Server.idTokenTtl().");
+    const base = applications.settingFor(clientId || '',
+      'oauth2.idTokenTtlS', config);
     log.debug("Leaving OAuth2Server.idTokenTtl().");
-    return applications.settingFor(clientId || '', 'oauth2.idTokenTtlS',
-                                   config);
+    return this.caCapped(base, restrictions || null, 'ID Token');
   }
 
   // A refresh token's `exp`: its own lifetime, but never past the chain's
   // absolute limit (ASVS 5.0.0 10.4.8). Past that the token has expired like any
   // other, so the person signs in again.
-  private refreshExpiry(clientId: Json, iat: number, chainIat: number): number {
+  private refreshExpiry(clientId: Json, iat: number, chainIat: number,
+                        restrictions?: Json): number {
     const { log, config } = this.deps;
     log.debug("Entering OAuth2Server.refreshExpiry().");
-    const own = iat + Number(this.refreshTokenTtl(clientId));
+    const own = iat + Number(this.caCapped(this.refreshTokenTtl(clientId),
+      restrictions || null, 'refresh token'));
     const limit = Number(config.value('oauth2.refreshTokenMaxChainS'));
     log.debug("Leaving OAuth2Server.refreshExpiry().");
     return limit > 0 ? Math.min(own, chainIat + limit) : own;
@@ -4436,8 +4498,8 @@ class OAuth2Server {
     const jti = cellLocator.stamp(randomId(16));
     const ref = await accessTokenStatus.allocate({
       jti: jti, kind: 'oauth', base: base,
-      expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id))) *
-        1000 });
+      expiresAt: (nowSec() + Number(this.accessTokenTtl(opts.client_id,
+        opts.caRestrictions))) * 1000 });
     log.debug("Leaving OAuth2Server.reserveAccessToken(). idx=" + ref.idx);
     return Object.assign({}, opts, { access_jti: jti, status_ref: ref });
   }
@@ -4510,13 +4572,17 @@ class OAuth2Server {
     log.debug("Entering OAuth2Server.accessTokenUnsigned().");
     const iat = nowSec();
     const user = opts.user || userFor(opts.username);
+    // Conditional access's caps for THIS issuance (#1396): what the gate
+    // decided for this subject, client and grant (`checkIssuance()`).
+    const caRestrictions = opts.caRestrictions || null;
     // The jti and the status-list index — see reserveAccessToken().
     const accessJti = String(opts.access_jti || '') ||
       cellLocator.stamp(randomId(16));
     const statusRef = opts.status_ref ||
       accessTokenStatus.allocateInProcess({
         jti: accessJti, kind: 'oauth', base: base,
-        expiresAt: (iat + Number(self.accessTokenTtl(opts.client_id))) *
+        expiresAt: (iat + Number(self.accessTokenTtl(opts.client_id,
+                                                     caRestrictions))) *
           1000 });
     if (!statusRef) {
       log.error(errorCodes.tag('STS-OAUTH-0820') + 'oauth2: an access token ' +
@@ -4549,7 +4615,7 @@ class OAuth2Server {
       // token, or a UserInfo request, reaches the cell that holds its
       // session through this.
       jti: accessJti, iat: iat, nbf: iat,
-      exp: iat + self.accessTokenTtl(opts.client_id),
+      exp: iat + self.accessTokenTtl(opts.client_id, caRestrictions),
       // draft-ietf-oauth-status-list section 6.1 (#432): where a resource
       // server that checks this token on its own learns it was revoked.
       status: { status_list: { idx: statusRef.idx, uri: statusRef.uri } }
@@ -4567,8 +4633,23 @@ class OAuth2Server {
     // Section 2.2.3: the scope claim describes what was granted, so a token
     // granted nothing carries no claim — not `scope: ""`, a member every reader
     // had to learn meant the same as its absence.
-    if (opts.scope) {
-      payload.scope = opts.scope;
+    // Conditional access's scope list (#1396) intersects what was granted.
+    // No list returns the same value. An empty intersection is no claim,
+    // the same as a grant of nothing. A throw is `caFault()`'s.
+    let scope = opts.scope;
+    if (caRestrictions) {
+      try {
+        scope = require('../conditional-access/ca_service').constrainScopes(
+          scope, caRestrictions);
+      } catch (e) {
+        log.debug("Caught in OAuth2Server.accessTokenUnsigned(): " +
+                  ((e && e.message) || e));
+        self.caFault(e, 'the scope restriction');
+        scope = opts.scope;
+      }
+    }
+    if (scope) {
+      payload.scope = scope;
     }
     // Section 2.2.2's `preferred_username` is NOT added here any more (#395).
     // It is a `profile` claim, and it went into every person's access token
@@ -4989,7 +5070,8 @@ class OAuth2Server {
       // ASVS 5.0.0 10.4.8: when this chain of renewals began, carried from each
       // token to the next so renewing cannot outrun the absolute limit.
       chain_iat: opts.chainIat || iat,
-      exp: self.refreshExpiry(opts.client_id, iat, opts.chainIat || iat),
+      exp: self.refreshExpiry(opts.client_id, iat, opts.chainIat || iat,
+                              opts.caRestrictions),
       // RFC 9449 section 5: a refresh token issued to a PUBLIC client alongside
       // a DPoP-bound access token is itself bound to the same key — and one
       // issued to a CONFIDENTIAL client is NOT: "they are already
@@ -5491,7 +5573,8 @@ class OAuth2Server {
                                        opts.session_id),
       aud: opts.client_id,
       iat: iat, nbf: iat, exp: iat +
-                               self.idTokenTtl(opts.client_id),
+                               self.idTokenTtl(opts.client_id,
+                                               opts.caRestrictions),
       auth_time: opts.auth_time || undefined,
       azp: opts.client_id, jti: randomId(16)
     }, opts.scopeClaims ? self.scopeClaimsOf(user, opts.scope) : {}));
@@ -5884,6 +5967,7 @@ class OAuth2Server {
     const sessionId = String(opts.session_id || opts.decided_on_session_id ||
                              '');
     const held = sessionId ? authn.sessionById(sessionId) : null;
+    let caRestrictions: Json = null;
     for (let i = 0; i < kinds.length; i += 1) {
       const answer = gate.check(Object.assign({
         application: String(opts.client_id || ''),
@@ -5898,7 +5982,10 @@ class OAuth2Server {
         // The claims of a token the caller PRESENTED, where this grant is built
         // on one. A refresh and a token exchange both are, and the roles claim
         // in either is what the issuance policy's second arm reads.
-        claims: opts.presentedClaims || null
+        claims: opts.presentedClaims || null,
+        // THE ACTOR an RFC 8693 exchange verified (#1396): conditional
+        // access's delegation signal. Absent on every other grant.
+        actor: opts.act || undefined
       }, held ? { session: held } : {},
       // THE REGISTERED DEVICE THE TOKEN REQUEST PROVED (#164 phase 6) —
       // its DPoP key, its client certificate, its Native SSO secret —
@@ -5909,7 +5996,15 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.checkIssuance(). Refused: " + kinds[i]);
         throw new IssuanceRefused(log, answer, kinds[i]);
       }
+      // CONDITIONAL ACCESS'S CAPS (#1396), the tighter of every answer's,
+      // for the tokens this grant mints next: decided now, for this
+      // subject, client and grant, and stored nowhere.
+      if (answer.conditionalAccess && answer.conditionalAccess.restrictions) {
+        caRestrictions = require('../conditional-access/ca_service').tighter(
+          caRestrictions, answer.conditionalAccess.restrictions);
+      }
     }
+    opts.caRestrictions = caRestrictions;
     // A REQUIRED DYNAMIC ROLE, ON A GRANT WITH NO BROWSER IN IT (#1072,
     // rcbj's decision 5): the person cannot choose it here, so the client
     // is refused rather than handed a token without it.
@@ -6428,7 +6523,8 @@ class OAuth2Server {
       token_type: opts.jkt ? 'DPoP' : 'Bearer',
       // The lifetime the token CARRIES, so FAPI's cap (#138), applied in
       // accessToken() by whether the token has a cnf, is the one reported.
-      expires_in: self.lifetimeOf(access, self.accessTokenTtl(opts.client_id)),
+      expires_in: self.lifetimeOf(access, self.accessTokenTtl(opts.client_id,
+        opts.caRestrictions)),
       // RFC 6749 section 5.1: `scope` describes the ACCESS TOKEN that was
       // issued, and this one no longer carries the value that became its
       // audience. It is therefore not identical to what was requested, which is
@@ -10605,6 +10701,13 @@ class OAuth2Server {
     // one rule — a set is a response — is what makes "a set of one" mean the
     // same thing on every row of that table.
     const setId = randomId(12);
+    // CONDITIONAL ACCESS'S CAPS ON WHAT IS MINTED HERE (#1396): the
+    // authorization endpoint asks the gate about the interaction (the
+    // authorization-code kind, above) and nothing else, so a token handed
+    // back through the browser carries that answer's caps. A code is
+    // redeemed at the token endpoint, which asks about the tokens.
+    const caRestrictions = (roleAnswer.conditionalAccess &&
+      roleAnswer.conditionalAccess.restrictions) || null;
     if (types.indexOf('token') >= 0) {
       // The same reading tokenSet() does one grant later — see
       // audienceScopes(). It is done here TOO rather than only there because a
@@ -10631,9 +10734,11 @@ class OAuth2Server {
         // client using the implicit flow would send a section 5.5 request and
         // find the UserInfo endpoint had never heard of it.
         claims: claimsRequest,
-        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales });
+        claimsLocales: plan ? (plan.claimsLocales || null) : claimsLocales,
+        caRestrictions: caRestrictions });
       out.token_type = 'Bearer';
-      out.expires_in = self.accessTokenTtl(String(query.client_id || ''));
+      out.expires_in = self.accessTokenTtl(String(query.client_id || ''),
+        caRestrictions);
       // What the ACCESS TOKEN carries, which is RFC 6749 section 5.1's rule
       // read through section 4.2.2 — and the code beside it in a hybrid
       // response is unaffected: `authzCodes` above holds the scope as
@@ -10650,6 +10755,7 @@ class OAuth2Server {
         auth_time: authTime,
         amr: amr, acr: acr, session_id: sessionId, grant: flow, set_id: setId,
         access_token: out.access_token, code: out.code,
+        caRestrictions: caRestrictions,
         // FAPI 1.0 Part 2 section 5.2.2.1 item 5 (#139): the ID Token from
         // the authorization endpoint is a detached signature over the state
         // too, when the client sent one. Added in every mode — a claim a

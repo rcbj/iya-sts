@@ -5107,11 +5107,16 @@ function certifyXmlCompositeKey(keys, alg) {
  * @param keys - the realm's key set
  * @param surface - the ambient XML surface
  * @param alg - the composite's JOSE name
+ * @param reading - true for a report: nothing is said, no XML key is made
+ *   and no certificate is asked for
  * @returns the view, or null
  */
-function xmlCompositeView(keys, surface, alg) {
+function xmlCompositeView(keys, surface, alg, reading) {
   log.debug("Entering xmlCompositeView(). " + surface + " " + alg);
   const say = function (reason) {
+    if (reading) {
+      return;
+    }
     const said = keys.realm + '|' + surface + '|' + alg + '|' + reason;
     if (!xmlCompositeSaid.has(said)) {
       xmlCompositeSaid.add(said);
@@ -5127,7 +5132,10 @@ function xmlCompositeView(keys, surface, alg) {
     log.debug("Leaving xmlCompositeView(). Not enabled here.");
     return null;
   }
-  const derived = xmlCompositeKeyFor(keys, alg);
+  // `xmlKeyFor()` MAKES the XML key of a set written before it existed, and
+  // certifies it; a report does neither.
+  const derived = reading && !keys.xmlKey ? null
+    : xmlCompositeKeyFor(keys, alg);
   if (!derived) {
     say('its XML signing key cannot be read to derive one from');
     log.debug("Leaving xmlCompositeView(). No key.");
@@ -5142,7 +5150,9 @@ function xmlCompositeView(keys, surface, alg) {
     held = null;
   }
   if (!held) {
-    certifyXmlCompositeKey(keys, alg);
+    if (!reading) {
+      certifyXmlCompositeKey(keys, alg);
+    }
     say('its certificate is being made');
     log.debug("Leaving xmlCompositeView(). Not certified yet.");
     return null;
@@ -5177,7 +5187,14 @@ const xmlFallbackSaid = new Set();
  * An algorithm the realm holds no certified XML group key for falls back to
  * rsa-sha256, said once.
  *
- * @returns `{ name, view }`, with `fellBack: true` on a fallback
+ * `options.read` asks the same question for a REPORT (#2767): the same
+ * decision, with nothing made, certified or said by it. Its answer carries no
+ * key, and `wanted` names the algorithm the surface is set to sign with and
+ * holds no certified key for, or ''.
+ *
+ * @param [options] - `read`, true for a report
+ * @returns `{ name, view }`, with `fellBack: true` on a fallback; for a
+ *   report `{ name, view: null, wanted }`
  */
 // The chosen XML algorithm, or the first listed one where a list leaves it out
 // and it reached the store anyway. A hot path: no Entering/Leaving pair.
@@ -5190,8 +5207,10 @@ function xmlAlgorithmWithinList(asked) {
   return first ? String(first).split('#')[1] : asked;
 }
 
-function xmlSignatureChoice() {
+function xmlSignatureChoice(options) {
   log.debug("Entering xmlSignatureChoice().");
+  const reading = !!(options && options.read);
+  let wanted = '';
   const keys = stsKeysFor();
   // THE SURFACE'S OWN ALGORITHM FIRST (#2696): `<surface>.signatureAlgorithm`
   // on the ambient XML surface, empty meaning `saml.signatureAlgorithm`. A
@@ -5202,12 +5221,16 @@ function xmlSignatureChoice() {
     ? String(mode.valueInForce(surface + '.signatureAlgorithm') || '') : '';
   const ownRow = own ? signaturePolicy.xmlRowNamed(own) : null;
   if (ownRow && ownRow.pqc === 'composite') {
-    const compositeView = xmlCompositeView(keys, surface, ownRow.id);
+    const compositeView = xmlCompositeView(keys, surface, ownRow.id,
+                                           reading);
     if (compositeView) {
       log.debug("Leaving xmlSignatureChoice(). " + own + " on " + surface +
                 ".");
-      return { name: own, view: compositeView };
+      return { name: own, view: reading ? null : compositeView, wanted: '' };
     }
+    // Enabled here, and no certified key for it: not a choice the surface
+    // was refused.
+    wanted = signaturePolicy.xmlCompositeCause(ownRow.id) ? '' : own;
   }
   const asked = xmlAlgorithmWithinList(String(
     (own && !(ownRow && ownRow.pqc === 'composite') ? own : '') ||
@@ -5220,11 +5243,20 @@ function xmlSignatureChoice() {
   };
   if (signerGroups.isRsaXmlAlgorithm(asked)) {
     log.debug("Leaving xmlSignatureChoice(). " + asked + ".");
-    return { name: asked, view: rsaView() };
+    // `rsaView()` may make a hybrid-groups realm's keys, so a report does
+    // not ask for it.
+    return { name: asked, view: reading ? null : rsaView(),
+             wanted: wanted };
   }
   const member = signerGroups.hybridGroupsOn()
     ? groupXmlMember(keys, signerGroups.xmlSlotFor(asked)) : null;
   const view = member ? xmlViewOf(keys, member) : null;
+  if (!view && reading) {
+    log.debug("Leaving xmlSignatureChoice(). Would fall back.");
+    return { name: 'rsa-sha256', view: null, fellBack: true,
+             wanted: wanted ||
+               (signerGroups.hybridGroupsOn() ? asked : '') };
+  }
   if (!view) {
     const said = keys.realm + '|' + asked;
     if (!xmlFallbackSaid.has(said)) {
@@ -5241,7 +5273,7 @@ function xmlSignatureChoice() {
     return { name: 'rsa-sha256', view: rsaView(), fellBack: true };
   }
   log.debug("Leaving xmlSignatureChoice(). " + asked + ".");
-  return { name: asked, view: view };
+  return { name: asked, view: reading ? null : view, wanted: wanted };
 }
 
 // FORGET THE BUILT KEY SETS so the factory runs again, which is as close to a

@@ -44,14 +44,15 @@
 //       (its scope or the `ssf` type) is not;
 //   T7. THE PLAN: a client-credentials token with no resource is planned
 //       for the client's own client_id, and /report-api and the default
-//       resource while their objects exist; once `sts-resource` and
-//       `sts-report-api` are deleted from the development realm, both are
-//       refused invalid_target (STS-OAUTH-0951: the token endpoint's own
-//       check answers before the plan's 0986).
+//       resource while their objects exist. Forgetting `sts-resource` or
+//       `sts-report-api` is refused (#1393, STS-REG-0380), so both stay
+//       issued. The plan's refusal once those entries are absent is the
+//       in-process job, through absentForReseed.
 //
 // OWED: STS-OAUTH-0986 itself — the plan refusing the DEFAULT audience of
-// an authorization-code token once `sts-resource` is gone (a sign-in flow
-// with no resource); every request naming a resource meets 0951 first.
+// an authorization-code token once `sts-resource` is absent (a sign-in
+// flow with no resource). An operator cannot remove that entry (#1393).
+// Every request naming a resource meets 0951 first.
 //
 // NOT carried (class (d)): a seen-only target — a development SIGHTING with
 // an audience and no appRegisteredBy is filed by the register's own
@@ -537,28 +538,31 @@ async function thePlan() {
       assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
     });
   }
+  // An operator cannot remove a seeded application (#1393). The forget is
+  // refused, the entries stay, and both audiences still issue.
+  const before = await codeCount(DEV, "STS-REG-0380");
   for (const id of ["sts-report-api", "sts-resource"]) {
-    await ok(RB + "/admin-api/applications/forget", { application: id },
-             "deleted " + id + " from the realm");
+    const refused = await postJson(RB + "/admin-api/applications/forget",
+                                   { application: id });
+    check("T7c. forgetting " + id + " is refused", function () {
+      assert.strictEqual(refused.status, HttpStatus.BAD_REQUEST,
+                         String(refused.raw).slice(0, 300));
+      assert.strictEqual(refused.body && refused.body.ok, false);
+      assert.ok(JSON.stringify(refused.body || {}).indexOf(id) >= 0,
+                String(refused.raw).slice(0, 400));
+    });
   }
-  // The token endpoint's own registered-target check answers first
-  // (STS-OAUTH-0951), so the plan's STS-OAUTH-0986 is not what these
-  // record.
-  const before = await codeCount(DEV, "STS-OAUTH-0951");
-  const noReport = await cc(RB + "/report-api");
-  const noDefault = await cc(RB + "/resource");
-  const after = await codeCount(DEV, "STS-OAUTH-0951", before + 1);
-  check("T7c. with their objects deleted, /report-api and the default " +
-        "resource are refused invalid_target, both recorded STS-OAUTH-0951",
-        function () {
-    assert.strictEqual(noReport.status, HttpStatus.BAD_REQUEST, noReport.raw
-      .slice(0, 300));
-    assert.strictEqual(noReport.body.error, "invalid_target");
-    assert.strictEqual(noDefault.status, HttpStatus.BAD_REQUEST, noDefault.raw
-      .slice(0, 300));
-    assert.strictEqual(noDefault.body.error, "invalid_target");
-    assert.ok(after >= before + 2, before + " -> " + after);
+  const recorded = await codeCount(DEV, "STS-REG-0380", before + 1);
+  check("T7c. both refusals are recorded STS-REG-0380", function () {
+    assert.ok(recorded >= before + 2, before + " -> " + recorded);
   });
+  for (const one of [RB + "/report-api", RB + "/resource"]) {
+    r = await cc(one);
+    check("T7c. " + one + " is still issued: its object stayed",
+          function () {
+      assert.strictEqual(r.status, HttpStatus.OK, r.raw.slice(0, 300));
+    });
+  }
   log.debug("Leaving thePlan().");
 }
 

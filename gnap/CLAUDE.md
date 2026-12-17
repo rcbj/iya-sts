@@ -740,6 +740,12 @@ A store that cannot be asked refuses with `STS-GNAP-0716`. What is decided:
   drops its token, so a refusal that did neither — a malformed body, a wrong
   state — left it usable here and must leave it usable on every node. The test
   is the store's own answer, so it cannot drift from what rotation does.
+* **AND GIVEN BACK WHEN THE OPERATION IS ROLLED BACK** (#1590):
+  `store.unspendOnRollback(handle)`, after every claim that guards a change
+  to the grant (a start link, a user code, a decision on the page or the
+  portal, the questions a modification ends, a continuation, an interaction reference). The grant is undone, so
+  it waits again, and the claim must not stop the next answer
+  (`cluster/CLAUDE.md`, the claims).
 * **The replay cache's cluster half is at the ASYNC BOUNDARY.**
   `store.remember()` stays synchronous and first, deep inside a synchronous
   verification; the keys it remembered are collected on the context
@@ -1130,8 +1136,10 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | `tests/protocol/sts_gnap_catalogue.js` | the same over HTTP: a declared type accepted and its bearer, lifetime and limits rules, an undeclared one refused in product, a narrowed right, derivation into a `derivableFrom` type, introspection claims per resource server, and RAR at `/oauth2/token` and `/oauth2/introspect` |
 | `tests/gnap_limits_ownership.js` | #432 phase 5 in process: the limits vocabulary and "lower", ownership from a resource set and by a stubbed lookup, the owner rules at both stages, `limitsRaised()`, `gnap_spend.ts`'s totals and the shared store's statement |
 | `tests/protocol/sts_gnap_limits.js` | the same over HTTP: a group owner registered on a resource set, a stranger refused on the approval page, a member approving, limits and `grant_id` at introspection, a limit lowered on the page and read off the token by the job, the test peer's resource server (#586; `tests/CLAUDE.md`, *THE TEST PEER*) spending to the limit from what introspection hands it, refunding and refusing |
+| `tests/gnap_grant_ends.js` | #1590: a grant ended at one node or while a request about it waits stays ended, its tokens with it |
 | `tests/gnap_person_grants.js` | #432 phase 7 in process: per-client opaque identifiers and references, subject released once on an authorization, the grant lifetime and the expiry job, finalization reasons, `too_fast`, self-declared display, one person's grants and who may revoke them |
 | `tests/gnap_interaction.js` | #432 phase 6 in process: the interaction and acr verdicts, who may skip through `createGrant()`, a remembered approval and `gnap.consentRequired` off not standing in for `always`, the issue stage's two drops, the step-up and its refusal, the absent owner's queue, answer, cap, timeout, forward and unknown name, `gnap.allowCrossUser` gone; `interact.acr` (#738) on that step-up, the one-trip refusal `STS-GNAP-0905`, and a skip that the class blocks |
+| `tests/protocol/sts_gnap_modified_while_asked.js` | a grant modified while its approval page, or its owner's portal, is open: refused, it changes nothing; accepted, it ends the old question; an approval that does not say what was shown is refused |
 | `tests/protocol/sts_gnap_interaction.js` | the same over HTTP: `never` without interaction, the trusted client against `always` and a consent action, a remembered `always` drawing the page again, an `mfa` type's step-up and refusal, and an absent owner approving and denying on `/portal/ciba` while the client polls |
 | `tests/gnap_interact_api.js` | #578 in a child serving the whole stack: the shells and their policy, the bundle, the index, the start mode's 303 and its 400 refusals, the approval page's redirect to the sign-in screen, a cancelled sign-in's finish with a verified hash, the view (facts, `csrf`, `next: page` with no session), the binding (415, 403 three ways, an unknown field, a bad limit control), Allow answering the finish URI with the section 4.2.3 hash and only the ticked right approved, a second answer refused, Deny's done view, the user code case-folded and spent once, the old form POSTs gone, and the compiled renderer drawing the API's view. The pages' renderers are held by `tests/web_surfaces.js`'s round trip |
 | `tests/access_token_status.js` | #432 p2b in process: the access-token list, both JWT formats' claim, the bit after `revokeTokens()` and after the register forgets, the biscuit list, discovery, and `rsCovers()` |
@@ -1643,6 +1651,61 @@ record and format). `tests/registered_targets.js` (T6) holds the refusal in both
 
 **The grace on an expired user assertion is 0 in product unless an operator set one (#1474, ASVS 5.0.0 9.2.1)**: `mode.expiredAssertionGraceS()` reads the setting's source. RFC 9635 permits a grace and does not ask for one.
 
+## A grant that has ended stays ended, on every node (#1590, 2026-12-16)
+
+A grant is one row, written whole by the client at every continuation, by the
+resource owner who decides and by whoever revokes it, and the store declared
+no merge. So a client continuing its grant at one node was saved over an
+administrator's revocation at another: on two nodes over PostgreSQL the grant
+went on in 19 rounds of 20, and where the client was modifying it, its new
+access token stayed active. With this, none of 40.
+
+* **`grant_merge.ts` is the grants' `mergeRow`**, also on arrival
+  (`mergeOnApply`). An ended grant stays ended, a revocation over any other
+  end; of two live copies the one changed more often (`rev`) is kept. A
+  poll changes nothing but its continuation token, and a rotation under the
+  same key nothing but the tokens, so both save through `saveContinued()`,
+  which does not raise `rev`; the continuation token has a count of its own
+  (`continuationSeq`). **A new save of a grant is `saveGrant()`** unless it
+  changed nothing else.
+* **The owner's decision has a count too** (`decisionSeq`), and what was
+  decided goes with it. The answer is given once, so a decision lost to any
+  number of changes at another node would leave the grant waiting until it
+  expired. **A decision is set or cleared by `GnapStore.decide()` and nowhere
+  else**; a client's modification clears it, which counts, so a later one
+  does ask again.
+* **A handler holds the grant across awaits.** `saveGrant()` merges what it is
+  given with what the store holds, so an older object cannot reopen it, and
+  `endedMeanwhile()` is asked after each await that matters: past the
+  signature and the token's claim, before a release and in a modification. It
+  revokes what was issued meanwhile and answers as any finalized grant is
+  answered. One process needed that too: `release()` set the state back.
+* **How a token issued in that instant at another node ends.** At once for
+  every use asked of this service, since a token's grant is asked at each
+  (`GnapRs.liveProblem()`), and it is not rotated. For a resource server that
+  reads a JWT's status list by itself, `gnap.grant-expiry` revokes the live
+  tokens of every ended grant: up to five minutes, and the minute such a list
+  may be cached by default.
+* **A request that is rolled back undoes its change of the grant, and not a
+  revocation.** The store is `editedInPlace`, so an approval or a poll
+  answered 500 is as if it had not been made and the client's retry with the
+  same continuation token works. A revocation is saved outside the operation
+  (`saveContinued()`): whoever asked is told it failed, and may ask again,
+  while the grant has ended. Ending one too early is the safe side of the
+  two, and its tokens are revoked whatever becomes of the request
+  (`admin_stats.revokedJtis`).
+* **A release counts as part of the decision it was made under**
+  (`release()` calls `decide()` with the same decision), because it spends
+  `subjectAuthorizedBy`: a copy changed more often elsewhere must not bring
+  the spent authorization back.
+* **What the client sees.** The continuation that raced the revocation may be
+  answered 200; its next is `invalid_continuation` (`STS-GNAP-0131`).
+
+* **It holds once every node runs it.** A node of an older build saves whole
+  grants as before.
+
+`tests/gnap_grant_ends.js`.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on
@@ -1653,3 +1716,36 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## An approval is of what was shown
+
+A page posts the rights left ticked as POSITIONS (`t0r0`), and a client may
+modify a grant (RFC 9635 section 5.3) while the page is open. Three rules keep
+the answer to the question the person read:
+
+* **A modification is applied whole or not at all** (`modifyGrant()`): what it
+  asks for is kept beside the grant until nothing is left that can refuse it.
+  Do not write to `grant` above `apply()`.
+* **Accepted, it spends the open page's claim and the portal's**
+  (`endOpenQuestion()`), the ones an answer takes, so an answer to the old
+  question is refused at every node. Where the owner holds the claim, they are
+  answering and the modification is refused instead.
+* **An approval carries `shown`**, `GnapApproval.shownDigest()` of the view it
+  was drawn from, and is refused without it or where it differs
+  (STS-GNAP-0912): on `/gnap-api/approve`, on the portal's `/account-api/ciba`,
+  and for a remembered approval. It is asked AGAIN after the claim, because
+  everything between was awaited. A denial needs none. **A new fact on the
+  page goes into the digest.**
+
+The rights' sign-in levels (`grant.requirement.byRight`) are positions too, so
+they are replaced with the rights.
+
+**A bearer token is more than a key-bound one.** A modification asking for an
+approved right on a bearer token is within the approval only where that right
+was approved on one (`grant.approvedBearerAccess`), what is remembered of a
+right says which it was (`digestTokenOf()`), and both pages name it. An
+approval remembered for a key-bound token stands; one a bearer token was
+approved under does not, and is asked for once more.
+
+**A screen that asks for an approval keeps the request as it was shown, or is
+answered by a digest of it.** A new one picks one of the two.

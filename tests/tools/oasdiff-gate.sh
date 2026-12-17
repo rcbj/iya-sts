@@ -34,16 +34,24 @@ echo "${OASDIFF_SHA256}  ${WORK}/oasdiff.tar.gz" | sha256sum -c -
 tar -xzf "${WORK}/oasdiff.tar.gz" -C "${WORK}" oasdiff
 
 # Writes one tree's generated documents into a directory. Each tree's apt
-# stages come from their images on ghcr.io when that tree's own
-# tests/tools/apt-images.sh finds them (a base older than it has none, and
-# installs in-line).
+# and npm stages come from their images on ghcr.io when that tree's own
+# tests/tools/dependency-images.sh finds them (#2854; a base older than that
+# asks its tests/tools/apt-images.sh for the apt stages, and one older still
+# has neither and installs in-line). The Maven stages come from the deps image the same way
+# (#2264): without it both builds resolve every jar from Maven Central. This
+# gate passed no such flag until 2026-12-16, when two Java stages failed it on
+# two pull requests.
 documents_of() {
   local tree="$1" out="$2" tag="$3"
   mkdir -p "${out}"
   # shellcheck disable=SC2046
   (cd "${tree}" && docker build -q $(tests/tools/mirror-contexts.sh) \
-    $(if [ -x tests/tools/apt-images.sh ]; then
+    $(if [ -x tests/tools/dependency-images.sh ]; then
+        tests/tools/dependency-images.sh all build-flags tests/Dockerfile;
+      elif [ -x tests/tools/apt-images.sh ]; then
         tests/tools/apt-images.sh build-flags tests/Dockerfile; fi) \
+    $(if [ -x tests/tools/maven-deps.sh ]; then
+        tests/tools/maven-deps.sh build-flags; fi) \
     -f tests/Dockerfile -t "${tag}" . > /dev/null)
   docker run --rm --label com.docker.compose.project=none \
     -v "${out}:/out" --entrypoint bash "${tag}" -c \

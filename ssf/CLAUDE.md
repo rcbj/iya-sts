@@ -447,6 +447,86 @@ each fall out of that and none of them is a preference:
   credential standing, moving independently: an account can be opted out and
   perfectly healthy, or compromised and still enabled. A CAEP row has one
   `state` because a session is alive or it is not.
+* **The holder's opt-out stands against another node's event (#1590).** Every
+  event rewrites the account's whole row from the copy a node holds, so an
+  account event at one node and an opt-out at another, a moment apart, kept
+  one of the two: the opt-out was answered and came undone. The rows are
+  merged at the save and at the apply (`RiscRegister.mergeRows()`). The opt
+  state comes from the copy with more counted opt moves (`optGen`). **Only
+  the holder's own moves and the job that makes an opt-out effective
+  count**, and each is counted ONCE, at the act (`countOptMove()`, called by
+  `ssf.ts` before any SET of it is built; `applyDue()` where no stream takes
+  it). Its payload is marked under a symbol, and the SETs that come back
+  through `noteTransmitted()` — once per stream, after signing — leave the
+  opt state alone: applying them would re-date a move the merge had already
+  decided against, and a holder's cancel at another node was lost to the
+  job's own SET that way. A SET that reports the state already held changes
+  nothing. Only one an administrator sent by hand that changes the state
+  moves it, uncounted, so it does not undo at another node an opt-out the
+  holder made there.
+* **So the register follows the ACT for the holder's moves and the job's,
+  and what was SENT only for a SET sent by hand.** A holder's or the job's
+  move is recorded whether or not any SET of it is signed or sent: a signing
+  failure or a refused push leaves the move recorded (and the portal answers
+  200), exactly as when no stream takes the type (`applyDue()`). Until this
+  change a signing failure on every stream left the state where it was. A
+  hand-sent SET moves the state only once it is signed, or at once when no
+  stream takes it (`riscEmit()` applies it to the register itself). A unit
+  of work that is rolled back undoes the move with the rest of its writes:
+  the register is `editedInPlace`, because every write edits the held row. At the same
+  count, the holder's move stands over the job's (`optBy: 'job'`), so a
+  cancel the holder was told had worked is not lost to an opt-out-effective
+  the job made from the same state; then an opt-out the job has taken stays
+  taken; then the later move (`optAt`). **Neither state is preferred.** A
+  node of an older build changes `optOut` without touching the stamp, so a
+  row whose state is not its `optMark` is dated by its `updatedAt`: its
+  opt-out or opt-in, one after another, stands as it did before. Everything
+  else comes from the copy changed last. Every tie compares a key-sorted
+  form, so the merge is the same whatever order a row's members were
+  written in. A row from before counts no move.
+* **What a merge cannot do.** Two opt moves at two nodes at the same count
+  are decided by time, so the earlier is lost: two such moves need two nodes
+  of an older build, or a hand-sent event racing the holder. When the
+  holder's cancel stands over the job's opt-out-effective, the receivers
+  were sent both, in whichever order they arrived. An opt-in sent by hand
+  after the holder's opt-out has reached that node does undo it, as it
+  does on one node: for a hand-sent SET the register follows what the
+  receivers were told. A
+  move made at a node of an older build is dated by that node's clock, so
+  skew between the two can lose it — finish upgrading first.
+* **A dropped row is a MARKER, not a delete (#2841, 2026-12-17).** A delete
+  removed the row in the store whatever another node had written there, so
+  `clear()`, the cap's `trim()`, a rename and `retireNamesake()` at one node
+  removed an opt-out another node had just recorded. `dropRow()` writes a
+  marker (the row's identity, `dropped`, and for a reset or the cap the opt
+  state this node holds), and `mergeRows()` decides its opt state against
+  the stored row like any other copy. Every reader goes through `register`,
+  a facade over the map: an opted-in marker is no row, and one carrying an
+  opt-out reads as the blank row with the holder's choice (its mark taken
+  off the held copy, so an in-place move to opt-in leaves a row).
+  **Markers count against `risc.maxAccountsTracked`**: `trim()` compares
+  everything the store holds (`registerRows.size`, O(1)) with the cap, and
+  over it deletes the opted-in markers past `RISC_MARKER_SETTLE_MS` (ten
+  minutes), oldest first, before it evicts a row; an evicted row becomes a
+  marker that leaves at a later trim, so the store holds the cap and at most
+  the markers of the last few minutes. An opted-in marker a day old
+  (`RISC_MARKER_KEEP_MS`) is deleted by `purgeMarkers()`, which the
+  `risc.opt-out-effective` job runs every five minutes.
+  **What it cannot do**:
+  - A rename's or a namesake's marker carries no opt state. An opt move the
+    OLD account makes under the old name at another node before the rename
+    or the move reaches it is merged onto the old name's marker: after a
+    rename it stays there and does not follow the row to the new name; after
+    a namesake's move it lands on the name, where the next holder reads it.
+    Carrying it over needs the marker's `movedTo` to survive a merge with the
+    later copy, which a rename back to the old name then breaks, so it was
+    left out (the review of #2860).
+  - The day-old delete, and the cap's delete of a settled marker, are still
+    deletes.
+  - **A node on an older build during a rolling upgrade** reads a marker as
+    a blank row; an in-place edit it writes back merges as a newer row, and
+    can hide activity the new nodes recorded meanwhile. It never loses an
+    opt-out: the opt state is merged by its own rank.
 
 ---
 
@@ -3314,6 +3394,60 @@ application and rotates its secret over the wire.
 `GET /ssf` is this service's own documentation, at a path no specification defines, so #584 made it the description pages' shell (`common/description_pages.ts`, `common/CLAUDE.md` 3cl): the view in `data-sts-state`, drawn in the browser by `ssf/web_ssf_description.ts` from the `describeSsf` catalogs, with `/ssf/description.js` — the one bundle the six description pages share — served on this family's own path. `?format=json`, or an `Accept` preferring JSON where the query names no format, answers the JSON form. The JSON form is the description document, to the byte as before; the shell's view adds each stream's delivery method by name. The protocol endpoints beneath are not converted (#569's rule). `tests/description_pages.js` holds it.
 
 **HTTP Basic needs Admin Write in product (#1473, ASVS 5.0.0 8.2.1)**: it grants both scopes and a password carries neither. `STS-SSF-0157`.
+
+## A stream's record: configuration and bookkeeping (#1590, 2026-12-16)
+
+One row holds both what a receiver or an operator ASKED FOR (status,
+delivery, event types, subjects) and what HAPPENED on the stream (counts,
+the log, how its pushes fare). The two are written by different people, so:
+
+* **A change is the operation's, and a rollback puts it back.** The record is
+  edited in place, so until this date a rolled-back pause stayed in force
+  though its answer said it had failed. The store is `editedInPlace`
+  (`common/realms.js`).
+* **Bookkeeping is no operation's** (`touchAside()`), and is not written at
+  all while an open operation has written the record: apart, it would carry
+  that operation's pause into the store, and in the caller's unit it would
+  make a sign-in wait for an operator. The operation's own write carries it.
+* **Two nodes' copies merge** (`ssf_stream_rows.ts`, the store's `mergeRow`).
+  **Every change of the configuration MARKS what it changed** (`revised()`):
+  the status, the delivery, the event types, the format, the description, and
+  each subject by itself. Each is taken from the copy with the later mark;
+  counts, the log and push health merge by member. One counter for the whole
+  configuration did not do: a pause answered 200 at one node was dropped when
+  another changed the description or added a subject at the same moment. And
+  `askForAnnouncements()` raised none, so an older copy took the event type
+  away again. A NEW PLACE THAT EDITS THE CONFIGURATION CALLS `revised()`;
+  `tests/ssf_stream_rows.js` D makes every change there is.
+* **A mark is the time, or one more than the mark it replaces**, so a change
+  made knowing of another is the later whatever the two clocks say. Two
+  changes of the SAME thing made at once end as the later of them, and both
+  were answered 200: what two requests in a row would have done.
+* **A removed subject is remembered for an hour** (`removedSubjects`, its key
+  and its mark, at most a thousand), or a copy that still names it would put
+  it back.
+* **Rows and nodes from before the marks.** A row stored without any counts
+  as changed, whole, at its `updatedAt`; one never changed since it was made
+  gives way. A node on the older build carries a row's marks along and raises
+  none, but it does set `updatedAt`, so a row whose `updatedAt` is not the
+  one its marks were made with counts as changed, whole, at that time. The
+  older node still writes the row whole and can undo another's change, as it
+  always did, and a subject removed there can come back. So this holds once
+  every node runs it.
+* **A deleted stream stays deleted**: its key leaves a tombstone, so an older
+  copy cannot bring it back. Not for `ssf-internal-…`, this service's own
+  receivers, which are made again under the id they had. One of those deleted
+  on one node can still be brought back by another: A KNOWN LIMIT.
+* **A row that ARRIVES is merged too** (`mergeOnApply`). The first run on two
+  real nodes (2026-12-16) answered an enable 200 and then went back to paused:
+  the other node's older row replaced the copy in memory before the change was
+  saved, and was saved in its place. And a stream deleted at a node came back
+  at that node, from a row read before the delete: `persistence/CLAUDE.md`,
+  *A key ended here*.
+
+`tests/ssf_stream_rows.js` and `tests/cluster_lww_stores.js` E hold it over a
+database double, and `tests/protocol/sts_ssf_cluster_streams.js` over real
+nodes in the `cluster` mode.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

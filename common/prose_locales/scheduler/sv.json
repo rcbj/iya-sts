@@ -20,8 +20,8 @@
     "text": "Utgång av tvåpersonsgodkännanden"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, tar bort en avslutad en vecka efter att den avslutades och reparerar listan över väntande. En läsning tillämpar tidsfristen själv, så detta är registreringen och städningen, aldrig det som beslutar."
+    "en": "09aece75f51ba3f5",
+    "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, avslutar som misslyckad en åtgärd vars nod stannade medan den kördes och tar bort en avslutad en vecka efter att den avslutades. En läsning tillämpar tidsfristen själv, så en utgången åtgärd körs aldrig mellan två körningar."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -118,6 +118,14 @@
   "sched.jobs.cluster.secret-rotate.describe": {
     "en": "fb2e7e7289cce894",
     "text": "Roterar varje delad hemlighet som är en nyckel (nycklarna för CSRF, ACME-nonce, mottagare av Shared Signals, OpenID Federation-sida, utloggningsresultat och DBSC) var cluster.secretRotationDays: ett nästa värde publiceras, görs aktuellt tio minuter senare, och det gamla accepteras fortfarande under cluster.secretOverlapS. De parvisa subjekthemligheterna och bootstrap-namnhemligheterna är identifierare och roteras aldrig."
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Rensning av villkorsstyrd åtkomst"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Tar bort signalerna för villkorsstyrd åtkomst som är äldre än conditionalAccess.signalTtlMinutes, häver sessionsgränserna vars princip ändrats eller tagits bort, och tar bort beslutsraderna utöver sin lagringstid eller gränsen, i varje realm."
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -423,6 +431,14 @@
     "en": "f3b55c35762b6af1",
     "text": "Tar bort tokenposterna som har passerat sin utgång och oauth2.expiredTokenRetentionS, och återkallelserna av token som har gått ut."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: token för återkallade beviljanden"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Återkallar varje token som fortfarande står som giltig under ett återkallat OAuth-beviljande, så att statuslistan anger den."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: utgångna beviljanden"
@@ -652,8 +668,8 @@
     "text": "RISC-avregistreringar som träder i kraft"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Skickar RISC opt-out-effective för varje konto vars innehavare avregistrerade sig på /portal/signals för minst risc.optOutDelayHours sedan och inte ångrade sig (RISC 1.0 avsnitt 2.8), vilket flyttar kontot till avregistrerat tillstånd."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Skickar RISC opt-out-effective för varje konto vars innehavare avregistrerade sig på /portal/signals för minst risc.optOutDelayHours sedan och inte ångrade sig (RISC 1.0 avsnitt 2.8), vilket flyttar kontot till avregistrerat tillstånd. Först tar det bort registrets dagsgamla markeringar."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

@@ -580,6 +580,19 @@ stalled past its lease cannot overwrite the outcome of the one that took over
 response is not 2xx/3xx. On memory or ldif it is this process's map, which is
 exactly as atomic as the map it replaces.
 
+**A CLAIM THAT GUARDS A CHANGE IS GIVEN BACK WHEN THE CHANGE IS ROLLED BACK,
+and only then (#1590)**: the caller registers
+`writeScope.compensate(() => claims.release(handle))`, because a claim is no
+row of the operation, and undoing its rows left the act undone AND
+impossible to repeat. The GNAP answers and continuations
+(`store.unspendOnRollback()`) and the device and CIBA redemptions do. A
+value spent by being SHOWN (a proof's nonce) does not. With no operation open
+the claim is kept. This module still never reaches the write scope
+(`tests/unit_independent_writes.js`). The release is one more call to the
+store: where the store itself is what failed, it fails too
+(`STS-CLUSTER-0014`) and the claim lasts its lifetime.
+`tests/claims_after_rollback.js` runs every one.
+
 **Several values at once, and a release in the writer's commit (#628,
 2026-10-14).** `claimMany({ entries, ttlMs, realm })` claims every value or
 none under one reservation, in ONE statement on postgres (the driver's
@@ -1269,6 +1282,7 @@ row's body runs on a request worker except those marked **front**:
 | `gnap.grant-expiry` | cluster, realm; every five minutes — finalizes each GNAP grant whose interaction or grant lifetime (`gnap.grantLifetimeS`) ended with no request touching it, recording `expired` or `rejected` (#432 phase 7) | `gnap/gnap_grants.ts` |
 | `gnap.spend-purge` | cluster, realm; hourly — deletes the running totals kept for a GNAP grant's limits once the grant has ended, in `sts_cluster_budgets` and in the ledger a store that cannot be shared keeps (#432 phase 5) | `gnap/gnap_spend.ts` |
 | `oauth2.grant-management-purge` | cluster, realm; hourly — removes each Grant Management grant past its last token's exp, and each token row past its own (#142) | `oauth-oidc/grant_management.ts` |
+| `oauth2.grant-management-ended` | cluster, realm; every minute — revokes each token recorded under a revoked Grant Management grant that the list of revoked tokens does not hold yet, for the status list and the other cells; a run that finds them all listed writes nothing (#1590) | `oauth-oidc/grant_management.ts` |
 | `oauth2.ciba-sweep` | cluster, service; `oauth2.cibaSweepS` | `oauth-oidc/ciba.ts` (#131): CIBA pings and pushes due, requests nobody answered expired |
 | `oauth2.device-code-sweep` | cluster, per realm, every 300 s | `oauth-oidc/device_authorization.ts` (#150): expired and answered RFC 8628 device codes removed |
 | `oauth2.command-sweep` | cluster, service; `oauth2.commandSweepS` | `oauth-oidc/provider_commands.ts` (#151): Command Token deliveries due (the shared outbound queue), expired callback tokens and finished tenant runs dropped |
@@ -1284,6 +1298,7 @@ row's body runs on a request worker except those marked **front**:
 | `risk.dataset-directory` | cluster, service; `risk.datasetsDirectoryScanS`, off while `risk.datasetsDirectory` is empty — imports each manifest's dataset file once (#62) | `risk/risk_datasets.ts` |
 | `risk.mds-refresh` | cluster, service; `risk.mdsRefreshS` (hourly once the active BLOB is past its nextUpdate), off while `risk.mdsUrl` is empty — downloads the FIDO MDS3 BLOB and imports it when its serial is newer (#105) | `risk/risk_datasets.ts` |
 | `risk.rescore` | cluster, service; `risk.rescoreEveryS`, off while `risk.assessSignIns` is — re-checks every live session against the datasets and the failure history and raises one that became riskier (#62 P4) | `risk/risk_engine.ts` |
+| `conditional-access.sweep` | cluster, realm, in every cell (its three stores are cell tier; not a global job); every five minutes — the conditional access signals past `conditionalAccess.signalTtlMinutes`, the stored session caps whose policy was changed, removed, disabled or put out of enforce, the lifts older than a day, and the decision rows past their 30 days or the cap. Housekeeping only: a signal's lifetime and a cap's policy are checked at the read (#1396) | `conditional-access/ca_service.ts`, `conditional-access/CLAUDE.md` |
 | `risk.retention` | cluster, service; hourly — deletes the rows of superseded and refused dataset versions and the failures past their retention (#62) | `risk/risk_datasets.ts` |
 | `risk.stalled-imports` | cluster, service; `risk.uploadSweepS` — refuses a dataset version left `loading` with no progress for `risk.importStallMinutes`, the import whose process stopped (#215) | `risk/risk_datasets.ts` |
 | `risk.upload-cleanup` | per-process, quiet; `risk.uploadSweepS` — touches the upload files this process is importing and deletes the leftovers of one that stopped from `risk.uploadDirectory` (#215) | `risk/risk_upload.ts` |

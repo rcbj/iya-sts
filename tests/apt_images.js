@@ -14,8 +14,9 @@
 // the packages is `FROM ${STS_APT_<NAME>}`: that stage in-line by default,
 // or ghcr.io/rcbj/iya-sts/mirror/apt/<name>:<hash> when a launcher has seen
 // it, so a CI build asks no Ubuntu or Debian mirror anything.
-// tests/tools/apt-images.sh computes the tag and
-// .github/workflows/apt-images.yml publishes under it. EVERY WAY THIS GOES
+// tests/tools/dependency-images.sh (`apt`, apt-images.sh until #2854)
+// computes the tag and .github/workflows/dependency-images.yml publishes
+// under it. EVERY WAY THIS GOES
 // WRONG FAILS OPEN: an install outside a listed stage goes back to the apt
 // mirror on every build; a tag computed over the wrong inputs names an image
 // that is never there, or an OLD image with the wrong packages; an arg the
@@ -51,7 +52,8 @@
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is about
 // FILES in this repository and one shell script run over them, with the
 // one registry lookup (a base image's digest) replaced by a fixed value.
-// maven_deps_image.js is the same shape.
+// maven_deps_image.js is the same shape, and npm_images.js (#2854) the same
+// checks for the npm stages, on the helpers this file exports.
 // ===========================================================================
 
 const fs = require('fs');
@@ -67,14 +69,14 @@ const log = bunyan.createLogger({ name: 'apt_images',
 const ROOT = path.join(__dirname, '..');
 const MANIFEST = '.github/apt-images.txt';
 const MIRROR_LIST = '.github/image-mirror.txt';
-const SCRIPT = 'tests/tools/apt-images.sh';
-const WORKFLOW = '.github/workflows/apt-images.yml';
+const SCRIPT = 'tests/tools/dependency-images.sh';
+const WORKFLOW = '.github/workflows/dependency-images.yml';
 const COMPOSE = 'docker-compose-run-tests.yml';
 const DIGEST = 'sha256:' + '0'.repeat(64);
-// The one install left in-line, in the service's `dependencies` stage: a
-// compiler only a build that asks for pkcs11js in STS_CLOUD_SDKS installs,
-// which no test-stack build does.
-const INLINE_ALLOWED = { 'Dockerfile': ['dependencies'] };
+// The one install left in-line, in the service's `sdk-npm` stage (the
+// `dependencies` stage's until #2854): a compiler only a build that asks for
+// pkcs11js in STS_CLOUD_SDKS installs, which no test-stack build does.
+const INLINE_ALLOWED = { 'Dockerfile': ['sdk-npm'] };
 
 function read(rel, root) {
   log.debug("Entering read(). " + rel);
@@ -94,14 +96,22 @@ function sha256(text) {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-function script(args, root) {
-  log.debug("Entering script(). " + args.join(' '));
+// The script for one KIND (`apt` here, `npm` from npm_images.js).
+function scriptOf(kind, args, root) {
+  log.debug("Entering scriptOf(). " + kind + ' ' + args.join(' '));
   const out = childProcess.execFileSync('bash',
-    [path.join(root || ROOT, SCRIPT)].concat(args),
+    [path.join(root || ROOT, SCRIPT), kind].concat(args),
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
       env: Object.assign({}, process.env,
         { IMAGE_MIRROR: 'ghcr.io/rcbj/iya-sts/mirror',
-          APT_IMAGES_BASE_DIGEST: DIGEST }) });
+          DEPENDENCY_IMAGES_BASE_DIGEST: DIGEST }) });
+  log.debug("Leaving scriptOf().");
+  return out;
+}
+
+function script(args, root) {
+  log.debug("Entering script(). " + args.join(' '));
+  const out = scriptOf('apt', args, root);
   log.debug("Leaving script().");
   return out;
 }
@@ -113,9 +123,9 @@ function argName(name) {
 }
 
 // The manifest: [{ name, dockerfile, context, stage, deps: [{kind,value}] }].
-function manifest() {
+function manifest(file) {
   log.debug("Entering manifest().");
-  const out = read(MANIFEST).split('\n').filter(function (line) {
+  const out = read(file || MANIFEST).split('\n').filter(function (line) {
     return line.trim() && !/^\s*#/.test(line);
   }).map(function (line) {
     const f = line.trim().split(/\s+/);
@@ -443,7 +453,8 @@ function checkHashes(t, entries) {
     }
   });
   t.check(!!layout && off.length === 0,
-          'apt-images.sh hashes each stage\'s text, its dependencies, its ' +
+          'dependency-images.sh hashes each apt stage\'s text, its ' +
+          'dependencies, its ' +
           'base digest and the platform, and the tag and ref follow',
           'off: ' + off.join(', '));
   log.debug("Leaving checkHashes().");
@@ -488,12 +499,14 @@ function checkScratch(t, entries) {
 
 function checkWiring(t, entries) {
   log.debug("Entering checkWiring().");
-  t.check(/^\s+aptImagesEnv$/m.test(read('run-tests.sh')) &&
-          /^\s+aptImagesEnv$/m.test(read('run-coverage.sh')) &&
-          /^aptImagesEnv\(\)$/m.test(read('tests/tools/compose.sh')) &&
-          /apt-images\.sh build-flags tests\/Dockerfile/
+  t.check(/^\s+dependencyImagesEnv$/m.test(read('run-tests.sh')) &&
+          /^\s+dependencyImagesEnv$/m.test(read('run-coverage.sh')) &&
+          /^dependencyImagesEnv\(\)$/m.test(read('tests/tools/compose.sh')) &&
+          /"\$\{script\}" all compose-env/
+            .test(read('tests/tools/compose.sh')) &&
+          /dependency-images\.sh all build-flags tests\/Dockerfile/
             .test(read('docker-npm-test.sh')) &&
-          /apt-images\.sh build-flags tests\/Dockerfile/
+          /dependency-images\.sh all build-flags tests\/Dockerfile/
             .test(read('tests/tools/oasdiff-gate.sh')),
           'every launcher that builds the stack, the tests image or the ' +
           'API gate\'s images asks the script',
@@ -534,7 +547,9 @@ function checkWiring(t, entries) {
   t.check(unwatched.length === 0 &&
           /branches: \[develop, main\]/.test(on) &&
           /workflow_dispatch:/.test(on) && !/pull_request/.test(on) &&
-          /tests\/tools\/apt-images\.sh publish/.test(wf),
+          /for kind in apt npm; do/.test(wf) &&
+          /tests\/tools\/dependency-images\.sh "\$\{kind\}" publish/
+            .test(wf),
           'the workflow publishes on a push touching any input, and by ' +
           'hand, never on a pull request', 'unwatched: ' +
           unwatched.join(', '));
@@ -556,7 +571,14 @@ function run(t) {
 module.exports = {
   name: 'apt_images',
   describe: 'the apt stages\' images: every install in a listed stage, the ' +
-            'tag apt-images.sh computes, and the Dockerfiles, compose, the ' +
-            'launchers and the workflow agreeing with it',
-  run: run
+            'tag dependency-images.sh computes, and the Dockerfiles, ' +
+            'compose, the launchers and the workflow agreeing with it',
+  run: run,
+  // For npm_images.js, which makes the same checks of the npm stages.
+  helpers: { ROOT: ROOT, MIRROR_LIST: MIRROR_LIST, SCRIPT: SCRIPT,
+             WORKFLOW: WORKFLOW, COMPOSE: COMPOSE, DIGEST: DIGEST,
+             read: read, sha256: sha256, scriptOf: scriptOf,
+             manifest: manifest, stages: stages, stageText: stageText,
+             instructions: instructions, mirrored: mirrored,
+             composeDockerfiles: composeDockerfiles }
 };

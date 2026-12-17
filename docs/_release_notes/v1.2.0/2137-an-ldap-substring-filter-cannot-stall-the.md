@@ -2,6 +2,7 @@
 title: "an LDAP substring filter cannot stall the directory"
 kind: fixed
 issue: 2137
+backport: "1.1.x"
 ---
 
 An LDAP search's substring assertion (`(cn=*smith*)`) is matched in one

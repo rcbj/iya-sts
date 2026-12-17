@@ -171,6 +171,10 @@ const CUSTOM_SCHEMA =
 // members `owned` records as `<urn>:<name>`.
 const USER_EXTENSIONS = [ENTERPRISE_SCHEMA, CUSTOM_SCHEMA];
 const PATCH_OP = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
+// The answer "the roster, or the role register, could not be read" (#2767):
+// a person's `reason`, or a group's role. Never a decision: see
+// notKnown().
+const NOT_KNOWN = 'not-known';
 const MEDIA_TYPE = 'application/scim+json';
 const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import writeScope = require('../persistence/write_scope');
@@ -1127,18 +1131,32 @@ class ScimClients {
    * cells — homed here and released to its service provider's jurisdiction
    * by the issuance policy.
    *
+   * A person who would be pushed but for a roster that could not be read is
+   * NOT pushed, and `doubt.unknown` is set: a caller that would take
+   * something away because of this answer has to wait instead (#2767).
+   *
    * @param c - the client row
    * @param entry - the person's entry object
+   * @param doubt - an object whose `unknown` is set when it is not known
    * @returns true when the person is pushed
    */
-  pushable(c: Json, entry: Json): boolean {
+  pushable(c: Json, entry: Json, doubt?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimClients.pushable().");
     const uuid = this.uuidOf(entry);
-    let answer = this.inScope(c, entry) && !this.administratorOf(entry);
+    let answer = this.inScope(c, entry);
     if (answer && this.multi()) {
       answer = !!uuid && !this.projectedHere(uuid) &&
                !this.transferRefusal(c, uuid);
+    }
+    if (answer) {
+      // LAST, so a person who is not pushed whatever the roster says
+      // raises no doubt about it.
+      const held = this.administratorOf(entry);
+      if (held && held.reason === NOT_KNOWN && doubt) {
+        doubt.unknown = true;
+      }
+      answer = !held;
     }
     log.debug("Leaving ScimClients.pushable(). " + answer);
     return answer;
@@ -1226,8 +1244,10 @@ class ScimClients {
     return true;
   }
 
-  // The in-scope people among a group's members, as entry objects.
-  private membersInScope(c: Json, group: Json): Json[] {
+  // The in-scope people among a group's members, as entry objects. Where the
+  // roster could not be read for one of them, `doubt.unknown` is set and the
+  // list is not one to take members out by (#2767).
+  private membersInScope(c: Json, group: Json, doubt?: Json): Json[] {
     const { log, directory } = this.deps;
     const self = this;
     log.debug("Entering ScimClients.membersInScope().");
@@ -1241,7 +1261,7 @@ class ScimClients {
       }
       seen[dn] = true;
       const person = dir.readPerson(member.dn);
-      if (person && self.pushable(c, person)) {
+      if (person && self.pushable(c, person, doubt)) {
         out.push(person);
       }
     });
@@ -1254,13 +1274,16 @@ class ScimClients {
    *
    * @param c - the client row
    * @param group - the group's entry object, with its members
+   * @param doubt - an object whose `unknown` is set when the roster or the
+   *   role register could not be read (#2767)
    * @returns true when the group is pushed
    */
-  groupInScope(c: Json, group: Json): boolean {
+  groupInScope(c: Json, group: Json, doubt?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimClients.groupInScope(). " + c.groupMode);
     let answer = false;
-    if (!group || c.groupMode === 'none' || this.roleGroupOf(group)) {
+    if (!group || c.groupMode === 'none' ||
+        this.confersRole(group, doubt)) {
       // A group conferring one of this service's roles is never pushed,
       // whatever the mode (#2733).
       answer = false;
@@ -1270,7 +1293,7 @@ class ScimClients {
       answer = this.namesGroup(c.groups, { dn: group.dn,
         cn: this.groupNameOf(group) });
     } else {
-      answer = this.membersInScope(c, group).length > 0;
+      answer = this.membersInScope(c, group, doubt).length > 0;
     }
     log.debug("Leaving ScimClients.groupInScope(). " + answer);
     return answer;
@@ -1300,13 +1323,25 @@ class ScimClients {
   // (`scim-client.kept-out`, `STS-SCIMC-0037`): a membership change queues
   // the person's row (the account observer), and the row's delivery is
   // where the decision is made again.
+  //
+  // A ROLE GROUP IS NEVER DELETED THERE (#2767). One linked by a release
+  // before #2733 may be the service provider's OWN group, adopted by its
+  // displayName: deleting it took the provider's administrators away. So
+  // leaveRoleGroup() takes out only members this client linked, and drops
+  // the link.
+  //
+  // NOT KNOWN IS NOT A DECISION EITHER WAY (#2767): where the roster or the
+  // role register could not be read, nothing is sent — neither the person,
+  // who may be an administrator, nor a deprovisioning, which would lock out
+  // everybody in scope over one failed read — and the delivery is retried
+  // (`STS-SCIMC-0038`).
   // =========================================================================
 
   /**
    * Whether a person administers the ambient realm (#2733): `{ reason,
    * roles }` when they do — `bootstrap-administrator`, `console-role`, or
-   * `not-known` when the roster could not be read, which is treated as
-   * holding (#645's rule) — and null when they do not.
+   * `not-known` when the roster could not be read, so that they are never
+   * pushed and never deprovisioned on it — and null when they do not.
    *
    * @param entry - the person's entry object
    * @returns the decision, or null
@@ -1327,7 +1362,7 @@ class ScimClients {
       log.debug("Caught in ScimClients.administratorOf(): " +
                 ((e && e.message) || e));
       log.debug("Leaving ScimClients.administratorOf(). Not known.");
-      return { reason: 'not-known', roles: [] };
+      return { reason: NOT_KNOWN, roles: [] };
     }
     if (!held.length) {
       log.debug("Leaving ScimClients.administratorOf(). No.");
@@ -1345,22 +1380,68 @@ class ScimClients {
   }
 
   // The built-in or native role a group confers in the ambient realm
-  // (#2733), by its cn or DN; '' when none. A register that cannot be read
-  // treats the group as conferring one.
+  // (#2733), by its cn or DN; '' when none, and NOT_KNOWN when the register
+  // cannot be read.
   private roleGroupOf(group: Json): string {
-    const { log, roleRegister } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering ScimClients.roleGroupOf().");
+    const answer = this.roleNamedBy([this.groupNameOf(group),
+                                     String(group.dn || '')]);
+    log.debug("Leaving ScimClients.roleGroupOf(). " + (answer || 'none'));
+    return answer;
+  }
+
+  // The role any of some group names or DNs confers.
+  private roleNamedBy(names: string[]): string {
+    const { log, roleRegister } = this.deps;
+    log.debug("Entering ScimClients.roleNamedBy().");
     let answer = '';
     try {
       const register = roleRegister();
-      answer = register.roleGroupOf(this.groupNameOf(group)) ||
-               register.roleGroupOf(String(group.dn || ''));
+      names.forEach(function (name) {
+        answer = answer || register.roleGroupOf(name);
+      });
     } catch (e) {
-      log.debug("Caught in ScimClients.roleGroupOf(): " +
+      log.debug("Caught in ScimClients.roleNamedBy(): " +
                 ((e && e.message) || e));
-      answer = 'not-known';
+      answer = NOT_KNOWN;
     }
-    log.debug("Leaving ScimClients.roleGroupOf(). " + (answer || 'none'));
+    log.debug("Leaving ScimClients.roleNamedBy(). " + (answer || 'none'));
+    return answer;
+  }
+
+  // Whether a group confers a role, so is not pushed; not knowing is yes,
+  // with `doubt.unknown` set.
+  private confersRole(group: Json, doubt?: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.confersRole().");
+    const role = this.roleGroupOf(group);
+    if (role === NOT_KNOWN && doubt) {
+      doubt.unknown = true;
+    }
+    log.debug("Leaving ScimClients.confersRole(). " + !!role);
+    return !!role;
+  }
+
+  // The role the group of a delivery row confers, by its entry, or — a group
+  // deleted here — by the name and DN its link remembers. Asked whatever
+  // `groupMode` says: a role group that LEFT the client's scope is the
+  // provider's no less than one kept out of it (#2767).
+  private roleOfGroupRow(c: Json, row: Json): string {
+    const { log, directory } = this.deps;
+    log.debug("Entering ScimClients.roleOfGroupRow().");
+    const dir = directory();
+    const stored = dir.entryByUuid(row.uuid);
+    const group = stored ? dir.readGroupEntry(stored.dn) : null;
+    if (group) {
+      const held = this.roleGroupOf(group);
+      log.debug("Leaving ScimClients.roleOfGroupRow(). Here.");
+      return held;
+    }
+    const link = this.linkOf(c, 'Group', row.uuid) || {};
+    const answer = this.roleNamedBy([String(link.name || row.name || ''),
+                                     String(link.dn || '')]);
+    log.debug("Leaving ScimClients.roleOfGroupRow(). Gone here.");
     return answer;
   }
 
@@ -1391,7 +1472,8 @@ class ScimClients {
    * Whether a delivery row's resource is KEPT OUT of a client (#2733), in
    * the ambient realm: the decision (`{ reason, roles }`), or null. Only a
    * resource the client's scope would otherwise push is kept out; one
-   * outside it is merely out of scope.
+   * outside it is merely out of scope. `not-known` is no decision: a caller
+   * waits (#2767).
    *
    * @param c - the client row
    * @param type - `User` or `Group`
@@ -1413,7 +1495,9 @@ class ScimClients {
       const group = dir.readGroupEntry(stored.dn);
       const role = group ? this.roleGroupOf(group) : '';
       answer = role && this.groupWouldGo(c, group)
-        ? { reason: 'role-group', roles: [role] } : null;
+        ? (role === NOT_KNOWN ? { reason: NOT_KNOWN, roles: [] }
+                              : { reason: 'role-group', roles: [role] })
+        : null;
     }
     log.debug("Leaving ScimClients.keptOutOf(). " +
               (answer ? answer.reason : 'no'));
@@ -3066,8 +3150,9 @@ class ScimClients {
    * attribute a PUT merely leaves out.
    *
    * A custom attribute is cleared only while the service provider still
-   * defines it (`clearable`): one it no longer defines would be refused,
-   * and is no longer this client's to clear (#2732).
+   * defines it (`clearable`): one it does not define now would be refused
+   * (#2732). It stays this client's, and is cleared by the first replace
+   * after the service provider defines it again (`ownedAfter()`, #2767).
    *
    * @param body - the resource to send
    * @param owned - the link's `owned`, or nothing
@@ -3108,6 +3193,26 @@ class ScimClients {
     return out;
   }
 
+  // What a replaced User's link records as this client's: what the body
+  // sent, and the custom attributes sent BEFORE that this replace could not
+  // clear, because the service provider does not define them now (#2767).
+  // Forgotten, one whose /Schemas was away for a while would keep, for
+  // good, a value the entry lost in the meantime: no later replace would
+  // know it was this client's to clear.
+  private ownedAfter(body: Json, before: Json, disc: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.ownedAfter().");
+    const out = ScimClients.ownedOf(body);
+    const may = this.clearable(disc);
+    Object.keys(before || {}).forEach(function (key) {
+      if (!(key in out) && !may(key)) {
+        out[key] = before[key];
+      }
+    });
+    log.debug("Leaving ScimClients.ownedAfter().");
+    return out;
+  }
+
   // Which extension members a replace may send cleared, for withClears():
   // the enterprise ones always, a custom attribute only while the service
   // provider's /Schemas still defines it (#2732).
@@ -3141,7 +3246,9 @@ class ScimClients {
     // ANOTHER CELL NOT ANSWERING (#553 section 3) is worth another attempt
     // and says nothing about the service provider, so it pauses nobody.
     const cell = !!answer && answer.kind === 'cell';
-    const retry = network || cell || Rules.retryable(status);
+    // SO IS A ROSTER THIS SERVICE COULD NOT READ (#2767), for both reasons.
+    const local = !!answer && answer.kind === 'local';
+    const retry = network || cell || local || Rules.retryable(status);
     const struggling = network || status === HttpStatus.TOO_MANY_REQUESTS ||
       status >= HttpStatus.INTERNAL_SERVER_ERROR;
     let retryAfterMs = 0;
@@ -3244,17 +3351,34 @@ class ScimClients {
     // never pushed. Each is done, not failed.
     const idle = await this.nothingToSend(c, row);
     if (idle) {
+      // A person handed over to another cell is not THIS cell's to list as
+      // kept out any more (#2767); one who still is stays listed.
+      if (!this.keptOutOf(c, row.type, row.uuid)) {
+        this.noteKeptOut(c, row, null);
+      }
       log.debug("Leaving ScimClients.sendInRealm(). Nothing to send.");
       return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
         true } };
     }
     // KEPT OUT (#2733), decided — and recorded — before the service
     // provider is asked anything: never pushed, so nothing to do; pushed
-    // before, so on to syncUser() or syncGroup(), which deprovision it.
+    // before, so on to syncUser() or syncGroup(), which deprovision it. A
+    // role group goes the same way out of scope as kept out (#2767): with no
+    // link it is left alone, never looked for.
     const kept = this.keptOutOf(c, row.type, row.uuid);
+    const role = row.type === 'Group' ? this.roleOfGroupRow(c, row) : '';
+    if (role === NOT_KNOWN || (kept && kept.reason === NOT_KNOWN)) {
+      const unknown = this.notKnown(row.type);
+      log.debug("Leaving ScimClients.sendInRealm(). Not known.");
+      return this.failure(row, unknown.answer, unknown.code, unknown.why);
+    }
     this.noteKeptOut(c, row, kept);
-    const held = kept ? this.linkOf(c, row.type, row.uuid) : null;
-    if (kept && (!held || !held.remoteId)) {
+    const held = kept || role ? this.linkOf(c, row.type, row.uuid) : null;
+    if ((kept || role) && (!held || !held.remoteId)) {
+      if (held) {
+        // A cell's link with no id: the one groupByMerge() keeps.
+        this.writeLink(c, row.type, row.uuid, null);
+      }
       log.debug("Leaving ScimClients.sendInRealm(). Kept out.");
       return { ok: true, status: HttpStatus.OK, kind: '', judgement: { ok:
         true } };
@@ -3678,8 +3802,14 @@ class ScimClients {
     const keptOut = entry ? this.transferRefusal(c, row.uuid) : '';
     // AN ADMINISTRATOR IS KEPT OUT TOO (#2733): out of scope, and so
     // deprovisioned below if they were pushed before they became one.
-    const wanted = !!entry && !keptOut && this.inScope(c, entry) &&
-                   !this.administratorOf(entry);
+    const inScope = !!entry && !keptOut && this.inScope(c, entry);
+    const administers = inScope ? this.administratorOf(entry) : null;
+    if (administers && administers.reason === NOT_KNOWN) {
+      // Asked again here: discovery was awaited since sendInRealm() asked.
+      log.debug("Leaving ScimClients.syncUser(). Not known.");
+      return this.notKnown('User');
+    }
+    const wanted = inScope && !administers;
     if (!wanted) {
       if (keptOut) {
         const held = this.linkOf(c, 'User', row.uuid);
@@ -3736,6 +3866,7 @@ class ScimClients {
       return remote;
     }
     let result: Json = null;
+    let owned = ScimClients.ownedOf(body);
     if (remote.id) {
       const path = disc.endpoints.User + '/' + encodeURIComponent(remote.id);
       // What was sent before and is gone now is cleared, not left behind.
@@ -3746,6 +3877,8 @@ class ScimClients {
       if (replaced.ok) {
         result = { ok: true, id: remote.id,
                    etag: ScimClients.etagOf(replaced) };
+        owned = this.ownedAfter(body, remote.link && remote.link.owned,
+                                disc);
       } else if (replaced.status !== HttpStatus.NOT_FOUND) {
         log.debug("Leaving ScimClients.syncUser(). The replace failed.");
         return { ok: false, answer: replaced };
@@ -3762,7 +3895,7 @@ class ScimClients {
     this.writeLink(c, 'User', row.uuid, { remoteId: result.id,
       etag: result.etag || '', inactive: body.active === false,
       dn: entry.dn, name: String(body.userName || ''),
-      owned: ScimClients.ownedOf(body) });
+      owned: owned });
     // A person deactivated there and active again is a member again: a group
     // leaves out a member whose link says inactive (syncGroup()).
     const reactivated = !!(remote.link && remote.link.inactive) &&
@@ -3788,6 +3921,16 @@ class ScimClients {
   private async syncGroup(c: Json, disc: Json, row: Json): Promise<Json> {
     const { log, directory } = this.deps;
     log.debug("Entering ScimClients.syncGroup(). " + row.uuid);
+    const role = this.roleOfGroupRow(c, row);
+    if (role === NOT_KNOWN) {
+      log.debug("Leaving ScimClients.syncGroup(). Not known.");
+      return this.notKnown('Group');
+    }
+    if (role) {
+      const left = await this.leaveRoleGroup(c, disc, row);
+      log.debug("Leaving ScimClients.syncGroup(). A role group.");
+      return left;
+    }
     if (this.multi()) {
       // A GROUP ACROSS CELLS (#553 section 3): each cell's share, and one
       // owner cell for its lifecycle.
@@ -3798,7 +3941,12 @@ class ScimClients {
     const dir = directory();
     const stored = dir.entryByUuid(row.uuid);
     const group = stored ? dir.readGroupEntry(stored.dn) : null;
-    const wanted = !!group && this.groupInScope(c, group);
+    const doubt: Json = { unknown: false };
+    const wanted = !!group && this.groupInScope(c, group, doubt);
+    if (doubt.unknown) {
+      log.debug("Leaving ScimClients.syncGroup(). The scope is not known.");
+      return this.notKnown('Group');
+    }
     const remote = await this.remoteOf(c, disc, 'Group', row.uuid);
     if (!remote.ok) {
       log.debug("Leaving ScimClients.syncGroup(). The lookup failed.");
@@ -3821,7 +3969,13 @@ class ScimClients {
     }
     const displayName = this.groupNameOf(group) || group.dn;
     const memberIds: string[] = [];
-    this.membersInScope(c, group).forEach((person: Json) => {
+    const people = this.membersInScope(c, group, doubt);
+    if (doubt.unknown) {
+      // A member nobody could judge would be PATCHed out on a guess.
+      log.debug("Leaving ScimClients.syncGroup(). A member is not known.");
+      return this.notKnown('Group');
+    }
+    people.forEach((person: Json) => {
       const uuid = this.uuidOf(person);
       const link = uuid ? this.linkOf(c, 'User', uuid) : null;
       if (link && link.remoteId && !link.inactive) {
@@ -3869,6 +4023,47 @@ class ScimClients {
     this.writeLink(c, 'Group', row.uuid, { remoteId: result.id,
       etag: result.etag || '', dn: group.dn, name: displayName });
     log.debug("Leaving ScimClients.syncGroup(). Delivered.");
+    return { ok: true };
+  }
+
+  // A role group leaves a client (#2767), in one cell or across cells: each
+  // cell takes out the members IT linked, and drops its link. NEVER A
+  // DELETE, and no question of the owner cell, which has nothing to decide:
+  // the group may be the service provider's own, adopted by its displayName
+  // by a release before #2733, with administrators of its own in it.
+  //
+  // A provider with no PATCH could only be sent a whole member list, which
+  // is the overwrite this avoids, so it is sent nothing; and a 403 (it
+  // protects the group), a 404 (it is gone) and a 405 or 501 (PATCH it
+  // advertised and does not do) are its last word. Each drops the link.
+  // Anything else keeps it and fails as any delivery does.
+  //
+  // AN ADMINISTRATOR'S OWN LINK MAY BE GONE BEFORE THE GROUP IS REACHED,
+  // and nothing is owed then. `deprovision: deactivate` keeps the link, so
+  // linkedUserIds() still names them; it goes only where the User itself is
+  // gone there (DELETE, or a 404), and RFC 7643 section 3.1 never lets an id
+  // be used again, so one left in a member list names nobody.
+  private async leaveRoleGroup(c: Json, disc: Json, row: Json):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.leaveRoleGroup(). " + row.uuid);
+    const link = this.linkOf(c, 'Group', row.uuid);
+    if (link && link.remoteId && disc.patch) {
+      const path = disc.endpoints.Group + '/' +
+        encodeURIComponent(link.remoteId);
+      const out = await this.patchShare(c, disc, path, { share: [],
+        before: Array.isArray(link.members) ? link.members : [] }, '',
+        link.etag || '');
+      const settled = out.ok || [HttpStatus.FORBIDDEN, HttpStatus.NOT_FOUND,
+        HttpStatus.METHOD_NOT_ALLOWED, HttpStatus.NOT_IMPLEMENTED]
+        .indexOf(out.status) >= 0;
+      if (!settled) {
+        log.debug("Leaving ScimClients.leaveRoleGroup(). Failed.");
+        return { ok: false, answer: out };
+      }
+    }
+    this.writeLink(c, 'Group', row.uuid, null);
+    log.debug("Leaving ScimClients.leaveRoleGroup(). Left.");
     return { ok: true };
   }
 
@@ -3942,11 +4137,12 @@ class ScimClients {
 
   // Whether a group is in a client's scope by its DEFINITION — the mode and
   // the selection, not who is in it (member-groups asks every cell's share).
-  private groupDefined(c: Json, group: Json): boolean {
+  private groupDefined(c: Json, group: Json, doubt?: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering ScimClients.groupDefined(). " + c.groupMode);
     let answer = false;
-    if (!group || c.groupMode === 'none' || this.roleGroupOf(group)) {
+    if (!group || c.groupMode === 'none' ||
+        this.confersRole(group, doubt)) {
       // Never a role group (#2733): see groupInScope().
       answer = false;
     } else if (c.groupMode === 'selected') {
@@ -3968,14 +4164,16 @@ class ScimClients {
    * @param group - the group's entry object, with this cell's members
    * @param queue - true to queue a member who is not there yet (their
    *   group is queued again once they are)
+   * @param doubt - an object whose `unknown` is set when a member could not
+   *   be judged, so the share is not one to act on (#2767)
    * @returns the ids, sorted
    */
-  shareOf(c: Json, group: Json, queue: boolean): string[] {
+  shareOf(c: Json, group: Json, queue: boolean, doubt?: Json): string[] {
     const { log, directory } = this.deps;
     log.debug("Entering ScimClients.shareOf().");
     const dir = directory();
     const out: string[] = [];
-    this.membersInScope(c, group).forEach((person: Json) => {
+    this.membersInScope(c, group, doubt).forEach((person: Json) => {
       const uuid = this.uuidOf(person);
       const link = uuid ? this.linkOf(c, 'User', uuid) : null;
       if (link && link.remoteId && !link.inactive) {
@@ -4005,6 +4203,22 @@ class ScimClients {
     });
     log.debug("Leaving ScimClients.linkedUserIds().");
     return out;
+  }
+
+  // A failure because whether a person administers the realm, or a group
+  // confers a role, could not be read (#2767): nothing is sent, and the
+  // delivery is retried, pausing nobody — the service provider did nothing.
+  private notKnown(type: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.notKnown().");
+    const why = type === 'Group'
+      ? 'whether the group confers one of this service\'s roles, or its ' +
+        'members administer the realm, could not be read; nothing is sent'
+      : 'whether the person administers the realm could not be read; ' +
+        'nothing is sent';
+    log.debug("Leaving ScimClients.notKnown().");
+    return { ok: false, code: 'STS-SCIMC-0038', why: why,
+             answer: { kind: 'local', status: 0, why: why } };
   }
 
   // A failure because another cell did not answer: retried, pausing nobody.
@@ -4105,13 +4319,21 @@ class ScimClients {
       const dir = directory();
       const stored = dir.entryByUuid(uuid);
       const group = stored ? dir.readGroupEntry(stored.dn) : null;
-      const members = group && this.groupDefined(c, group)
-        ? this.shareOf(c, group, false) : [];
+      const doubt: Json = { unknown: false };
+      const members = group && this.groupDefined(c, group, doubt)
+        ? this.shareOf(c, group, false, doubt) : [];
       if (given.recheck && this.ownerCell(c, uuid) === this.here()) {
         const link = this.linkOf(c, 'Group', uuid);
         this.enqueue(c, 'Group', uuid, group
           ? this.groupNameOf(group) : (link && link.name) || '');
         this.deliverSoon();
+      } else if (doubt.unknown) {
+        // NO ANSWER RATHER THAN A SHORT ONE (#2767): the owner deletes a
+        // group no cell has a member in, and PUTs the shares it is given.
+        // Refused, this cell reads there as one that did not answer, and
+        // the owner waits (STS-SCIMC-0032).
+        throw new Error(errorCodes.tag('STS-SCIMC-0038') +
+                        this.notKnown('Group').why);
       }
       return { members: members };
     });
@@ -4173,8 +4395,13 @@ class ScimClients {
     const dir = directory();
     const stored = dir.entryByUuid(row.uuid);
     const group = stored ? dir.readGroupEntry(stored.dn) : null;
-    const defined = !!group && this.groupDefined(c, group);
-    const share = defined ? this.shareOf(c, group, true) : [];
+    const doubt: Json = { unknown: false };
+    const defined = !!group && this.groupDefined(c, group, doubt);
+    const share = defined ? this.shareOf(c, group, true, doubt) : [];
+    if (doubt.unknown) {
+      log.debug("Leaving ScimClients.syncGroupCells(). Not known.");
+      return this.notKnown('Group');
+    }
     await this.handOverMovedMembers(c, this.linkOf(c, 'Group', row.uuid),
                                     share);
     const link = this.linkOf(c, 'Group', row.uuid);
@@ -4619,36 +4846,60 @@ class ScimClients {
     const multi = this.multi();
     try {
       const desired: Record<string, boolean> = {};
+      // WHO COULD NOT BE JUDGED (#2767): queued, so the delivery retries
+      // until they can be, and never counted as deprovisioned.
+      const unknown: Record<string, boolean> = {};
+      // The administrators kept out, by key, for the listing below.
+      const administrators: Record<string, Json> = {};
       // EACH CELL RECONCILES ITS OWN RESIDENTS (#553 section 6): pushable()
       // leaves out a projection and a person the policy keeps out.
       dir.allPersons().forEach((person: Json) => {
         const uuid = this.uuidOf(person);
-        if (uuid && this.pushable(c, person)) {
+        const doubt: Json = { unknown: false };
+        if (uuid && this.pushable(c, person, doubt)) {
           desired['User|' + uuid] = true;
           this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
           result.users++;
         } else if (uuid && (!multi || !this.projectedHere(uuid)) &&
-                   this.inScope(c, person) && this.administratorOf(person)) {
-          // KEPT OUT (#2733): queued so its delivery records the decision
-          // and deprovisions what was pushed — never desired.
-          this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
+                   this.inScope(c, person)) {
+          const held = this.administratorOf(person);
+          if (doubt.unknown || (held && held.reason === NOT_KNOWN)) {
+            unknown['User|' + uuid] = true;
+            this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
+          } else if (held) {
+            // KEPT OUT (#2733): queued so its delivery records the decision
+            // and deprovisions what was pushed — never desired.
+            administrators['User|' + uuid] = person;
+            this.enqueue(c, 'User', uuid, dir.usernameOfEntry(person));
+          }
         }
       });
       if (c.groupMode !== 'none') {
         dir.allGroupEntries().forEach((group: Json) => {
           const uuid = this.uuidOf(group);
-          if (uuid && this.groupInScope(c, group)) {
+          const doubt: Json = { unknown: false };
+          if (uuid && this.groupInScope(c, group, doubt)) {
             desired['Group|' + uuid] = true;
             this.enqueue(c, 'Group', uuid,
                          this.groupNameOf(group));
             result.groups++;
-          } else if (uuid && this.roleGroupOf(group) &&
+          } else if (uuid && (doubt.unknown || this.roleGroupOf(group)) &&
                      this.groupWouldGo(c, group)) {
-            // KEPT OUT (#2733), for the person's reason above.
+            // KEPT OUT (#2733), or not known, for the person's reasons
+            // above.
+            unknown['Group|' + uuid] = !!doubt.unknown;
             this.enqueue(c, 'Group', uuid, this.groupNameOf(group));
           }
         });
       }
+      // WHAT THIS CLIENT IS LISTED AS KEEPING OUT, asked again (#2767): a
+      // scope or a group mode narrowed since puts a resource outside both
+      // loops above, and only its own delivery takes it off the list.
+      this.keptOutRows(c.identifier, Infinity).forEach((one: Json) => {
+        if (!desired[one.type + '|' + one.uuid]) {
+          this.enqueue(c, one.type, one.uuid, one.name);
+        }
+      });
       const disc = await this.discovery(c, true);
       for (const type of ['User', 'Group']) {
         if (type === 'Group' && c.groupMode === 'none' &&
@@ -4667,7 +4918,8 @@ class ScimClients {
         }
         listed.resources.forEach((one: Json) => {
           const uuid = String((one && one.externalId) || '').toLowerCase();
-          if (!UUID_SHAPED.test(uuid) || desired[type + '|' + uuid]) {
+          if (!UUID_SHAPED.test(uuid) || desired[type + '|' + uuid] ||
+              unknown[type + '|' + uuid]) {
             return;
           }
           const link = this.linkOf(c, type, uuid);
@@ -4676,9 +4928,32 @@ class ScimClients {
           if (!link && !dir.entryByUuid(uuid)) {
             return;
           }
+          if (type === 'Group') {
+            const role = this.roleOfGroupRow(c, { uuid: uuid, name: '' });
+            if (role === NOT_KNOWN) {
+              this.enqueue(c, type, uuid, link ? link.name : '');
+              return;
+            }
+            if (role && !link) {
+              // A role group this client never linked is left alone
+              // (#2767), so there is nothing to queue or count.
+              return;
+            }
+          }
           if (multi && !link && !this.reconcilesUnlinked(c, type, uuid,
                                                          one)) {
             return;
+          }
+          const administrator = administrators[type + '|' + uuid];
+          if (!link && administrator && one.id) {
+            // AN ADMINISTRATOR FOUND THERE AND NEVER LINKED (#2767) — made
+            // by another client, or before the link was lost — is linked to
+            // the resource found, as reconcilesUnlinked() does: a kept-out
+            // person with no link is a person never pushed, so their
+            // delivery sent nothing and this counted them all the same.
+            this.writeLink(c, type, uuid, { remoteId: String(one.id),
+              etag: '', dn: administrator.dn,
+              name: dir.usernameOfEntry(administrator) });
           }
           // Already deactivated there is done — unless deprovisioning now
           // means delete, when it is queued and deleted.

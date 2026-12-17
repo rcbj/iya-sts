@@ -1933,6 +1933,20 @@ composite count is a template parameter. `tests/pq_signature_surfaces.js`
 fails when a row's state disagrees with the policy, in a realm with the
 defaults and in one that turns post-quantum signing off.
 
+**A ROW ASKS WHAT ITS SIGNER ASKS, AND ASKING CHANGES NOTHING (#2767).** The
+first version wrote second copies of the signers' rules, and they disagreed
+outside the defaults: a refused OpenID4VP or mdoc choice was in force, an HTTP
+message signature was narrowed by a JOSE list that does not apply to it, an
+XML algorithm with no certified key was in force, and SPIFFE showed the SVID's
+own key rather than its issuer's. So the JWKS row runs the two filters the
+route runs (over stand-ins, since the real keys are made on first use); XML is
+`helpers.xmlSignatureChoice({ read: true })`, the signer's own decision with
+no key made, no certificate asked for and nothing logged; SPIFFE is
+`pki.describeIssuer(realm, 'spiffe')`, both its keys; a federation statement
+is the CURRENT Entity Key's algorithm. What is only accepted is never
+`inForce`. The credentials row reads `keys.signingAlgorithms`
+since #2771, when the credential signer began to.
+
 ### FOUR SMALLER DECISIONS
 
 * **IT PUBLISHES NO PRIVATE KEY AND NO SECRET.** Key types, key identifiers,
@@ -2764,8 +2778,9 @@ in the root `CLAUDE.md`; do not add another by analogy.
 
 **THE ORDINALS IN THIS FILE ("the sixth slot", "the twelfth") ARE THE ORDER
 EACH WAS ARGUED IN, NOT A NUMBERING TO RELY ON** — `admin.ts`'s own comments
-give some of the same numbers to different slots. The inventory is the table
-under rule 3e in the root `CLAUDE.md`; cite a slot by its setter's name.
+give some of the same numbers to different slots. The inventory is
+`common/CLAUDE.md`'s *The slots that have passed rule 3e's test*; cite a slot
+by its setter's name.
 
 **`setLogoutReader()` is the sixth and `setCryptoReporter()` is the seventh**,
 and both passed that test in BOTH directions rather than one — which is the bar
@@ -6412,8 +6427,8 @@ that its absence is a statement rather than an omission.
 
 `/admin/api-explorer/explorer.js` is the script, a separate resource rather than
 an inline block precisely so that `script-src 'self'` suffices and
-`'unsafe-inline'` is never needed — the rule the root `CLAUDE.md`'s table of six
-scripted pages states, applied here for the sixth time.
+`'unsafe-inline'` is never needed — the rule `common/CLAUDE.md` 3cl's table
+of scripted pages states, applied here for the sixth time.
 
 `/admin/api-explorer/openapi.json` is the document, **served from the console's
 own path rather than fetched from `/admin-api/openapi.json`**, and that is not

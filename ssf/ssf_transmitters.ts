@@ -2079,6 +2079,19 @@ class SsfTransmitters {
       out.push({ event: short, reaction: '', done: false,
                  why: 'the signal-response policy permits no reaction' });
     }
+    // THE SIGNAL TYPE CONDITIONAL ACCESS READS (#1396). Recorded for the
+    // person this event mapped, and only then: the empty-username return
+    // above never reaches here. A throw must not fail the delivery.
+    try {
+      require('../conditional-access/ca_service').noteSignal(
+        mapped.username, short);
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.actOn(): " +
+                ((e && e.message) || e));
+      log.error(require('../common/error_codes').tag('STS-CA-0002') +
+        'ssf: the conditional-access signal for ' + mapped.username +
+        ' was not recorded: ' + ((e && e.message) || e));
+    }
     log.debug("Leaving SsfTransmitters.actOn(). " + out.length);
     return out;
   }
@@ -2317,7 +2330,12 @@ class SsfTransmitters {
       }
       if (reaction === RESPONSE.DISABLE_ACCOUNT) {
         const state = this.deps.accountState();
-        if (state.isDisabled(username)) {
+        // Asked as a state (#2865): "could not tell" is not "already
+        // disabled", and the disable is attempted.
+        const already = typeof state.disabledState === 'function'
+          ? state.disabledState(username) === 'disabled'
+          : state.isDisabled(username);
+        if (already) {
           log.debug("Leaving SsfTransmitters.react(). Already disabled.");
           return { event: event, reaction: reaction, done: false,
                    why: 'already disabled' };

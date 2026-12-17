@@ -213,6 +213,9 @@ const MACHINERY = Object.freeze(['access_request', 'evaluation_id',
 // SHOULD: at least 24 hours after it reached a terminal status).
 const RETENTION_S = AuthzenProperties.RETENTION_S;
 
+// The scope of a task's one decision claim (#1590).
+const DECISION_CLAIM_SCOPE = 'authzen.access-request';
+
 // The clock skew a submission's freshness tolerates (the profile's typical
 // 30 seconds).
 const SKEW_S = AuthzenProperties.SKEW_S;
@@ -260,9 +263,21 @@ const denialsFull = new Set<string>();
 // each subject's tasks, under the SHA-256 of the subject id as the PEP sent
 // it (*THE SUBJECT INDEX*, below).
 // ---------------------------------------------------------------------------
+//
+// TWO NODES' COPIES OF A TASK ARE MERGED (#1590): a decision at one node and
+// a callback's write-back or another decision at the other each wrote the
+// whole row, and the later flush won, so a deny answered OK could be
+// overturned into an approval, and a revocation undone. `mergeTasks()`:
+// a finished task beats a pending one, a decision made under the task's
+// claim beats one that was not, and of two unclaimed the one that grants
+// nothing; a revocation is final; the delivery that went further stands.
 // A hot path (every row a flush writes): no Entering/Leaving pair.
 const tasks = realms.map({
   persist: 'authzen.accessRequests',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return AccessRequests.mergeTasks(mine, theirs);
+  },
+  mergeOnApply: true,
   expiresAt: function (row: Json): number | null {
     const until = row && typeof row === 'object' ? Number(row.keepUntil) : 0;
     return until > 0 ? (until + 3600) * 1000 : null;
@@ -353,6 +368,8 @@ interface AccessRequestDeps {
   loadScheduler(): any;
   loadAccessPep(): any;
   loadI18n(): any;
+  loadClaims(): any;
+  loadWriteScope(): any;
 }
 
 /**
@@ -391,9 +408,251 @@ class AccessRequests {
    * @param deps - the logger, settings, audit log, error codes, realms,
    *   helpers, the three stores, a clock, and lazy loaders
    */
+  // The task whose decision claim this process holds while the act runs:
+  // `finish()` marks the decision as made under it (`decidedOnce`). The act
+  // is synchronous, so nothing else runs between the set and the clear.
+  private claimHeld = '';
+
   constructor(private readonly deps: AccessRequestDeps) {
     deps.log.debug("Entering AccessRequests.constructor().");
     deps.log.debug("Leaving AccessRequests.constructor().");
+  }
+
+  /**
+   * Merges two nodes' copies of one task (#1590), the same from either side
+   * and from any grouping of three or more (associative):
+   *
+   * * WHICH TASK STANDS is decided over its identity alone — the finished
+   *   over the pending; of two finished, the one decided under the task's
+   *   claim, then the one that grants nothing, then the earlier, then a
+   *   fixed order of statuses, then the identity's text. What the merge
+   *   itself carries (below) is left out, so a merged copy ranks as the
+   *   copy it came from.
+   * * REVOCATIONS are kept whichever copy stands: every approval id's
+   *   earliest `revokedAt` from every copy, before the subject's deletion.
+   *   The standing approval's is on it; any other's in `revokedApprovals`.
+   * * THE SIGNED APPROVAL (`approval.state`) likewise, per approval id: the
+   *   standing approval's on it, any other's in `approvalStates`.
+   * * A DELETED SUBJECT (`subjectForgottenAt`, the earliest) revokes the
+   *   standing approval at that instant, derived and never recorded, so an approval decided at another
+   *   node while the person was deleted here is not live (#1612).
+   * * CALLBACK DELIVERIES are kept per status they were made for
+   *   (`forStatus`), the one that went further; the standing status's is
+   *   `callbackDelivery`, the others in `otherDeliveries`. A delivery of
+   *   one status is never taken for another's.
+   *
+   * @param mine - this process's copy
+   * @param theirs - the other copy
+   * @returns the task that stands
+   */
+  static mergeTasks(mine: Json, theirs: Json): Json {
+    // A HOT PATH (every flush of a task): no Entering/Leaving pair.
+    if (!mine || !theirs || typeof mine !== 'object' ||
+        typeof theirs !== 'object') {
+      return mine || theirs;
+    }
+    const base = AccessRequests.taskRank(mine) >=
+      AccessRequests.taskRank(theirs) ? mine : theirs;
+    const out: Json = Object.assign({}, base);
+    delete out.revokedApprovals;
+    delete out.otherDeliveries;
+    delete out.callbackDelivery;
+    // Revocations, by approval id: the earliest.
+    const revoked: Json = {};
+    const forgotten = [mine, theirs].map(function (t: Json): number {
+      return Number(t.subjectForgottenAt) || 0;
+    }).filter(function (n: number): boolean {
+      return n > 0;
+    });
+    const noteRevoked = function (id: unknown, at: unknown): void {
+      const when = Number(at) || 0;
+      if (!id || when <= 0) {
+        return;
+      }
+      const key = String(id);
+      revoked[key] = revoked[key] ? Math.min(revoked[key], when) : when;
+    };
+    [mine, theirs].forEach(function (t: Json): void {
+      // A revocation at the instant of the copy's own deletion is the
+      // deletion's (derived below), not one recorded by an act.
+      if (t.approval && typeof t.approval === 'object' &&
+          Number(t.approval.revokedAt) !== Number(t.subjectForgottenAt)) {
+        noteRevoked(t.approval.id, t.approval.revokedAt);
+      }
+      const more = t.revokedApprovals;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (id: string): void {
+          noteRevoked(id, more[id]);
+        });
+      }
+    });
+    if (forgotten.length) {
+      out.subjectForgottenAt = Math.min.apply(null, forgotten);
+      // A revocation at or after the deletion is the deletion's: it is not
+      // recorded, whichever grouping met it, so the record is the same.
+      Object.keys(revoked).forEach(function (id: string): void {
+        if (revoked[id] >= out.subjectForgottenAt) {
+          delete revoked[id];
+        }
+      });
+    }
+    // THE SIGNED APPROVAL (`approval.state`, R9): written after the
+    // approval when the realm's keys are in the HSM
+    // (`approvalStateLater()`), so one copy of an approval may carry it and
+    // the other not. Kept per approval id, whichever copy stands.
+    const states: Json = {};
+    const noteState = function (id: unknown, state: unknown): void {
+      if (!id || typeof state !== 'string' || !state) {
+        return;
+      }
+      const key = String(id);
+      if (!states[key] || state > states[key]) {
+        states[key] = state;
+      }
+    };
+    [mine, theirs].forEach(function (t: Json): void {
+      if (t.approval && typeof t.approval === 'object') {
+        noteState(t.approval.id, t.approval.state);
+      }
+      const more = t.approvalStates;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (id: string): void {
+          noteState(id, more[id]);
+        });
+      }
+    });
+    delete out.approvalStates;
+    if (out.approval && typeof out.approval === 'object') {
+      const approval = Object.assign({}, out.approval);
+      delete approval.revokedAt;
+      delete approval.state;
+      if (states[String(approval.id)]) {
+        approval.state = states[String(approval.id)];
+      }
+      // The deletion revokes the approval that STANDS, derived here and
+      // never recorded as a revocation: the deletion is carried, so it is
+      // derived again whichever approval stands after a later merge.
+      const ends = [Number(revoked[String(approval.id)]) || 0,
+                    Number(out.subjectForgottenAt) || 0]
+        .filter(function (n: number): boolean {
+          return n > 0;
+        });
+      if (ends.length) {
+        approval.revokedAt = Math.min.apply(null, ends);
+      }
+      out.approval = approval;
+    }
+    const others: Json = {};
+    Object.keys(revoked).sort().forEach(function (id: string): void {
+      if (!out.approval || String(out.approval.id) !== id) {
+        others[id] = revoked[id];
+      }
+    });
+    if (Object.keys(others).length) {
+      out.revokedApprovals = others;
+    }
+    const otherStates: Json = {};
+    Object.keys(states).sort().forEach(function (id: string): void {
+      if (!out.approval || String(out.approval.id) !== id) {
+        otherStates[id] = states[id];
+      }
+    });
+    if (Object.keys(otherStates).length) {
+      out.approvalStates = otherStates;
+    }
+    // Callback deliveries, by the status each was made for.
+    const deliveries: Json = {};
+    const noteDelivery = function (d: Json, status: unknown): void {
+      if (!d || typeof d !== 'object') {
+        return;
+      }
+      const key = String(d.forStatus || status || '');
+      const held = deliveries[key];
+      if (!held || AccessRequests.deliveryRank(d) >
+                   AccessRequests.deliveryRank(held)) {
+        deliveries[key] = d;
+      }
+    };
+    [mine, theirs].forEach(function (t: Json): void {
+      noteDelivery(t.callbackDelivery, t.status);
+      const more = t.otherDeliveries;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (status: string): void {
+          noteDelivery(more[status], status);
+        });
+      }
+    });
+    if (deliveries[String(out.status)]) {
+      out.callbackDelivery = deliveries[String(out.status)];
+    }
+    const otherDeliveries: Json = {};
+    Object.keys(deliveries).sort().forEach(function (status: string): void {
+      if (status !== String(out.status)) {
+        otherDeliveries[status] = deliveries[status];
+      }
+    });
+    if (Object.keys(otherDeliveries).length) {
+      out.otherDeliveries = otherDeliveries;
+    }
+    return AccessRequests.canonical(out) === AccessRequests.canonical(base)
+      ? base : out;
+  }
+
+  // The fixed order of statuses that breaks a tie of equal rank and equal
+  // finish (#1590): the one granting least first.
+  private static readonly STATUS_ORDER = ['approved', 'expired',
+                                          'cancelled', 'denied'];
+
+  /**
+   * A task's rank in the merge: decided over its identity alone, never over
+   * what the merge carries (`mergeTasks()`), so it is a total order and the
+   * merge is associative.
+   *
+   * @param t - a copy of a task
+   * @returns the rank, compared as text
+   */
+  static taskRank(t: Json): string {
+    // A HOT PATH (every merge): no Entering/Leaving pair.
+    const finished = t.status && t.status !== 'pending' ? 1 : 0;
+    const claimed = finished && t.decidedOnce ? 1 : 0;
+    const grantsNothing = finished && t.status !== 'approved' ? 1 : 0;
+    // Earlier finished first: the larger the later key, the earlier.
+    const early = finished
+      ? String(9999999999 - (Number(t.finishedAt) || 0)).padStart(10, '0')
+      : '0000000000';
+    const order = AccessRequests.STATUS_ORDER.indexOf(String(t.status)) + 1;
+    const identity: Json = Object.assign({}, t);
+    delete identity.revokedApprovals;
+    delete identity.otherDeliveries;
+    delete identity.callbackDelivery;
+    delete identity.subjectForgottenAt;
+    delete identity.approvalStates;
+    if (identity.approval && typeof identity.approval === 'object') {
+      identity.approval = Object.assign({}, identity.approval);
+      delete identity.approval.revokedAt;
+      delete identity.approval.state;
+    }
+    return [finished, claimed, grantsNothing].join('') + early +
+      String(order) + '|' + AccessRequests.canonical(identity);
+  }
+
+  /**
+   * How far a callback delivery went: delivered, then failed, then the
+   * attempts made, then its text.
+   *
+   * @param d - a delivery record
+   * @returns the rank, compared as text
+   */
+  static deliveryRank(d: Json): string {
+    // A HOT PATH (every merge): no Entering/Leaving pair.
+    if (!d || typeof d !== 'object') {
+      return '';
+    }
+    const final = d.state === 'delivered' ? 2 : d.state === 'failed' ? 1
+                                                                   : 0;
+    const tries = Array.isArray(d.attempts) ? d.attempts.length : 0;
+    return String(final) + String(tries).padStart(6, '0') + '|' +
+      AccessRequests.canonical(d);
   }
 
   /**
@@ -439,7 +698,10 @@ class AccessRequests {
       loadScheduler: lazy('loadScheduler', '../cluster/scheduler'),
       loadAccessPep: lazy('loadAccessPep', '../xacml/xacml_access_pep'),
       // The catalogs `display` is drawn from (#1204). A leaf.
-      loadI18n: lazy('loadI18n', '../common/i18n')
+      loadI18n: lazy('loadI18n', '../common/i18n'),
+      // The cluster's one-decision claims (#1590), and the request's unit.
+      loadClaims: lazy('loadClaims', '../cluster/cluster_claims'),
+      loadWriteScope: lazy('loadWriteScope', '../persistence/write_scope')
     };
   }
 
@@ -1423,6 +1685,10 @@ class AccessRequests {
         }
         const why = 'its subject, ' + AccessRequests.subjectOf(task) +
                     ', was deleted from the directory';
+        // THE DELETION TRAVELS WITH THE TASK (#1590): a copy decided at
+        // another node without hearing of it merges with this one, and the
+        // merge revokes its approval at this instant (`mergeTasks()`).
+        task.subjectForgottenAt = task.subjectForgottenAt || self.nowS();
         if (task.status === 'pending') {
           if (self.finish(task, 'cancelled',
                           { actor: 'the directory', why: why })) {
@@ -1438,6 +1704,8 @@ class AccessRequests {
                                 'revoked: ' + why + '; a re-evaluation ' +
                                 'carrying it is not approved from now on.' });
           ended += 1;
+        } else {
+          self.save(task);
         }
       });
       // AFTER the saves above, which note the subject again.
@@ -1588,6 +1856,9 @@ class AccessRequests {
     const now = self.nowS();
     task.status = status;
     task.finishedAt = now;
+    if (self.claimHeld && self.claimHeld === task.id) {
+      task.decidedOnce = true;
+    }
     task.keepUntil = Math.max(now + RETENTION_S,
       task.approval ? Number(task.approval.approvedUntil) : 0);
     if (status === 'failed') {
@@ -2461,8 +2732,8 @@ class AccessRequests {
    * @param id - the bundle's id
    * @param body - the optional `{ reason }`
    */
-  private bundleCancel(res: Res, caller: Json, id: string,
-                       body: unknown): void {
+  private async bundleCancel(res: Res, caller: Json, id: string,
+                             body: unknown): Promise<void> {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.bundleCancel().");
@@ -2473,16 +2744,38 @@ class AccessRequests {
     }
     const given: Json = isObject(body) ? body : {};
     let cancelled = 0;
-    bundle.tasks.forEach(function (one: Json) {
-      if (one && one.status === 'pending' &&
-          self.finish(one, 'cancelled', {
-            actor: caller.name,
-            why: 'with its bulk request ' + id + ', by the requesting PEP' +
-              (given.reason ? ' (' + String(given.reason).slice(0, 64) + ')'
-                            : '') })) {
-        cancelled += 1;
+    let unclaimed = false;
+    // EACH ITEM THROUGH ITS ONE DECISION CLAIM (#1590): an approval of one
+    // at another node and this cancellation are not both answered.
+    for (const one of bundle.tasks) {
+      if (!one || one.status !== 'pending') {
+        continue;
       }
-    });
+      const done = await self.decidingOnce(one.id, function (): Json {
+        const now = self.task(one.id);
+        if (!now || now.status !== 'pending') {
+          return { ok: false };
+        }
+        const ended = self.finish(now, 'cancelled', {
+          actor: caller.name,
+          why: 'with its bulk request ' + id + ', by the requesting PEP' +
+            (given.reason ? ' (' + String(given.reason).slice(0, 64) + ')'
+                          : '') });
+        return { ok: !!ended };
+      });
+      if (done && done.ok) {
+        cancelled += 1;
+      } else if (self.deps.errorCodes.codeOf(done) === 'STS-AUTHZEN-0161') {
+        unclaimed = true;
+      }
+    }
+    if (!cancelled && unclaimed) {
+      self.problem(res, 503, '', 'STS-AUTHZEN-0161',
+                   'The cancellation could not be recorded just now, so ' +
+                   'nothing was cancelled. Try again.');
+      log.debug("Leaving AccessRequests.bundleCancel(). No claim store.");
+      return;
+    }
     if (!cancelled) {
       self.problem(res, 409, 'invalid_task_state', 'STS-AUTHZEN-0082',
                    'Every item of this request has already finished.');
@@ -3612,8 +3905,18 @@ class AccessRequests {
   private ensureDelivery(task: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.ensureDelivery().");
+    // A DELIVERY IS OF ONE STATUS (#1590): one recorded for another status
+    // than the task's (a merge took the other node's decision) is not this
+    // one's; it is kept aside, and this status gets its own.
+    const held = task.callbackDelivery;
+    if (held && held.forStatus && held.forStatus !== task.status) {
+      task.otherDeliveries = Object.assign({}, task.otherDeliveries || {});
+      task.otherDeliveries[String(held.forStatus)] = held;
+      task.callbackDelivery = null;
+    }
     if (!task.callbackDelivery) {
       task.callbackDelivery = {
+        forStatus: task.status,
         state: 'pending',
         attempts: [],
         nextAt: 0,
@@ -3863,7 +4166,10 @@ class AccessRequests {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.deliveryOutstanding().");
     const callback = row && row.callback;
-    const delivery = row && row.callbackDelivery;
+    const held = row && row.callbackDelivery;
+    // A delivery recorded for another status is not this status's (#1590).
+    const delivery = held && (!held.forStatus ||
+                              held.forStatus === row.status) ? held : null;
     const out = !!callback && Array.isArray(callback.events) &&
       callback.events.indexOf(row.status) >= 0 &&
       !(delivery && (delivery.state === 'delivered' ||
@@ -4111,12 +4417,13 @@ class AccessRequests {
    * @param id - the task id
    * @param body - the optional `{ reason, comment }`
    */
-  cancel(res: Res, caller: Json, id: string, body: unknown): void {
+  async cancel(res: Res, caller: Json, id: string, body: unknown):
+    Promise<void> {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.cancel().");
     if (String(id || '').indexOf(BUNDLE_PREFIX) === 0) {
-      self.bundleCancel(res, caller, String(id), body);
+      await self.bundleCancel(res, caller, String(id), body);
       log.debug("Leaving AccessRequests.cancel(). A bundle.");
       return;
     }
@@ -4132,10 +4439,35 @@ class AccessRequests {
       return;
     }
     const given: Json = isObject(body) ? body : {};
-    self.finish(task, 'cancelled', {
-      actor: caller.name,
-      why: 'by the requesting PEP' + (given.reason
-        ? ' (' + String(given.reason).slice(0, 64) + ')' : '') });
+    // THROUGH THE TASK'S ONE DECISION CLAIM (#1590): a PEP's cancellation
+    // and an approver's decision at another node are not both answered.
+    const done = await self.decidingOnce(task.id, function (): Json {
+      const now = self.task(task.id);
+      if (!now || now.status !== 'pending') {
+        return { ok: false, status: now ? now.status : 'gone' };
+      }
+      self.finish(now, 'cancelled', {
+        actor: caller.name,
+        why: 'by the requesting PEP' + (given.reason
+          ? ' (' + String(given.reason).slice(0, 64) + ')' : '') });
+      return { ok: true };
+    });
+    if (!done.ok) {
+      const code = self.deps.errorCodes.codeOf(done);
+      if (code === 'STS-AUTHZEN-0161') {
+        self.problem(res, 503, '', code,
+                     'The cancellation could not be recorded just now.');
+      } else {
+        const now = self.task(task.id);
+        self.problem(res, 409, 'invalid_task_state', 'STS-AUTHZEN-0082',
+                     'The task is already ' +
+                     (now && now.status !== 'pending' ? now.status
+                                                      : 'being decided') +
+                     '.');
+      }
+      log.debug("Leaving AccessRequests.cancel(). Not cancelled.");
+      return;
+    }
     res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
                                                            'no-store')
        .send(JSON.stringify(authzenModel.held('task-response',
@@ -4675,6 +5007,136 @@ class AccessRequests {
     return { ok: true, changed: true, task: self.viewOf(task) };
   }
 
+  // ---------------------------------------------------------------------------
+  // ONE DECISION PER TASK, ACROSS THE CLUSTER (#1590). `decide()` read the
+  // task, saw it pending and wrote it whole, so an approval at one node and
+  // a denial at another were both answered OK and the later flush stood:
+  // a deny an approver was told had worked could be overturned into access.
+  // Every door that ends a pending task by a person's act takes the task's
+  // one claim first (`authzen.access-request`), and runs the act with it
+  // held; the second is refused, STS-AUTHZEN-0089. A claim the store could
+  // not be asked about decides nothing (STS-AUTHZEN-0161). An act that was
+  // refused gives the claim back, and so does one rolled back with its
+  // unit; one that stands keeps it for as long as the task is kept.
+  // A revocation needs none: it only ever ends an approval, and the merge
+  // keeps it (`mergeTasks()`).
+  // ---------------------------------------------------------------------------
+  /**
+   * Runs `act` holding the task's one decision claim.
+   *
+   * @param id - the task id
+   * @param act - the act, synchronous, answering `{ ok, ... }`
+   * @returns a promise of the act's answer, or a coded refusal
+   */
+  private async decidingOnce(id: string, act: () => Json): Promise<Json> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AccessRequests.decidingOnce().");
+    const taskId = String(id || '').slice(0, MAX_ID);
+    const task = self.task(taskId);
+    if (!task || task.status !== 'pending') {
+      // Nothing to claim: the act refuses it as it always has.
+      log.debug("Leaving AccessRequests.decidingOnce(). Not pending.");
+      return act();
+    }
+    const claims = self.deps.loadClaims();
+    const leftS = Math.max(0, Number(task.expiresAt) - self.nowS()) +
+      RETENTION_S + AuthzenProperties.DECISION_CLAIM_SLACK_S;
+    const won = await claims.claim({ scope: DECISION_CLAIM_SCOPE,
+                                     value: taskId, ttlMs: leftS * 1000 });
+    if (!won.ok && won.reason === 'used') {
+      const now = self.task(taskId);
+      if (!now || now.status !== 'pending') {
+        log.debug("Leaving AccessRequests.decidingOnce(). Decided.");
+        return act();
+      }
+      log.debug("Leaving AccessRequests.decidingOnce(). Being decided.");
+      return errorCodes.mark({ ok: false, errors: ['Somebody else is ' +
+        'deciding this access request at this moment, so your decision ' +
+        'was not taken. Read it again to see how it was decided.'] },
+        'STS-AUTHZEN-0089');
+    }
+    if (!won.ok) {
+      log.error(errorCodes.tag('STS-AUTHZEN-0161') + 'authzen: the ' +
+                'decision of access request ' + taskId + ' could not be ' +
+                'claimed (' + String(won.why || won.reason) + '); nothing ' +
+                'was decided.');
+      log.debug("Leaving AccessRequests.decidingOnce(). No claim store.");
+      return errorCodes.mark({ ok: false, errors: ['The decision could not ' +
+        'be recorded just now, so nothing was decided. Try again.'] },
+        'STS-AUTHZEN-0161');
+    }
+    // Given back when the act is rolled back with its unit, so the request
+    // can be decided again; outside a unit, only when it was refused.
+    self.deps.loadWriteScope().compensate(function () {
+      return claims.release(won.handle);
+    });
+    let answer: Json;
+    self.claimHeld = taskId;
+    try {
+      answer = act();
+    } catch (e) {
+      // AN ACT THAT THREW decided nothing that stands outside a unit, and
+      // inside one it is rolled back: the claim is given back either way,
+      // or every later decision would be refused until it expires.
+      log.debug("Caught in AccessRequests.decidingOnce(): " +
+                ((e && (e as Json).message) || e));
+      self.claimHeld = '';
+      await claims.release(won.handle);
+      log.debug("Leaving AccessRequests.decidingOnce(). Threw; given back.");
+      throw e;
+    } finally {
+      self.claimHeld = '';
+    }
+    if (!answer || !answer.ok) {
+      await claims.release(won.handle);
+      log.debug("Leaving AccessRequests.decidingOnce(). Refused; given " +
+                "back.");
+      return answer;
+    }
+    log.debug("Leaving AccessRequests.decidingOnce(). Decided.");
+    return answer;
+  }
+
+  /**
+   * `decide()` through the task's one decision claim: what every door that
+   * a person decides through calls (#1590).
+   *
+   * @param id - the task id
+   * @param decision - `approve`, `deny` or `revoke`
+   * @param approver - who decides, and through which door
+   * @returns a promise of `decide()`'s answer, or a coded refusal
+   */
+  decideOnce(id: string, decision: string, approver: Approver):
+    Promise<Json> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.decideOnce(). " + decision);
+    const act = function (): Json {
+      return self.decide(id, decision, approver);
+    };
+    log.debug("Leaving AccessRequests.decideOnce().");
+    return decision === 'revoke' ? Promise.resolve(act())
+                                 : self.decidingOnce(id, act);
+  }
+
+  /**
+   * `cancelByAdministrator()` through the task's one decision claim.
+   *
+   * @param id - the task id
+   * @param actor - the administrator
+   * @returns a promise of the answer
+   */
+  cancelByAdministratorOnce(id: string, actor: string): Promise<Json> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.cancelByAdministratorOnce().");
+    log.debug("Leaving AccessRequests.cancelByAdministratorOnce().");
+    return self.decidingOnce(id, function (): Json {
+      return self.cancelByAdministrator(id, actor);
+    });
+  }
+
   /**
    * An administrator's cancellation of a pending request.
    *
@@ -5134,8 +5596,10 @@ class AccessRequests {
     }
     const held = self.recalled('approval', id);
     const task = held ? self.task(String(held.task)) : null;
-    if (!task || !task.approval || task.approval.id !== id ||
-        task.requester !== callerName) {
+    // AN APPROVAL COUNTS ONLY ON AN APPROVED TASK (#1590): a copy that a
+    // denial or a cancellation overtook can still carry the approval.
+    if (!task || task.status !== 'approved' || !task.approval ||
+        task.approval.id !== id || task.requester !== callerName) {
       log.debug("Leaving AccessRequests.verify(). Unverifiable.");
       return { ok: false, reason: 'approval_unverifiable' };
     }
@@ -5582,6 +6046,9 @@ export = {
   verify: slot.forward('verify'),
   decide: slot.forward('decide'),
   cancelByAdministrator: slot.forward('cancelByAdministrator'),
+  // Through the task's one decision claim (#1590).
+  decideOnce: slot.forward('decideOnce'),
+  cancelByAdministratorOnce: slot.forward('cancelByAdministratorOnce'),
   viewOf: slot.forward('viewOf'),
   list: slot.forward('list'),
   awaiting: slot.forward('awaiting'),

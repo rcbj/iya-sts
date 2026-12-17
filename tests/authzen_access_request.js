@@ -786,7 +786,7 @@ async function childBody() {
           r.json.context.reason === 'approval_unverifiable',
           'A6d. a forged id carrying a real approval.state is ' +
           'approval_unverifiable', brief(r));
-  decided = inRealm(function () {
+  decided = await inRealm(function () {
     return authzenAdmin.act({ action: 'revoke-access-request',
                               request: task.id },
                             { actor: 'azbob', via: 'api', roles: [] });
@@ -1129,7 +1129,7 @@ async function childBody() {
   r = await request(port, 'POST', SUBMIT, pepCred,
                     submission(await fresh()));
   const third = ((r.json || {}).task || {});
-  decided = inRealm(function () {
+  decided = await inRealm(function () {
     return authzenAdmin.act({ action: 'deny-access-request',
                               request: third.id },
                             { actor: 'azcarol', via: 'api',

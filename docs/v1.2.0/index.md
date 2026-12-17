@@ -269,6 +269,7 @@ sign-in against phishing, and the specification behind each ·
 **Authorization** —
 [Authorization overview](authorization.md) ·
 [XACML 3.0 and ALFA](xacml.md) ·
+[Conditional access](conditional-access.md) ·
 [Fine-grained authorization](fga.md) ·
 [Dynamic selectable roles](dynamic-roles.md) ·
 [AuthZEN](authzen.md) ·
@@ -304,6 +305,7 @@ macOS apps.
 
 **For contributors** —
 [Repository layout](layout.md) ·
+[Branches and releases](branching.md) ·
 [Parent project migration](parent-project-migration.md)
 
 ### Protocols, by the admin console's Protocols menu

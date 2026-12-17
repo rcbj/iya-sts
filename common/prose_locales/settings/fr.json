@@ -2108,8 +2108,8 @@
     "text": "Algorithmes de signature utilisés par ce domaine"
   },
   "keys.signingAlgorithms|description": {
-    "en": "6ca0d3f207d8dcd4",
-    "text": "Les algorithmes JWS avec lesquels ce domaine signe et pour lesquels il publie des clés. **Vide, la valeur par défaut, conserve tous les algorithmes dont le domaine dispose par ailleurs.** Une liste doit inclure RS256 : OpenID Connect Discovery l'exige dans `id_token_signing_alg_values_supported`, et c'est la valeur par défaut des jetons d'identité et des jetons d'accès. Avec une liste : `/oauth2/jwks` ne contient aucune clé de signature d'un algorithme non listé (clés de réserve, épinglées et de groupes de signataires comprises ; une clé RSA sert à tous les algorithmes RS et PS, elle reste donc) ; un algorithme non listé ne figure pas dans les listes de signature des jetons d'identité, d'UserInfo, de l'introspection ou de JARM du document de découverte ; un client ne peut ni l'enregistrer ni se le voir attribuer pour ces réponses ; une signature encore demandée avec lui est refusée plutôt que faite avec une clé que personne ne peut récupérer ; et un `oauth2.accessTokenSigningAlg` non listé signe avec RS256 à la place. Listez aussi PS256 pour FAPI 1.0 Advanced. `keys.postQuantumSigning` et `keys.eddsaSigning` s'appliquent toujours : lister un algorithme n'active pas sa famille. **Sans changement :** ce que ce domaine accepte des clients (assertions client, preuves DPoP, objets de requête, preuves de portefeuille) ; une réponse UserInfo en JSON simple ; les clés de chiffrement ; COSE, les signatures XML, DKIM et TLS ; et les algorithmes que configurent `oauth2.httpSignatureResponseAlg`, `oidfed.signingAlg` et l'algorithme de justificatif d'OpenID4VCI, indiquez donc là un algorithme listé."
+    "en": "9c46d146b9b3c413",
+    "text": "Les algorithmes JWS avec lesquels ce domaine signe et pour lesquels il publie des clés. **Vide, la valeur par défaut, conserve tous les algorithmes dont le domaine dispose par ailleurs.** Une liste doit inclure RS256 : OpenID Connect Discovery l'exige dans `id_token_signing_alg_values_supported`, et c'est la valeur par défaut des jetons d'identité et des jetons d'accès. Avec une liste : `/oauth2/jwks` ne contient aucune clé de signature d'un algorithme non listé (clés de réserve, épinglées et de groupes de signataires comprises ; une clé RSA sert à tous les algorithmes RS et PS, elle reste donc) ; un algorithme non listé ne figure pas dans les listes de signature des jetons d'identité, d'UserInfo, de l'introspection ou de JARM du document de découverte ; un client ne peut ni l'enregistrer ni se le voir attribuer pour ces réponses ; une signature encore demandée avec lui est refusée plutôt que faite avec une clé que personne ne peut récupérer ; et un `oauth2.accessTokenSigningAlg` non listé signe avec RS256 à la place. Listez aussi PS256 pour FAPI 1.0 Advanced. `keys.postQuantumSigning` et `keys.eddsaSigning` s'appliquent toujours : lister un algorithme n'active pas sa famille. **Sans changement :** ce que ce domaine accepte des clients (assertions client, preuves DPoP, objets de requête, preuves de portefeuille) ; une réponse UserInfo en JSON simple ; les clés de chiffrement ; COSE, les signatures XML, DKIM et TLS ; et les algorithmes que configurent `oauth2.httpSignatureResponseAlg` et `oidfed.signingAlg`, indiquez donc là un algorithme listé. **Un justificatif est refusé** tant que `oid4vci.credentialSigningAlgorithm` désigne un algorithme non listé, y compris sa valeur par défaut ES384 : modifiez donc aussi ce paramètre dans un domaine qui émet des justificatifs."
   },
   "keys.pqcOnly|label": {
     "en": "d27c2ce62f5e2d05",
@@ -6156,7 +6156,7 @@
     "text": "Préinstaller la console et cette API comme applications"
   },
   "applications.seedInternal|description": {
-    "en": "0dcb321977df8ef6",
+    "en": "a6c2ec36f4359f6b",
     "text": "Crée des entrées d’application pour les surfaces propres à ce service au démarrage, sous ou=applications avec tout le reste : la CONSOLE D’ADMINISTRATION sur /admin, le PORTAIL UTILISATEUR sur /portal, l’application de RAPPORTS sur /report, l’API DE RAPPORTS sur /report-api, l’API DE GESTION sur /admin-api et — tant qu’il est embarqué — les deux clients du débogueur de protocoles. Elles sont semées comme des enregistrements RFC 7591 COMPLETS plutôt que comme des libellés : la console et le portail comme parties de confiance OpenID Connect confidentielles sur le flux de code d’autorisation, cette API comme client OAuth confidentiel sur client_credentials, chacun avec un secret — ce sont donc des clients que l’on peut exercer plutôt que des lignes sur une page. La console et le portail OUVRENT LA SESSION par leurs entrées (/admin/callback et /portal/callback) : désactiver ceci, ou en supprimer une, laisse cette surface incapable de connecter qui que ce soit tant qu’une entrée n’existe pas de nouveau. Ce conteneur est le registre — un ldapmodify dessus est un changement de configuration. ACTIVÉ par défaut. Semées seulement là où l’identifiant est libre : un opérateur qui en a supprimé une la voit rester supprimée jusqu’au prochain redémarrage."
   },
   "applications.seedInternal|restartReason": {
@@ -7756,8 +7756,8 @@
     "text": "Algorithme de signature des justificatifs"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "9e3df7dd005ae7aa",
-    "text": "L’algorithme JWS avec lequel sont signés les justificatifs dc+sd-jwt et jwt_vc_json — algorithmes post-quantiques compris — ainsi que les listes d’état de ce domaine, et celui qu’utilise le Domain Linkage Credential de la DID Configuration. Le credential_signing_alg_values_supported des métadonnées le nomme, /oauth2/jwks et /.well-known/did.json publient la clé, et le vérificateur de ce service s’y réfère. ldp_vc utilise bbs-2023 et n’est pas concerné. Un justificatif déjà émis conserve l’algorithme avec lequel il a été signé. oid4vc.walletCompatibility refuse ici un algorithme post-quantique ou composite. Un mso_mdoc est signé avec oid4vci.mdocSigningAlgorithm, et non avec cet algorithme. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve RS256, écrit par le script de mise à niveau."
+    "en": "6e87decb7240a565",
+    "text": "L’algorithme JWS avec lequel sont signés les justificatifs dc+sd-jwt et jwt_vc_json — algorithmes post-quantiques compris — ainsi que les listes d’état de ce domaine, et celui qu’utilise le Domain Linkage Credential de la DID Configuration. Le credential_signing_alg_values_supported des métadonnées le nomme, /oauth2/jwks et /.well-known/did.json publient la clé, et le vérificateur de ce service s’y réfère. ldp_vc utilise bbs-2023 et n’est pas concerné. Un justificatif déjà émis conserve l’algorithme avec lequel il a été signé. oid4vc.walletCompatibility refuse ici un algorithme post-quantique ou composite. Un algorithme que keys.signingAlgorithms ne liste pas ne signe aucun justificatif, aucune liste de statut ni aucun Domain Linkage Credential. Un mso_mdoc est signé avec oid4vci.mdocSigningAlgorithm, et non avec cet algorithme. ES384 par défaut (2026-12-08, #2529) : le CNSA 1.0 de la NSA désigne ECDSA P-384 comme signature classique ; une installation mise à niveau depuis 1.1 conserve RS256, écrit par le script de mise à niveau."
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",
@@ -9486,6 +9486,30 @@
   "xacml.enabled|description": {
     "en": "ac5e5fad7292ff56",
     "text": "Activé, les endpoints XACML 3.0 sous /xacml répondent. Le désactiver laisse les routes ENREGISTRÉES et leur fait répondre 501 plutôt que 404 — la fonctionnalité est désactivée, l’URL n’est pas erronée. Le dépôt de politiques dans ou=policies n’est pas touché dans un cas comme dans l’autre ; réactiver ce paramètre décide donc d’après les mêmes politiques qu’auparavant."
+  },
+  "conditionalAccess.enabled|label": {
+    "en": "b6238a5142a90b55",
+    "text": "Accès conditionnel"
+  },
+  "conditionalAccess.enabled|description": {
+    "en": "495aacca92aac072",
+    "text": "DÉSACTIVÉ PAR DÉFAUT. Activé, ce domaine applique ses stratégies d’accès conditionnel en mode développement comme en mode produit. Il n’existe pas de commutateur d’observation pour le développement. Une stratégie report-only ou audit-only n’applique toujours rien. Désactivé, une émission que la stratégie de rôles a autorisée reste inchangée."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "Stratégies d’accès conditionnel qu’un domaine peut détenir"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "Combien de stratégies d’accès conditionnel un domaine peut détenir, comme xacml.maxPolicies borne le référentiel XACML et pour la même raison : chaque stratégie est compilée et interrogée à chaque émission, et un appelant qui peut enregistrer sans limite peut ralentir chaque connexion. L’atteindre refuse l’enregistrement ou l’import entier et ne change rien ; rien n’est jamais évincé."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "Durée pendant laquelle un signal partagé compte"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "Combien de temps, en minutes, un événement Shared Signals enregistré pour une personne est un fait que lit une stratégie d’accès conditionnel (signal.type). Vérifié lorsqu’une décision le lit, de sorte qu’un signal plus ancien n’est jamais pris en compte ; la tâche de nettoyage le supprime ensuite. Un administrateur lève plus tôt les signaux d’une personne avec POST /admin-api/conditional-access/clear."
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

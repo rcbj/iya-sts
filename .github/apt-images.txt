@@ -11,10 +11,11 @@
 # plain `docker build` installs in-line exactly as before. A launcher that
 # has SEEN ghcr.io/rcbj/iya-sts/mirror/apt/<name>:<hash> sets the ARG to the
 # named context `apt-<name>` instead, and the build takes the installed
-# image and never reaches an apt mirror. tests/tools/apt-images.sh computes
-# the hash, decides, and publishes; .github/workflows/apt-images.yml runs it;
-# tests/apt_images.js holds every file to this list; tests/CLAUDE.md, *THE
-# apt STAGES*, argues it.
+# image and never reaches an apt mirror. tests/tools/dependency-images.sh
+# (`apt`) computes the hash, decides, and publishes (.github/npm-images.txt
+# is the same arrangement for npm); .github/workflows/dependency-images.yml
+# runs it; tests/apt_images.js holds every file to this list;
+# tests/CLAUDE.md, *THE apt STAGES*, argues it.
 #
 # Columns: the image name (under <IMAGE_MIRROR>/apt/), the Dockerfile, its
 # build context, the `-apt` stage, and what ELSE the stage's result depends

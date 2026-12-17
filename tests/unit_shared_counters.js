@@ -19,8 +19,8 @@
 //      client is in flight leaves that one alone: 201, and at once
 //   D  DIFFERENT PEOPLE AT ONE APPLICATION share none either, over a real
 //      store (the directory's entries are units' keys only there): SCIM,
-//      WS-Trust, SAML, CIBA, the device grant, GNAP, a KDC's two
-//      exchanges and an LDAP add
+//      WS-Trust, SAML, CIBA, the device grant, GNAP, OpenID4VCI, a
+//      KDC's two exchanges and an LDAP add
 //   E  a use of a row falls with the operation that is creating the row,
 //      and is otherwise nobody's
 //   C  CONCURRENCY: twenty in flight at once, every other one failing: every

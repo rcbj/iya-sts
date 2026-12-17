@@ -947,8 +947,9 @@ const PQ_SIGNATURES: ReadonlyArray<Readonly<{ key: string; surface: string;
       how: 'Each post-quantum and composite key is published as an `AKP` ' +
            'JWK (RFC 9964) with a `kid` of its own, so a client can verify ' +
            'what it is offered. They are made on FIRST USE, which is what ' +
-           'makes the first JWKS fetch on a new realm slow, and ' +
-           '`keys.postQuantumSigning` off withdraws them.' },
+           'makes the first JWKS fetch on a new realm slow. ' +
+           '`keys.postQuantumSigning` off withdraws them all, and a ' +
+           '`keys.signingAlgorithms` list withdraws those it leaves out.' },
     { key: 'accessTokens', surface: 'Access tokens and refresh tokens',
       how: 'This realm chooses: `oauth2.accessTokenSigningAlg`, and ' +
            '`oauth2.refreshTokenSigningAlg` for the JWS inside a refresh ' +
@@ -969,7 +970,10 @@ const PQ_SIGNATURES: ReadonlyArray<Readonly<{ key: string; surface: string;
         'OpenID4VP request objects, signed metadata',
       how: 'Each is chosen by a setting of its own, among the algorithms ' +
            'that setting offers. A choice the signature policy refuses ' +
-           'signs with the realm\'s default instead.' },
+           'signs with the realm\'s default instead, except for an ' +
+           'OpenID4VP request object: `oid4vc.walletCompatibility` and the ' +
+           'policy refuse its algorithm, and nothing is signed in its ' +
+           'place.' },
     { key: 'xml', surface: 'XML signatures — {{surface}}',
       how: 'Chosen per surface: `<surface>.signatureAlgorithm`, or ' +
            '`saml.signatureAlgorithm` where that is empty. ML-DSA and ' +
@@ -977,7 +981,9 @@ const PQ_SIGNATURES: ReadonlyArray<Readonly<{ key: string; surface: string;
            'with its certified XML key and the draft xmldsig-more ' +
            'identifiers; a composite only where `<surface>.xmlComposites` ' +
            'lists it, under this service\'s provisional identifiers. ' +
-           'Without the key the realm signs rsa-sha256 and says so once.' },
+           'Without the key the realm signs rsa-sha256 and says so once. ' +
+           'What the surface accepts needs no key of its own: ' +
+           '`saml.acceptedSignatureAlgorithms` decides it.' },
     { key: 'x509', surface: 'X.509 certificates — this realm\'s ' +
         'certificate authority',
       how: 'What is in force is read from the hierarchy, not the settings: ' +
@@ -988,9 +994,13 @@ const PQ_SIGNATURES: ReadonlyArray<Readonly<{ key: string; surface: string;
            'certificate. A composite id is not used for a CA: OpenSSL ' +
            'cannot read one on a TLS listener\'s chain.' },
     { key: 'spiffe', surface: 'SPIFFE SVIDs',
-      how: 'Chosen by `spiffe.x509KeyType` and `spiffe.jwtKeyType`, among ' +
-           'the SPIFFE authority\'s own key types, whatever the realm\'s ' +
-           'certificate authority uses.' },
+      how: 'An X509-SVID is signed by this realm\'s SPIFFE Issuing CA, ' +
+           'with the key it was built with and, in a hybrid hierarchy, its ' +
+           'alternative key too. `spiffe.x509KeyType` chooses the SVID\'s ' +
+           'own key, and the authority\'s only in a realm with no ' +
+           'certificate hierarchy. A JWT-SVID is signed with the JWT ' +
+           'authority\'s key, which `spiffe.jwtKeyType` chooses when it ' +
+           'is made.' },
     { key: 'credentials', surface: 'Verifiable credentials — SD-JWT VC ' +
         'and JWT VC',
       how: 'Chosen by `oid4vci.credentialSigningAlgorithm`. While ' +
@@ -1028,7 +1038,15 @@ const PQ_PROSE: Readonly<Record<string, string>> = Object.freeze({
     'verify, so the pair is no weaker than its stronger half. Each ' +
     'carries a DOMAIN SEPARATOR into both the composite message and the ' +
     'ML-DSA context string, which is what stops a signature made for one ' +
-    'composite being replayed as another.'
+    'composite being replayed as another.',
+  // An XML row's `how` while the surface's algorithm waits for its key
+  // (#2767), in place of the one in `PQ_SIGNATURES`.
+  xmlUncertified: 'This surface is set to sign with {{wanted}}, and this ' +
+    'realm holds no certified key for it, so it signs with {{signed}} until ' +
+    'it does. The certificate is asked for when the surface signs, not when ' +
+    'this page is read. `<surface>.signatureAlgorithm` chooses, or ' +
+    '`saml.signatureAlgorithm` where that is empty; a composite must also ' +
+    'be listed in `<surface>.xmlComposites`.'
 });
 
 // The routes whose answers carry the crypto namespace's prose (#543): the
@@ -1146,6 +1164,7 @@ interface CryptoMetadataDeps {
   loadEstCodec: () => any;
   loadScepCms: () => any;
   loadFederation: () => any;
+  loadFederationKeys: () => any;
 }
 
 // ---------------------------------------------------------------------------
@@ -1286,6 +1305,8 @@ class CryptoMetadata {
       // The signature surfaces' sentences are `PQ_SIGNATURES`' (#2755); the
       // XML row's `surface` is a template filled per XML surface.
       harvest('crypto.pq.signatures', PQ_SIGNATURES, ['surface', 'how']),
+      harvest('crypto.pq', { xmlUncertified: PQ_PROSE.xmlUncertified },
+              ['xmlUncertified']),
       harvest('crypto.pq.symmetric', pq.symmetric, ['what', 'strongest']),
       // The recovery-code and TOTP sentences their own modules write, static
       // where they are written; `comparison` and `encoding` reach the
@@ -1387,6 +1408,9 @@ class CryptoMetadata {
       },
       loadFederation: function () {
         return require('../federation/federation');
+      },
+      loadFederationKeys: function () {
+        return require('../oidfed/federation_keys');
       }
     };
   }
@@ -4402,12 +4426,18 @@ class CryptoMetadata {
    * Each signature surface's post-quantum state, read from the realm's
    * signature policy and the choices in force (#2755).
    *
+   * A row says what its signer would do now (#2767), so it asks what the
+   * signer asks: an algorithm the signer would refuse is not in force, and
+   * one it would replace is reported as the replacement. What a surface only
+   * accepts counts for `postQuantum`, never for `inForce`.
+   *
    * @returns one row per surface, in `PQ_SIGNATURES`' order
    */
   signatureSurfaces() {
     const { log, stsCrypto, config, oauth2, dpop, pki, realms, spiffeCa,
             webauthnPolicy } = this.deps;
     log.debug("Entering CryptoMetadata.signatureSurfaces().");
+    const self = this;
     const policy = stsCrypto.signaturePolicy;
     const described = policy.describe().surfaces;
     // The policy's row for a name on a surface: by its spelling, its id, or
@@ -4479,6 +4509,32 @@ class CryptoMetadata {
       log.debug("Leaving joseChoice(). " + out);
       return out;
     };
+    // AN OpenID4VP REQUEST OBJECT'S CHOICE IS REFUSED, NEVER REPLACED
+    // (`vc_verifier.ts`): by the wallet compatibility mode, then by
+    // `signJwt()`'s policy question. An x509 request carries its key in
+    // `x5c`, so `keys.eddsaSigning` off (STS-KEYS-0165) is not asked of it
+    // (`signatureRefusal()`'s `keyNamedElsewhere`).
+    const requestObjectChoice = function (key: string): string {
+      log.debug("Entering requestObjectChoice(). " + key);
+      const named = String(config.value(key) || '');
+      const cause = policy.signCause('jose', named);
+      const signs = !VcAlgorithms.turnedOff(named) &&
+        (cause === null || (key === 'oid4vp.x509SigningAlgorithm' &&
+                            cause.code === 'STS-KEYS-0165'));
+      log.debug("Leaving requestObjectChoice(). " + signs);
+      return signs ? named : '';
+    };
+    // A FEDERATION STATEMENT IS SIGNED WITH THE CURRENT ENTITY KEY, whose
+    // algorithm is the setting's only from the next key minted.
+    const federationChoice = function (): string {
+      log.debug("Entering federationChoice().");
+      const keys = self.deps.loadFederationKeys();
+      const current = keys.view().filter(function (row: any) {
+        return row.state === 'current';
+      })[0];
+      log.debug("Leaving federationChoice().");
+      return String(current ? current.alg : keys.algorithm());
+    };
     const joseSigns = pqWhere('jose', 'signs');
     const joseAccepts = pqWhere('jose', 'accepts');
     const vcOff = VcAlgorithms.walletCompatibility() ||
@@ -4486,21 +4542,32 @@ class CryptoMetadata {
     const rows: any[] = [];
     const add = function (key: string, surface: string, settings: string[],
                           inForce: string[], pqSurface: string,
-                          postQuantum: string[]): void {
+                          postQuantum: string[], how?: string): void {
       log.debug("Entering add(). " + key);
       const prose = PQ_SIGNATURES.filter(function (one) {
         return one.key === key;
       })[0];
       const used = unique(inForce);
-      const pqNow = used.some(function (alg: string) {
+      const pqUsed = used.filter(function (alg: string) {
         return isPq(pqSurface, alg);
       });
-      const pq = unique(postQuantum);
+      // What signs now is one of the surface's, whatever else narrows the
+      // list: a setting some signers use as it is (`keys.signingAlgorithms`
+      // does not narrow an HTTP message signature). An XML setting spells a
+      // composite in lowercase and the list does not.
+      const listed = postQuantum.map(function (alg: string) {
+        return alg.toLowerCase();
+      });
+      const pq = unique(postQuantum.concat(pqUsed.filter(
+        function (alg: string) {
+          return listed.indexOf(alg.toLowerCase()) < 0;
+        })));
       rows.push({
         key: key, surface: surface,
-        state: pqNow ? 'in-force' : pq.length ? 'available' : 'classical',
+        state: pqUsed.length ? 'in-force'
+          : pq.length ? 'available' : 'classical',
         settings: settings.slice(0), inForce: used, postQuantum: pq,
-        how: prose.how
+        how: how || prose.how
       });
       log.debug("Leaving add().");
     };
@@ -4519,12 +4586,17 @@ class CryptoMetadata {
     add('userInfo', label('userInfo'), joseSwitches, [], 'jose',
         within(joseSigns, oauth2.USERINFO_SIGNING_ALGS));
     // `helpers.js`'s `pqKeysFor()` makes a key for every post-quantum JOSE
-    // algorithm, and `withoutPqSigningKeys()` withdraws them all while
-    // `keys.postQuantumSigning` is off: nothing else narrows the JWKS.
-    const published = stsCrypto.postQuantumSigningOn()
-      ? stsCrypto.PQ_JOSE_ALGS.slice(0) : [];
-    add('jwks', label('jwks'), ['keys.postQuantumSigning'], published,
-        'jose', published);
+    // algorithm, and the JWKS route publishes what its two filters leave:
+    // ASKED HERE OF A STAND-IN for each key, because the real ones are made
+    // on first use and this page must not make them.
+    const published = helpers.withoutUnlistedSigningKeys(
+      helpers.withoutPqSigningKeys(
+        stsCrypto.PQ_JOSE_ALGS.map(function (alg: string) {
+          return { kty: 'AKP', use: 'sig', alg: alg };
+        }))).map(function (jwk: any) {
+      return String(jwk.alg);
+    });
+    add('jwks', label('jwks'), joseSwitches, published, 'jose', published);
     add('accessTokens', label('accessTokens'),
         ['oauth2.accessTokenSigningAlg', 'oauth2.refreshTokenSigningAlg'],
         [oauth2.accessTokenAlg(), oauth2.refreshTokenAlg()], 'jose',
@@ -4532,115 +4604,142 @@ class CryptoMetadata {
     add('dpop', label('dpop'),
         ['keys.postQuantumSigning', 'keys.acceptedSigningAlgorithms'], [],
         'jose', within(joseAccepts, dpop.SIGNING_ALGS));
+    // `http_signatures.ts` uses the setting AS IT IS: no JOSE list and no
+    // `keys.pqcOnly` narrows an HTTP message signature, and one the
+    // `httpsig` surface refuses leaves the response unsigned.
+    const signsHttp = function (alg: string): boolean {
+      log.debug("Entering signsHttp().");
+      log.debug("Leaving signsHttp().");
+      return policy.signCause('httpsig', alg) === null;
+    };
     add('httpSignatures', label('httpSignatures'),
         ['oauth2.httpSignatureResponseAlg',
-         'oauth2.httpSignatureAcceptedAlgorithms'],
-        [joseChoice('oauth2.httpSignatureResponseAlg')], 'jose',
-        within(joseSigns, offered('oauth2.httpSignatureResponseAlg'))
-          .concat(pqWhere('httpsig', 'accepts')));
+         'oauth2.httpSignatureAcceptedAlgorithms',
+         'keys.postQuantumSigning'],
+        [String(config.value('oauth2.httpSignatureResponseAlg') || 'ES256')]
+          .filter(signsHttp), 'jose',
+        offered('oauth2.httpSignatureResponseAlg')
+          .filter(function (alg: string) {
+            return isPq('jose', alg) && signsHttp(alg);
+          }).concat(pqWhere('httpsig', 'accepts')));
+    const requestObjects = ['oid4vp.requestObjectSigningAlgorithm',
+                            'oid4vp.x509SigningAlgorithm'];
     const otherJws = ['ssf.signingAlgorithm', 'oidfed.signingAlg',
                       'wstrust.jwtAlgorithm',
-                      'oid4vp.requestObjectSigningAlgorithm',
-                      'oauth2.signedMetadataAlgorithm',
-                      'oid4vp.x509SigningAlgorithm'];
-    add('otherJws', label('otherJws'), otherJws, otherJws.map(joseChoice),
-        'jose', otherJws.reduce(function (all: string[], key: string) {
-          return all.concat(within(joseSigns, offered(key)));
+                      'oauth2.signedMetadataAlgorithm']
+      .concat(requestObjects);
+    add('otherJws', label('otherJws'),
+        otherJws.concat(['oid4vc.walletCompatibility']),
+        otherJws.map(function (key: string) {
+          return key === 'oidfed.signingAlg' ? federationChoice()
+            : requestObjects.indexOf(key) >= 0 ? requestObjectChoice(key)
+            : joseChoice(key);
+        }), 'jose', otherJws.reduce(function (all: string[], key: string) {
+          const usable = within(joseSigns, offered(key));
+          return all.concat(requestObjects.indexOf(key) < 0 ? usable
+            : usable.filter(function (alg: string) {
+              return !VcAlgorithms.turnedOff(alg);
+            }));
         }, []));
-    // ONE ROW PER XML SURFACE (#2696), as `helpers.js`'s
-    // `xmlSignatureChoice()` decides, short of the key: its own algorithm, a
-    // composite only where it lists it, else `saml.signatureAlgorithm`
-    // within the policy's list; anything but RSA needs the hybrid-groups
-    // signer model, or the realm signs rsa-sha256.
+    // ONE ROW PER XML SURFACE (#2696). What signs is `helpers.js`'s own
+    // answer, `xmlSignatureChoice()` on that surface, asked as a REPORT: it
+    // makes no key and asks for no certificate, so reading this page cannot
+    // change what the next signature is made with.
     const xmlSurfaces = policy.xmlSurfaces();
-    const xmlSigns = pqWhere('xml', 'signs').map(function (uri: string) {
-      return String(uri.split('#')[1] || uri);
-    });
+    // A non-composite post-quantum method needs the hybrid-groups model to
+    // sign and nothing to be accepted; the metadata names the accepted ones
+    // (`xmlAlgorithmSupport()`). A composite is only ever its surface's.
+    const xmlPq = ((described.xml || {}).rows || [])
+      .filter(function (row: any) {
+        return row.pqc === 'pq' && (row.accepts ||
+          (row.signs && signerGroups.hybridGroupsOn()));
+      }).map(function (row: any) {
+        return String(String(row.spelling).split('#')[1] || row.spelling);
+      });
     Object.keys(xmlSurfaces).forEach(function (id: string) {
       const listed = policy.xmlComposites(id).filter(function (name: string) {
         return !!rowOf('xml', name);
       });
-      const own = String(mode.valueInForce(id + '.signatureAlgorithm') || '');
-      const ownRow = own ? policy.xmlRowNamed(own) : null;
-      let chosen: string;
-      if (ownRow && ownRow.pqc === 'composite' &&
-          listed.map(function (n: string) {
-            return n.toLowerCase();
-          }).indexOf(own.toLowerCase()) >= 0) {
-        chosen = own;
-      } else {
-        const asked = String(
-          (own && !(ownRow && ownRow.pqc === 'composite') ? own : '') ||
-          mode.valueInForce('saml.signatureAlgorithm') || 'rsa-sha256');
-        const askedRow = policy.xmlRowNamed(asked);
-        const first = policy.effective('xml', 'sign')[0];
-        chosen = askedRow && policy.signCause('xml', askedRow.xml) && first
-          ? String(String(first).split('#')[1] || asked) : asked;
-        if (!signerGroups.isRsaXmlAlgorithm(chosen) &&
-            !signerGroups.hybridGroupsOn()) {
-          chosen = 'rsa-sha256';
-        }
-      }
-      // A non-composite post-quantum method needs the hybrid-groups model,
-      // so without it only the composites the surface lists are available.
-      const available = (signerGroups.hybridGroupsOn()
-        ? xmlSigns.filter(function (name: string) {
-          return (rowOf('xml', name) || {}).pqc === 'pq';
-        }) : []).concat(listed);
+      const choice: any = policy.withXmlSurface(id, function () {
+        return helpers.xmlSignatureChoice({ read: true });
+      });
       add('xml', serverProse.fill(label('xml'),
                                   { surface: xmlSurfaces[id] }),
           [id + '.signatureAlgorithm', 'saml.signatureAlgorithm',
-           id + '.xmlComposites', 'keys.signerModel'],
-          [chosen], 'xml', available.filter(function (name: string) {
-            return isPq('xml', name);
-          }));
+           id + '.xmlComposites', 'keys.signerModel',
+           'saml.acceptedSignatureAlgorithms'],
+          [String(choice.name)], 'xml', xmlPq.concat(listed),
+          choice.wanted ? serverProse.fill(PQ_PROSE.xmlUncertified,
+            { wanted: choice.wanted, signed: choice.name }) : '');
     });
     // THE HIERARCHY IN FORCE, not the next build's defaults: the key and
     // the alternative key its tiers were built with.
     const chain: any = pki.describe(realms.currentId());
     const caAlgs: string[] = chain ? [String(chain.keyAlg || '')]
       .concat(chain.altKeyAlg ? [String(chain.altKeyAlg)] : []) : [];
+    // What a realm's hierarchy can be built with. Not a composite: the build
+    // refuses one for a branch (STS-PKI-0274).
+    const caOffered = offered('pki.keyAlgorithm')
+      .concat(offered('pki.alternativeKeyAlgorithm'))
+      .filter(function (name: string) {
+        return isPq('x509', name) && !pki.listenerUnreadableKeyAlg(name);
+      });
     add('x509', label('x509'),
         ['pki.keyAlgorithm', 'pki.alternativeKeyAlgorithm'], caAlgs, 'x509',
-        offered('pki.keyAlgorithm')
-          .concat(offered('pki.alternativeKeyAlgorithm'))
-          .filter(function (name: string) {
-            return isPq('x509', name);
-          }));
-    const spiffeTypes = spiffeCa.KEY_TYPES.map(function (one: any) {
-      return String(one.id);
-    }).concat(offered('spiffe.jwtKeyType'));
+        caOffered);
+    // WHAT SIGNS AN SVID, which is not the SVID's own key: the realm's
+    // SPIFFE Issuing CA (`pki.issueUnder()`), with its alternative key where
+    // it holds one. Only a realm with no hierarchy signs with an authority
+    // of its own, of `spiffe.x509KeyType`.
+    const realmId = realms.currentId();
+    const svidCa: any = pki.describeIssuer(realmId, 'spiffe');
+    const selfSigned: any = svidCa ? null
+      : spiffeCa.activeX509Authority(realmId);
     add('spiffe', label('spiffe'),
-        ['spiffe.x509KeyType', 'spiffe.jwtKeyType'],
-        [String(config.value('spiffe.x509KeyType') || ''),
-         String(config.value('spiffe.jwtKeyType') || '')], 'x509',
-        spiffeTypes.filter(function (name: string) {
-          return isPq('x509', name);
-        }));
-    // As `oid4vc/vc_did.ts` resolves it; a post-quantum choice the wallet
-    // compatibility mode or the family switch turns off signs nothing.
-    const credentialAlg = policy.underPqcOnly(String(
-      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+        ['pki.keyAlgorithm', 'pki.alternativeKeyAlgorithm',
+         'spiffe.x509KeyType', 'spiffe.jwtKeyType'],
+        (svidCa ? [String(svidCa.keyAlg || ''),
+                   String(svidCa.altKeyAlg || '')]
+          : [String((selfSigned && selfSigned.keyType) ||
+                    config.value('spiffe.x509KeyType') || '')])
+          .concat([String(spiffeCa.activeJwtKeyType(realmId) ||
+                          config.value('spiffe.jwtKeyType') || '')]),
+        'x509', caOffered);
+    // As `oid4vc/vc_status.ts`'s `signerAsync()` resolves it; a post-quantum
+    // choice the wallet compatibility mode or the family switch turns off
+    // signs nothing, and neither does one `keys.signingAlgorithms` leaves
+    // out (#2771).
+    const credentialAlg = VcAlgorithms.credentialAlg();
     add('credentials', label('credentials'),
         ['oid4vci.credentialSigningAlgorithm', 'oid4vc.walletCompatibility',
-         'keys.postQuantumSigning'],
-        vcOff && isPq('jose', credentialAlg) ? [] : [credentialAlg], 'jose',
+         'keys.postQuantumSigning', 'keys.signingAlgorithms'],
+        (vcOff && isPq('jose', credentialAlg)) ||
+        VcAlgorithms.unlistedCause(credentialAlg) ? [] : [credentialAlg],
+        'jose',
         vcOff ? [] : within(joseSigns,
                             offered('oid4vci.credentialSigningAlgorithm')));
     const mdocAlg = String(config.value('oid4vci.mdocSigningAlgorithm') ||
                            'ES256');
-    const coseSigns = ((described.cose || {}).rows || [])
-      .filter(function (row: any) {
-        return row.pqc && row.signs;
-      }).map(function (row: any) {
-        return String(row.id);
-      });
+    // What `vc_mdoc_issue.ts`'s `signingRefusal()` asks, without its log
+    // line: a classical algorithm is never refused; a post-quantum one is by
+    // the two switches and by the policy, told that this setting chose it —
+    // which is what admits a composite `cose.algorithms` does not list.
+    const signsMdoc = function (name: string): boolean {
+      log.debug("Entering signsMdoc(). " + name);
+      const signs = !isPq('cose', name) || (!vcOff &&
+        policy.signCause('cose', name,
+          { chosenBy: 'oid4vci.mdocSigningAlgorithm' }) === null);
+      log.debug("Leaving signsMdoc(). " + signs);
+      return signs;
+    };
     add('mdoc', label('mdoc'),
         ['oid4vci.mdocSigningAlgorithm', 'oid4vc.walletCompatibility',
-         'keys.postQuantumSigning'],
-        vcOff && isPq('cose', mdocAlg) ? [] : [mdocAlg], 'cose',
-        vcOff ? [] : within(coseSigns,
-                            offered('oid4vci.mdocSigningAlgorithm')));
+         'keys.postQuantumSigning', 'cose.algorithms'],
+        [mdocAlg].filter(signsMdoc), 'cose',
+        offered('oid4vci.mdocSigningAlgorithm')
+          .filter(function (name: string) {
+            return isPq('cose', name) && signsMdoc(name);
+          }));
     add('dataIntegrity', label('dataIntegrity'),
         ['gnap.zcapCryptosuite', 'vc.cryptosuites'],
         [String(config.value('gnap.zcapCryptosuite') || '')], 'di',

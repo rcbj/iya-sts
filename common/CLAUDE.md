@@ -2095,7 +2095,7 @@ request worker possible at all.
 | 23b-iii-c | `common/xml_rsa_grandfathered` | FIRST LOADED at 18-core by `admin-core/admin_views.ts`, whose require fills `crypto.js`'s `setXmlRsaGrandfathered()` slot; its load also marks a realm created on 1.2.0 empty; here its install registers the one-time per-realm job, after `ldap/ldap_server` (21) and the federation register, read lazily (#2404). | `common/CLAUDE.md` |
 | 23b-iii-d | `kerberos/krb5_keytab_backfill` | Beside 23b-iii-c, for a reader: a library, one scheduler job, no route; the audit log and the person-key register reached lazily (#2404). | `kerberos/CLAUDE.md` |
 | 23b-iii-e | `kerberos/krb5_s2k_grace` | Beside 23b-iii-d, for a reader (#2618): a library, one scheduler job (the grace for old-count Kerberos keys, recorded once per realm), no route; the person-key register and the claims reached lazily. | `kerberos/CLAUDE.md` |
-| 23c | `xacml/xacml` | After `admin-ui/admin`, whose slots this family fills; one require, two `register()` calls — `xacml_admin`, then `xacml`. **This REQUIRE arms every issuance site** (a load-time effect): before it, `issuance_gate.js` answers "allowed". `xacml/fga_policies` is built here too, filling `applications.setFgaLifecycle()` (#564), and then `xacml/fga_pep`, filling `common/fga_gate.ts`'s decider: before it an enforcing application's every detail is refused (#564 P3). Then `xacml/role_eligibility` and `authn/role_selection`, whose wire step fills `roles.setSelectionReader()`: before it no token carries a dynamic role (#1072). | `xacml/CLAUDE.md`, `authn/CLAUDE.md` |
+| 23c | `xacml/xacml` | After `admin-ui/admin`, whose slots this family fills; one require, two `register()` calls — `xacml_admin`, then `xacml`. **This REQUIRE arms every issuance site** (a load-time effect): before it, `issuance_gate.js` answers "allowed". `xacml/fga_policies` is built here too, filling `applications.setFgaLifecycle()` (#564), and then `xacml/fga_pep`, filling `common/fga_gate.ts`'s decider: before it an enforcing application's every detail is refused (#564 P3). Then `xacml/role_eligibility` and `authn/role_selection`, whose wire step fills `roles.setSelectionReader()`: before it no token carries a dynamic role (#1072). Then `conditional-access/ca_service` is built, and its wire fills `issuance_gate.js`'s `setConditionalAccess`: before it a role answer is unchanged (#1396). | `xacml/CLAUDE.md`, `authn/CLAUDE.md`, `conditional-access/CLAUDE.md` |
 | 23c-ii | `authzen/authzen_access_request`, then `authzen/authzen` | The library first (#1180), whose install registers its scheduler job; then the surface after `xacml/xacml` (23c), whose surface's `decide()`, `enforce()` and `callerIdentity()` it calls lazily; requires no route module. `/access/v1/*` collides with nothing. | `authzen/CLAUDE.md` |
 | 23d | `gnap/gnap` | After `admin-ui/admin` and `ssf/ssf`; one require for the family, and three `register()` calls — `gnap`, `gnap_interact`, `gnap_admin`. | `gnap/CLAUDE.md` |
 | 23e–g | `acme/acme`, `est/est`, `scep/scep` | After `admin-ui/admin` (18), whose shell each `_admin.ts` draws with, and after `ldap/ldap_server` (21), whose slot `common/cert_enrollment.ts` reads entries through. Each one require, then two `register()` calls (the family, then its `_admin`). No constraint between the three. | `acme/CLAUDE.md`, `est/CLAUDE.md`, `scep/CLAUDE.md` |
@@ -2256,11 +2256,12 @@ made that collision harmless.
 | `admin-ui/crypto_metadata.ts` | `setProtocolFamilies`, filled by `sts_metadata.ts` | `admin-ui/CLAUDE.md` |
 | `portal/portal.ts` | `setDirectory`, filled by `ldap/ldap_server.js` | `portal/CLAUDE.md` |
 | `authn/authn.ts` | `setSessionObserver`, filled by `ssf/ssf.ts` | `authn/CLAUDE.md`, `ssf/CLAUDE.md` |
-| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`) | `common/CLAUDE.md` |
+| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`), `setEndedGrantCheck` (#1590, filled by `oauth-oidc/grant_management.ts`) | `common/CLAUDE.md` |
 | `common/helpers.js` | `setSubjectResolver` (a person's `sub` from their entry's `entryUUID`, and back), filled by `ldap/ldap_server.js` (2026-09-14) | `ldap/CLAUDE.md` |
 | `common/passkey_report.ts` | `setDirectory` (the holder scan, a group population, the people count), filled by `ldap/ldap_server.js` (#942) | `common/CLAUDE.md` (3cs) |
 | `common/applications.js` | `setFgaLifecycle` (an application's fine-grained policy created, retired, and discarded on an undone create), filled by `xacml/fga_policies.ts` at 23c (#564) | `common/CLAUDE.md` |
 | `common/fga_gate.ts` | `setDecider` (one RFC 9396 detail of an application that enforces fine-grained authorization; EMPTY REFUSES), filled by `xacml/fga_pep.ts` at 23c (#564 P3) | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
+| `common/issuance_gate.js` | `setConditionalAccess` (asked on the three role shortcuts, a development PEP throw, and the PEP answer; EMPTY IS THE ROLE ANSWER UNCHANGED; a preview is not asked; it only narrows an allow), filled by `conditional-access/ca_service.ts`'s wire at 23c (#1396) | `conditional-access/CLAUDE.md` |
 | `common/signer_truststore.ts` | `setDirectory` (a realm's signer truststore entries listed, written and removed), filled by `ldap/ldap_server.js` (#1360) | `common/CLAUDE.md` (3dd) |
 | `common/truststores.ts` | `setDirectory` (a realm's named truststores, their certificates and its use-case assignments under `ou=truststores`), filled by `ldap/ldap_server.js` (#2118) | `common/CLAUDE.md` (*Named truststores*) |
 | `authzen/authzen_admin.ts` | `setDirectory` (an entry located, a group's members, a person's `stsAuthzenApplication` written), filled by `ldap/ldap_server.js` (#563) | `authzen/CLAUDE.md` |
@@ -3617,6 +3618,26 @@ handed nine modules it did not ask for.
 `tests/account_disable.js` drives every door above that a single process can
 reach, with a control before each.
 
+**A DIRECTORY THAT CANNOT SAY ANSWERS DISABLED (#2865, 2026-12-17).** Until
+then `credentials.accountDisabled()` caught a throw from the directory's read
+and answered false, and `krb5_principals.personDisabled()` did the same with
+the KDC's `readPerson()`: while the read failed, every disabled person was
+let in at every door above. Both answer TRUE on a throw now, and log it
+(`STS-AUTHN-0642`, `STS-KRB-0272`); the door gives its own disabled refusal.
+**The cost is the point and is stated: while the directory cannot be read,
+everybody it is asked about is refused, until it answers.** "Could not tell"
+is kept apart for the callers to whom "disabled" is a reason to ACT rather
+than to refuse — `credentials.accountDisabledState()` and
+`accountState.disabledState()` answer `unknown` — and three use it: a session
+whose state is unknown is not honoured for that request and is NOT ended
+(ending it is a sign-out with CAEP and Logout Tokens behind it, and a blip
+must not sign out everybody it touched); a sign-out (`sessionOf(req, false,
+true)`) is still handed the session, so it can end it; and `setDisabled()`
+and SSF's disable reaction attempt a disable rather than answering "already
+disabled". A new caller that acts on "disabled" asks the state, never
+`isDisabled()`. `tests/account_disabled_read_failure.js` makes the
+directory's own reads throw and drives each door.
+
 **A DELETED PERSON ENDS THE SAME WAY (#241, 2026-09-26).** SCIM's `DELETE`
 and an LDAP delete reach the directory's `noteAccountChange()` with a
 `deleted:` kind, which hands the delete to `directoryDeleted()` here: every
@@ -4856,6 +4877,16 @@ with `Cannot find module` naming a file the operator never mentioned.
    functions. A throw is logged (STS-OAUTH-0978) and never undoes the
    revocation; introspection still refuses the token.
 
+   **`setEndedGrantCheck()` (#1590, 2026-12-16) IS A FOURTH.** `isRevoked()`
+   asks it whether the grant a jti was minted under was revoked, so every door
+   of the cell that refuses a revoked token refuses every token of a revoked
+   grant. `oauth-oidc/grant_management.ts` fills it when it
+   loads, and requires this file, so a require from here closes a cycle; and
+   the two slots above are told of a revocation, where this one is a question
+   about a token nobody has revoked yet. It answers true only for a grant
+   known to be revoked, never for one that is absent. Unfilled it would fail
+   open, so `protocol_stack.ts` does not start without it.
+
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at
    its require time; what changed is that `ldap_server.js` is offered an `event`
@@ -5797,9 +5828,10 @@ with `Cannot find module` naming a file the operator never mentioned.
    `ldap_server.js` IMMEDIATELY AFTER `setDirectory()` — the earliest moment
    there is a container, and the reason it cannot live in that file's `seed()`,
    which builds the tree and does not know this schema. It is seeded ONLY WHERE
-   THE IDENTIFIER IS FREE (`spiffe_registry.js`'s rule: an operator who deleted
-   one meant it). And `applications.seedInternal` turns it off, restart-only
-   because this runs once at require time.
+   THE IDENTIFIER IS FREE, so an entry that is already there — an operator's
+   edit of its redirect URIs, secret or scopes — is left as it is. And
+   `applications.seedInternal` turns seeding off. It does not make the names
+   deletable. It is restart-only because this runs once at require time.
 
    **THERE ARE THREE OF THEM SINCE 2026-09-06, AND TWO OF THEM ARE NOW
    LOAD-BEARING RATHER THAN DESCRIPTIVE.** `sts-user-portal` joined the pair,
@@ -5815,10 +5847,15 @@ with `Cannot find module` naming a file the operator never mentioned.
 
    Four consequences worth knowing before editing one of these rows:
 
-   * **DELETING ONE TAKES ITS SURFACE OFFLINE UNTIL A RESTART**, with a refusal
-     that names the entry rather than a redirect into a flow that cannot
-     complete. That is the seeding rule (*an operator who deleted one meant
-     it*) finally having an observable consequence.
+   * **DELETING ONE IS REFUSED (STS-REG-0380, #1393).** Forgetting it through
+     the console or the management API, deleting or renaming its directory
+     entry, or taking `appIdentifier` off the entry, would take the surface
+     it names offline. Redirect URIs, the secret, scopes and the other
+     attributes can still be changed, and withdrawing its dynamic
+     registration leaves the entry. An entry that is not there — seeding
+     was off, or a directory restored from before it was seeded — is still
+     the absence the flow refuses. `sts-debugger-api` is not one of these;
+     a start still removes a seeded copy of that retired name.
    * **`realmScope` decides where each is seeded**, and each answer is argued
      on its own row. All three are in EVERY realm by now: the portal's because
      `/portal` reads the ambient realm's session; the console's since
@@ -7353,6 +7390,12 @@ never loaded the XACML family has no decider installed and every call answers
 `allowed`, which is what keeps `npm test`, the parent project's in-process
 Kerberos jobs and the remote PEP container a SMALLER service rather than a
 broken one.
+
+A second slot on the same leaf, `setConditionalAccess`, is filled by
+`conditional-access/ca_service.ts` at that same point (#1396). Empty, the
+role answer is unchanged. It is asked on the three role shortcuts, on a
+development-mode throw from the role PEP, and on the PEP's own answer. A
+preview is not asked. It only narrows an allow.
 
 ### It is the one register a USER, a GROUP and an APPLICATION are all in
 
@@ -10183,7 +10226,8 @@ ML-DSA keyUsage RFC 9881 permits, and NAME CONSTRAINTS for dNSName, rfc822Name,
 URI, iPAddress and directoryName — a leaf's host-like CN counted as a dNSName when
 it has no SAN at all, a wildcard refused where it reaches into an excluded subtree
 (CVE-2025-61727), unevaluated forms refused where the certificate has a name of
-that form, a malformed constraint refusing the path, and 2^20 comparisons the most
+that form, a malformed constraint refusing the path (an empty dNSName,
+rfc822Name or URI base is not one: it is every name of its form), and 2^20 comparisons the most
 one path may cost. The validity instant is floored to whole seconds. **And
 CERTIFICATE POLICIES, whole (RFC 5280 sections 6.1.3(d)-(f), 6.1.4(a)-(j),
 6.1.5; `pathPolicyOutcome()`)**: the valid_policy_tree, explicit_policy,
@@ -13093,13 +13137,15 @@ held M.N and the third component was the build instant or `BUILD_NUMBER`.
 `STS_RELEASE=true BUILD_NUMBER=0 docker compose build` passes both through
 `docker-compose.yml`; and `.github/workflows/build-container.yml`'s manual
 run takes `release` and `build_number`. Every build of main publishes
-`:<M.N.O.build>`, `:<M.N.O>` and `:latest`, the release being the patch
-worked out below.
+`:<M.N.O.build>` and `:<M.N.O>`, the release being the patch worked out
+below, once the release is approved (*The approval gate*, below).
+`:latest` and the line's `:<M.N>` are not moved by a build at all since
+#2806 (*Several release lines*, below).
 
 **A RELEASE CANDIDATE (rcbj, 2026-11-19)**, the parent project's arrangement
 (its `dockerimage.yml`, ad5d2f03): `gh workflow run build-container.yml --ref
 develop -f candidate=true` publishes that branch's two images, to both
-registries, as `:<M.N.O.build>` and `:<M.N.O>-candidate`, so the live-site
+registries (below), as `:<M.N.O.build>` and `:<M.N.O>-candidate`, so the live-site
 suites have an image before the release exists. It never publishes the bare
 `:<M.N.O>` or `:latest`. Its release is `VERSION` as written, as on any
 develop build, and the suffix is only in the tag: the image reports
@@ -13110,7 +13156,13 @@ counts `vM.N.P` exactly, so the real release later finds no `v<M.N.O>` and
 makes it as usual. No GitHub release is made, because a release is
 permanent; the notes it would carry, GitHub's generated list since the
 previous `vM.N.P` included, go to the run's summary. The input is ignored on
-`main`.
+`main`. **Ticked with `release` elsewhere the run is refused (#2806)**: the
+pair stamps a release build, and the candidate would push `:<M.N.O>.0` and
+tag `v<M.N.O>.0`, the release's own names. **Docker Hub only when the job
+can read its secrets**: they may live in the `release` environment, which a
+candidate never enters, and then it publishes to ghcr.io alone and says so
+(`publish-images.sh docker-hub-login optional`); a release fails without
+them.
 
 **THE GITHUB RELEASE OF A BUILD OF `main` IS A DRAFT (rcbj, 2026-11-20):** "for
 each new release I want to review exactly what gets printed in the change
@@ -13119,9 +13171,56 @@ page is created as a draft, with the image table, the commit and GitHub's
 generated notes since the previous `vM.N.P`, rewritten by
 `tests/tools/release-changelog.js` (each entry starting with its pull request as a
 linked `#NNNN`, naming one ticket). rcbj edits it on the Releases
-page and publishes it with `gh release edit v<M.N.O> --draft=false --latest`.
+page and publishes it with `gh release edit v<M.N.O> --draft=false
+--latest=false`; publishing it is what moves `:<M.N>` and `:latest`
+(#2806, below), and that run's summary says whether to mark the release the
+latest (`gh release edit v<M.N.O> --latest`): only when it moved `:latest`.
 Nobody else publishes a release draft. The candidate's run summary shows
 the same notes before the release is built.
+
+**THE APPROVAL GATE (#2806, rcbj 2026-12-17: "since we can't undo a release
+on several platforms, let's have control gates").** The repository
+environment `release` has one required reviewer, **rcbjLevvel**, with
+`prevent_self_review` on (the person who started the run cannot approve
+it), and admits the branches `main` and `*.x` only. `build-container.yml`
+is three jobs: `build` builds, smoke-tests and saves the two images as an
+artifact, pushing and tagging nothing; `release` (main's release and a
+maintenance release) runs in that environment, loads the saved images by
+the image IDs `build` checked, and only then pushes `:<M.N.O.build>` and
+`:<M.N.O>`, makes `v<M.N.O>.<build>` and `v<M.N.O>` and the draft release;
+`candidate` has no environment and never waits. `release-published.yml`,
+which moves the floating tags, runs in the same environment. A develop
+build never reaches a publishing job. `tests/release_gate.js` reads every
+workflow as YAML and fails if a job outside `environment: release`
+publishes anything its allow-list does not name (the candidate's: its two
+image tags and two git tags), or if a job that could publish runs text it
+cannot judge (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*) — a
+regression guard; the boundary is the environment and the tag rulesets.
+Before its first push `release` checks that `v<M.N.O>` and `v<M.N.O.build>`
+name no other commit and that neither registry holds another IMAGE under
+`:<M.N.O>` or `:<M.N.O.build>`, compared by config digest with the IDs
+`build` checked, so both are made once (#2806, second and third reviews: a
+release build's full re-run stamps the same version on another image).
+Every registry read that decides a push fails closed.
+
+**SEVERAL RELEASE LINES (#2806, rcbj 2026-12-17).** An older line is patched
+on a maintenance branch `M.N.x`. A run there started with `release` (and a
+build number) publishes the release its `VERSION` names, as written: the
+same images, registries and tags as main's, the git tag `v<M.N.O>` (used when
+it was pushed by hand on the built commit, refused when it names another),
+and a draft release whose notes are the `## M.N.O` section of the branch's
+`docs/vM.N.0/release-notes.md`. It is refused before the build when
+`VERSION`'s M.N is not the branch's or is not below the line of main's
+`VERSION`. A push there builds and checks only. **The floating tags move
+when a release is PUBLISHED** (`release-published.yml`, on `release:
+released` or dispatched with `tag`), one run at a time, each run deciding
+EVERY line from its newest published release (so a run GitHub cancels
+while it waits loses nothing) and copying by the digest it checked: `:<M.N>` is the line's newest published release and `:latest` the
+newest of all, and NEITHER EVER MOVES TO A LOWER M.N.O THAN THE IMAGE IT
+NAMES NOW, released or not, a build number ignored
+(`tests/tools/release-floats.js`, `tests/release_floats.js`). So with
+`:latest` on the 1.2.0 candidate, publishing 1.1.1 moves `:1.1` only, and
+publishing 1.2.0 then moves `:1.2` and `:latest`.
 
 **EVERY BUILD OF `main` IS THE NEXT PATCH (rcbj, 2026-11-11).** 1.0.0 is
 followed by 1.0.1, 1.0.2 and so on, one per merge, worked out WHEN THE IMAGES
@@ -14670,7 +14769,7 @@ The file's header is the argument; what a maintainer needs beside it:
   `STS-OPENPGP-0028` and does not fall back to RSA or ECDH.
 * **Proof of possession, never a key on somebody's word.** A challenge per
   person (keyed by entryUUID, `openpgp.challenges`, per realm, minted,
-  expiring), signed with `gpg --clearsign`; the key's valid user id must carry
+  expiring, and with no tombstone, since the key is used again: #2787), signed with `gpg --clearsign`; the key's valid user id must carry
   the entry's `mail`; the nonce is spent by a cluster claim before anything is
   written. An administrator's registration takes the PERSON'S signature too.
 * **Nothing is recorded as hardware-bound**, and no `openpgp` credential is put
@@ -15774,6 +15873,13 @@ module's header argues the design; what a maintainer needs beside it:
   the hourly job (`mail.credential-expiry`) makes at most 31 equality
   lookups a run whatever the realm holds, and a row told at its step moves
   on. It expires with its certificate.
+- **A certificate taken off leaves a mark, not a tombstone (#2787).** The
+  key is the person and the certificate, and a certificate put back uses it
+  again: with `tombstone: true` the save refused the new row, and the person
+  was never reminded. The mark is `{ gone, since, notAfter }`, filed under no
+  index, and `mergeDue()` keeps the later of a filing and a removal, so a job
+  on another node holding the old row does not bring it back.
+  `tests/tombstone_keys.js`.
 - **It is kept by the entries' writes, through `entry_observer.ts`'s
   `watch()`**, a second kind of registration beside `register()`: a
   watcher owns nothing, may share an attribute, and is told the whole

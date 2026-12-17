@@ -111,6 +111,8 @@ class PersistenceProperties {
   // persistence/persistence_minted.js
   static UNHELD_TRACKED_MAX = 1000;
   // persistence/persistence_minted.js
+  static ENDED_KEYS_MAX = 20000;
+  // persistence/persistence_minted.js
   static COMMITTED_LOOKUPS_MAX = 100000;
   // persistence/persistence_minted.js
   static BACKFILL_EVERY_MS = 5 * 60 * 1000;

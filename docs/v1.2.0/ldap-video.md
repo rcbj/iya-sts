@@ -77,6 +77,10 @@ The **Authentication** category has a row for each bind as a sign-in, naming the
 | 17 | Administrator — iya-sts admin console | Audit log · Authentication: how alice proved who she was, each time | And the authentication log says how she proved who she was: an app password the first time, and a TLS client certificate the second. |
 | 18 | Closing card | Every bind, every change and every unbind is an audit row. | That is the directory over LDAPS: one connection, one bind, the operations on it, and an unbind, each one in the audit log. |
 
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#ldap-video).
+
 ## Related
 
 * [LDAP](ldap.md) and [Configuring LDAP](configure-ldap.md)

@@ -223,6 +223,45 @@ async function test() {
                                           replay.raw));
     });
 
+    // A SECOND KEY FOR THE SAME PERSON (#2787): its challenge is the
+    // person's second, and on a database the store refused to write it.
+    log.info("=== b2. a second key for the same person ===");
+    const again = await send("POST", OPERATION + "/challenge",
+                             { json: { user: PERSON } });
+    const secondText = ((again.json || {}).challenge || {}).text || "";
+    const second = await openpgp.generateKey({ type: "ecc",
+      curve: "curve25519Legacy", userIDs: [{ email: ADDRESS }],
+      format: "object" });
+    const secondSigned = await openpgp.sign({
+      message: await openpgp.createCleartextMessage(
+        { text: secondText + "\n" }),
+      signingKeys: second.privateKey });
+    const registerSecond = { json: { user: PERSON,
+      publicKey: second.publicKey.armor(), signed: secondSigned } };
+    const stale = await send("POST", OPERATION + "/register", { json: {
+      user: PERSON, publicKey: key.publicKey.armor(), signed: signed } });
+    const replaced = await send("POST", OPERATION + "/register",
+                                registerSecond);
+    const spentTwice = await send("POST", OPERATION + "/register",
+                                  registerSecond);
+    const secondView = await send("GET", OPERATION + "?user=" +
+                                  encodeURIComponent(PERSON));
+    check("the same person registers a second key on a new challenge; the " +
+          "first challenge's signature is refused, and so is the second's " +
+          "a second time", function () {
+      assert.strictEqual(again.status, HttpStatus.OK, again.raw.slice(0,
+        300));
+      assert.notStrictEqual(secondText, text);
+      assert.strictEqual(stale.status, HttpStatus.BAD_REQUEST, stale.raw
+        .slice(0, 300));
+      assert.strictEqual(replaced.status, HttpStatus.OK, replaced.raw.slice(0,
+        300));
+      assert.strictEqual(spentTwice.status, HttpStatus.BAD_REQUEST,
+                         spentTwice.raw.slice(0, 300));
+      assert.strictEqual(secondView.json.person.key.fingerprint,
+                         second.publicKey.getFingerprint());
+    });
+
     log.info("=== c. the Web Key Directory ===");
     const keyPath = "/.well-known/openpgpkey/" + DOMAIN + "/hu/" + hash +
       "?l=" + encodeURIComponent(PERSON);

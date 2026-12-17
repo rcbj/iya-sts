@@ -20,8 +20,8 @@
     "text": "انتهاء صلاحية موافقات الشخصين"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "ينقل كل إجراء مسؤول محتجز بانتظار مسؤول ثانٍ (#2166) تجاوز موعده النهائي إلى منتهي الصلاحية، ويكتب صف التدقيق الخاص به، ويزيل الإجراء المنتهي بعد أسبوع من انتهائه، ويصلح قائمة الإجراءات المعلّقة. القراءة تطبّق الموعد النهائي بنفسها، فهذا هو السجل والتنظيف، وليس ما يقرر أبدًا."
+    "en": "09aece75f51ba3f5",
+    "text": "ينقل كل إجراء مسؤول محتجز بانتظار مسؤول ثانٍ (#2166) تجاوز موعده النهائي إلى منتهي الصلاحية، ويكتب صف التدقيق الخاص به، وينهي بالفشل الإجراء الذي توقفت عقدته أثناء تنفيذه، ويزيل الإجراء المنتهي بعد أسبوع من انتهائه. القراءة تطبّق الموعد النهائي بنفسها، فلا يُنفَّذ إجراء منتهي الصلاحية أبدًا بين تشغيلين."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -118,6 +118,14 @@
   "sched.jobs.cluster.secret-rotate.describe": {
     "en": "fb2e7e7289cce894",
     "text": "يُدوِّر كل سر مشترك هو مفتاح (مفاتيح CSRF وnonce الخاص بـ ACME ومستقبِل Shared Signals وصفحة OpenID Federation ونتيجة تسجيل الخروج وDBSC) كل cluster.secretRotationDays: تُنشر قيمة تالية وتصبح الحالية بعد عشر دقائق، ويظل القديم مقبولًا طوال cluster.secretOverlapS. وسرّا الموضوع pairwise واسم التمهيد معرّفان ولا يُدوَّران أبدًا."
+  },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "تنظيف الوصول المشروط"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "يحذف إشارات الوصول المشروط الأقدم من conditionalAccess.signalTtlMinutes، ويرفع حدود الجلسات التي تغيّرت سياستها أو أُزيلت، ويحذف صفوف القرارات التي تجاوزت مدة الاحتفاظ أو الحد، في كل نطاق."
   },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
@@ -423,6 +431,14 @@
     "en": "f3b55c35762b6af1",
     "text": "يحذف سجلات الرموز التي تجاوزت انتهاء صلاحيتها وoauth2.expiredTokenRetentionS، وإلغاءات الرموز التي انتهت صلاحيتها."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: رموز المنح المُبطلة"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "يُبطل كل رمز ما زال مسجلًا على أنه صالح تحت منحة OAuth مُبطلة، كي تذكره قائمة الحالة."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: المنح المنتهية"
@@ -652,8 +668,8 @@
     "text": "إلغاءات اشتراك RISC التي تصبح سارية"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "يرسل RISC opt-out-effective لكل حساب ألغى حامله الاشتراك على /portal/signals منذ risc.optOutDelayHours على الأقل ولم يتراجع (RISC 1.0 section 2.8)، وهو ما ينقل الحساب إلى حالة إلغاء الاشتراك."
+    "en": "ce7e6c2ec269fec6",
+    "text": "يرسل RISC opt-out-effective لكل حساب ألغى حامله الاشتراك على /portal/signals منذ risc.optOutDelayHours على الأقل ولم يتراجع (RISC 1.0 section 2.8)، وهو ما ينقل الحساب إلى حالة إلغاء الاشتراك. ويحذف أولًا علامات السجل التي مضى عليها يوم."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

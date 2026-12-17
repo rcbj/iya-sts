@@ -538,6 +538,7 @@ class GnapInteract {
                  Sentence.say('refusals.gnap.heading.linkUsed'),
                  Sentence.say('refusals.gnap.linkOnce'));
       }
+      store.unspendOnRollback(spent.handle);
       one.used = true;
       grant.interaction.started = grant.interaction.started || mode;
       store.dropInteraction(mode + ':' + params.value.id);
@@ -841,7 +842,8 @@ class GnapInteract {
       } : null,
       finish: finish ? { method: String(finish.method),
                          uri: String(finish.uri || '') } : null,
-      grantEndpoint: String(grant.grantEndpoint || '')
+      grantEndpoint: String(grant.grantEndpoint || ''),
+      shown: this.deps.approval.shownDigest(grant)
     };
     log.debug("Leaving GnapInteract.approvalView().");
     return view;
@@ -929,12 +931,23 @@ class GnapInteract {
   private async claimDecision(res: Res, grant: any): Promise<any> {
     const { log, store, nowSec } = this.deps;
     log.debug("Entering GnapInteract.claimDecision().");
+    const question = store.questionOf(grant);
+    const page = grant.interaction.approvalId;
     const spent: any = await store.spend('decision', grant.id + ':' +
                                          grant.interaction.approvalId,
                                          grant.interaction.expiresAt -
                                            nowSec(),
                                          'STS-GNAP-0717');
     if (!spent.ok) {
+      const now: any = spent.reason === 'used'
+        ? await store.questionEnded(grant, question) : grant;
+      if (now.interaction && now.interaction.approvalId !== page) {
+        this.interactionError(res, 'STS-GNAP-0912',
+          Sentence.say('refusals.gnap.heading.notWaiting'),
+          Sentence.say('refusals.gnap.changedSinceShown'));
+        log.debug("Leaving GnapInteract.claimDecision(). Replaced.");
+        return null;
+      }
       this.interactionError(res, spent.reason === 'used' ? 'STS-GNAP-0717' :
         'STS-GNAP-0716',
         Sentence.say('refusals.gnap.heading.alreadyAnswered'),
@@ -942,6 +955,7 @@ class GnapInteract {
       log.debug("Leaving GnapInteract.claimDecision(). Refused.");
       return null;
     }
+    store.unspendOnRollback(spent.handle);
     log.debug("Leaving GnapInteract.claimDecision(). Claimed.");
     return spent;
   }
@@ -982,6 +996,16 @@ class GnapInteract {
     log.debug("Leaving GnapInteract.noteAccountFor().");
   }
 
+  // The grant is not what its page drew (`GnapApproval.shownDigest()`): the
+  // approval is refused, and the page drawn again from the grant as it is.
+  private changedSinceShown(res: Res): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapInteract.changedSinceShown().");
+    this.apiRefusal(res, HttpStatus.CONFLICT, 'STS-GNAP-0912',
+                    Sentence.say('refusals.gnap.changedSinceShown'));
+    log.debug("Leaving GnapInteract.changedSinceShown().");
+  }
+
   private approvalGrant(req: Req, res: Res): any {
     const { log, validation, store } = this.deps;
     log.debug("Entering GnapInteract.approvalGrant().");
@@ -989,7 +1013,10 @@ class GnapInteract {
                                           ID_PARAMS);
     const grant: any = params.ok ?
       store.grantByInteraction('approve:' + params.value.id) : null;
-    if (!this.activeForInteraction(grant) || !grant.interaction.started) {
+    // A modification leaves the grant with a new question at a new address,
+    // and the old one answers neither.
+    if (!this.activeForInteraction(grant) || !grant.interaction.started ||
+        grant.interaction.approvalId !== params.value.id) {
       this.interactionError(res, 'STS-GNAP-0406',
         Sentence.say('refusals.gnap.heading.notWaiting'),
         Sentence.say('refusals.gnap.notWaiting'));
@@ -1604,6 +1631,7 @@ class GnapInteract {
                  ? 'STS-GNAP-0713' : 'STS-GNAP-0716',
                  Sentence.say('refusals.gnap.codeNotRecognised'));
       }
+      store.unspendOnRollback(codeSpent.handle);
       await websecurity.succeededShared('gnap-user-code', req, '',
                                         { keepAddress: true });
       ['user_code', 'user_code_uri'].forEach(function (one) {
@@ -1646,7 +1674,7 @@ class GnapInteract {
             return undefined;
           }
           grant.interaction.decided = true;
-          grant.decision = { approved: false, error: 'user_denied' };
+          store.decide(grant, { approved: false, error: 'user_denied' });
           monitor.record(grant.client.identifier, 'grant.denied',
                          { gnapError: 'user_denied' });
           return grants.finishInteraction(req, grant)
@@ -1715,9 +1743,18 @@ class GnapInteract {
           }
           if (grants.rememberedFor(grant, session.user.username)) {
             log.debug("Leaving GET /gnap/approve. Already approved before.");
+            const remembered = self.deps.approval.shownDigest(grant);
             return self.claimDecision(res, grant).then(function (claimed) {
               if (!claimed) {
                 return undefined;
+              }
+              // What was remembered is what is approved: modified while the
+              // claim was awaited, the page is asked for again.
+              if (remembered !== self.deps.approval.shownDigest(grant)) {
+                store.unspend(claimed.handle);
+                return res.set('Cache-Control', 'no-store')
+                          .redirect(HttpStatus.SEE_OTHER, '/gnap/approve/' +
+                                         grant.interaction.approvalId);
               }
               return grants.decide(req, grant, session, {
                 approve: true, tokens: grant.request.tokens, subject: false,
@@ -1754,6 +1791,7 @@ class GnapInteract {
         log.debug("Leaving POST /gnap-api/approve. No grant.");
         return undefined;
       }
+      const page = grant.interaction.approvalId;
       self.hintAccountFor(req, grant);
       const session = authn.sessionOf(req);
       if (!session) {
@@ -1782,6 +1820,11 @@ class GnapInteract {
                                String(posted.detail));
       }
       const approve = posted.value.action === 'allow';
+      if (approve &&
+          posted.value.shown !== self.deps.approval.shownDigest(grant)) {
+        log.debug("Leaving POST /gnap-api/approve. Not what was shown.");
+        return self.changedSinceShown(res);
+      }
       const tokens = grant.request.tokens.map(function (token, t) {
         return { label: token.label, bearer: token.bearer,
                  access: token.access.filter(function (right, r) {
@@ -1830,6 +1873,15 @@ class GnapInteract {
         if (!claimed) {
           log.debug("Leaving POST /gnap-api/approve. Already answered.");
           return undefined;
+        }
+        // Asked again: the ownership, the transaction and the claim were
+        // awaited, and `decide()` records before it awaits anything. A denial
+        // is of the page it was given on.
+        if (grant.interaction.approvalId !== page || (approve &&
+            posted.value.shown !== self.deps.approval.shownDigest(grant))) {
+          store.unspend(claimed.handle);
+          log.debug("Leaving POST /gnap-api/approve. Changed meanwhile.");
+          return self.changedSinceShown(res);
         }
         claimedDecision = claimed;
         return grants.decide(req, grant, session, {

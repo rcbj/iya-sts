@@ -36,6 +36,7 @@ a video claims against what the service did, should find what they need here.
   reset the settings each video's configuration lists.
 * **Payroll:** the dummy application in the development companion container
   ([Docker Compose](docker-compose.md)), an OpenID Connect public client.
+* **The scripts:** written and run by Claude Code, Anthropic's coding agent.
 * **Composition:** Python with Pillow draws each frame at 1280×1040: a
   title band naming whose screen it is, the recording, and a caption band.
   The title, diagram and closing cards are drawn the same way.

@@ -541,6 +541,27 @@ function run(t) {
           'and it carries the actor, the protocol and the names the caller ' +
           'passes', JSON.stringify(viaRow));
 
+  // An Allow on authorization_details alone stores no scope and is still an
+  // answer somebody gave (#2767); a call that names nothing is not one.
+  const nothingStored = consent.record('dave', 'details-client', [], 'dave',
+    { protocol: 'OAuth 2.0 / OIDC', channel: 'http',
+      names: ['authorization_details:payment_initiation'] });
+  consent.record('dave', 'empty-client', [], 'dave', {});
+  const rowsFor = function (target) {
+    return audit.list().filter(function (event) {
+      return event.action === 'consent.grant' && event.target === target;
+    });
+  };
+  const detailsRows = rowsFor('details-client');
+  t.check(nothingStored.stored === false && detailsRows.length === 1 &&
+          detailsRows[0].outcome === 'success' &&
+          /consented authorization_details:payment_initiation$/.test(
+            String(detailsRows[0].summary)),
+          'an Allow on authorization_details alone writes its row, and does ' +
+          'not say it was not written down', JSON.stringify(detailsRows));
+  t.equal(rowsFor('empty-client').length, 0,
+          'and an agreement to nothing writes none');
+
   // CLEAN UP THE PROCESS-WIDE STATE — see the top of this function. BOTH
   // SLOTS, each put back to WHAT WAS THERE. This comment used to say the
   // consent store was removed by the `setDirectory(null)` above; it was not —

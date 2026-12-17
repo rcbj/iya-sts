@@ -1431,7 +1431,7 @@ class SharedSignals {
     log.debug('Entering SharedSignals.transmitterVerification(). ' +
               record.stream_id);
     record.lastTransmitterVerificationAt = Math.floor(Date.now() / 1000);
-    streams.touch(record);
+    streams.touchAside(record);
     log.debug('Leaving SharedSignals.transmitterVerification().');
     // An operator's send: the send is the operation, so it goes now and
     // its answer says whether it arrived (#1590 P6).
@@ -1711,7 +1711,8 @@ class SharedSignals {
     log.debug('Entering SharedSignals.probeDeadStream(). ' + record.stream_id);
     const timeout = Number(config.value('ssf.deadStreamTimeoutS')) * 1000;
     record.nextProbeAtMs = now + (timeout > 0 ? timeout : 300000);
-    streams.touch(record);
+    record.healthAtMs = now;
+    streams.touchAside(record);
     const oldest: Json = streams.deadLettersOf(record)[0];
     if (!oldest) {
       streams.halfOpen(record, now);
@@ -2067,7 +2068,7 @@ class SharedSignals {
                 'holder opted out on /portal/signals at least ' +
                 'risc.optOutDelayHours ago and did not cancel (RISC 1.0 ' +
                 'section 2.8), which moves the account to the opt-out ' +
-                'state.',
+                'state. It first deletes the register\'s day-old markers.',
       owner: 'ssf/ssf.ts',
       kind: 'cluster',
       scope: 'realm',
@@ -2143,6 +2144,8 @@ class SharedSignals {
   makeOptOutsEffective(): Promise<Json> {
     const { log, risc } = this.deps;
     log.debug('Entering SharedSignals.makeOptOutsEffective().');
+    // The register's day-old markers go first (#2841).
+    const purged = risc.purgeMarkers();
     const due = risc.optOutsDue();
     log.debug('Leaving SharedSignals.makeOptOutsEffective(). ' + due.length +
               ' due.');
@@ -2152,7 +2155,8 @@ class SharedSignals {
         reasonAdmin: 'The opt-out ' + username + ' asked for took effect ' +
                      'after risc.optOutDelayHours.' });
     })).then((results) => {
-      return { effective: due.length, results: results };
+      return { effective: due.length, markersPurged: purged,
+               results: results };
     });
   }
 
@@ -2982,7 +2986,7 @@ class SharedSignals {
       // Reported to the journal: `ssf.verificationRateLimit` reads it back,
       // and a worker that never learnt of it would let a receiver verify as
       // often as the pool had workers.
-      streams.touch(record);
+      streams.touchAside(record);
       // -------------------------------------------------------------------
       // 204 NOW, AND DELIVERY IS ASYNCHRONOUS (#144, SSF 1.0 section
       // 8.1.4.2): a successful response "does not indicate that the
@@ -4022,7 +4026,9 @@ class SharedSignals {
               const reports = await Promise.all(candidates.map(
                 (record: Json) => {
                   return this.transmit(record, { txn: txn, uri: uri,
-                    payload: payload, toe: payload.event_timestamp });
+                    payload: payload, toe: payload.event_timestamp,
+                    // The operator's own send, and `sent` is its answer.
+                    now: true });
                 }));
               here.sent = reports.filter(function (one: Json) {
                 return one && one.ok;
@@ -4689,7 +4695,9 @@ class SharedSignals {
   // one of the eight is also emitted automatically now — the last two by
   // risk scoring (#62) and the device register (#164) — so this form exists
   // for what an automatic emission cannot give a receiver under test: any
-  // type, any payload, on demand, about a session it chose.
+  // type, any payload, on demand, about a session it chose. The emission IS
+  // the operation, and its answer says which receivers took it, so it is
+  // pushed at once (`now`) rather than after the commit (#1590).
   private caepEmit(asked: Json): Promise<Json> {
     const { log, audit, subjects, events, caep, streams } = this.deps;
     log.debug('Entering SharedSignals.caepEmit().');
@@ -4784,7 +4792,7 @@ class SharedSignals {
     return Promise.all(candidates.map((record) => {
       return this.transmit(record, { txn: txn, uri: uri, payload: payload,
         subject: subject,
-        toe: payload.event_timestamp });
+        toe: payload.event_timestamp, now: true });
     })).then((reports) => {
       const sent = reports.filter((one) => {
         return one.ok;
@@ -5431,6 +5439,10 @@ class SharedSignals {
       return Promise.resolve({ sent: 0, streams: 0, uri: due.uri });
     }
     log.debug("Leaving SharedSignals.sendOneRiscEvent().");
+    // AN OPT MOVE IS COUNTED HERE, ONCE (#1590), before any SET of it is
+    // built; the SETs leave the opt state alone on the way back. See
+    // risc.countOptMove().
+    risc.countOptMove(due);
     // ONE `txn` FOR EVERY SET THIS ONE EVENT BECOMES (SSF 1.0 section 4.1.9).
     const txn = this.newTxn();
     // AN ACT THE ACCOUNT HOLDER MADE (2026-11-03) is noted on the account's
@@ -6031,7 +6043,7 @@ class SharedSignals {
   // providers and the account it warns you about is usually one you have never
   // seen.
   // ---------------------------------------------------------------------------
-  private riscEmit(asked: Json): Promise<Json> {
+  private riscEmit(asked: Json, raised?: boolean): Promise<Json> {
     const { log, audit, subjects, events, risc, streams } = this.deps;
     log.debug('Entering SharedSignals.riscEmit().');
     const uri = String(asked.type || '').indexOf(events.RISC_PREFIX) === 0
@@ -6163,7 +6175,7 @@ class SharedSignals {
     return Promise.all(candidates.map((record) => {
       return this.transmit(record, { txn: txn, uri: uri, payload: payload,
         subject: subject,
-        toe: payload.event_timestamp });
+        toe: payload.event_timestamp, now: !raised });
     })).then((reports) => {
       const sent = reports.filter((one) => {
         return one.ok;
@@ -6187,16 +6199,19 @@ class SharedSignals {
    *
    * @param name - `emit`, `reset-account` or `clear`
    * @param body - its fields
+   * @param options - `raised: true` when another operation raises the event,
+   *   as an emergency key rotation does: a push then waits for that
+   *   operation's commit. By hand, it is pushed at once and reported
    * @returns a promise of the outcome
    */
-  riscAction(name: string, body?: Json): Promise<Json> {
+  riscAction(name: string, body?: Json, options?: Json): Promise<Json> {
     const { log, risc } = this.deps;
     const { numberWord } = this.deps.helpers;
     log.debug('Entering SharedSignals.riscAction(). ' + name);
     const asked = body || {};
     if (name === 'emit') {
       log.debug("Leaving SharedSignals.riscAction().");
-      return this.riscEmit(asked);
+      return this.riscEmit(asked, !!(options && options.raised));
     }
     if (name === 'reset-account') {
       const row: Json = risc.reset(String(asked.account_id || ''));

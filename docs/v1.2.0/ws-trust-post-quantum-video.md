@@ -76,6 +76,10 @@ The SOAP Body and headers are signed and encrypted in both directions, and the r
 | 29 | Slide | Every leg post-quantum | Every leg of that exchange was post-quantum. Alice signed the request with ML-DSA-65. It was encrypted to the application's ML-KEM-768 key. iya STS signed the response and the SAML token with ML-DSA-65, and encrypted the response to Alice's ML-KEM-768 key. And the TLS connections under all of it agreed their keys with X25519 ML-KEM 768. Beyond WS-Trust, the same algorithms are available across iya STS: ML-DSA and composite signatures on JWTs, ID tokens and access tokens; JWE encryption with ML-KEM, and HPKE with X-Wing; ML-DSA passkeys; post-quantum and composite certificates from its own certificate authority; and ML-DSA signatures on SAML assertions and metadata. Each one is off until a key or a setting asks for it. |
 | 30 | Closing card | WS-Trust, post-quantum both ways | Eight ticks in the admin console put the SOAP Body and headers under a signature and encryption in both directions. Two certificates from the admin console: Alice's ML-DSA signing certificate, her credential, and the application's ML-KEM decryption key. One from Alice's own browser on idptools dot com: her ML-KEM certificate, to receive the response. Her signature is her credential: no password crosses the wire. |
 
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#ws-trust-post-quantum-video).
+
 ## Related
 
 * [WS-Trust](ws-trust.md), and its [Post-quantum algorithms](ws-trust.md#post-quantum-algorithms)
