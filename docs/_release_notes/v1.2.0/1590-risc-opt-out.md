@@ -15,3 +15,7 @@ holders opted out. The audit log records each move (`portal.risc.*`).
 Compare it with each account's opt state under **Signals → RISC accounts**
 (`GET /admin-api/risc/accounts`), and ask a holder whose opt-out is missing
 to opt out again.
+
+**Finish upgrading every node first.** While some nodes run the older
+version, an opt move made at one of them is still decided by when it was
+written, as before.

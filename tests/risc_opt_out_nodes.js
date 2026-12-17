@@ -21,6 +21,9 @@
 //   D  a pending opt-out the job has taken is not taken again
 //   E  CONCURRENCY: twenty accounts opted out here while the other node
 //      writes an event about each
+//   P  a node of an older build's opt-out and opt-in stand (P1, P1b, P1c);
+//      the holder's cancel stands over the job's opt-out-effective from the
+//      same state (P2); an opt event sent by hand is not counted (P4)
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -29,7 +32,7 @@ const log = require('bunyan').createLogger({ name: 'risc_opt_out_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'risc.register';
-const ASSERTIONS = 7;
+const ASSERTIONS = 12;
 const ISS = 'https://sts.example';
 
 function row(fields) {
@@ -50,9 +53,39 @@ function sectionA(t, merge) {
     row({ optOut: 'opt-out-initiated', optGen: 1, updatedAt: '2026-01-02' }),
     row({ optOut: 'opt-out', optGen: 2, updatedAt: '2026-01-01',
           total: 4 }),
-    row({ lifecycle: 'disabled', updatedAt: '2026-01-03', total: 2 })];
+    row({ lifecycle: 'disabled', updatedAt: '2026-01-03', total: 2 }),
+    // The job's opt-out-effective and the holder's cancel, from one count.
+    row({ optOut: 'opt-out', optGen: 3, optBy: 'job',
+          optAt: '2026-01-05T00:00:00.002Z', optMark: 'opt-out' }),
+    row({ optOut: 'opt-in', optGen: 3, optAt: '2026-01-05T00:00:00.001Z',
+          optMark: 'opt-in' }),
+    // A node of an older build moved the state without a stamp.
+    row({ optOut: 'opt-out-initiated', optOutInitiatedAt: '2026-01-06',
+          optGen: 3, optAt: '2026-01-05T00:00:00.001Z', optMark: 'opt-in',
+          updatedAt: '2026-01-06' }),
+    // The same instant, two states.
+    row({ optOut: 'opt-in', optGen: 4, optAt: '2026-01-07T00:00:00.000Z',
+          optMark: 'opt-in', updatedAt: '2026-01-07' }),
+    row({ optOut: 'opt-out', optGen: 4, optAt: '2026-01-07T00:00:00.000Z',
+          optMark: 'opt-out', updatedAt: '2026-01-07', total: 9 })];
+  // Every row again with its members in the other order, and with an
+  // `optGen` of 0 written out: the same content.
+  rows.slice().forEach(function (one) {
+    const turned = {};
+    Object.keys(one).reverse().forEach(function (name) {
+      turned[name] = one[name];
+    });
+    if (!one.optGen) {
+      turned.optGen = 0;
+    }
+    rows.push(turned);
+  });
   const text = function (one) {
-    return JSON.stringify(Object.entries(one).sort());
+    const own = Object.assign({}, one);
+    if (!own.optGen) {
+      delete own.optGen;
+    }
+    return JSON.stringify(Object.entries(own).sort());
   };
   const bad = [];
   rows.forEach(function (a, i) {
@@ -71,10 +104,14 @@ function sectionA(t, merge) {
   t.check(!bad.length && both.optOut === 'opt-out-initiated' &&
           both.lifecycle === 'disabled' &&
           merge(rows[1], rows[3]).optOut === 'opt-in' &&
-          merge(rows[1], rows[4]).optOutInitiatedAt === '',
-          'A. the merge is the same in any order; the opt state is the ' +
-          'holder\'s latest move and the rest the latest change',
-          bad.join(' ') + ' ' + text(both));
+          merge(rows[1], rows[4]).optOutInitiatedAt === '' &&
+          merge(rows[7], rows[8]).optOut === 'opt-in' &&
+          merge(rows[8], rows[9]).optOut === 'opt-out-initiated',
+          'A. the merge is the same in any order and whatever the order of ' +
+          'a row\'s members; the opt state is the holder\'s latest move ' +
+          '(over the job\'s at one count, an older build\'s move dated by ' +
+          'its write) and the rest the latest change',
+          bad.slice(0, 20).join(' ') + ' ' + text(both));
   log.debug("Leaving sectionA().");
 }
 
@@ -180,6 +217,61 @@ async function body(t, node) {
   });
   t.check(!lost.length, 'E. of twenty opt-outs at once with the other ' +
           'node\'s events, none is lost', lost.join(' '));
+  // P. A node of an older build: it writes the row it holds whole, with its
+  // own `updatedAt`, and never touches `optGen` or the stamp.
+  const olderBuild = function (who, base, fields) {
+    node.write(HANDLE, who, Object.assign({}, base, fields, {
+      updatedAt: new Date(Date.now() + 1000).toISOString() }));
+  };
+  act('p1', 'credentialChangeRequired');
+  await node.minted.flush();
+  olderBuild('p1', node.stored(HANDLE, 'p1'), {
+    optOut: 'opt-out-initiated', optOutInitiatedAt: new Date().toISOString() });
+  await node.arrives(HANDLE, 'p1');
+  t.equal(risc.get('p1').optOut, 'opt-out-initiated',
+          'P1. an opt-out made at a node of an older build stands here');
+  act('p1', 'recoveryChanged');
+  await node.minted.flush();
+  t.equal(node.stored(HANDLE, 'p1').optOut, 'opt-out-initiated',
+          'P1b. and the next write here keeps it in the store');
+  optOut('p1c');
+  await node.minted.flush();
+  olderBuild('p1c', node.stored(HANDLE, 'p1c'), {
+    optOut: 'opt-in', optOutInitiatedAt: '' });
+  await node.arrives(HANDLE, 'p1c');
+  t.equal(risc.get('p1c').optOut, 'opt-in',
+          'P1c. an opt-in made at a node of an older build after an opt-out ' +
+          'here stands too');
+  // The holder's cancel here, and the job's opt-out-effective at the other
+  // node from the same opt-out-initiated, a moment later.
+  optOut('p2');
+  await node.minted.flush();
+  const pending = node.stored(HANDLE, 'p2');
+  act('p2', 'optOutCancelled');
+  await node.minted.flush();
+  node.write(HANDLE, 'p2', Object.assign({}, pending, {
+    optOut: 'opt-out', optOutInitiatedAt: '',
+    optGen: (Number(pending.optGen) || 0) + 1, optBy: 'job',
+    optAt: new Date(Date.now() + 1000).toISOString(), optMark: 'opt-out',
+    updatedAt: new Date(Date.now() + 1000).toISOString() }));
+  await node.arrives(HANDLE, 'p2');
+  act('p2', 'recoveryChanged');
+  await node.minted.flush();
+  t.check(risc.get('p2').optOut === 'opt-in' &&
+          node.stored(HANDLE, 'p2').optOut === 'opt-in',
+          'P2. the holder\'s cancel stands over the job\'s ' +
+          'opt-out-effective made from the same state',
+          JSON.stringify(node.stored(HANDLE, 'p2')));
+  // A SET that went out, or one sent by hand, moves the state uncounted.
+  optOut('p4');
+  const held = structuredClone(risc.get('p4'));
+  risc.applyToState(held, 'https://schemas.openid.net/secevent/risc/' +
+                    'event-type/opt-in', {});
+  t.check(held.optOut === 'opt-in' &&
+          (Number(held.optGen) || 0) ===
+          (Number(risc.get('p4').optGen) || 0),
+          'P4. an opt-in sent by hand moves the state and is not counted ' +
+          'as the holder\'s move', JSON.stringify(held));
   log.debug("Leaving body().");
 }
 

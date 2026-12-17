@@ -161,6 +161,14 @@ interface RiscRow {
   // How many opt moves the account holder made (and the job that makes an
   // opt-out effective), #1590: what `mergeRows()` reads the opt state by.
   optGen?: number;
+  // 'job' when the last counted move was the job's opt-out-effective (#1590):
+  // of two moves that make the same count, the holder's stands.
+  optBy?: string;
+  // When the opt state last moved, and the state it moved to then (#1590).
+  // A node of an older build changes `optOut` and not these, so a row whose
+  // state is not its mark was moved at `updatedAt`.
+  optAt?: string;
+  optMark?: string;
   credentialStanding: string;
   credentialChangeRequired: boolean;
   recoveryActivated: boolean;
@@ -373,16 +381,51 @@ const register = realms.map({
   mergeOnApply: true
 });
 
-// Which of two copies' opt states stands: more opt moves, then a pending
-// opt-out the job has already taken (`optOutsDue()`), then the further from
-// opt-in. A hot path: no debug pair.
+// When a copy's opt state last moved: its own stamp, or, when a node of an
+// older build moved it without one, the time it wrote the row. A hot path:
+// no debug pair.
+function optTime(row: RiscRow): string {
+  return String((row.optAt && row.optMark === row.optOut ? row.optAt
+                                                          : row.updatedAt) ||
+                '');
+}
+
+// Which of two copies' opt states stands: more counted moves; at the same
+// count the holder's move over the job's (a cancel the holder was told had
+// worked is not lost to the job's opt-out-effective from the same state);
+// then an opt-out the job has already taken (`optOutsDue()`), so it is not
+// made effective twice; then the later move. Neither state is preferred.
+// A hot path: no debug pair.
 function optRank(row: RiscRow): string {
-  return [Number(row.optGen) || 0, row.optOutInitiatedAt ? 0 : 1,
-          Math.max(0, OPT_STATES.indexOf(row.optOut))]
+  const taken = row.optOut === 'opt-out-initiated' &&
+    !row.optOutInitiatedAt ? 1 : 0;
+  return [Number(row.optGen) || 0, row.optBy === 'job' ? 0 : 1, taken]
     .map(function (n: number): string {
       return String(n).padStart(12, '0');
-    }).join('') + String(row.optOutInitiatedAt || '');
+    }).join('') + optTime(row);
 }
+
+// One value's JSON with every object's keys sorted, so that two copies equal
+// in content compare equal whatever order their members were written in.
+// A hot path: no debug pair.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, function (_key: string, v: unknown): unknown {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const sorted: Record<string, unknown> = {};
+      Object.keys(v as Record<string, unknown>).sort()
+        .forEach(function (name: string): void {
+          sorted[name] = (v as Record<string, unknown>)[name];
+        });
+      return sorted;
+    }
+    return v;
+  });
+}
+
+// The members that are the opt state, read and written together by
+// `mergeRows()`.
+const OPT_MEMBERS = ['optOut', 'optOutInitiatedAt', 'optGen', 'optBy',
+                     'optAt', 'optMark'];
 
 /**
  * The RISC account register: what state RISC holds each account in (its
@@ -418,38 +461,47 @@ class RiscRegister {
       helpers.log.debug("Leaving RiscRegister.mergeRows().");
       return mine || theirs;
     }
-    // Each half by its own order, and a tie by that half's own content, so
-    // the answer is the same in any order of merging.
+    // Each half by its own order, and a tie by that half's own content in a
+    // key-sorted form, so the answer is the same in any order of merging.
     const later = function (a: RiscRow, b: RiscRow, rank: (r: RiscRow) =>
       string, half: (r: RiscRow) => string): RiscRow {
       const x = rank(a) + half(a);
       const y = rank(b) + half(b);
       return x >= y ? a : b;
     };
-    const optHalf = function (r: RiscRow): string {
-      return JSON.stringify([r.optOut, r.optOutInitiatedAt || '',
-                             Number(r.optGen) || 0]);
+    // A copy's opt state as it stands, its time made explicit: what the
+    // merged row carries, so it ranks as the copy it came from.
+    const optOf = function (r: RiscRow): Record<string, unknown> {
+      const own: Record<string, unknown> = {
+        optOut: r.optOut, optOutInitiatedAt: r.optOutInitiatedAt || '',
+        optAt: optTime(r), optMark: r.optOut };
+      if (Number(r.optGen)) {
+        own.optGen = Number(r.optGen);
+      }
+      if (r.optBy) {
+        own.optBy = r.optBy;
+      }
+      return own;
     };
-    const restHalf = function (r: RiscRow): string {
-      return JSON.stringify(Object.assign({}, r, { optOut: '',
-        optOutInitiatedAt: '', optGen: 0 }));
+    const restOf = function (r: RiscRow): Record<string, unknown> {
+      const own: Record<string, unknown> = Object.assign({}, r);
+      OPT_MEMBERS.forEach(function (name: string): void {
+        delete own[name];
+      });
+      return own;
     };
     const rest = later(mine, theirs, function (r: RiscRow): string {
       return String(r.updatedAt || '');
-    }, restHalf);
-    const opt = later(mine, theirs, optRank, optHalf);
-    if (rest.optOut === opt.optOut &&
-        (rest.optOutInitiatedAt || '') === (opt.optOutInitiatedAt || '') &&
-        (Number(rest.optGen) || 0) === (Number(opt.optGen) || 0)) {
+    }, function (r: RiscRow): string {
+      return canonical(restOf(r));
+    });
+    const opt = later(mine, theirs, optRank, function (r: RiscRow): string {
+      return canonical(optOf(r));
+    });
+    const out = Object.assign(restOf(rest), optOf(opt)) as RiscRow;
+    if (canonical(out) === canonical(rest)) {
       helpers.log.debug("Leaving RiscRegister.mergeRows(). One copy.");
       return rest;
-    }
-    const out = Object.assign({}, rest, { optOut: opt.optOut,
-      optOutInitiatedAt: opt.optOutInitiatedAt || '' });
-    if (opt.optGen) {
-      out.optGen = opt.optGen;
-    } else {
-      delete out.optGen;
     }
     helpers.log.debug("Leaving RiscRegister.mergeRows(). Opt state kept.");
     return out;
@@ -1566,9 +1618,32 @@ class RiscRegister {
     row.optOut = OPT_OUT_EVENTS[short];
     row.optOutInitiatedAt = row.optOut === 'opt-out-initiated'
       ? this.deps.iso() : '';
-    row.optGen = (Number(row.optGen) || 0) + 1;
+    // A SET that went out, or one an administrator sent by hand, moves the
+    // state and is not counted (#1590): only the holder's moves and the job
+    // are, so an opt-in sent by hand does not undo at another node an
+    // opt-out the holder made there.
+    this.stampOpt(row, false, false);
     log.debug("Leaving RiscRegister.applyOptOut(). " + from + ' -> ' +
               row.optOut);
+  }
+
+  // Records an opt move on its row (#1590): when, and to what, and whether it
+  // counts — the holder's moves and the job's do, and the job's is marked so
+  // the holder's stands at the same count (`optRank()`).
+  private stampOpt(row: RiscRow, counted: boolean, byJob: boolean): void {
+    const { log } = this.deps;
+    log.debug("Entering RiscRegister.stampOpt().");
+    row.optAt = this.deps.iso();
+    row.optMark = row.optOut;
+    if (counted) {
+      row.optGen = (Number(row.optGen) || 0) + 1;
+      if (byJob) {
+        row.optBy = 'job';
+      } else {
+        delete row.optBy;
+      }
+    }
+    log.debug("Leaving RiscRegister.stampOpt().");
   }
 
   // ---------------------------------------------------------------------------
@@ -2170,7 +2245,8 @@ class RiscRegister {
     } else if (OPT_OUT_ACTS[act.act]) {
       row.optOut = OPT_OUT_ACTS[act.act];
       row.optOutInitiatedAt = row.optOut === 'opt-out-initiated' ? iso() : '';
-      row.optGen = (Number(row.optGen) || 0) + 1;
+      // The holder's move, or the job's opt-out-effective: counted.
+      this.stampOpt(row, true, act.act === 'optOutEffective');
     } else if (act.act === 'credentialChangeRequired') {
       row.credentialChangeRequired = true;
     } else if (act.act === 'recoveryChanged') {
@@ -2844,6 +2920,13 @@ class RiscRegister {
         fresh.optOut = row.optOut;
         fresh.optOutInitiatedAt = String(row.optOutInitiatedAt || '');
         fresh.optGen = Number(row.optGen) || 0;
+        if (row.optBy) {
+          fresh.optBy = row.optBy;
+        }
+        if (row.optAt) {
+          fresh.optAt = row.optAt;
+          fresh.optMark = row.optMark;
+        }
         fresh.notes = ['Cleared from the console; the holder\'s ' +
                        row.optOut + ' choice was kept.'];
         kept.push(fresh);

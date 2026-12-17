@@ -452,13 +452,28 @@ each fall out of that and none of them is a preference:
   account event at one node and an opt-out at another, a moment apart, kept
   one of the two: the opt-out was answered and came undone. The rows are
   merged at the save and at the apply (`RiscRegister.mergeRows()`). The opt
-  state comes from the copy with more opt moves (`optGen`), which only the
-  holder's own moves and the job that makes an opt-out effective count, so
-  nothing but the holder's later move undoes it. A pending opt-out the job
-  has taken stays taken. Everything else comes from the copy changed last,
-  as before. A row from before counts no move. An older build's node writes
-  its copy whole, and the next write of the account here puts the opt-out
-  back.
+  state comes from the copy with more counted opt moves (`optGen`). **Only
+  the holder's own moves and the job that makes an opt-out effective
+  count**: a SET that went out (`noteTransmitted()`, once per stream) and
+  one an administrator sent by hand move the state uncounted, so neither
+  undoes at another node an opt-out the holder made there. At the same
+  count, the holder's move stands over the job's (`optBy: 'job'`), so a
+  cancel the holder was told had worked is not lost to an opt-out-effective
+  the job made from the same state; then an opt-out the job has taken stays
+  taken; then the later move (`optAt`). **Neither state is preferred.** A
+  node of an older build changes `optOut` without touching the stamp, so a
+  row whose state is not its `optMark` is dated by its `updatedAt`: its
+  opt-out or opt-in, one after another, stands as it did before. Everything
+  else comes from the copy changed last. Every tie compares a key-sorted
+  form, so the merge is the same whatever order a row's members were
+  written in. A row from before counts no move.
+* **What a merge cannot do.** Two opt moves at two nodes at the same count
+  are decided by time, so the earlier is lost: two such moves need two nodes
+  of an older build, or a hand-sent event racing the holder. When the
+  holder's cancel stands over the job's opt-out-effective, the receivers
+  were sent both, in whichever order they arrived. A deleted row is not
+  merged: `clear()`, `trim()` and a rename at one node delete what another
+  node stored, an opt-out among it (#2841).
 
 ---
 
