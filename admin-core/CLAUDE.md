@@ -810,7 +810,9 @@ file's header argues each point. What a maintainer needs quickly:
     ended with the act's own answer when it comes, as done or as failed and
     NOT undone. The row records the node and start running it (`runner`),
     and the job leaves it while that node is alive (`cluster.js`'s
-    `runnerAlive()`), up to `DUAL_CONTROL_RUNNING_MAX_S`: a record saying a
+    `runnerAlive()`; a request worker answers its front's start, handed on
+    by `request_pool.js`'s `threadEnvironment()`), up to
+    `DUAL_CONTROL_RUNNING_MAX_S`: a record saying a
     live act stopped would invite running it twice. An outcome that arrives
     after the row was ended changes the audit log only;
   - the approval itself is rolled back after the act ran: the act's writes

@@ -1574,8 +1574,7 @@ function snapshot() {
  */
 function forkEnvironment() {
   log.debug("Entering forkEnvironment().");
-  const env = {};
-  env[ENV_START] = startId();
+  const env = startEnvironment();
   if (nodeId) {
     env[ENV_NODE] = nodeId;
     env[ENV_MODE] = mode();
@@ -1645,6 +1644,20 @@ function startId() {
   }
   log.debug("Leaving startId().");
   return ownStartId;
+}
+
+/**
+ * The part of a request worker's environment that hands on this start
+ * (`common/request_pool.js`'s `threadEnvironment()`).
+ *
+ * @returns `{ STS_CLUSTER_INTERNAL_START_ID }`
+ */
+function startEnvironment() {
+  log.debug("Entering startEnvironment().");
+  const env = {};
+  env[ENV_START] = startId();
+  log.debug("Leaving startEnvironment().");
+  return env;
 }
 
 /**
@@ -1773,6 +1786,7 @@ module.exports = {
   forkEnvironment: forkEnvironment,
   nodeId: currentNodeId,
   startId: startId,
+  startEnvironment: startEnvironment,
   runnerAlive: runnerAlive,
   // The node's stable name (`cluster.nodeName`, or the host name), which a
   // restarted process's persistence origin is derived from (2026-09-18).
