@@ -28,6 +28,7 @@
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
   name: 'authorization_server_nodes', level: process.env.LOG_LEVEL || 'info' });
@@ -192,7 +193,7 @@ async function doors(t, Servers) {
     shared.failing = true;
     const none = await set(a, 'q', 'scopes_supported', 'openid');
     shared.failing = false;
-    t.check(!none.ok && none.status === 503 &&
+    t.check(!none.ok && none.status === HttpStatus.SERVICE_UNAVAILABLE &&
             errorCodes.codeOf(none) === 'STS-ADMIN-0990' &&
             !a.view('q').overrides.scopes_supported,
             'E1. with no claim store a change is refused and not made',
@@ -200,7 +201,8 @@ async function doors(t, Servers) {
     const deaf = pair(Servers, false);
     await create(deaf[0], 'z');
     const late = await create(deaf[1], 'z');
-    t.check(!late.ok && late.status === 409 && !deaf[1].has('z') &&
+    t.check(!late.ok && late.status === HttpStatus.CONFLICT &&
+            !deaf[1].has('z') &&
             errorCodes.codeOf(late) === 'STS-ADMIN-0989',
             'E2. a node that cannot read the change it waits for refuses its ' +
             'own', JSON.stringify(late));
