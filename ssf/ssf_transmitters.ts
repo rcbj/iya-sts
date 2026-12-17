@@ -1739,6 +1739,19 @@ class SsfTransmitters {
       out.push({ event: short, reaction: '', done: false,
                  why: 'the signal-response policy permits no reaction' });
     }
+    // THE SIGNAL TYPE CONDITIONAL ACCESS READS (#1396). Recorded for the
+    // person this event mapped, and only then: the empty-username return
+    // above never reaches here. A throw must not fail the delivery.
+    try {
+      require('../conditional-access/ca_service').noteSignal(
+        mapped.username, short);
+    } catch (e) {
+      log.debug("Caught in SsfTransmitters.actOn(): " +
+                ((e && e.message) || e));
+      log.error(require('../common/error_codes').tag('STS-CA-0002') +
+        'ssf: the conditional-access signal for ' + mapped.username +
+        ' was not recorded: ' + ((e && e.message) || e));
+    }
     log.debug("Leaving SsfTransmitters.actOn(). " + out.length);
     return out;
   }

@@ -2531,6 +2531,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). save skriver domänens branding-inställningar tillsammans och avvisar text eller länkar under 4,5:1 mot kortet; remove-logo tar bort logotypen och granskas."
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "ICKE-SPEC (#1396). Denna realms dokument för villkorsstyrd åtkomst och om conditionalAccess.enabled är på. Brytaren är en inställning i XACML-gruppen, som visas på /admin/xacml. Det finns ingen sida för villkorsstyrd åtkomst."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "ICKE-SPEC (#1396). save, remove, import, export, simulate, history och clear. Export, simulate och history läser bara och kräver admin:read. En simulering förklarar ett hypotetiskt sammanhang och ändrar ingenting. clear häver en persons lagrade gränser och signaler. Meningarna i ett avslag bär ingen felkod. Ingen token, hemlighet eller lösenord tas emot eller returneras."
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "Jämför varje sparad granskningsrad med dess nyckelbaserade kontrollsumma och rapporterar de som inte längre stämmer. Ändrar ingenting."

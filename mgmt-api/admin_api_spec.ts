@@ -57,6 +57,16 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 const { log } = helpers;
+
+// THE MANAGEMENT POSTS THAT ONLY READ (#2447, #1396): the route table marks
+// each `readsOnly`, and the gate asks admin:read of it. `scopeForMethod()`
+// is a second copy of that rule and cannot read the table.
+const READS_ONLY_POSTS = [
+  '/admin-api/transactions/status',
+  '/admin-api/conditional-access/export',
+  '/admin-api/conditional-access/simulate',
+  '/admin-api/conditional-access/history'
+];
 // Which console pages list their realm's endpoints, so a GET mirroring one
 // can say that its reply carries them (2026-09-13). A library that requires
 // nothing route-registering; see its header.
@@ -229,12 +239,13 @@ class AdminApiSpec {
       return 'admin:security';
     }
     // A POST the route table marks readsOnly (#2447). The gate asks
-    // admin:read of POST /admin-api/transactions/status. This copy cannot
-    // require admin_api.ts (that file requires this one). The one such
+    // admin:read of POST /admin-api/transactions/status and of conditional
+    // access's export, simulate and history (#1396). This copy cannot
+    // require admin_api.ts (that file requires this one), so each such
     // management path is named here; a console readsOnly action is already
     // admin:console above.
     if (String(method).toUpperCase() === 'POST' &&
-        String(path || '') === '/admin-api/transactions/status') {
+        READS_ONLY_POSTS.indexOf(String(path || '')) >= 0) {
       return 'admin:read';
     }
     return String(method).toUpperCase() === 'GET' ? 'admin:read' :

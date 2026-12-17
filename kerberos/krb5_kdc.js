@@ -5394,7 +5394,10 @@ async function answerTgsReq(request, state) {
       subject: s4u.mode === 'none'
         ? { kind: 'user', name: presenterName, authenticated: true }
         : s4uRoleSubjectOf(s4u, answeringRealm),
-      claims: null
+      claims: null,
+      // THE SERVICE ACTING FOR THE PERSON (#1396), conditional access's
+      // delegation signal: the presenter of an S4U request is the actor.
+      actor: s4u.mode === 'none' ? undefined : presenterName
     });
     if (!s4uRoleAnswer.allowed) {
       log.info('krb5: the issuance policy refused a service ticket for ' +

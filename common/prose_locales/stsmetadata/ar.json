@@ -2531,6 +2531,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). يكتب save إعدادات المظهر لنطاق الثقة معًا، رافضًا النص أو الروابط دون 4.5:1 مقابل البطاقة؛ ويزيل remove-logo الشعار ويُدقَّق."
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "خارج المواصفات NON-SPEC (#1396). مستندات الوصول المشروط في هذا النطاق وما إذا كان conditionalAccess.enabled مشغّلًا. المفتاح إعداد من مجموعة XACML، يُعرض في /admin/xacml. لا توجد صفحة للوصول المشروط."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "خارج المواصفات NON-SPEC (#1396). save وremove وimport وexport وsimulate وhistory وclear. export وsimulate وhistory تقرأ فقط وتتطلب admin:read. تشرح المحاكاة سياقًا افتراضيًا ولا تغيّر شيئًا. يرفع clear الحدود والإشارات المخزنة لشخص. جمل الرفض لا تحمل رمز خطأ. لا يُقبل ولا يُعاد أي رمز مميز أو سر أو كلمة مرور."
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "NON-SPEC (#1552). يقارن كل صف تدقيق محتفظ به بمجموع التحقق ذي المفتاح الخاص به ويبلّغ عن أي صف لم يعد يطابق. لا يغيّر شيئًا."

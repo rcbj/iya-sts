@@ -2531,6 +2531,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). save escribe juntos los ajustes branding del dominio y rechaza texto o enlaces por debajo de 4,5:1 frente a la tarjeta; remove-logo quita el logotipo y se audita."
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "NO ESTÁNDAR (#1396). Los documentos de acceso condicional de este dominio y si conditionalAccess.enabled está activado. El interruptor es un ajuste del grupo XACML, mostrado en /admin/xacml. No hay una página de acceso condicional."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "NO ESTÁNDAR (#1396). save, remove, import, export, simulate, history y clear. Export, simulate y history solo leen y requieren admin:read. Una simulación explica un contexto hipotético y no cambia nada. clear levanta los límites y las señales guardados de una persona. Las frases de un rechazo no llevan código de error. No se acepta ni se devuelve ningún token, secreto ni contraseña."
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "Compara cada fila de auditoría conservada con su suma de verificación con clave e informa de las que ya no coinciden. No cambia nada."

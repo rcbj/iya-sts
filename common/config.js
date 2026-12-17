@@ -18672,6 +18672,45 @@ const SETTINGS = [
                  'untouched either way, so turning this back on decides ' +
                  'against the same policies it did before.' },
 
+  // OFF BY DEFAULT (#1396). On means this realm enforces its conditional
+  // access policies in development and in product. There is no
+  // development-observe switch: a policy's own mode is report-only or
+  // audit-only when the operator wants a decision recorded and not
+  // applied. The switch is a row of this group, so it is drawn on
+  // /admin/xacml with the other XACML settings. It does not add a page.
+  { key: 'conditionalAccess.enabled', group: 'XACML',
+    label: 'Conditional access',
+    env: 'STS_CONDITIONAL_ACCESS_ENABLED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'OFF BY DEFAULT. When on, this realm enforces its ' +
+                 'conditional access policies in both development and ' +
+                 'product mode. There is no development-observe switch. ' +
+                 'A report-only or audit-only policy still does not ' +
+                 'enforce. Off, an issuance the role policy allowed is ' +
+                 'unchanged.' },
+  { key: 'conditionalAccess.maxPolicies', group: 'XACML',
+    label: 'Conditional access policies a realm may hold',
+    env: 'STS_CONDITIONAL_ACCESS_MAX_POLICIES', type: 'int', dflt: 200,
+    min: 0, max: 10000, runtime: true,
+    description: 'How many conditional access policies one realm may ' +
+                 'hold, as xacml.maxPolicies bounds the XACML repository ' +
+                 'and for its reason: every policy is compiled and asked ' +
+                 'on every issuance, and a caller that can save without ' +
+                 'bound can make every sign-in slow. Reaching it refuses ' +
+                 'the save or the whole import and changes nothing; it ' +
+                 'never evicts.' },
+  { key: 'conditionalAccess.signalTtlMinutes', group: 'XACML',
+    label: 'How long a shared signal counts',
+    env: 'STS_CONDITIONAL_ACCESS_SIGNAL_TTL_MINUTES', type: 'int',
+    dflt: 1440, min: 1, max: 525600, runtime: true,
+    description: 'How long, in minutes, a Shared Signals event recorded ' +
+                 'for a person is a fact a conditional access policy ' +
+                 'reads (signal.type). Checked when a decision reads it, ' +
+                 'so an older signal is never answered; the sweep job ' +
+                 'drops it afterwards. An administrator clears one ' +
+                 'person\'s signals sooner with ' +
+                 'POST /admin-api/conditional-access/clear.' },
+
   { key: 'xacml.maxPolicies', group: 'XACML',
     label: 'Policies the repository may hold',
     env: 'STS_XACML_MAX_POLICIES', type: 'int', dflt: 200, runtime: true,

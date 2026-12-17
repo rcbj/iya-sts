@@ -1155,6 +1155,30 @@
     "en": "40d52233dda92cda",
     "text": "एक SPIRE Server API कॉल इस आधार पर अस्वीकार की गई कि कॉल कौन कर रहा था"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "सशर्त पहुँच ने एक जारी करने पर निर्णय लिया"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "एक व्यवस्थापक ने सशर्त पहुँच नीति सहेजी"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "एक व्यवस्थापक ने सशर्त पहुँच नीति हटाई"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "एक व्यवस्थापक ने सशर्त पहुँच नीतियाँ आयात कीं"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "एक व्यवस्थापक ने सशर्त पहुँच निर्णय का अनुकरण किया"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "एक व्यवस्थापक ने किसी व्यक्ति के सशर्त पहुँच प्रतिबंध और संकेत हटाए"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "PDP एक निर्णय पर पहुँचा"

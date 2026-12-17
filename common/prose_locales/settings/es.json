@@ -9487,6 +9487,30 @@
     "en": "ac5e5fad7292ff56",
     "text": "Si está activado, responden los endpoints de XACML 3.0 bajo /xacml. Desactivarlo deja las rutas REGISTRADAS y hace que respondan 501 en lugar de 404 — la función está desactivada, la URL no es incorrecta. El repositorio de políticas en ou=policies no se toca en ningún caso, así que volver a activarlo decide con las mismas políticas que antes."
   },
+  "conditionalAccess.enabled|label": {
+    "en": "b6238a5142a90b55",
+    "text": "Acceso condicional"
+  },
+  "conditionalAccess.enabled|description": {
+    "en": "495aacca92aac072",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA. Activado, este dominio aplica sus directivas de acceso condicional tanto en modo de desarrollo como en modo producto. No hay un interruptor de solo observación para desarrollo. Una directiva report-only o audit-only sigue sin aplicar nada. Desactivado, una emisión que la directiva de roles permitió queda igual."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "Directivas de acceso condicional que puede tener un dominio"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "Cuántas directivas de acceso condicional puede tener un dominio, igual que xacml.maxPolicies limita el repositorio XACML y por el mismo motivo: cada directiva se compila y se consulta en cada emisión, y quien puede guardar sin límite puede hacer lento cada inicio de sesión. Alcanzarlo rechaza el guardado o la importación completa y no cambia nada; nunca desaloja nada."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "Cuánto tiempo cuenta una señal compartida"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "Cuánto tiempo, en minutos, un evento de Shared Signals registrado para una persona es un hecho que lee una directiva de acceso condicional (signal.type). Se comprueba cuando una decisión lo lee, así que una señal más antigua nunca se tiene en cuenta; la tarea de limpieza la elimina después. Un administrador levanta antes las señales de una persona con POST /admin-api/conditional-access/clear."
+  },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",
     "text": "Políticas que puede contener el repositorio"

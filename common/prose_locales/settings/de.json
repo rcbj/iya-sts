@@ -9487,6 +9487,30 @@
     "en": "ac5e5fad7292ff56",
     "text": "Wenn eingeschaltet, antworten die Endpunkte von XACML 3.0 unter /xacml. Das Ausschalten lässt die Routen REGISTRIERT und lässt sie mit 501 statt 404 antworten — die Funktion ist aus, die URL ist nicht falsch. Das Richtlinien-Repository in ou=policies bleibt so oder so unberührt, daher entscheidet das Wiedereinschalten anhand derselben Richtlinien wie zuvor."
   },
+  "conditionalAccess.enabled|label": {
+    "en": "b6238a5142a90b55",
+    "text": "Bedingter Zugriff"
+  },
+  "conditionalAccess.enabled|description": {
+    "en": "495aacca92aac072",
+    "text": "STANDARDMÄSSIG AUS. Eingeschaltet setzt dieser Realm seine Richtlinien für bedingten Zugriff im Entwicklungs- und im Produktmodus durch. Es gibt keinen Schalter, der im Entwicklungsmodus nur beobachtet. Eine Richtlinie im Modus report-only oder audit-only setzt weiterhin nichts durch. Ausgeschaltet bleibt eine Ausstellung, die die Rollenrichtlinie erlaubt hat, unverändert."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "Richtlinien für bedingten Zugriff, die ein Realm halten darf"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "Wie viele Richtlinien für bedingten Zugriff ein Realm halten darf, so wie xacml.maxPolicies das XACML-Repository begrenzt und aus demselben Grund: Jede Richtlinie wird kompiliert und bei jeder Ausstellung gefragt, und ein Aufrufer, der unbegrenzt speichern kann, kann jede Anmeldung verlangsamen. Ist die Grenze erreicht, wird das Speichern oder der ganze Import abgelehnt und nichts geändert; es wird nie etwas verdrängt."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "Wie lange ein geteiltes Signal zählt"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "Wie lange, in Minuten, ein für eine Person aufgezeichnetes Shared-Signals-Ereignis eine Tatsache ist, die eine Richtlinie für bedingten Zugriff liest (signal.type). Geprüft wird beim Lesen durch eine Entscheidung, sodass ein älteres Signal nie beantwortet wird; der Bereinigungsjob entfernt es danach. Ein Administrator hebt die Signale einer Person früher mit POST /admin-api/conditional-access/clear auf."
+  },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",
     "text": "Richtlinien, die das Repository halten darf"
