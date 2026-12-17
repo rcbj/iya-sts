@@ -828,9 +828,11 @@ overturned into access. Three parts close it.
   decided under the claim (`finish()` marks it `decidedOnce`), then the one
   that grants nothing, then the earlier, then a fixed order of statuses.
   What the merge carries is kept whichever copy stands: every approval's
-  earliest revocation (`revokedAt` on the standing one, the others in
-  `revokedApprovals`). (1.1.x records no callback delivery on a task; the
-  merge's delivery branch is develop's, and inert here.)
+  earliest revocation before the subject's deletion (`revokedAt` on the
+  standing one, the others in `revokedApprovals`), and every approval's
+  signed `state` (on the standing one, the others in `approvalStates`).
+  (1.1.x records no callback delivery on a task; the merge's delivery
+  branch is develop's, and inert here.)
 * **A person deleted from the directory ends their tasks on every node**
   (#1612): `forgetSubject()` takes no claim, and marks each task
   `subjectForgottenAt`. The merge carries the earliest, and revokes the

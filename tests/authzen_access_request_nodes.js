@@ -40,6 +40,9 @@
 //      `mergeOnApply`), not only the function tested above
 //   P  `/admin-api` and the portal answer a claim store that cannot be
 //      asked 503
+//   Q  the signed approval survives whichever copy stands (R9); the
+//      earliest deletion and the earliest revocation stand, either order
+//   R  the PEP's cancellation route hands a throw to next(e)
 //
 // A NODE HERE is an instance with task rows of its own; the claims are in a
 // table both share (`cluster_single_use_credentials.js`'s, with postgres's
@@ -490,7 +493,14 @@ function sectionL(t) {
     if (status === 'approved') {
       c.approval = { id: 'apr' + pick(2), approvedUntil: 100 };
       if (pick(2)) {
-        c.approval.revokedAt = 20 + pick(3);
+        // Before, at and after the deletions below.
+        c.approval.revokedAt = 20 + pick(15);
+      }
+      if (pick(2)) {
+        c.approval.state = 'jws-' + c.approval.id + '-' + pick(2);
+      }
+      if (pick(2)) {
+        c.keepUntil = 1 + pick(2);
       }
     }
     if (pick(3) === 0) {
@@ -563,8 +573,10 @@ function sectionO(t) {
   const unclaimed = { id: 't', status: 'denied', finishedAt: 4 };
   const merged = typeof handle.mergeRow === 'function'
     ? handle.mergeRow(unclaimed, claimed) : null;
-  t.check(handle.mergeOnApply === true && merged &&
-          merged.status === 'approved',
+  const reversed = typeof handle.mergeRow === 'function'
+    ? handle.mergeRow(claimed, unclaimed) : null;
+  t.check(handle.mergeOnApply === true && merged && reversed &&
+          merged.status === 'approved' && reversed.status === 'approved',
           'O1. the task store is declared with the merge, and merges what ' +
           'arrives into what is held', JSON.stringify({
             mergeOnApply: handle.mergeOnApply,
@@ -619,6 +631,105 @@ async function sectionP(t) {
   log.debug("Leaving sectionP().");
 }
 
+function sectionQ(t) {
+  log.debug("Entering sectionQ().");
+  const merge = AccessRequests.mergeTasks;
+  const approved = function (fields, approval) {
+    return Object.assign({ id: 't', requester: 'p', status: 'approved',
+                           finishedAt: 5, decidedOnce: true,
+                           approval: Object.assign({ id: 'apr',
+                             approvedUntil: 100 }, approval || {}) },
+                         fields || {});
+  };
+  // R9: the signed approval written after the approval (keys in the HSM).
+  const signed = approved({ keepUntil: 1 }, { state: 'eyJ.signed.jws' });
+  const unsigned = approved({ keepUntil: 2 });
+  const third = approved({ keepUntil: 3 });
+  const kept = [merge(signed, unsigned), merge(unsigned, signed),
+                merge(merge(unsigned, third), signed),
+                merge(unsigned, merge(third, signed))].map(function (m) {
+    return m.approval.state;
+  });
+  t.check(kept.every(function (one) {
+    return one === 'eyJ.signed.jws';
+  }), 'Q1. the signed approval is kept whichever copy of the approval ' +
+      'stands (R9)', JSON.stringify(kept));
+  // MA: the earliest deletion; MB: the earliest revocation.
+  const early = approved({ subjectForgottenAt: 30 });
+  const late = approved({ subjectForgottenAt: 40 });
+  const deleted = [merge(early, late), merge(late, early)].map(function (m) {
+    return [m.subjectForgottenAt, m.approval.revokedAt];
+  });
+  const first = approved({}, { revokedAt: 20 });
+  const second = approved({}, { revokedAt: 25 });
+  const revoked = [merge(first, second), merge(second, first)]
+    .map(function (m) {
+      return m.approval.revokedAt;
+    });
+  t.check(JSON.stringify(deleted) === '[[30,30],[30,30]]' &&
+          JSON.stringify(revoked) === '[20,20]',
+          'Q2. the earliest deletion and the earliest revocation stand, ' +
+          'either order', JSON.stringify([deleted, revoked]));
+  log.debug("Leaving sectionQ().");
+}
+
+async function sectionR(t) {
+  log.debug("Entering sectionR().");
+  const { AuthzenSurface } = require('../authzen/authzen');
+  const thrown = new Error('the cancellation threw');
+  const ar = {
+    REQUESTS_PATH: '/access/v1/requests',
+    enabled: function () {
+      return true;
+    },
+    problem: function () {
+      return undefined;
+    },
+    cancel: function () {
+      return Promise.reject(thrown);
+    }
+  };
+  const surface = new AuthzenSurface(Object.assign(
+    AuthzenSurface.defaultDeps(), { accessRequests: Object.assign(
+      Object.create(AuthzenSurface.defaultDeps().accessRequests), ar) }));
+  surface.requestId = function () {
+    return 'r';
+  };
+  surface.offCheck = function () {
+    return false;
+  };
+  surface.admit = function () {
+    return { name: 'azpep' };
+  };
+  const routes = [];
+  const app = new Proxy({}, {
+    get: function (_target, method) {
+      return function (path) {
+        routes.push({ method: String(method), path: String(path),
+                      handlers: Array.prototype.slice.call(arguments, 1) });
+        return app;
+      };
+    }
+  });
+  surface.registerRoutes(app);
+  const route = routes.find(function (r) {
+    return r.method === 'post' && /\/:id\/cancel$/.test(r.path);
+  });
+  let passed = null;
+  if (route) {
+    const handler = route.handlers[route.handlers.length - 1];
+    await handler({ method: 'POST', params: { id: 'tsk_x' }, headers: {},
+                    body: '' }, response(), function (e) {
+      passed = e;
+    });
+  }
+  t.check(!!route && passed === thrown,
+          'R1. a cancellation that throws reaches Express\'s error path ' +
+          '(next(e)) rather than leaving the request unanswered',
+          String(route && route.path) + ' ' + String(passed));
+  log.debug("Leaving sectionR().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const shared = require('./cluster_single_use_credentials').sharedStore();
@@ -642,6 +753,8 @@ async function run(t) {
     await sectionM(t);
     sectionO(t);
     await sectionP(t);
+    sectionQ(t);
+    await sectionR(t);
   } finally {
     persistence.clusterStore = clusterStore;
     claims.reset();

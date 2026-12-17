@@ -307,8 +307,10 @@ class AccessRequests {
    *   itself carries (below) is left out, so a merged copy ranks as the
    *   copy it came from.
    * * REVOCATIONS are kept whichever copy stands: every approval id's
-   *   earliest `revokedAt` from every copy. The standing approval's is on
-   *   it; any other's in `revokedApprovals`.
+   *   earliest `revokedAt` from every copy, before the subject's deletion.
+   *   The standing approval's is on it; any other's in `revokedApprovals`.
+   * * THE SIGNED APPROVAL (`approval.state`) likewise, per approval id: the
+   *   standing approval's on it, any other's in `approvalStates`.
    * * A DELETED SUBJECT (`subjectForgottenAt`, the earliest) revokes the
    *   standing approval at that instant, derived and never recorded, so an approval decided at another
    *   node while the person was deleted here is not live (#1612).
@@ -364,10 +366,47 @@ class AccessRequests {
     });
     if (forgotten.length) {
       out.subjectForgottenAt = Math.min.apply(null, forgotten);
+      // A revocation at or after the deletion is the deletion's: it is not
+      // recorded, whichever grouping met it, so the record is the same.
+      Object.keys(revoked).forEach(function (id: string): void {
+        if (revoked[id] >= out.subjectForgottenAt) {
+          delete revoked[id];
+        }
+      });
     }
+    // THE SIGNED APPROVAL (`approval.state`, R9): written after the
+    // approval when the realm's keys are in the HSM
+    // (`approvalStateLater()`), so one copy of an approval may carry it and
+    // the other not. Kept per approval id, whichever copy stands.
+    const states: Json = {};
+    const noteState = function (id: unknown, state: unknown): void {
+      if (!id || typeof state !== 'string' || !state) {
+        return;
+      }
+      const key = String(id);
+      if (!states[key] || state > states[key]) {
+        states[key] = state;
+      }
+    };
+    [mine, theirs].forEach(function (t: Json): void {
+      if (t.approval && typeof t.approval === 'object') {
+        noteState(t.approval.id, t.approval.state);
+      }
+      const more = t.approvalStates;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (id: string): void {
+          noteState(id, more[id]);
+        });
+      }
+    });
+    delete out.approvalStates;
     if (out.approval && typeof out.approval === 'object') {
       const approval = Object.assign({}, out.approval);
       delete approval.revokedAt;
+      delete approval.state;
+      if (states[String(approval.id)]) {
+        approval.state = states[String(approval.id)];
+      }
       // The deletion revokes the approval that STANDS, derived here and
       // never recorded as a revocation: the deletion is carried, so it is
       // derived again whichever approval stands after a later merge.
@@ -389,6 +428,15 @@ class AccessRequests {
     });
     if (Object.keys(others).length) {
       out.revokedApprovals = others;
+    }
+    const otherStates: Json = {};
+    Object.keys(states).sort().forEach(function (id: string): void {
+      if (!out.approval || String(out.approval.id) !== id) {
+        otherStates[id] = states[id];
+      }
+    });
+    if (Object.keys(otherStates).length) {
+      out.approvalStates = otherStates;
     }
     // Callback deliveries, by the status each was made for.
     const deliveries: Json = {};
@@ -456,9 +504,11 @@ class AccessRequests {
     delete identity.otherDeliveries;
     delete identity.callbackDelivery;
     delete identity.subjectForgottenAt;
+    delete identity.approvalStates;
     if (identity.approval && typeof identity.approval === 'object') {
       identity.approval = Object.assign({}, identity.approval);
       delete identity.approval.revokedAt;
+      delete identity.approval.state;
     }
     return [finished, claimed, grantsNothing].join('') + early +
       String(order) + '|' + AccessRequests.canonical(identity);
