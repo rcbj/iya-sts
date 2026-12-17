@@ -5323,21 +5323,25 @@ function constraintBaseProblem(subtree) {
       break;
     case 'email': {
       const at = v === null ? -1 : v.indexOf('@');
-      if (v === null || !v) {
-        problem = 'an rfc822Name constraint is empty or not ASCII';
+      // An empty one is every mailbox, as an empty dNSName is every host.
+      if (v === null) {
+        problem = 'an rfc822Name constraint is not ASCII';
       } else if (at >= 0) {
         if (at === 0 || v.indexOf('@', at + 1) >= 0 ||
             !hostNameValid(v.slice(at + 1), false)) {
           problem = 'the rfc822Name constraint "' + v + '" is not a mailbox';
         }
-      } else if (!hostNameValid(v.replace(/^\./, ''), false)) {
+      } else if (v !== '' && !hostNameValid(v.replace(/^\./, ''), false)) {
         problem = 'the rfc822Name constraint "' + v + '" is not a host or ' +
                   'domain';
       }
       break;
     }
     case 'uri':
-      if (v === null || !hostNameValid(v.replace(/^\./, ''), false)) {
+      // An empty one is every host; a URI that names none is still refused
+      // (`constrainedNameProblem()`).
+      if (v === null ||
+          (v !== '' && !hostNameValid(v.replace(/^\./, ''), false))) {
         problem = 'the URI constraint "' + v + '" is not a host or domain';
       }
       break;
@@ -5388,7 +5392,9 @@ function nameWithinSubtree(name, subtree) {
     case 'email': {
       const at = name.value.lastIndexOf('@');
       const host = name.value.slice(at + 1).toLowerCase();
-      if (c.indexOf('@') >= 0) {
+      if (c === '') {
+        inside = true;
+      } else if (c.indexOf('@') >= 0) {
         const cat = c.lastIndexOf('@');
         inside = name.value.slice(0, at) === c.slice(0, cat) &&
                  host === c.slice(cat + 1).toLowerCase();
@@ -5402,8 +5408,8 @@ function nameWithinSubtree(name, subtree) {
     case 'uri': {
       const host = uriHostOf(name.value);
       const base = String(c).toLowerCase();
-      inside = !!host && (base.charAt(0) === '.' ? host.endsWith(base)
-                                                  : host === base);
+      inside = !!host && (base === '' || (base.charAt(0) === '.'
+        ? host.endsWith(base) : host === base));
       break;
     }
     case 'ip': {

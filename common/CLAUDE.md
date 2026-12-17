@@ -10188,7 +10188,8 @@ ML-DSA keyUsage RFC 9881 permits, and NAME CONSTRAINTS for dNSName, rfc822Name,
 URI, iPAddress and directoryName — a leaf's host-like CN counted as a dNSName when
 it has no SAN at all, a wildcard refused where it reaches into an excluded subtree
 (CVE-2025-61727), unevaluated forms refused where the certificate has a name of
-that form, a malformed constraint refusing the path, and 2^20 comparisons the most
+that form, a malformed constraint refusing the path (an empty dNSName,
+rfc822Name or URI base is not one: it is every name of its form), and 2^20 comparisons the most
 one path may cost. The validity instant is floored to whole seconds. **And
 CERTIFICATE POLICIES, whole (RFC 5280 sections 6.1.3(d)-(f), 6.1.4(a)-(j),
 6.1.5; `pathPolicyOutcome()`)**: the valid_policy_tree, explicit_policy,
