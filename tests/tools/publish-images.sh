@@ -18,22 +18,20 @@
 #                            refuse unless their image IDs are the ones it
 #                            checked (STS_ID, PEP_ID): what was approved is
 #                            what ships
-#   docker-hub-login [optional]
-#                            log in to docker.io/iyasec and record
+#   docker-hub-login         log in to docker.io/iyasec and record
 #                            DOCKERHUB_PUSH=true in $GITHUB_ENV. Without
 #                            the two secrets it REFUSES, rather than
-#                            publishing to one registry of two; with
-#                            `optional` (the candidate's, #2806: the
-#                            secrets may live in the `release` environment,
-#                            which a candidate never enters) it records
-#                            DOCKERHUB_PUSH=false and says so in the run
-#                            summary, and `push` publishes to ghcr.io only
-#   push [TAG...]            push both images as their full version
-#                            (VERSION, PEP_VERSION) and each TAG, to ghcr.io
-#                            and, unless DOCKERHUB_PUSH=false, docker.io;
-#                            refuses when DOCKERHUB_PUSH is unset (no login
-#                            step ran). The digest table goes to the run
-#                            summary and to $RUNNER_TEMP/published-images.md
+#                            publishing to one registry of two. Only the
+#                            jobs in the `release` environment call it
+#   push [TAG...]            a RELEASE's push: both images as their full
+#                            version (VERSION, PEP_VERSION) and each TAG, to
+#                            ghcr.io AND docker.io; refuses unless
+#                            DOCKERHUB_PUSH=true (the login ran). The digest
+#                            table goes to the run summary and to
+#                            $RUNNER_TEMP/published-images.md
+#   push-candidate [TAG...]  a CANDIDATE's push, the same to ghcr.io ONLY:
+#                            candidates never go to Docker Hub, by decision
+#                            (rcbj, 2026-12-17), and nothing here lets one
 #   artifacthub              Artifact Hub's repository metadata, ghcr.io
 #   image-version REPO TAG   print `VERSION DIGEST` of REPO:TAG (REPO is
 #                            ghcr.io/… or docker.io/…): the manifest digest
@@ -98,39 +96,27 @@ cmd_load() {
 }
 
 cmd_docker_hub_login() {
-  local mode="${1:-required}"
-  case "${mode}" in
-    required|optional) ;;
-    *) die "docker-hub-login takes \`optional\` or nothing, not ${mode}." ;;
-  esac
+  test "$#" -eq 0 ||
+    die "docker-hub-login takes no argument: a release goes to both" \
+        "registries, and a candidate never logs in to Docker Hub."
   if [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
-    if [ "${mode}" = optional ]; then
-      echo "DOCKERHUB_PUSH=false" >> "${GITHUB_ENV}"
-      {
-        echo ""
-        echo "Docker Hub SKIPPED: this job has no DOCKERHUB_USERNAME and" \
-             "DOCKERHUB_TOKEN, so it publishes to ghcr.io only."
-      } >> "${GITHUB_STEP_SUMMARY}"
-      echo "::warning::No Docker Hub secrets in this job: ghcr.io only."
-      return 0
-    fi
     die "DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must both be set (as" \
-        "repository secrets, or the \`release\` environment's) to publish" \
-        "to docker.io/iyasec; a release goes to both registries."
+        "the \`release\` environment's secrets) to publish to" \
+        "docker.io/iyasec; a release goes to both registries."
   fi
   echo "${DOCKERHUB_TOKEN}" |
     docker login docker.io -u "${DOCKERHUB_USERNAME}" --password-stdin
   echo "DOCKERHUB_PUSH=true" >> "${GITHUB_ENV}"
 }
 
-cmd_push() {
+# The one place an image is pushed: both images, to each registry in the
+# space-separated list REGISTRIES, as their full version and each TAG.
+push_images() {
+  local registries_list="$1"
+  shift
   local rows="" src name version registry dst tag repo digest also=""
-  local -a registries=(ghcr.io/rcbj)
-  case "${DOCKERHUB_PUSH:-}" in
-    true)  registries+=(docker.io/iyasec) ;;
-    false) ;;
-    *) die "DOCKERHUB_PUSH is not set: run docker-hub-login first." ;;
-  esac
+  local -a registries
+  read -ra registries <<<"${registries_list}"
   while read -r src name version; do
     for registry in "${registries[@]}"; do
       dst="${registry}/${name}"
@@ -159,12 +145,30 @@ EOF
     echo "| Image | Digest |"
     echo "|---|---|"
     printf '%s' "${rows}"
-    if [ "${DOCKERHUB_PUSH}" = false ]; then
+    if [ "${registries_list}" = ghcr.io/rcbj ]; then
       echo ""
-      echo "Not on Docker Hub: no Docker Hub secrets in this job."
+      echo "Not on Docker Hub: a candidate is published to ghcr.io only," \
+           "by decision."
     fi
   } >> "${GITHUB_STEP_SUMMARY}"
   printf '%s' "${rows}" > "${RUNNER_TEMP}/published-images.md"
+}
+
+# A release: both registries, or nothing.
+cmd_push() {
+  test "${DOCKERHUB_PUSH:-}" = true ||
+    die "DOCKERHUB_PUSH is not true: run docker-hub-login first; a" \
+        "release goes to both registries."
+  push_images "ghcr.io/rcbj docker.io/iyasec" "$@"
+}
+
+# A CANDIDATE GOES TO ghcr.io ONLY, BY DECISION (rcbj, 2026-12-17, relayed
+# by the merger): there is no Docker Hub credential a candidate may read,
+# and there never will be a repository-wide one for it. So this names one
+# registry and reads no Docker Hub variable at all; tests/release_gate.js
+# holds its text.
+cmd_push_candidate() {
+  push_images ghcr.io/rcbj "$@"
 }
 
 cmd_artifacthub() {
@@ -685,6 +689,7 @@ shift || true
 case "${command}" in
   load)             cmd_load ;;
   docker-hub-login) cmd_docker_hub_login "$@" ;;
+  push-candidate)   cmd_push_candidate "$@" ;;
   push)             cmd_push "$@" ;;
   artifacthub)      cmd_artifacthub ;;
   image-version)    cmd_image_version "$@" ;;
@@ -694,5 +699,5 @@ case "${command}" in
   tag-commit)       cmd_tag_commit "$@" ;;
   git-tag)          cmd_git_tag "$@" ;;
   changelog)        cmd_changelog "$@" ;;
-  *) die "usage: publish-images.sh load|docker-hub-login|push|artifacthub|image-version|check-held|floats|point-latest|tag-commit|git-tag|changelog" ;;
+  *) die "usage: publish-images.sh load|docker-hub-login|push|push-candidate|artifacthub|image-version|check-held|floats|point-latest|tag-commit|git-tag|changelog" ;;
 esac

@@ -11486,10 +11486,12 @@ candidate. **Neither is counted by `release-number.js`**, which counts
 `vM.N.P` exactly, so the real release later finds no `v<M.N.O>`. No GitHub
 release is made, because a release is permanent; the notes it would carry,
 GitHub's generated list since the previous `vM.N.P` included, go to the
-run's summary. **Docker Hub only when the job can read its secrets**: they
-may live in the `release` environment, which a candidate never enters, and
-then it publishes to ghcr.io alone and says so (`publish-images.sh
-docker-hub-login optional`); a release fails without them.
+run's summary. **Candidates are ghcr.io-only by decision** (rcbj,
+2026-12-17, relayed by the merger): never Docker Hub, and there will never
+be a repository-wide Docker Hub token for them. The job references no
+`DOCKERHUB_*` secret and pushes through `publish-images.sh push-candidate`,
+which names ghcr.io alone; `tests/release_gate.js` holds it (rule 4b). A
+release goes to both registries and fails without the Docker Hub secrets.
 
 **THE GITHUB RELEASE WAS A DRAFT (rcbj, 2026-11-20 until #2806):** "for each
 new release I want to review exactly what gets printed in the change log."

@@ -24,9 +24,11 @@
 # queued): it takes no input but the ref, and starts the release VERSION
 # names if v<M.N.O> does not exist, and is refused if it does.
 #
-# What is published goes, as PUBLIC images, to two registries with the same
-# tags from the same build — the parent project's arrangement for its api
-# and client (its .github/workflows/dockerimage.yml, issue #154 there):
+# A RELEASE goes, as PUBLIC images, to two registries with the same tags
+# from the same build — the parent project's arrangement for its api and
+# client (its .github/workflows/dockerimage.yml, issue #154 there). A
+# CANDIDATE goes to ghcr.io ONLY, by decision (rcbj, 2026-12-17): never to
+# Docker Hub, and no Docker Hub credential is ever given to it.
 #
 #   ghcr.io/rcbj/iya-sts              docker.io/iyasec/iya-sts
 #   ghcr.io/rcbj/iya-sts-xacml-pep    docker.io/iyasec/iya-sts-xacml-pep
@@ -36,8 +38,8 @@
 # publishes nothing (rcbj, 2026-10-02): what goes out is what reached main
 # or a maintenance branch. The one exception is a RELEASE CANDIDATE (rcbj,
 # 2026-11-19), started by hand with `candidate` on another branch:
-# M.N.O.<build> and M.N.O-candidate, never the bare release or a floating
-# tag (the `candidate` input, below).
+# M.N.O.<build> and M.N.O-candidate on ghcr.io only, never the bare
+# release, a floating tag or Docker Hub (the `candidate` input, below).
 #
 # THREE JOBS, AND A RELEASE WAITS FOR A PERSON BETWEEN THEM (#2806):
 #
@@ -762,8 +764,9 @@ jobs:
             echo "| PEP image ID | \`${pep_id}\` |"
             echo ""
             if [ "${KIND}" = candidate ]; then
-              echo "Published WITHOUT an approval, as a candidate:" \
-                   "\`${VERSION}\` and \`${RELEASE_TAG}-candidate\`."
+              echo "Published WITHOUT an approval, as a candidate, to" \
+                   "ghcr.io only: \`${VERSION}\` and" \
+                   "\`${RELEASE_TAG}-candidate\`."
             else
               echo "Published by the \`release\` job once its ONE approval" \
                    "is given, in this order: images \`${VERSION}\` and" \
@@ -872,9 +875,10 @@ jobs:
   #
   # DOCKER HUB, the iyasec organization, logs in with a personal access
   # token in DOCKERHUB_USERNAME (an account that may push to iyasec) and
-  # DOCKERHUB_TOKEN (Read & Write), read from the `release` environment's
-  # secrets (or the repository's, until they are moved). A release that has
-  # neither FAILS rather than publishing to one registry of two, which would
+  # DOCKERHUB_TOKEN (Read & Write), the `release` environment's secrets:
+  # only the jobs in that environment ever log in to Docker Hub, and a
+  # candidate never does (by decision, not for want of the secrets). A
+  # release that has neither FAILS rather than publishing to one registry of two, which would
   # leave the tags disagreeing. A repository a first push creates takes the
   # organization's default visibility: create iyasec/iya-sts public before
   # the first push, or make iyasec's default public. ARTIFACT HUB needs no
@@ -1099,8 +1103,14 @@ jobs:
   # run summary: no GitHub release, because a release is permanent. That
   # list is the job's allow-list in tests/release_gate.js, which refuses
   # anything else it would publish (Artifact Hub's metadata included: the
-  # `release` job keeps that current). Docker Hub only when the job has
-  # the secrets (*Log in to Docker Hub*, below).
+  # `release` job keeps that current).
+  #
+  # CANDIDATES ARE ghcr.io-ONLY BY DECISION (rcbj, 2026-12-17, relayed by
+  # the merger), not "when the secrets are missing": this job references no
+  # DOCKERHUB_* secret, logs in to no Docker Hub, and pushes through
+  # `publish-images.sh push-candidate`, which names ghcr.io alone. There
+  # will never be a repository-wide Docker Hub token for it.
+  # tests/release_gate.js holds all three.
   # ---------------------------------------------------------------------------
   candidate:
     name: Publish the candidate
@@ -1137,18 +1147,9 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" |
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      # OPTIONAL here, and only here (#2806, second review): the Docker Hub
-      # secrets may be kept in the `release` environment, which this job
-      # never enters, and then the candidate goes to ghcr.io alone and its
-      # summary says so. The `release` job's login is required.
-      - name: Log in to Docker Hub, when this job has the secrets
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: bash tests/tools/publish-images.sh docker-hub-login optional
-
+      # ghcr.io only, by decision: no Docker Hub login here, ever.
       - name: Publish the candidate images
-        run: bash tests/tools/publish-images.sh push "${RELEASE_TAG}-candidate"
+        run: bash tests/tools/publish-images.sh push-candidate "${RELEASE_TAG}-candidate"
 
       - name: Tag the candidate in git
         run: |

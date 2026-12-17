@@ -127,9 +127,8 @@ function run(t) {
           'the repo-root VERSION file is M.N.O and nothing else',
           'read ' + JSON.stringify(raw));
   t.equal(raw.trim(), '1.1.0',
-          'and it says 1.1.0, the release rcbj named on 2026-11-13 (an ' +
-          'upgrade script from 1.0.0 makes it a minor release) — change ' +
-          'this line with the file when the release is bumped');
+          'and it says the release this branch builds (the literal moves ' +
+          'with VERSION; tests/tools/prepare-release.sh moves both)');
 
   const record = version.resolve();
   t.equal([record.major, record.minor, record.patch].join('.'), raw.trim(),

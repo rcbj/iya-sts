@@ -239,8 +239,14 @@ if [ -f tests/version.js ] && [ "${previous}" != "${release}" ]; then
   [ "${count}" = 1 ] ||
     die "tests/version.js does not pin '${previous}' once (${count})."
   old="${previous//./\\.}"
+  # The literal alone: the message beside it names no version (#2806).
   sed -i -e "s/t\.equal(raw\.trim(), '${old}',/t.equal(raw.trim(), '${release}',/" \
-    -e "s/'and it says ${old},/'and it says ${release},/" tests/version.js
+    tests/version.js
+  # And its message names no release (a dated sentence would go stale).
+  ! grep -A2 -F "t.equal(raw.trim(), '${release}'," tests/version.js |
+    grep -qF "${previous}" ||
+    die "tests/version.js's pin message still names ${previous}: make" \
+        "it name no release."
 fi
 git add -A
 git commit -q \
