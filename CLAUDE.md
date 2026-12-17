@@ -1119,8 +1119,9 @@ and fails until the row is there.
 
 ## Versioning: M.N.O.<build>, fixed when an artifact is BUILT
 
-**`VERSION` at the repo root holds the release, `M.N.O` — `1.1.0` since
-2026-11-13 (rcbj; it was `1.0.0` from 2026-11-04, #1298)** — and
+**`VERSION` at the repo root holds the release, `M.N.O` — `1.1.1` on
+the `1.1.x` branch since 2026-12-16 (rcbj; `1.1.0` from 2026-11-13, `1.0.0`
+from 2026-11-04, #1298)** — and
 `package.json` carries the same string. **A release that needs an upgrade
 script is never a patch release** (rcbj, 2026-11-13: a user must not have to
 run a script to go from 1.0.0 to 1.0.1). So the change that first adds a

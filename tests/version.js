@@ -126,8 +126,8 @@ function run(t) {
   t.check(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\s*$/.test(raw),
           'the repo-root VERSION file is M.N.O and nothing else',
           'read ' + JSON.stringify(raw));
-  t.equal(raw.trim(), '1.1.0',
-          'and it says 1.1.0, the release rcbj named on 2026-11-13 (an ' +
+  t.equal(raw.trim(), '1.1.1',
+          'and it says 1.1.1, the patch rcbj named on 2026-12-16 (an ' +
           'upgrade script from 1.0.0 makes it a minor release) — change ' +
           'this line with the file when the release is bumped');
 
