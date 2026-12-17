@@ -466,7 +466,8 @@ each fall out of that and none of them is a preference:
   failure or a refused push leaves the move recorded (and the portal answers
   200), exactly as when no stream takes the type (`applyDue()`). Until this
   change a signing failure on every stream left the state where it was. A
-  hand-sent SET moves the state only once it is signed. At the same
+  hand-sent SET moves the state only once it is signed, or at once when no
+  stream takes it (`riscEmit()` applies it to the register itself). At the same
   count, the holder's move stands over the job's (`optBy: 'job'`), so a
   cancel the holder was told had worked is not lost to an opt-out-effective
   the job made from the same state; then an opt-out the job has taken stays
