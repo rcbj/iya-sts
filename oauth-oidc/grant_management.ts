@@ -685,7 +685,7 @@ class GrantManagement {
     const grant = grants.get(String(grantId));
     if (grant && grant.ended) {
       this.deps.stats.revoke(String(jti), 'grant revoked (minted meanwhile)',
-                             { superseded: true }, Number(expSec));
+                             { superseded: true }, Number(expSec), true);
       log.debug("Leaving GrantManagement.noteIssued(). Its grant was " +
                 "revoked.");
       return;
@@ -769,7 +769,7 @@ class GrantManagement {
   // Revoke what this realm recorded under `grantId` that `which` selects.
   // `how` is the act as CAEP reports it (#239; `oauth_grant_signals.ts`).
   private revokeIssued(grantId: string, which: (row: Json) => boolean,
-                       via: string, how?: Json): number {
+                       via: string, how?: Json, ended?: boolean): number {
     const { log, stats } = this.deps;
     log.debug("Entering GrantManagement.revokeIssued().");
     const jtis: Array<[string, number]> = [];
@@ -781,7 +781,7 @@ class GrantManagement {
     let count = 0;
     // Each with its token's `exp` (#345), which this row recorded at issue.
     jtis.forEach(function (pair: [string, number]): void {
-      if (stats.revoke(pair[0], via, how, pair[1])) {
+      if (stats.revoke(pair[0], via, how, pair[1], !!ended)) {
         count += 1;
       }
     });
@@ -833,7 +833,8 @@ class GrantManagement {
     const revoked = this.revokeIssued(held.id, function (): boolean {
       return true;
     }, 'grant revoked (' + via + ')',
-    { initiatingEntity: entity || (via === 'client' ? 'user' : 'admin') });
+    { initiatingEntity: entity || (via === 'client' ? 'user' : 'admin') },
+    true);
     try {
       this.deps.audit().record({
         category: via === 'client' ? 'oauth' : 'admin',
@@ -1127,7 +1128,7 @@ class GrantManagement {
         });
       late.forEach(function (one: [string, number]): void {
         if (stats.revoke(one[0], 'grant revoked (minted meanwhile)',
-                         { superseded: true }, one[1])) {
+                         { superseded: true }, one[1], true)) {
           revoked += 1;
         }
       });

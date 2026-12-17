@@ -1415,6 +1415,17 @@ function revokedExpOf(value) {
   return isFinite(exp) && exp > 0 ? exp : 0;
 }
 
+/**
+ * Reads whether a revocation says its token's OAuth grant was revoked.
+ *
+ * @param value - a `revokedJtis` value
+ * @returns true when it does
+ */
+function revokedByGrantOf(value) {
+  // A HOT PATH beside revokedExpOf(): no Entering/Leaving pair.
+  return !!(value && typeof value === 'object' && value.byGrant === true);
+}
+
 // ---------------------------------------------------------------------------
 // THE SIZE CAP (#345), `oauth2.maxRevokedJtis`, checked AT INSERT because a
 // bound cannot wait for a timer (root CLAUDE.md, *Anything periodic*).
@@ -1642,10 +1653,13 @@ function tellRevocationObserver(jti, record, via, how) {
  * @param expSec - the token's `exp`, in epoch seconds, where the door has
  *   it; otherwise the register's record's, and 0 (kept until the cap) where
  *   neither knows (#345)
+ * @param byGrant - true when the token is revoked because its OAuth grant
+ *   was: recorded on the revocation itself, which every cell reads, so no
+ *   cell can restore it (`restore()`)
  * @returns true when the jti was newly revoked, false when it was already
  *   revoked or empty
  */
-function revoke(jti, via, how, expSec) {
+function revoke(jti, via, how, expSec, byGrant) {
   log.debug("Entering revoke(). jti=" + jti);
   if (!jti) {
     log.debug("Leaving revoke(). There was no jti to revoke.");
@@ -1659,10 +1673,16 @@ function revoke(jti, via, how, expSec) {
   // The latest of what anybody stated: one jti is one token with one `exp`,
   // and a later door that knows it dates a revocation an earlier one could
   // not.
+  const prior = first ? null : revokedJtis.get(jti);
   const exp = Math.max(revokedExpOf({ exp: expSec }),
                        revokedExpOf(record),
-                       revokedExpOf(revokedJtis.get(jti)));
-  revokedJtis.set(jti, { exp: exp });
+                       revokedExpOf(prior));
+  // WHY IT WAS REVOKED TRAVELS WITH THE REVOCATION (#1590): the revocation
+  // is global and the grant's mark is its cell's, so only this tells a
+  // restore in another cell that the grant was revoked. Once said it stays.
+  const fromGrant = !!byGrant || revokedByGrantOf(prior);
+  revokedJtis.set(jti, fromGrant ? { exp: exp, byGrant: true }
+                                 : { exp: exp });
   // A TOKEN SUPERSEDED BY ITS SUCCESSOR — a refresh token rotated on use —
   // is not written back to the register (2026-10-22, #820). It was one of a
   // refresh's 13.6 writes, every process applying it, for a fact
@@ -1742,16 +1762,20 @@ function restore(jti) {
 }
 
 /**
- * Says whether a token was minted under an OAuth grant that was revoked,
- * which refuses it whatever the list of revoked tokens holds.
+ * Says whether a token was minted under an OAuth grant that was revoked:
+ * by the grant's mark, which only the grant's own cell holds, or by what the
+ * revocation itself recorded, which every cell reads (#1590).
  *
  * @param jti - the token's jti
  * @returns true when its grant was revoked
  */
 function revokedByGrant(jti) {
   log.debug("Entering revokedByGrant().");
-  log.debug("Leaving revokedByGrant().");
-  return !!jti && !!(endedGrantCheck && endedGrantCheck(String(jti)));
+  const out = !!jti &&
+    (!!(endedGrantCheck && endedGrantCheck(String(jti))) ||
+     revokedByGrantOf(revokedJtis.get(String(jti))));
+  log.debug("Leaving revokedByGrant(). " + out);
+  return out;
 }
 
 /**

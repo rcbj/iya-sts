@@ -30,7 +30,9 @@
 //      then rolled back
 //   H  CONCURRENCY: twenty grants refreshed here while each is revoked
 //   J  a token of a revoked grant is not restored, by the console or by
-//      `restore()` itself, and stays on the list every other cell reads
+//      `restore()` itself, and stays on the list every other cell reads;
+//      nor in a cell that cannot see the grant, alone or in a set, by what
+//      the revocation itself recorded
 //
 // The same over HTTP at two nodes needs a database.
 // ===========================================================================
@@ -42,7 +44,7 @@ const log = require('bunyan').createLogger({ name: 'grant_revocation_nodes',
 
 const HANDLE = 'oauth2.grants';
 const ISSUED = 'oauth2.grantIssued';
-const ASSERTIONS = 19;
+const ASSERTIONS = 20;
 const DAY_S = 86400;
 
 function text(row) {
@@ -315,6 +317,34 @@ async function body(t, node) {
           stats.revokedCount() === listed,
           'J. a token of a revoked grant is not restored, and stays on the ' +
           'list another cell reads', JSON.stringify(asked));
+  // ANOTHER CELL: grants are the cell's and the list is global, so there
+  // the grant's mark is not to be found. What the revocation recorded is.
+  stats.setEndedGrantCheck(function () { return null; });
+  stats.revoke(seven.first, 'the test, again');
+  const elsewhere = actions.tokenAction({ action: 'restore',
+                                          target: seven.first });
+  const realIssuedSet = stats.issuedSetByKey;
+  stats.issuedSetByKey = function () {
+    return { kinds: ['access_token'], members: [
+      { revocable: true, revocationReach: 'jti', jti: seven.first }] };
+  };
+  let wholeSet;
+  try {
+    wholeSet = actions.tokenAction({ action: 'restore-set', set: 'seven' },
+                                   true);
+  } finally {
+    stats.issuedSetByKey = realIssuedSet;
+  }
+  const restoredThere = stats.restore(seven.first);
+  stats.setEndedGrantCheck(grants.GrantManagement.endedGrantOf);
+  t.check(elsewhere.ok === false &&
+          errorCodes.codeOf(elsewhere) === 'STS-ADMIN-1132' &&
+          wholeSet.ok === false &&
+          errorCodes.codeOf(wholeSet) === 'STS-ADMIN-1132' &&
+          !restoredThere && stats.onRevokedList(seven.first),
+          'J. in a cell that cannot see the grant it is not restored either, ' +
+          'alone or in a set, by what the revocation recorded, which a later ' +
+          'revocation of it keeps', JSON.stringify([elsewhere, wholeSet]));
   const kept = await grant();
   stats.revoke(kept.first, 'the test');
   const control = actions.tokenAction({ action: 'restore',

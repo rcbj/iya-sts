@@ -1676,6 +1676,25 @@ class AdminActions {
           'directly rather than through signJwt(). There is nothing to name ' +
           'in a revocation.'] });
       }
+      // A SET HOLDING A TOKEN OF A REVOKED OAUTH GRANT IS NOT RESTORED AT
+      // ALL (#1590): that token cannot be (`restore()`), and restoring the
+      // rest while saying so would answer a half-done act. Nothing changes.
+      const grantRevoked = action === 'restore-set'
+        ? revocable.filter(function (member) {
+          return member.revocationReach !== 'record-only' && member.jti &&
+            stats.revokedByGrant(member.jti);
+        }) : [];
+      if (grantRevoked.length) {
+        log.debug("Leaving AdminActions.tokenAction(). The set holds a " +
+                  "token of a revoked grant.");
+        return this.refused('STS-ADMIN-1132', { ok: false, setKey: setKey,
+          errors: ['Nothing in this set was restored: it holds ' +
+                   grantRevoked.length + ' token(s) of a revoked OAuth ' +
+                   'grant, which stay revoked.'].concat(
+            grantRevoked.map(function (member) {
+              return AdminActions.grantRevokedSentence(member.jti);
+            })) });
+      }
       // EACH MEMBER THROUGH ITS OWN MECHANISM, decided by `revocationReach` and
       // never by the family: a JWT goes into the revoked-jti set that
       // /oauth2/revoke writes to, and an assertion, ticket or SVID is marked in
