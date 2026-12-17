@@ -5428,6 +5428,10 @@ class SharedSignals {
       return Promise.resolve({ sent: 0, streams: 0, uri: due.uri });
     }
     log.debug("Leaving SharedSignals.sendOneRiscEvent().");
+    // AN OPT MOVE IS COUNTED HERE, ONCE (#1590), before any SET of it is
+    // built; the SETs leave the opt state alone on the way back. See
+    // risc.countOptMove().
+    risc.countOptMove(due);
     // ONE `txn` FOR EVERY SET THIS ONE EVENT BECOMES (SSF 1.0 section 4.1.9).
     const txn = this.newTxn();
     // AN ACT THE ACCOUNT HOLDER MADE (2026-11-03) is noted on the account's

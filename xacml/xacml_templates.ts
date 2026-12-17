@@ -999,6 +999,11 @@ const RISK_ATTRIBUTE = {
   // The score the level was read from: the model's times every evaluator's
   // factor. A double, for a policy that wants a threshold of its own.
   SCORE: 'urn:sts:xacml:risk-score',
+  // `true` when the rise is `new-tls-stack` alone and the score without
+  // that factor is below MEDIUM (#1389). Sent only when it is true. Absent,
+  // `string-is-in` is false, so a stored policy that does not read it keeps
+  // the old step-up.
+  TLS_ONLY: 'urn:sts:xacml:risk-tls-only',
   // A BAG: every evaluator that fired (`risk_engine.ts`'s SIGNALS keys —
   // tor-exit, reputation, operator-deny, operator-allow, automated-client,
   // new-tls-stack, account-failures, network-failures).
@@ -1684,8 +1689,13 @@ const TEMPLATES: TemplateRow[] = [
               'one of them, a second factor is not enough: an attacker ' +
               'relaying a person\'s one-time code from another machine ' +
               'passes a code, and cannot pass a WebAuthn ceremony bound to ' +
-              'this origin. Empty makes every MEDIUM a second-factor ' +
-              'step-up.' },
+              'this origin. A MEDIUM that is the TLS stack alone ' +
+              '(risk-tls-only) is not stepped up by these rules: the stack ' +
+              'stays in this list, so a companion signal still asks for a ' +
+              'key. A stored policy that lists new-tls-stack and does not ' +
+              'exclude that attribute keeps the old step-up until it is ' +
+              'rebuilt. Empty makes every MEDIUM a second-factor step-up, ' +
+              'still excepting a TLS-only rise.' },
       { name: 'stepUpSignals',
         label: 'Signals that demand a SECOND FACTOR below MEDIUM',
         dflt: 'tor-exit, reputation, operator-deny', type: 'string',
@@ -1874,14 +1884,24 @@ const TEMPLATES: TemplateRow[] = [
         return protectedApp
           ? B.apply(F1 + 'and', [condition, not(protectedApp)]) : condition;
       };
-      // "THE RISK ASKS FOR SOMETHING": HIGH, MEDIUM, and (#503) a signal
-      // on either list — what the protected applications are stepped up on
-      // instead of refused, and what their alarm is raised on.
+      // A TLS-ONLY MEDIUM (#1389) is not a rise the rules step up on. The
+      // attribute is sent only when it is true; a missing attribute is an
+      // empty bag and `string-is-in` is false, so `not(tlsOnly)` holds and
+      // a stored policy that never reads the attribute keeps the old
+      // step-up.
+      const tlsOnly = B.apply(F1 + 'string-is-in', [
+        B.value(TYPE.STRING, 'true'),
+        B.designator(env, RISK_ATTRIBUTE.TLS_ONLY, TYPE.STRING)]);
+      // "THE RISK ASKS FOR SOMETHING": HIGH, MEDIUM that is not the TLS
+      // stack alone, and (#503) a signal on either list — what the
+      // protected applications are stepped up on instead of refused, and
+      // what their alarm is raised on.
       const elevated = B.apply(F1 + 'or', [levelIs('HIGH'),
-                                           levelIs('MEDIUM')]
+        B.apply(F1 + 'and', [levelIs('MEDIUM'), not(tlsOnly)])]
         .concat(refuseSignal ? [refuseSignal] : [])
         .concat(stepUpSignal ? [stepUpSignal] : []));
-      const elevatedWords = 'at HIGH or MEDIUM' +
+      const elevatedWords = 'at HIGH, or at MEDIUM unless the rise is the ' +
+        'TLS stack alone' +
         (refuseSignal || stepUpSignal
            ? ' (or with a signal of ' +
              refuseSignals.concat(stepUpSignals).join(', ') + ')'
@@ -1918,7 +1938,7 @@ const TEMPLATES: TemplateRow[] = [
         }
         if (keySignal) {
           const mediumKey = [levelIs('MEDIUM'), keySignal,
-            not(satisfied('security-key'))];
+            not(satisfied('security-key')), not(tlsOnly)];
           if (refuseSignal) {
             mediumKey.push(not(refuseSignal));
           }
@@ -1927,14 +1947,16 @@ const TEMPLATES: TemplateRow[] = [
             effect: model.EFFECT.DENY,
             description: 'At MEDIUM, with a signal about the device or the ' +
                          'TLS client, refuse until the authentication used ' +
-                         'a SECURITY KEY — the obligation asks for one.',
+                         'a SECURITY KEY — the obligation asks for one. A ' +
+                         'MEDIUM that is the TLS stack alone is not this ' +
+                         'rule.',
             target: null,
             condition: unprotected(B.apply(F1 + 'and', mediumKey)),
             obligations: obligation('step-up', 'security-key'), advice: []
           });
         }
         const secondFactor = [levelIs('MEDIUM'),
-          not(satisfied('second-factor'))];
+          not(satisfied('second-factor')), not(tlsOnly)];
         if (keySignal) {
           secondFactor.push(not(keySignal));
         }
@@ -1945,7 +1967,8 @@ const TEMPLATES: TemplateRow[] = [
           id: options.idBase + ':rule:risk-medium-second-factor',
           effect: model.EFFECT.DENY,
           description: 'At MEDIUM, refuse until the authentication carried ' +
-                       'a SECOND FACTOR — the obligation asks for one.',
+                       'a SECOND FACTOR — the obligation asks for one. A ' +
+                       'MEDIUM that is the TLS stack alone is not this rule.',
           target: null,
           condition: unprotected(B.apply(F1 + 'and', secondFactor)),
           obligations: obligation('step-up', 'second-factor'), advice: []
@@ -3767,7 +3790,9 @@ const TEMPLATES: TemplateRow[] = [
                         ? ' AND IT DECIDES ON RISK (#62): an authentication ' +
                           'whose risk is HIGH is refused, and one at MEDIUM ' +
                           'is refused until it carries the step-up the risk ' +
-                          'obligation names' + (keySignals.length
+                          'obligation names — except a MEDIUM that is the ' +
+                          'TLS stack alone, which is decided on roles ' +
+                          '(#1389)' + (keySignals.length
                             ? ' — a security key where a signal is about the ' +
                               'device or TLS client (' + keySignals.join(', ') +
                               '), a second factor otherwise'

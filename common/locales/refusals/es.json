@@ -108,6 +108,8 @@
   "authn.passwordReserved": "Esa contraseña está reservada y se rechaza en todo inicio de sesión, así que no puede ser la suya.",
   "authn.passwordWrong": "Esa contraseña no es correcta.",
   "authn.passwordsDiffer": "Las dos contraseñas no coinciden.",
+  "authn.policyRefused": "El inicio de sesión de {username} se verificó y luego fue rechazado por la política. Un administrador tiene que cambiar esa política.",
+  "authn.policyRefusedPassword": "La contraseña de {username} fue aceptada y el inicio de sesión fue rechazado por la política. Un administrador tiene que cambiar esa política.",
   "authn.policyRefusedSession": "La política de emisión rechazó esta sesión.",
   "authn.postLoginNotSkippable": "El plazo concedido ha vencido, así que ya no se puede omitir. Registre la llave de acceso para terminar de iniciar sesión.",
   "authn.postLoginOtherActivityPasskey": "Este paso pide otra actividad posterior al inicio de sesión, no una llave de acceso.",

@@ -1710,6 +1710,12 @@ class RiskStore {
         held[i].signals = a.signals || [];
         held[i].score = Number(a.score);
         held[i].level = String(a.level || '');
+        // The memory row keeps the fact (#1389). The database amendment
+        // writes signals, score and level only; a standing reloaded from
+        // it works the fact out again from the score and the factors.
+        if (a.tlsOnly === true || a.tlsOnly === false) {
+          held[i].tlsOnly = a.tlsOnly === true;
+        }
         log.debug("Leaving RiskStore.amendAssessment(). Memory.");
         return Promise.resolve(true);
       }
