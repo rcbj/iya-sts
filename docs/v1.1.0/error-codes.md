@@ -5480,7 +5480,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0119` | A remote PEP's access token at /access/v1 does not carry authzen:evaluate, or sts-remote-pep no longer holds the delegated permission grant of it on sts-authzen-api (#1827). | HTTP 403, WWW-Authenticate: DPoP error="insufficient_scope" |
 | `STS-AUTHZEN-0120` | A remote PEP's access token at /access/v1 names no entry under this realm's ou=users, or one that does not hold REMOTE_PEPS: the token of the client every PEP shares admits only a remote PEP (#1827). | HTTP 401 (no entry) or 403 (not a remote PEP) |
 | `STS-AUTHZEN-0121` | A remote PEP's access token arrived at /access/v1 while xacml.pepAuthentication is certificate, which accepts a remote PEP only by its client certificate (#1827). | HTTP 401, WWW-Authenticate: DPoP error="invalid_token" |
-| `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api; 503 problem+json on a PEP's cancellation; the code is recorded, not sent |
+| `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation; the code is recorded, not sent |
 
 ## STS-FGA
 

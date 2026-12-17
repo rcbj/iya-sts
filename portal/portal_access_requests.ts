@@ -122,6 +122,13 @@ class PortalAccessRequests {
     const result = await this.deps.accessRequests().decideOnce(
       String(body.request), String(body.action),
       { username: who, door: 'portal' });
+    if (ctx.errorCodes.codeOf(result) === 'STS-AUTHZEN-0161') {
+      // NOTHING WAS DECIDED and the person may try again: unavailable, as
+      // `/admin-api` and a PEP's cancellation answer it (#1590).
+      log.debug("Leaving PortalAccessRequests.decide(). No claim store.");
+      return ctx.refuse(res, 503, 'STS-AUTHZEN-0161',
+        result.errors[0], {});
+    }
     if (!result || !result.ok) {
       log.debug("Leaving PortalAccessRequests.decide(). Refused.");
       return ctx.refuse(res, 400,

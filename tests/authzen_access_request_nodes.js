@@ -27,6 +27,19 @@
 //   G  a revocation, and a callback's write-back of the copy before it
 //   H  CONCURRENCY: twenty requests, each approved at one node and denied
 //      at the other at once
+//   I  a PEP's cancellation at a node that has not heard of an approval:
+//      refused, and the approval stands
+//   J  a person deleted at one node while an approval is decided at the
+//      other: the merge revokes the approval (#1612)
+//   L  the merge of any three copies is associative, whatever their
+//      revocations, deliveries and deletions (a seeded fuzz)
+//   M  an act that THROWS gives the claim back
+// (1.1.x has no bulk request, no recorded callback delivery and no unit
+// of work: develop's I2, K and N are not here.)
+//   O  the task store is declared with the merge (`mergeRow`,
+//      `mergeOnApply`), not only the function tested above
+//   P  `/admin-api` and the portal answer a claim store that cannot be
+//      asked 503
 //
 // A NODE HERE is an instance with task rows of its own; the claims are in a
 // table both share (`cluster_single_use_credentials.js`'s, with postgres's
@@ -364,6 +377,248 @@ async function sectionH(t) {
   log.debug("Leaving sectionH().");
 }
 
+// A response that records what was sent.
+function response() {
+  log.debug("Entering response().");
+  const r = { code: 0, body: null, locals: {}, req: { headers: {} } };
+  r.status = function (c) {
+    r.code = c;
+    return r;
+  };
+  r.type = function () {
+    return r;
+  };
+  r.set = function () {
+    return r;
+  };
+  r.setHeader = function () {
+    return r;
+  };
+  r.send = function (b) {
+    r.body = b;
+    return r;
+  };
+  r.json = function (b) {
+    r.body = b;
+    return r;
+  };
+  log.debug("Leaving response().");
+  return r;
+}
+
+async function sectionI(t) {
+  log.debug("Entering sectionI().");
+  const here = node();
+  const there = node();
+  const one = pending([here, there]);
+  const approved = await here.ar.decideOnce(one, 'approve',
+    { username: 'alice', door: 'portal' });
+  there.ar.callersTask = function (_res, _caller, id) {
+    return copyOf(there, id);
+  };
+  const single = response();
+  await there.ar.cancel(single, { name: 'azpep' }, one, {});
+  const merged = AccessRequests.mergeTasks(copyOf(here, one),
+                                           copyOf(there, one));
+  t.check(approved.ok && single.code === 409 &&
+          copyOf(there, one).status === 'pending' &&
+          merged.status === 'approved',
+          'I1. a PEP\'s cancellation at a node that has not heard of an ' +
+          'approval is refused 409, and the approval stands merged',
+          JSON.stringify([single.code, merged.status]));
+  log.debug("Leaving sectionI().");
+}
+
+async function sectionJ(t) {
+  log.debug("Entering sectionJ().");
+  const here = node();
+  const there = node();
+  const id = pending([here, there]);
+  there.deps.index.set(AccessRequests.subjectKey('azalice'),
+                       { tasks: [id] });
+  const approved = await here.ar.decideOnce(id, 'approve',
+    { username: 'alice', door: 'portal' });
+  const ended = there.ar.forgetSubject('azalice');
+  const merged = AccessRequests.mergeTasks(copyOf(here, id),
+                                           copyOf(there, id));
+  here.deps.tasks.set(id, merged);
+  here.ar.recalled = function () {
+    return { task: id };
+  };
+  const verdict = here.ar.verify({ id: merged.approval &&
+                                       merged.approval.id }, {}, 'azpep',
+                                 'todo-app');
+  t.check(approved.ok && ended === 1 && merged.status === 'approved' &&
+          merged.approval.revokedAt > 0 && merged.subjectForgottenAt > 0 &&
+          !verdict.ok,
+          'J1. a person deleted at one node while an approval is decided at ' +
+          'the other: the merged approval is revoked and does not verify',
+          JSON.stringify([merged.approval, verdict]));
+  log.debug("Leaving sectionJ().");
+}
+
+// A seeded generator, so a failure is the same failure next time.
+function seeded(seed) {
+  log.debug("Entering seeded().");
+  let x = seed >>> 0;
+  log.debug("Leaving seeded().");
+  return function (n) {
+    x = (x * 1103515245 + 12345) >>> 0;
+    return (x >>> 8) % n;
+  };
+}
+
+function sectionL(t) {
+  log.debug("Entering sectionL().");
+  const merge = AccessRequests.mergeTasks;
+  const text = AccessRequests.canonical;
+  const pick = seeded(1590);
+  const statuses = ['pending', 'approved', 'denied', 'cancelled',
+                    'expired'];
+  const copy = function () {
+    const status = statuses[pick(statuses.length)];
+    const c = { id: 't', requester: 'p', status: status };
+    if (status !== 'pending') {
+      c.finishedAt = 5 + pick(2);
+      if (pick(2)) {
+        c.decidedOnce = true;
+      }
+      if (pick(2)) {
+        c.decidedBy = ['a', 'b'][pick(2)];
+      }
+    }
+    if (status === 'approved') {
+      c.approval = { id: 'apr' + pick(2), approvedUntil: 100 };
+      if (pick(2)) {
+        c.approval.revokedAt = 20 + pick(3);
+      }
+    }
+    if (pick(3) === 0) {
+      c.subjectForgottenAt = 30 + pick(3);
+    }
+    if (status !== 'pending' && pick(2)) {
+      c.callbackDelivery = { forStatus: status,
+                             state: ['pending', 'delivered',
+                                     'failed'][pick(3)],
+                             attempts: new Array(pick(3)).fill(1) };
+    }
+    return c;
+  };
+  const failures = { assoc: 0, commute: 0, settled: 0 };
+  for (let i = 0; i < 20000; i++) {
+    const a = copy();
+    const b = copy();
+    const c = copy();
+    if (text(merge(merge(a, b), c)) !== text(merge(a, merge(b, c)))) {
+      failures.assoc += 1;
+    }
+    if (text(merge(a, b)) !== text(merge(b, a))) {
+      failures.commute += 1;
+    }
+    const ab = merge(a, b);
+    if (text(merge(ab, ab)) !== text(ab) ||
+        text(merge(a, ab)) !== text(ab)) {
+      failures.settled += 1;
+    }
+  }
+  t.check(failures.assoc === 0 && failures.commute === 0 &&
+          failures.settled === 0,
+          'L1. twenty thousand triples of copies: the merge is associative, ' +
+          'the same from either side, and settled after one',
+          JSON.stringify(failures));
+  log.debug("Leaving sectionL().");
+}
+
+async function sectionM(t) {
+  log.debug("Entering sectionM().");
+  const here = node();
+  const there = node();
+  const id = pending([here, there]);
+  const decide = here.ar.decide;
+  here.ar.decide = function () {
+    throw new Error('the act threw');
+  };
+  let threw = false;
+  try {
+    await here.ar.decideOnce(id, 'deny', { username: 'bob', door: 'portal' });
+  } catch (e) {
+    threw = /the act threw/.test(String((e && e.message) || e));
+  } finally {
+    here.ar.decide = decide;
+  }
+  const after = await there.ar.decideOnce(id, 'approve',
+    { username: 'alice', door: 'portal' });
+  t.check(threw && after.ok && copyOf(there, id).status === 'approved',
+          'M1. an act that threw gives the claim back: the request is ' +
+          'decided at the other node', JSON.stringify(after));
+  log.debug("Leaving sectionM().");
+}
+
+function sectionO(t) {
+  log.debug("Entering sectionO().");
+  const realms = require('../common/realms');
+  const handle = realms.handleFor('authzen.accessRequests') || {};
+  const claimed = { id: 't', status: 'approved', finishedAt: 5,
+                    decidedOnce: true, approval: { id: 'apr' } };
+  const unclaimed = { id: 't', status: 'denied', finishedAt: 4 };
+  const merged = typeof handle.mergeRow === 'function'
+    ? handle.mergeRow(unclaimed, claimed) : null;
+  t.check(handle.mergeOnApply === true && merged &&
+          merged.status === 'approved',
+          'O1. the task store is declared with the merge, and merges what ' +
+          'arrives into what is held', JSON.stringify({
+            mergeOnApply: handle.mergeOnApply,
+            merged: merged && merged.status }));
+  log.debug("Leaving sectionO().");
+}
+
+async function sectionP(t) {
+  log.debug("Entering sectionP().");
+  const errorCodes = require('../common/error_codes');
+  const { AuthzenApi } = require('../mgmt-api/authzen_api');
+  const api = new AuthzenApi(Object.assign(AuthzenApi.defaultDeps(), {
+    loadAdmin: function () {
+      return {
+        act: function () {
+          return Promise.resolve(errorCodes.mark({ ok: false,
+            errors: ['nothing was decided'] }, 'STS-AUTHZEN-0161'));
+        }
+      };
+    }
+  }));
+  const rows = api.buildRoutes();
+  const action = rows.find(function (r) {
+    return /:action$/.test(String(r.path || r.route || ''));
+  });
+  const res = response();
+  await action.handler({ params: { action: 'deny-access-request' },
+                         body: {}, headers: {}, query: {},
+                         adminApiCaller: { name: 'carol', roles: [] } },
+                       res);
+  const { PortalAccessRequests } =
+    require('../portal/portal_access_requests');
+  const portal = Object.create(PortalAccessRequests.prototype);
+  portal.deps = { log: log, accessRequests: function () {
+    return { decideOnce: function () {
+      return Promise.resolve(errorCodes.mark({ ok: false,
+        errors: ['nothing was decided'] }, 'STS-AUTHZEN-0161'));
+    } };
+  } };
+  let portalStatus = 0;
+  const ctx = { errorCodes: errorCodes,
+                refuse: function (_res, status) {
+                  portalStatus = status;
+                  return null;
+                } };
+  await portal.decide(ctx, response(), { username: 'alice' },
+                      { request: 'tsk_x', action: 'deny' });
+  t.check(res.code === 503 && portalStatus === 503,
+          'P1. a claim store that cannot be asked is answered 503 at ' +
+          '/admin-api and at the portal', JSON.stringify([res.code,
+                                                          portalStatus]));
+  log.debug("Leaving sectionP().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const shared = require('./cluster_single_use_credentials').sharedStore();
@@ -381,6 +636,12 @@ async function run(t) {
     sectionF(t);
     await sectionG(t);
     await sectionH(t);
+    await sectionI(t);
+    await sectionJ(t);
+    sectionL(t);
+    await sectionM(t);
+    sectionO(t);
+    await sectionP(t);
   } finally {
     persistence.clusterStore = clusterStore;
     claims.reset();
@@ -393,6 +654,9 @@ module.exports = {
   describe: 'an AuthZEN access request is decided once on every node: an ' +
             'approval and a denial at two nodes, a cancellation, a refused ' +
             'act, a claim store that cannot be asked, an overtaken ' +
-            'approval, a revocation, and twenty at once (#1590)',
+            'approval, a revocation, a PEP\'s cancellation, a deleted ' +
+            'person, an associative merge, a throw, the store\'s ' +
+            'wiring, the 503s, and ' +
+            'twenty at once (#1590)',
   run: run
 };

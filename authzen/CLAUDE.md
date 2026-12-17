@@ -812,17 +812,31 @@ overturned into access. Three parts close it.
   `decideOnce()` (the portal's door and `/admin-api`'s approve and deny),
   `cancelByAdministratorOnce()` and the PEP's own cancellation. The second
   is refused STS-AUTHZEN-0089 (a PEP's cancellation 409), and a claim store
-  that cannot be asked decides nothing: STS-AUTHZEN-0161, 503. A refused act
-  gives the claim back (1.1.x has no unit of work to roll one back); one that stands
-  keeps it until the task is gone. So the three doors answer a promise now,
+  that cannot be asked decides nothing: STS-AUTHZEN-0161, 503 at every door
+  (`/admin-api`, `/account-api` and the PEP's). A refused act, or one that
+  THREW, gives the claim back (1.1.x has no unit of work to roll one back);
+  one that stands keeps it until the task is gone. The PEP's cancellation
+  route hands a throw to Express's error path. So the three doors answer a
+  promise now,
   and `AuthzenAdmin.act()` answers one for an access request's act.
   `decide()` itself is unchanged, and a test or the emergency path may still
   call it.
 * **Two nodes' copies of a task are MERGED** (`mergeTasks()`, `mergeRow`
-  and `mergeOnApply`): the finished over the pending; of two finished, the
-  one decided under the claim (`finish()` marks it `decidedOnce`), then the
-  one that grants nothing, then the earlier; a revocation of the same
-  approval kept, the earliest; the callback delivery that went further.
+  and `mergeOnApply`), associatively, so three or more copies settle the
+  same in any order. WHICH TASK STANDS is decided over its identity alone
+  (`taskRank()`): the finished over the pending; of two finished, the one
+  decided under the claim (`finish()` marks it `decidedOnce`), then the one
+  that grants nothing, then the earlier, then a fixed order of statuses.
+  What the merge carries is kept whichever copy stands: every approval's
+  earliest revocation (`revokedAt` on the standing one, the others in
+  `revokedApprovals`). (1.1.x records no callback delivery on a task; the
+  merge's delivery branch is develop's, and inert here.)
+* **A person deleted from the directory ends their tasks on every node**
+  (#1612): `forgetSubject()` takes no claim, and marks each task
+  `subjectForgottenAt`. The merge carries the earliest, and revokes the
+  standing approval at that instant (derived, never recorded as a
+  revocation), so an approval decided at a node that had not heard of the
+  deletion does not verify.
   This is what keeps a revocation against `settleDelivery()`'s write-back of
   the copy it read before, and what settles the expiry and the sweep's
   `failed`, which take no claim: a claimed decision was made before the

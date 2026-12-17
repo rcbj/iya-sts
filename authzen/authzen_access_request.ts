@@ -297,11 +297,25 @@ class AccessRequests {
   }
 
   /**
-   * Merges two nodes' copies of one task (#1590): the finished over the
-   * pending; of two finished, the one decided under the task's claim, then
-   * the one that grants nothing, then the earlier; a revocation of the same
-   * approval is kept, the earliest; the callback delivery that went further.
-   * Pure, and the same from either side.
+   * Merges two nodes' copies of one task (#1590), the same from either side
+   * and from any grouping of three or more (associative):
+   *
+   * * WHICH TASK STANDS is decided over its identity alone — the finished
+   *   over the pending; of two finished, the one decided under the task's
+   *   claim, then the one that grants nothing, then the earlier, then a
+   *   fixed order of statuses, then the identity's text. What the merge
+   *   itself carries (below) is left out, so a merged copy ranks as the
+   *   copy it came from.
+   * * REVOCATIONS are kept whichever copy stands: every approval id's
+   *   earliest `revokedAt` from every copy. The standing approval's is on
+   *   it; any other's in `revokedApprovals`.
+   * * A DELETED SUBJECT (`subjectForgottenAt`, the earliest) revokes the
+   *   standing approval at that instant, derived and never recorded, so an approval decided at another
+   *   node while the person was deleted here is not live (#1612).
+   * * CALLBACK DELIVERIES are kept per status they were made for
+   *   (`forStatus`), the one that went further; the standing status's is
+   *   `callbackDelivery`, the others in `otherDeliveries`. A delivery of
+   *   one status is never taken for another's.
    *
    * @param mine - this process's copy
    * @param theirs - the other copy
@@ -313,54 +327,160 @@ class AccessRequests {
         typeof theirs !== 'object') {
       return mine || theirs;
     }
-    const rank = function (t: Json): string {
-      const finished = t.status && t.status !== 'pending' ? 1 : 0;
-      const claimed = finished && t.decidedOnce ? 1 : 0;
-      const grantsNothing = finished && t.status !== 'approved' ? 1 : 0;
-      // Earlier finished first: the larger the later key, the earlier.
-      const early = finished
-        ? String(9999999999 - (Number(t.finishedAt) || 0)).padStart(10, '0')
-        : '0000000000';
-      return [finished, claimed, grantsNothing].join('') + early + '|' +
-        AccessRequests.canonical(t);
-    };
-    const base = rank(mine) >= rank(theirs) ? mine : theirs;
-    const other = base === mine ? theirs : mine;
+    const base = AccessRequests.taskRank(mine) >=
+      AccessRequests.taskRank(theirs) ? mine : theirs;
     const out: Json = Object.assign({}, base);
-    if (base.approval && typeof base.approval === 'object') {
-      const approval = Object.assign({}, base.approval);
-      const twin = other.approval && other.approval.id === approval.id
-        ? other.approval : null;
-      if (twin) {
-        const revoked = [Number(approval.revokedAt) || 0,
-                         Number(twin.revokedAt) || 0]
-          .filter(function (n: number): boolean { return n > 0; });
-        if (revoked.length) {
-          approval.revokedAt = Math.min.apply(null, revoked);
-        }
-        if (!approval.state && twin.state) {
-          approval.state = twin.state;
-        }
+    delete out.revokedApprovals;
+    delete out.otherDeliveries;
+    delete out.callbackDelivery;
+    // Revocations, by approval id: the earliest.
+    const revoked: Json = {};
+    const forgotten = [mine, theirs].map(function (t: Json): number {
+      return Number(t.subjectForgottenAt) || 0;
+    }).filter(function (n: number): boolean {
+      return n > 0;
+    });
+    const noteRevoked = function (id: unknown, at: unknown): void {
+      const when = Number(at) || 0;
+      if (!id || when <= 0) {
+        return;
+      }
+      const key = String(id);
+      revoked[key] = revoked[key] ? Math.min(revoked[key], when) : when;
+    };
+    [mine, theirs].forEach(function (t: Json): void {
+      // A revocation at the instant of the copy's own deletion is the
+      // deletion's (derived below), not one recorded by an act.
+      if (t.approval && typeof t.approval === 'object' &&
+          Number(t.approval.revokedAt) !== Number(t.subjectForgottenAt)) {
+        noteRevoked(t.approval.id, t.approval.revokedAt);
+      }
+      const more = t.revokedApprovals;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (id: string): void {
+          noteRevoked(id, more[id]);
+        });
+      }
+    });
+    if (forgotten.length) {
+      out.subjectForgottenAt = Math.min.apply(null, forgotten);
+    }
+    if (out.approval && typeof out.approval === 'object') {
+      const approval = Object.assign({}, out.approval);
+      delete approval.revokedAt;
+      // The deletion revokes the approval that STANDS, derived here and
+      // never recorded as a revocation: the deletion is carried, so it is
+      // derived again whichever approval stands after a later merge.
+      const ends = [Number(revoked[String(approval.id)]) || 0,
+                    Number(out.subjectForgottenAt) || 0]
+        .filter(function (n: number): boolean {
+          return n > 0;
+        });
+      if (ends.length) {
+        approval.revokedAt = Math.min.apply(null, ends);
       }
       out.approval = approval;
     }
-    const deliveryRank = function (d: Json): string {
-      if (!d || typeof d !== 'object') {
-        return '';
+    const others: Json = {};
+    Object.keys(revoked).sort().forEach(function (id: string): void {
+      if (!out.approval || String(out.approval.id) !== id) {
+        others[id] = revoked[id];
       }
-      const final = d.state === 'delivered' ? 2 : d.state === 'failed' ? 1
-                                                                     : 0;
-      const tries = Array.isArray(d.attempts) ? d.attempts.length : 0;
-      return String(final) + String(tries).padStart(6, '0') + '|' +
-        AccessRequests.canonical(d);
+    });
+    if (Object.keys(others).length) {
+      out.revokedApprovals = others;
+    }
+    // Callback deliveries, by the status each was made for.
+    const deliveries: Json = {};
+    const noteDelivery = function (d: Json, status: unknown): void {
+      if (!d || typeof d !== 'object') {
+        return;
+      }
+      const key = String(d.forStatus || status || '');
+      const held = deliveries[key];
+      if (!held || AccessRequests.deliveryRank(d) >
+                   AccessRequests.deliveryRank(held)) {
+        deliveries[key] = d;
+      }
     };
-    const mineDelivery = deliveryRank(base.callbackDelivery);
-    const theirDelivery = deliveryRank(other.callbackDelivery);
-    if (theirDelivery > mineDelivery) {
-      out.callbackDelivery = other.callbackDelivery;
+    [mine, theirs].forEach(function (t: Json): void {
+      noteDelivery(t.callbackDelivery, t.status);
+      const more = t.otherDeliveries;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (status: string): void {
+          noteDelivery(more[status], status);
+        });
+      }
+    });
+    if (deliveries[String(out.status)]) {
+      out.callbackDelivery = deliveries[String(out.status)];
+    }
+    const otherDeliveries: Json = {};
+    Object.keys(deliveries).sort().forEach(function (status: string): void {
+      if (status !== String(out.status)) {
+        otherDeliveries[status] = deliveries[status];
+      }
+    });
+    if (Object.keys(otherDeliveries).length) {
+      out.otherDeliveries = otherDeliveries;
     }
     return AccessRequests.canonical(out) === AccessRequests.canonical(base)
       ? base : out;
+  }
+
+  // The fixed order of statuses that breaks a tie of equal rank and equal
+  // finish (#1590): the one granting least first.
+  private static readonly STATUS_ORDER = ['approved', 'expired',
+                                          'cancelled', 'denied'];
+
+  /**
+   * A task's rank in the merge: decided over its identity alone, never over
+   * what the merge carries (`mergeTasks()`), so it is a total order and the
+   * merge is associative.
+   *
+   * @param t - a copy of a task
+   * @returns the rank, compared as text
+   */
+  static taskRank(t: Json): string {
+    // A HOT PATH (every merge): no Entering/Leaving pair.
+    const finished = t.status && t.status !== 'pending' ? 1 : 0;
+    const claimed = finished && t.decidedOnce ? 1 : 0;
+    const grantsNothing = finished && t.status !== 'approved' ? 1 : 0;
+    // Earlier finished first: the larger the later key, the earlier.
+    const early = finished
+      ? String(9999999999 - (Number(t.finishedAt) || 0)).padStart(10, '0')
+      : '0000000000';
+    const order = AccessRequests.STATUS_ORDER.indexOf(String(t.status)) + 1;
+    const identity: Json = Object.assign({}, t);
+    delete identity.revokedApprovals;
+    delete identity.otherDeliveries;
+    delete identity.callbackDelivery;
+    delete identity.subjectForgottenAt;
+    if (identity.approval && typeof identity.approval === 'object') {
+      identity.approval = Object.assign({}, identity.approval);
+      delete identity.approval.revokedAt;
+    }
+    return [finished, claimed, grantsNothing].join('') + early +
+      String(order) + '|' + AccessRequests.canonical(identity);
+  }
+
+  /**
+   * How far a callback delivery went: delivered, then failed, then the
+   * attempts made, then its text.
+   *
+   * @param d - a delivery record
+   * @returns the rank, compared as text
+   */
+  static deliveryRank(d: Json): string {
+    // A HOT PATH (every merge): no Entering/Leaving pair.
+    if (!d || typeof d !== 'object') {
+      return '';
+    }
+    const final = d.state === 'delivered' ? 2 : d.state === 'failed' ? 1
+                                                                   : 0;
+    const tries = Array.isArray(d.attempts) ? d.attempts.length : 0;
+    return String(final) + String(tries).padStart(6, '0') + '|' +
+      AccessRequests.canonical(d);
   }
 
   /**
@@ -853,6 +973,10 @@ class AccessRequests {
         }
         const why = 'its subject, ' + AccessRequests.subjectOf(task) +
                     ', was deleted from the directory';
+        // THE DELETION TRAVELS WITH THE TASK (#1590): a copy decided at
+        // another node without hearing of it merges with this one, and the
+        // merge revokes its approval at this instant (`mergeTasks()`).
+        task.subjectForgottenAt = task.subjectForgottenAt || self.nowS();
         if (task.status === 'pending') {
           if (self.finish(task, 'cancelled',
                           { actor: 'the directory', why: why })) {
@@ -868,6 +992,8 @@ class AccessRequests {
                                 'revoked: ' + why + '; a re-evaluation ' +
                                 'carrying it is not approved from now on.' });
           ended += 1;
+        } else {
+          self.save(task);
         }
       });
       // AFTER the saves above, which note the subject again.
@@ -1988,6 +2114,15 @@ class AccessRequests {
     self.claimHeld = taskId;
     try {
       answer = act();
+    } catch (e) {
+      // AN ACT THAT THREW decided nothing that stands: the claim is given
+      // back, or every later decision would be refused until it expires.
+      log.debug("Caught in AccessRequests.decidingOnce(): " +
+                ((e && (e as Json).message) || e));
+      self.claimHeld = '';
+      await claims.release(won.handle);
+      log.debug("Leaving AccessRequests.decidingOnce(). Threw; given back.");
+      throw e;
     } finally {
       self.claimHeld = '';
     }
