@@ -880,7 +880,8 @@ async function childBody() {
   const both = Array.from(mine.ids).filter(function (id) {
     return theirs.ids.has(id);
   });
-  t.check(mine.status < 300 && theirs.status < 300 && mine.ids.size &&
+  t.check(mine.status < HttpStatus.MULTIPLE_CHOICES &&
+          theirs.status < HttpStatus.MULTIPLE_CHOICES && mine.ids.size &&
           !both.length, 'U1. two people\'s requests for access write no key ' +
           'in common', JSON.stringify([mine.text, theirs.text, both]));
 
