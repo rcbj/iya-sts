@@ -1,7 +1,8 @@
 ---
 title: "A token of a revoked OAuth grant can no longer be restored"
-kind: fixed
+kind: security
 issue: 1590
+backport: "1.1.x"
 ---
 
 The console's NON-SPEC restore of a revoked token (`/admin/tokens` and
