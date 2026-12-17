@@ -43,6 +43,13 @@ class RiskProperties {
   static readonly MIN_ANSWERS_PER_SIGNAL = 20;
   // risk/risk_engine.ts
   static readonly MIN_ASSESSMENTS_FOR_THRESHOLDS = 100;
+  // risk/risk_engine.ts — a TLS stack held until the sign-in succeeds
+  // (#1389). How many pending values one process keeps, and how long a
+  // stack already counted for one assessment stays marked so a second
+  // settle of that assessment does not count it again.
+  static readonly PENDING_TLS_KEPT = 10000;
+  // risk/risk_engine.ts
+  static readonly TLS_LEARNED_MS = 10 * 60 * 1000;
   // risk/risk_expand.ts
   static readonly RATIO_FLOOR_BYTES = 16 * 1024 * 1024;
   // risk/risk_failures.ts

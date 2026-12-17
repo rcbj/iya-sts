@@ -4474,3 +4474,15 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## Writing a session back after a sign-out (#1590, 2026-12-16)
+
+**A function that sets a session has read it in the same turn.** One that
+took a session from its caller, awaited, and set it would put back a session
+signed out meanwhile at another node, in this process, until the save met the
+tombstone. Every `sessions.set()` in `authn.ts` was read for it: step-up and
+the federated sign-in await BEFORE `startSession()`, which looks the session
+up again and does not await; `backdateAuthentication()` runs on the line
+after it; and a touch held by the session window goes with its slot when the
+session ends. A caller that does hold one across an await writes through
+`noteSessionChanged()`, which asks whether the session is still there.

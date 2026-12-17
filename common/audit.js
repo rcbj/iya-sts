@@ -2416,7 +2416,10 @@ const stored = realms.obj(function () {
 // chain on each row finds one deleted from the middle.
 const nums = realms.obj(function () {
   return { seq: 0, recorded: 0, head: '', headSeq: 0, headMac: '' };
-}, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true });
+// `independent` (#1590): the log's numbers are no request's change, as its
+// rows are not.
+}, { persist: 'audit.nums', merge: 'own', contributionsOnRead: true,
+     independent: 'an audit row recorded was recorded' });
 
 
 let dropped = 0;

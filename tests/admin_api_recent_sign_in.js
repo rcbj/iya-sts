@@ -462,6 +462,50 @@ function childMain() {
     note(serviceAsked === false,
          'D1. a service account (a person entry, no auth_time) is a ' +
          'program, and is never asked');
+    // ASKED IN THE REALM THAT ISSUED THE TOKEN (#2767): the same name is a
+    // service account in one realm and an administrator in another, and the
+    // request's own realm says nothing about which the caller is.
+    const SA_REALM = 'arssa' + stamp;
+    realms.create({ id: SA_REALM, name: SA_REALM });
+    accounts.isServiceAccountName = function (name) {
+      return name === 'arsi-both' && realms.currentId() === SA_REALM;
+    };
+    const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+    const askedIn = function (administered, caller) {
+      return realms.run(realms.get(administered), function () {
+        return AdminApi.signInIsStale(Object.assign({ kind: 'person',
+          name: 'arsi-both' }, caller));
+      });
+    };
+    let crossRealm = {};
+    try {
+      crossRealm = {
+        person: askedIn(SA_REALM, { realm: realms.DEFAULT_ID,
+                                    authTime: hourAgo }),
+        service: askedIn(realms.DEFAULT_ID, { realm: SA_REALM }),
+        goneRealm: askedIn(SA_REALM, { realm: 'ars-no-such-realm' }),
+        recoverKey: realms.run(realms.get(SA_REALM), function () {
+          return require(ROOT_DIR + '/mgmt-api/hardware_tokens_api')
+            .HardwareTokensApi.signInIsStale({ kind: 'person',
+              name: 'arsi-both', realm: SA_REALM });
+        })
+      };
+    } finally {
+      accounts.isServiceAccountName = realIsService;
+      realms.remove(SA_REALM);
+    }
+    note(crossRealm.person === true,
+         'D1a. an administrator is asked under another realm whose service ' +
+         'account has their name', JSON.stringify(crossRealm));
+    note(crossRealm.service === false,
+         'D1b. and that service account is not asked wherever it calls',
+         JSON.stringify(crossRealm));
+    note(crossRealm.goneRealm === true,
+         'D1c. a caller whose realm is gone is a person, and is asked',
+         JSON.stringify(crossRealm));
+    note(crossRealm.recoverKey === false,
+         'D1d. recover-key answers by the same rule: a service account is ' +
+         'not asked', JSON.stringify(crossRealm));
     config.clearOverride('account.recentAuthMinutes');
     note(AdminApi.signInIsStale({ kind: 'person', authTime: 1 }) === false,
          'D2. and with the window at 0 (development) nobody is');

@@ -12349,7 +12349,7 @@ op `publishStatusList`(@js(#{`examples`:#[#{`purpose`:"revocation"}]}) `requestB
   #{
     `operationId`:"getRisk",
     `summary`:"The risk datasets, a lookup, and the refused passwords",
-    `description`:"Which `store` holds the risk data (the database, or this process where there is none); every dataset in `datasets` with its `state` (active, stale or empty), active and previous version, publication date, row count, provider attribution and every recorded `versions` row (refused ones with their `refusal`); the `formats` a file may be in; with `address`, what the active datasets say about it in `lookup` (`geo`, `asn`, `lists`, the `datasets` versions that answered and any `stale` ones left out); with `authenticator`, what the active FIDO MDS3 BLOB says about that key in `authenticatorLookup` (`keyKind`, `key`, `listed`, `why` when it is not, `version`, `stale`, and the listed `model`: `description`, `protocolFamily`, `certificationLevel`, `latestStatus`, `compromised`, `statusReports`, `metadataStatement`); and a page of the realm's refused passwords in `failures` — a subject or a name's digest, the door, the network prefix, the ASN and the code, never an address. A page of the realm's assessed sign-ins in `assessments` (`{ total, rows }`, the last 7 days, newest first; each row's first signal is the model's, with its `factors`, the user term's `terms`, and `unknown`, the levels whose lookup found nothing — `asn`, `country`, `browser`, `os`, `device` — which the model counts as unseen) and of its people by current standing in `subjects`, each with its `assessmentsPaging` / `subjectsPaging`. Every row naming a person's `subject` also carries their `username` ('' when the directory no longer holds them).\n\n**Mirrors** `GET /admin/risk` on the admin console.",
+    `description`:"Which `store` holds the risk data (the database, or this process where there is none); every dataset in `datasets` with its `state` (active, stale or empty), active and previous version, publication date, row count, provider attribution and every recorded `versions` row (refused ones with their `refusal`); the `formats` a file may be in; with `address`, what the active datasets say about it in `lookup` (`geo`, `asn`, `lists`, the `datasets` versions that answered and any `stale` ones left out); with `authenticator`, what the active FIDO MDS3 BLOB says about that key in `authenticatorLookup` (`keyKind`, `key`, `listed`, `why` when it is not, `version`, `stale`, and the listed `model`: `description`, `protocolFamily`, `certificationLevel`, `latestStatus`, `compromised`, `statusReports`, `metadataStatement`); and a page of the realm's refused passwords in `failures` — a subject or a name's digest, the door, the network prefix, the ASN and the code, never an address. A page of the realm's assessed sign-ins in `assessments` (`{ total, rows }`, the last 7 days, newest first; each row's first signal is the model's, with its `factors`, the user term's `terms`, and `unknown`, the levels whose lookup found nothing — `asn`, `country`, `browser`, `os`, `device` — which the model counts as unseen; `tlsOnly` is true when `new-tls-stack` is the only rise and the score without it is still below MEDIUM) and of its people by current standing in `subjects`, each with its `assessmentsPaging` / `subjectsPaging`. Every row naming a person's `subject` also carries their `username` ('' when the directory no longer holds them).\n\n**Mirrors** `GET /admin/risk` on the admin console.",
     `tags`:#["Risk"],
     `responses`:#{
       `200`:#{
@@ -12557,6 +12557,9 @@ op `getRisk`(`parameters/0/schema`: string,
         })[];
         `score`?: NullableNumber;
         `level`?: string;
+        @js(#{
+          `description`:"True when the TLS stack is the only rise."
+        }) `tlsOnly`?: boolean;
         `decision`?: NullableString;
         `policyId`?: NullableString;
         `feedback`?: NullableString;
@@ -20863,6 +20866,10 @@ op `getApprovals`(`parameters/0/schema`: string,
         `description`:"Approved, and the act ran: `result` is its answer.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Approved, and the act is still running after the time limit: its outcome is not known yet, nothing it did is undone, and the request stays approved until it answers.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -20880,7 +20887,7 @@ op `getApprovals`(`parameters/0/schema`: string,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `409`:#{
-        `description`:"It is no longer pending, or it was approved and the act was refused when it ran (`result` is that refusal).",
+        `description`:"It is no longer pending, or it was approved and the act was refused, or failed and was undone, when it ran (`result` is its answer).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -20896,6 +20903,7 @@ op `approveHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `requestB
     @js(#{`description`:"Why, for the audit row."}) `reason`?: string
   },
   `responses/200/content/application~1json/schema`: `DualControlDecision`,
+  `responses/202/content/application~1json/schema`: `DualControlDecision`,
   `responses/400/content/application~1json/schema`: `DualControlDecision`,
   `responses/401/content/application~1json/schema`: `DualControlDecision`,
   `responses/403/content/application~1json/schema`: `DualControlDecision`,

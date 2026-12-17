@@ -25,6 +25,7 @@
   "gnap.expires": "Expires {when}. Untick anything you do not want to allow.",
   "gnap.whoYouAre": "<strong>Who you are</strong>",
   "gnap.everyAction": "every action this API defines",
+  "gnap.bearer": "— a bearer token, usable by whoever holds it",
   "done.codeSet": "Your user code is set.",
   "done.codeCleared": "Your user code is cleared.",
   "done.approved": "Approved: the application is signing you in.",

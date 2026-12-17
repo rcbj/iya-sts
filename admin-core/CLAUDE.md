@@ -784,11 +784,60 @@ file's header argues each point. What a maintainer needs quickly:
   decision operation is a write at the gate. `/admin/mode` draws `state()`.
 * **The patterns are #1180's, not its module**: a `realms.map()` store
   declared here (`dualControl.requests`, GLOBAL tier, minted rows, so no
-  table), a pending index row, the deadline at every read, the realm-scope
+  table), the deadline at every read, the realm-scope
   cluster job `admin.dual-control` as the only periodic work, an
   `InstanceSlot` built by the root at 18i-ii. Generalising
   `authzen_access_request.ts` was rejected: its task, binding and callback
   semantics are the AuthZEN profile's.
+* **One decision per request, on any node (#1590).** Approval, refusal,
+  withdrawal and expiry each first take the request's one cluster claim
+  (`admin.dual-control`, GLOBAL tier, for the rest of its wait and its
+  retention). Until then an act ran twice when it was approved at two nodes
+  at once, and ran though its requester had been told it was withdrawn. Who
+  comes second is answered 409, saying who decided and how
+  (`STS-ADMIN-0978`, or `0983` while that cannot be read yet). A claim store
+  that cannot be asked is 503 `STS-ADMIN-0984`, and nothing is decided.
+* **What an approval leaves behind.** `approved` is committed on its own
+  before the act starts, and from there the claim is kept:
+  - the act is refused: `failed` with its answer (`0980`), keeping what it
+    wrote about its refusal;
+  - the act fails (5xx, or it throws) before the time limit: it runs in a
+    unit of its own and is undone, and the row and the audit log say
+    `failed`, undone (`0988`);
+  - the act has not answered within `DUAL_CONTROL_ANSWER_MS`: the approval
+    answers 202 (`0987`), and nothing the act wrote is undone, because it
+    may still be writing. The row stays `approved` under its claim and is
+    ended with the act's own answer when it comes, as done or as failed and
+    NOT undone. The row records the node and start running it (`runner`),
+    and the job leaves it while that node is alive (`cluster.js`'s
+    `runnerAlive()`; a request worker answers its front's start, handed on
+    by `request_pool.js`'s `threadEnvironment()`), up to
+    `DUAL_CONTROL_RUNNING_MAX_S`: a record saying a
+    live act stopped would invite running it twice. An outcome that arrives
+    after the row was ended changes the audit log only;
+  - the approval itself is rolled back after the act ran: the act's writes
+    are undone with it and the row says `failed`, undone (`0986`). The
+    audit row saying it ran is written only once the approval commits, so
+    a rolled-back one leaves only the failure;
+  - the node stops while the act runs: the row stays `approved` and the job
+    ends it as `failed`, outcome unknown (`0985`), after
+    `DUAL_CONTROL_ABANDONED_S`. It says the service stopped only when the
+    node is known to be gone, and "may still be running" otherwise;
+  - the approval is rolled back while the act is still running: `failed`,
+    outcome not known (`0985`), never "undone".
+  None of them can be approved again: the administrator asks again. What an
+  act did outside this service's store is not undone by a rollback.
+  A refusal or withdrawal that is rolled back gives the claim back, and so
+  does an approval whose save failed, even when putting the row back failed
+  too: nothing ran, so a later decision is safe. Its 503 says the row may
+  read `approved` until the job ends it, rather than "try again".
+* **A read never writes the expiry.** `get()` answers `expired` past the
+  deadline; the job writes it, under the claim, and leaves a request somebody
+  is approving to them.
+* **What is pending is read from the rows.** It was an index row written
+  whole by every hold and decision, so two nodes dropped each other's. The
+  limit of pending acts is counted from the rows a node holds, so acts held
+  at several nodes at once can pass it by as many.
 * **Not held, and recorded only**: a person removed from an administrator
   group over LDAP or SCIM, or deleted. Those doors name no administrator to
   hold the act for.

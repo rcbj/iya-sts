@@ -76,6 +76,7 @@
     - { title: Endpoints, url: /endpoints.html }
     - { title: Accepted tokens, url: /accepted-tokens.html }
     - { title: Token samples, url: /token-samples.html }
+    - { title: How the videos are made, url: /how-the-videos-are-made.html }
     - { title: Error codes, url: /error-codes.html }
     - { title: OpenAPI reference, url: /openapi/ }
     - { title: API reference (generated from the source), url: /api/ }
@@ -231,6 +232,7 @@
 - section: Client libraries
   items:
     - { title: Authentication libraries, url: /authentication-libraries.html }
+    - { title: "Video: the authentication libraries, with the Node.js demos", url: /authentication-libraries-video.html }
     - { title: OpenID Connect and CAEP clients, url: /client-libraries.html }
 
 - section: Certificates and workloads

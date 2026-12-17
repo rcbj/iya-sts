@@ -4939,6 +4939,15 @@ both modes, with an `/admin-api` test control that product closes.
   (`authReqId`) until the notification that must carry it is queued. `pending` →
   `approved` / `denied` → `redeemed`, and `expired`. Only the hinted person
   sees or answers it, and once.
+* **A POLL DOES NOT UNDO AN ANSWER (#1590, 2026-12-16)**, here or for a
+  device code. A poll writes when it happened on the same row, and until
+  then neither store declared a merge: one that had read the request waiting
+  was saved over the answer given at another node, which had been answered
+  200. Two nodes over PostgreSQL, one client polling without pause at the
+  other node, lost 20 of 20 denials and 6 of 20 approvals.
+  `polled_request.ts` is both stores' `mergeRow`, with `mergeOnApply`: the
+  copy further along stands, a denial over an approval, and a poll moves
+  only its clocks. `tests/polled_request_answers.js`.
 * **Poll** (section 10.1, the grant): `authorization_pending` (0656), and
   `slow_down` sooner than the interval, which then grows by five seconds
   (0657); `expired_token`, `access_denied`, a spent request `invalid_grant`
@@ -5009,6 +5018,20 @@ a job — which is #176's, where it lives.
   a grant revoked — or merged or replaced since, which moves the generation
   — refuses it on every node (STS-OAUTH-0670). A DELETE (or the console's
   revoke-grant) revokes every recorded jti through `admin_stats.revoke()`.
+* **A revoked grant is a MARK, not an absence (#1590, 2026-12-16).** Two
+  nodes' copies of a grant are merged (`mergeGrants()`, `mergeRow` and
+  `mergeOnApply`) and a revocation is final. The mark is kept
+  `ENDED_GRANT_KEEP_S`, past the longest token a setting allows
+  (`tests/grant_revocation_nodes.js` compares the two). It names no person,
+  and no client in `clientId`, so a node on an older build refuses the grant.
+  **The mark is also what proves a token's grant was revoked**:
+  `admin_stats.isRevoked()` asks `endedGrantOf()`, and an ABSENT grant proves
+  nothing (it may not have arrived yet, or have expired). The status list is
+  built from what was revoked, so the job `oauth2.grant-management-ended`
+  revokes every token of the grant not revoked yet, once their rows have had
+  time to arrive. **The question reaches one cell**: grants are the cell's, so
+  another cell refuses such a token once the job has revoked it there. The
+  guarantee holds once every node runs this build.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.

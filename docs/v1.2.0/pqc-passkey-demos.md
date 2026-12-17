@@ -343,19 +343,4 @@ below.
 
 ## How these videos were made
 
-The videos were recorded in Google Chrome, driven over the Chrome DevTools
-Protocol by Node.js scripts. The administrator's and analyst's pages are the
-browser's own screencast. Alice's YubiKey shots are a screen recording of a
-visible window, because the browser's security key and PIN prompts are not
-part of the page; her PIN was typed and her key touched by a person. Pillow
-composed the frames and FFmpeg encoded them.
-
-The narrator is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0, run
-locally, in its `af_heart` voice (American English) at speed 1.0, with half a
-second between sentences and before the first word. "YubiKey" is spoken from
-"Yubee key" so that it comes out as "you-bee-key".
-
-[How the demonstration videos were made](pqc-passkey-demos-production.md)
-has the rest: the editing rules, and for each video a link to its
-configuration and every line of its narration, with the caption shown under
-it.
+[How the demonstration videos were made](pqc-passkey-demos-production.md) has the tools, the voice, the editing rules, and every line of each video's narration.

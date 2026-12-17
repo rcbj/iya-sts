@@ -2108,8 +2108,8 @@
     "text": "此领域使用的签名算法"
   },
   "keys.signingAlgorithms|description": {
-    "en": "6ca0d3f207d8dcd4",
-    "text": "此领域用于签名并为其发布密钥的 JWS 算法。**默认值为空，保留领域原有的所有算法。** 列表必须包含 RS256：OpenID Connect Discovery 要求它出现在 `id_token_signing_alg_values_supported` 中，它也是 ID 令牌和访问令牌的默认算法。设置列表后：`/oauth2/jwks` 中不含未列出算法的签名密钥（包括备用密钥、固定密钥和签名者组密钥；一个 RSA 密钥可用于所有 RS 和 PS 算法，因此会保留）；未列出的算法不会出现在发现文档的 ID 令牌、UserInfo、内省或 JARM 签名列表中；客户端不能为这些响应注册或被分配该算法；仍要求使用该算法的签名会被拒绝，而不是用无人能获取的密钥签名；未列出的 `oauth2.accessTokenSigningAlg` 改用 RS256 签名。使用 FAPI 1.0 Advanced 时还需列出 PS256。`keys.postQuantumSigning` 和 `keys.eddsaSigning` 仍然有效：列出某个算法不会开启其算法系列。**不变的内容：**此领域从客户端接受的内容（客户端断言、DPoP 证明、请求对象、钱包证明）；纯 JSON 的 UserInfo 响应；加密密钥；COSE、XML 签名、DKIM 和 TLS；以及 `oauth2.httpSignatureResponseAlg`、`oidfed.signingAlg` 和 OpenID4VCI 凭证算法所配置的算法，因此请在这些设置中指定已列出的算法。"
+    "en": "9c46d146b9b3c413",
+    "text": "此领域用于签名并为其发布密钥的 JWS 算法。**默认值为空，保留领域原有的所有算法。** 列表必须包含 RS256：OpenID Connect Discovery 要求它出现在 `id_token_signing_alg_values_supported` 中，它也是 ID 令牌和访问令牌的默认算法。设置列表后：`/oauth2/jwks` 中不含未列出算法的签名密钥（包括备用密钥、固定密钥和签名者组密钥；一个 RSA 密钥可用于所有 RS 和 PS 算法，因此会保留）；未列出的算法不会出现在发现文档的 ID 令牌、UserInfo、内省或 JARM 签名列表中；客户端不能为这些响应注册或被分配该算法；仍要求使用该算法的签名会被拒绝，而不是用无人能获取的密钥签名；未列出的 `oauth2.accessTokenSigningAlg` 改用 RS256 签名。使用 FAPI 1.0 Advanced 时还需列出 PS256。`keys.postQuantumSigning` 和 `keys.eddsaSigning` 仍然有效：列出某个算法不会开启其算法系列。**不变的内容：**此领域从客户端接受的内容（客户端断言、DPoP 证明、请求对象、钱包证明）；纯 JSON 的 UserInfo 响应；加密密钥；COSE、XML 签名、DKIM 和 TLS；以及 `oauth2.httpSignatureResponseAlg` 和 `oidfed.signingAlg` 所配置的算法，因此请在这些设置中指定已列出的算法。**凭证会被拒绝签发**：只要 `oid4vci.credentialSigningAlgorithm` 指定的是未列出的算法（包括其默认值 ES384），因此在签发凭证的领域中也请更改该设置。"
   },
   "keys.pqcOnly|label": {
     "en": "d27c2ce62f5e2d05",
@@ -7756,8 +7756,8 @@
     "text": "凭证签名算法"
   },
   "oid4vci.credentialSigningAlgorithm|description": {
-    "en": "9e3df7dd005ae7aa",
-    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。mso_mdoc 使用 oid4vci.mdocSigningAlgorithm 签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
+    "en": "6e87decb7240a565",
+    "text": "dc+sd-jwt 和 jwt_vc_json 凭证签名所用的 JWS 算法——包括后量子算法——也是此领域状态列表签名所用的算法，以及 DID Configuration 的 Domain Linkage Credential 所用的算法。元数据的 credential_signing_alg_values_supported 会指明它，/oauth2/jwks 和 /.well-known/did.json 会发布该密钥，本服务的验证方也会据此进行检查。ldp_vc 使用 bbs-2023，不受影响。已签发的凭证保留其签名时所用的算法。oid4vc.walletCompatibility 会在此拒绝后量子或组合算法。keys.signingAlgorithms 未列出的算法不会用于签署任何凭证、状态列表或 Domain Linkage Credential。mso_mdoc 使用 oid4vci.mdocSigningAlgorithm 签名，而不是此算法。默认为 ES384（2026-12-08，#2529）：NSA 的 CNSA 1.0 将 ECDSA P-384 定为经典签名算法；从 1.1 升级的安装保留 RS256，由升级脚本写入。"
   },
   "oid4vci.mdocDoctype|label": {
     "en": "7c632130b19137d8",

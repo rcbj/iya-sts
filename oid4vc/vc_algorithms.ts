@@ -44,6 +44,15 @@
 // ML-DSA-65 would be a credential nobody asked for, so nothing is signed, the
 // keys.postQuantumSigning refusal's arrangement (STS-KEYS-0158).
 //
+// **AND NEVER ONE `keys.signingAlgorithms` LEAVES OUT** (#2771, rcbj,
+// 2026-12-16; STS-KEYS-0166). The credential signer did not ask that list, so
+// a credential was signed with an algorithm the issuer metadata did not name
+// and a key `/oauth2/jwks` did not publish. A choice outside the list is
+// refused when it is WRITTEN (STS-KEYS-0192); what reaches a signature is a
+// list narrowed afterwards, the default with a list that omits it, and an
+// offer's own choice. `credentialRefusal()` is that one question, asked by
+// every signature made with the credentials' algorithm.
+//
 // A static utility class (rule 3): it registers nothing and holds no state.
 // ---------------------------------------------------------------------------
 import helpers = require('../common/helpers');
@@ -131,6 +140,71 @@ class VcAlgorithms {
     refused.code = 'STS-VC-0152';
     errorCodes.mark(refused, 'STS-VC-0152');
     log.debug("Leaving VcAlgorithms.signingRefusal(). Refused.");
+    return refused;
+  }
+
+  /**
+   * The algorithm the realm's credentials, their status lists and its Domain
+   * Linkage Credential are signed with.
+   *
+   * @returns the JOSE name
+   */
+  static credentialAlg(): string {
+    const log = helpers.log;
+    log.debug("Entering VcAlgorithms.credentialAlg().");
+    const alg = stsCrypto.signaturePolicy.underPqcOnly(String(
+      config.value('oid4vci.credentialSigningAlgorithm') || 'RS256'));
+    log.debug("Leaving VcAlgorithms.credentialAlg(). " + alg);
+    return alg;
+  }
+
+  /**
+   * Tells whether the realm's signing list leaves an algorithm out:
+   * `keys.signingAlgorithms`, or in product mode its absence for ES256K. The
+   * family switches are not asked here: `keys.postQuantumSigning` refuses
+   * under a code of its own, and `keys.eddsaSigning` leaves the configured
+   * algorithm to the operator (#1292).
+   *
+   * @param alg - a JOSE algorithm name
+   * @returns the policy's cause, or null
+   */
+  static unlistedCause(alg: string): any {
+    const log = helpers.log;
+    log.debug("Entering VcAlgorithms.unlistedCause(). alg=" + alg);
+    const cause = stsCrypto.signaturePolicy.signCause('jose',
+                                                      String(alg || ''));
+    const out = cause && cause.code === 'STS-KEYS-0166' ? cause : null;
+    log.debug("Leaving VcAlgorithms.unlistedCause(). " + !!out);
+    return out;
+  }
+
+  /**
+   * The refusal for a credential, status list or Domain Linkage Credential
+   * this realm was asked to SIGN with an algorithm its signing list leaves
+   * out, or null. Nothing is signed in another algorithm's place.
+   *
+   * @param alg - the algorithm
+   * @param asker - what named it: a setting's key, or a sentence
+   * @returns an Error carrying `code` STS-KEYS-0166, or null
+   */
+  static credentialRefusal(alg: string, asker: string): any {
+    const log = helpers.log;
+    log.debug("Entering VcAlgorithms.credentialRefusal(). alg=" + alg);
+    const cause = VcAlgorithms.unlistedCause(alg);
+    if (!cause) {
+      log.debug("Leaving VcAlgorithms.credentialRefusal(). Allowed.");
+      return null;
+    }
+    log.error(errorCodes.tag('STS-KEYS-0166') + 'oid4vc: ' + asker +
+              ' names ' + alg + ', so nothing is signed with it: ' +
+              cause.message);
+    const refused: any = new Error(asker + ' names ' + alg + ': ' +
+                                   cause.message);
+    refused.code = 'STS-KEYS-0166';
+    // The credential endpoints answer it credential_request_denied.
+    refused.credentialRequestDenied = true;
+    errorCodes.mark(refused, 'STS-KEYS-0166');
+    log.debug("Leaving VcAlgorithms.credentialRefusal(). Refused.");
     return refused;
   }
 

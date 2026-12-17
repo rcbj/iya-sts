@@ -425,7 +425,8 @@ function revoke(scopeId, caId, spec) {
   // is the ambiguity that field exists to remove.
   row.crlNumbers = Object.assign({}, row.crlNumbers || {});
   row.crlNumbers[String(caId)] = (row.crlNumbers[String(caId)] || 0) + 1;
-  pki.saveRow(id, row);
+  // Outside the caller's unit: a revocation stays through a rollback.
+  pki.recordOnRow(id, row);
   log.info('pki: certificate ' + serialHex + ' issued by the "' + caId +
            '" authority in "' + (id || 'default') + '" was REVOKED (' +
            chosen.id + '). It is on that authority\'s CRL and its OCSP ' +

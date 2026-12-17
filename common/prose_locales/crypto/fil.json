@@ -1968,8 +1968,8 @@
     "text": "Paglalathala ng JWKS"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "Bawat post-quantum at composite na key ay inilalathala bilang `AKP` na JWK (RFC 9964) na may sariling `kid`, para ma-verify ng client ang inaalok dito. Ginagawa ang mga ito sa UNANG PAGGAMIT, kaya mabagal ang unang pagkuha ng JWKS sa bagong realm, at binabawi ang mga ito kapag naka-off ang `keys.postQuantumSigning`."
+    "en": "b3e8815c6674125d",
+    "text": "Bawat post-quantum at composite na key ay inilalathala bilang `AKP` JWK (RFC 9964) na may sarili nitong `kid`, para ma-verify ng client ang iniaalok sa kanya. Ginagawa ang mga ito sa UNANG PAGGAMIT, kaya mabagal ang unang pagkuha ng JWKS sa bagong realm. Inaalis silang lahat kapag naka-off ang `keys.postQuantumSigning`, at inaalis ng listahan sa `keys.signingAlgorithms` ang mga hindi nito isinama."
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "Iba pang JWS na pinipirmahan ng realm na ito — mga Shared Signals SET, mga OpenID Federation entity statement, mga WS-Trust JWT, mga OpenID4VP request object, pinirmahang metadata"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "Bawat isa ay pinipili ng sarili nitong setting, mula sa mga algorithm na iniaalok ng setting na iyon. Ang piling tinatanggihan ng signature policy ay pinipirmahan ng default ng realm sa halip."
+    "en": "de225ff3b6b3af17",
+    "text": "Bawat isa ay pinipili ng sarili nitong setting, mula sa mga algorithm na iniaalok ng setting na iyon. Ang piling tinatanggihan ng signature policy ay pinipirmahan ng default ng realm sa halip, maliban sa OpenID4VP request object: tinatanggihan ng `oid4vc.walletCompatibility` at ng policy ang algorithm nito, at walang pinipirmahan bilang kapalit."
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "Mga XML signature — {{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "Pinipili bawat surface: `<surface>.signatureAlgorithm`, o `saml.signatureAlgorithm` kung saan walang laman iyon. Pumipirma lamang ang ML-DSA at SLH-DSA sa ilalim ng `keys.signerModel` = hybrid-groups, gamit ang sertipikadong XML key nito at ang mga identifier ng draft na xmldsig-more; ang composite ay kung saan lamang ito nililista ng `<surface>.xmlComposites`, sa ilalim ng pansamantalang identifier ng serbisyong ito. Kung walang key, pumipirma ang realm ng rsa-sha256 at sinasabi ito nang isang beses."
+    "en": "7057e66ab9bd38f3",
+    "text": "Pinipili bawat surface: `<surface>.signatureAlgorithm`, o `saml.signatureAlgorithm` kung saan walang laman iyon. Pumipirma lamang ang ML-DSA at SLH-DSA sa ilalim ng `keys.signerModel` = hybrid-groups, gamit ang sertipikadong XML key nito at ang mga identifier ng draft na xmldsig-more; ang composite ay kung saan lamang ito nililista ng `<surface>.xmlComposites`, sa ilalim ng pansamantalang identifier ng serbisyong ito. Kung walang key, pumipirma ang realm ng rsa-sha256 at sinasabi ito nang isang beses. Hindi nangangailangan ng sariling key ang tinatanggap ng surface: `saml.acceptedSignatureAlgorithms` ang nagpapasya."
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "Mga SPIFFE SVID"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "Pinipili ng `spiffe.x509KeyType` at `spiffe.jwtKeyType`, mula sa sariling mga uri ng key ng SPIFFE authority, anuman ang gamit ng certificate authority ng realm."
+    "en": "f89cb952290f4138",
+    "text": "Ang X509-SVID ay pinipirmahan ng SPIFFE Issuing CA ng realm na ito, gamit ang key na ipinambuo rito at, sa hybrid na hierarchy, pati ang alternatibong key nito. Pinipili ng `spiffe.x509KeyType` ang sariling key ng SVID, at ang key ng authority ay sa realm lamang na walang certificate hierarchy. Ang JWT-SVID ay pinipirmahan ng key ng JWT authority, na pinipili ng `spiffe.jwtKeyType` kapag ginawa ito."
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "Ang AUTHENTICATOR ang pumipirma, at kinukuha nito ang unang algorithm sa `webauthn.algorithms` na sinusuportahan nito — kaya ang listahang may ML-DSA sa unahan ay gumagawa ng ML-DSA na credential saanman kaya ng authenticator. Ang mga composite ay may pansamantalang COSE identifier at hinihingi lamang kung saan tsinekan ito ng isang administrator."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Nakatakda ang surface na ito na pumirma gamit ang {{wanted}}, at walang sertipikadong key ang realm na ito para roon, kaya pumipirma ito gamit ang {{signed}} hanggang magkaroon. Hinihingi ang certificate kapag pumipirma ang surface, hindi kapag binabasa ang pahinang ito. `<surface>.signatureAlgorithm` ang pumipili, o `saml.signatureAlgorithm` kung saan walang laman iyon; ang composite ay dapat ding nakalista sa `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

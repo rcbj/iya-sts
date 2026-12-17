@@ -114,6 +114,19 @@ interface Change {
   entry?: Entry;
   json?: string;
   base: string | null;
+  // Only a row sent from under a held one: who wrote it, and the write
+  // scope's clock when it was read.
+  writer?: number;
+  takenAt?: number;
+}
+
+// What an entry was before the open operation holding it wrote it.
+interface HeldRow {
+  realm: string;
+  json: string | null;
+  entry: Entry | null;
+  writer: number;
+  takenAt: number;
 }
 
 // What the constructor takes.
@@ -668,6 +681,21 @@ class DirectoryWindow {
   }
 
   /**
+   * What the store holds at a windowed key, read from it when nothing is
+   * held here: what an undo is compared with (the #2767 review).
+   *
+   * @param realmId - the realm id
+   * @param key - the normalised DN
+   * @returns the JSON, null for no entry, or undefined with no store to ask
+   */
+  storedAt(realmId: string, key: string): string | null | undefined {
+    log.debug("Entering DirectoryWindow.storedAt().");
+    const slot = this.slotFor(realmId, key);
+    log.debug("Leaving DirectoryWindow.storedAt().");
+    return slot ? slot.base : undefined;
+  }
+
+  /**
    * Puts a key back to what it held before an operation that was rolled
    * back (#1590). Not `adopt()`: the value is not the store's, so the base
    * stays what it was, and a change waiting for the flush is REPLACED,
@@ -693,13 +721,12 @@ class DirectoryWindow {
       return had;
     }
     const ck = slotKey(realmId, key);
-    const before = this.lru.peek(ck) || this.touched.get(ck) ||
-      this.liveGhost(ck);
+    // Not held here, it was written by a flush and let go: the store has the
+    // operation's value, and is read so that it is written back over.
+    const before = this.slotFor(realmId, key);
     if (!before) {
-      // Nothing is held, so there is nothing to undo here: read again from
-      // the store, which never took the operation's value.
-      log.debug("Leaving DirectoryWindow.undo(). Not held.");
-      return this.forget(realmId, key);
+      log.debug("Leaving DirectoryWindow.undo(). No store to ask.");
+      return false;
     }
     const existed = !!before.entry;
     this.moved(ck);
@@ -2662,11 +2689,13 @@ class DirectoryWindow {
    *   write named nothing: then every held and evicted-but-held entry is a
    *   candidate
    * @param heldBack - whether an open operation's write of a key is held
-   *   out of the store (#1590 P4a); such a key stays dirty
+   *   out of the store (#1590 P4a); such a key stays dirty. Answered as the
+   *   row under that write, where one is known
    * @returns the upserts (`entry`, `json`, `base`) and deletes (`base`),
    *   the keys held back, and the candidates found equal to the store's
    */
-  collect(named: Set<string> | null, heldBack?: (key: string) => boolean):
+  collect(named: Set<string> | null,
+          heldBack?: (key: string) => boolean | HeldRow):
       { upserts: Change[]; deletes: Change[]; held: string[];
         unchanged: string[] } {
     log.debug("Entering DirectoryWindow.collect().");
@@ -2739,9 +2768,19 @@ class DirectoryWindow {
       // AN OPEN OPERATION'S ENTRY IS HELD OUT OF THE STORE (#1590 P4a), as
       // the flush holds a resident one: it stays dirty, and pinned, until
       // the operation hands its answer over or is rolled back.
-      if (heldBack && heldBack(key)) {
+      const under = heldBack ? heldBack(key) : false;
+      if (under) {
         this.pinDirty(ck, slot);
         held.push(key);
+        // And what a committed operation left under it is sent in its place,
+        // where that is not what the store holds (the #2767 review).
+        if (under !== true && under.realm === realm &&
+            under.json !== slot.base) {
+          (under.entry ? upserts : deletes).push({ realm: realm, key: key,
+            entry: under.entry || undefined, json: under.json || undefined,
+            base: slot.base, writer: under.writer, takenAt: under.takenAt });
+          this.inFlight.set(ck, under.json || '');
+        }
         return;
       }
       // A dropped value stays in memory and out of the shadow. It is sent

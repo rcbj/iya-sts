@@ -103,6 +103,10 @@ composite numbers, the composite XML URIs and `ssh-mldsa-65`
 | 25 | Slide | Still drafts: composite JOSE/COSE, JWE KEM and HPKE, composite KEM, XML URIs, PKINIT, ML-DSA in TLS | Still drafts: composite JOSE and COSE, ML-KEM and HPKE in JWE, composite ML-KEM, the XML identifiers, PKINIT, ML-DSA in TLS, and W3C's cryptosuites. Where there is no assigned identifier yet, iya STS uses a provisional one, kept in one place. SSH, mdoc and DKIM have no standard yet. |
 | 26 | Closing card | Post-quantum on every surface; hybrid by default where it is safe; the drafts called out | Every surface can go post-quantum, most of them hybrid too. TLS and passkeys are post-quantum first by default, each surface chooses what it signs with, and the Iya libraries verify all of it. The drafts are labelled as drafts. |
 
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#pqc-hybrid-overview-video).
+
 ## Related
 
 * [Post-quantum cryptography support](post-quantum.md): every surface, its setting and its standard

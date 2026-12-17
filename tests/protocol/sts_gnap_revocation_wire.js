@@ -114,8 +114,10 @@ async function sessions() {
   await h.ensurePerson(ANN);
   const b1 = h.browser();
   const g1 = await approved(ANN, b1);
+  // The session the approval was given on: choosing their own password
+  // (`own_password.js`) signed the person in as well.
   const first = (await rowsOf(ANN)).filter(function (one) {
-    return !isGnapRow(one);
+    return !isGnapRow(one) && one.protocol === "GNAP";
   });
   assert.strictEqual(first.length, 1, "one session after the first " +
                      "sign-in: " + JSON.stringify(first).slice(0, 400));

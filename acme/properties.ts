@@ -23,6 +23,9 @@ class AcmeProperties {
   static readonly ORDERS_PER_PAGE = 100;
   // acme/acme.ts
   static readonly RENEWAL_RETRY_AFTER_S = 21600;
+  // acme/acme.ts: how long one replaced account key stays claimed, far past
+  // the moment every node holds the account's new key
+  static readonly KEY_CHANGE_CLAIM_MS = 600000;
   // acme/acme_jws.ts
   static readonly MIN_RSA_BITS = 2048;
   // acme/acme_store.ts

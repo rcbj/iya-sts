@@ -149,6 +149,51 @@ function checkRotationIsItsOwnSwitch(t) {
 }
 
 // ---------------------------------------------------------------------------
+// 1b. A ROTATION ROLLED BACK NEVER HAPPENED (the #2767 review's no. 8).
+// ---------------------------------------------------------------------------
+function checkARolledBackRotation(t) {
+  log.debug("Entering checkARolledBackRotation().");
+  const writeScope = require('../persistence/write_scope');
+  // What puts a store's row back: installed by this module when it loads.
+  require('../persistence/persistence_minted');
+  const present = function () {
+    return bcp.checkRefreshRequest({
+      claims: { jti: 'rrp-jti-back', client_id: 'rrp-client' },
+      clientId: 'rrp-client', body: {} });
+  };
+  inRealm('rrp-rotation', function () {
+    bcp.noteRefreshIssued('rrp-jti-back', '', 'rrp-client', '');
+  });
+  const unit = writeScope.begin('a refresh that fails', null);
+  const inside = writeScope.run(unit, function () {
+    return inRealm('rrp-rotation', function () {
+      bcp.noteRefreshRotated('rrp-jti-back');
+      return present();
+    });
+  });
+  t.equal(inside.ok, false, '1j. inside the refresh that rotated it, the ' +
+          'token is already spent');
+  writeScope.end(unit, 'abort', 'the test');
+  const after = inRealm('rrp-rotation', present);
+  t.equal(after.ok, true, '1k. and once that refresh is rolled back the ' +
+          'client may present it again: not a replay, and the family is ' +
+          'not revoked');
+  // The endpoint's half: the revocation of the presented token survives a
+  // rollback, so it waits for the commit. Held to in the source, since the
+  // endpoint needs the whole stack and a failure after the rotation.
+  const src = fs.readFileSync(path.join(ROOT, 'oauth-oidc',
+    fs.existsSync(path.join(ROOT, 'oauth-oidc', 'oauth2.ts')) ? 'oauth2.ts'
+      : 'oauth2.js'), 'utf8');
+  const at = src.indexOf('noteRefreshRotated(claims.jti)');
+  const revoke = src.indexOf('rotated on use', at);
+  t.check(at > 0 && revoke > at &&
+          src.slice(at, revoke).indexOf('writeScope.afterCommit(') > 0,
+          '1l. the token endpoint revokes the rotated token after the ' +
+          'commit, not before it');
+  log.debug("Leaving checkARolledBackRotation().");
+}
+
+// ---------------------------------------------------------------------------
 // 2. THE UNKNOWN CLIENT.
 // ---------------------------------------------------------------------------
 function checkTheUnknownClient(t) {
@@ -423,6 +468,7 @@ function run(t) {
   log.debug("Entering run().");
   try {
     checkRotationIsItsOwnSwitch(t);
+  checkARolledBackRotation(t);
     checkTheUnknownClient(t);
     checkTheDoor(t);
   } finally {

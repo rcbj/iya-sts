@@ -336,6 +336,10 @@ function childMain() {
       let inFlight = 0;
       let peak = 0;
       let catalogFiles = 0;
+      let together = null;
+      const allAsked = new Promise(function (resolve) {
+        together = resolve;
+      });
       const counting = async function (url, init) {
         const address = String(url);
         const toApi = address.indexOf('/admin-api/') >= 0;
@@ -345,8 +349,20 @@ function childMain() {
         if (toApi) {
           inFlight += 1;
           peak = Math.max(peak, inFlight);
+          if (peak >= 3) {
+            together();
+          }
         }
         try {
+          // No answer before the third has been asked: each request signs
+          // its DPoP proof first, and on a slow machine the first answer
+          // came back before the third proof was signed. A startup that
+          // asks one after another waits out the limit and fails.
+          if (toApi) {
+            await Promise.race([allAsked, new Promise(function (resolve) {
+              setTimeout(resolve, 5000);
+            })]);
+          }
           return await fetch(url, init);
         } finally {
           if (toApi) {

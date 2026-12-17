@@ -20,8 +20,8 @@
     "text": "Ablauf der Vier-Augen-Freigaben"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Setzt jede für einen zweiten Administrator zurückgehaltene Administratoraktion (#2166), deren Frist abgelaufen ist, auf abgelaufen und schreibt ihre Audit-Zeile, entfernt eine abgeschlossene eine Woche nach ihrem Abschluss und repariert die Liste der ausstehenden. Ein Lesezugriff wendet die Frist selbst an; dies ist also die Aufzeichnung und die Bereinigung, nie das, was entscheidet."
+    "en": "09aece75f51ba3f5",
+    "text": "Setzt jede für einen zweiten Administrator zurückgehaltene Administratoraktion (#2166), deren Frist abgelaufen ist, auf abgelaufen und schreibt ihre Audit-Zeile, beendet eine als fehlgeschlagen, deren Knoten während ihrer Ausführung angehalten hat, und entfernt eine abgeschlossene eine Woche nach ihrem Abschluss. Ein Lesezugriff wendet die Frist selbst an, sodass eine abgelaufene Aktion zwischen zwei Läufen nie ausgeführt wird."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -422,6 +422,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Löscht die Token-Datensätze, die ihren Ablauf und oauth2.expiredTokenRetentionS überschritten haben, und die Widerrufe von Token, die abgelaufen sind."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: Tokens widerrufener Grants"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Widerruft jedes Token, das unter einem widerrufenen OAuth-Grant noch als gültig verzeichnet ist, damit die Statusliste es nennt."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",

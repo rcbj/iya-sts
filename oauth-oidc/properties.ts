@@ -121,6 +121,13 @@ class OauthOidcProperties {
   static readonly HANDLE_BYTES = 32;
   // oauth-oidc/opaque_access_token.ts
   static readonly COLLISION_TRIES = 3;
+  // oauth-oidc/grant_management.ts: past the longest token a client can be
+  // given (2592000 s), so a revoked grant's mark outlives them all
+  static readonly ENDED_GRANT_KEEP_S = 31 * 86400;
+  // oauth-oidc/grant_management.ts: far longer than a node is behind
+  static readonly ENDED_GRANT_SETTLE_MS = 30000;
+  // oauth-oidc/grant_management.ts
+  static readonly ENDED_GRANT_SWEEP_MS = 60000;
   // oauth-oidc/par.ts
   static readonly REFERENCE_BYTES = 32;
   // oauth-oidc/request_object.ts

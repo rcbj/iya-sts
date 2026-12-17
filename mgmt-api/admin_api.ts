@@ -163,6 +163,8 @@ import createClaims = require('../ldap/directory_create_claims');
 import personLdif = require('../ldap/person_ldif');
 import helpers = require('../common/helpers');
 import HttpStatus = require('../common/http_status');
+import AdminCoreProperties = require('../admin-core/properties');
+const HELD_ACT_ANSWER_MS = AdminCoreProperties.DUAL_CONTROL_ANSWER_MS;
 const { log, parseBody, baseUrlOf, STS } = helpers;
 // BOTH ARE LIBRARIES (rule 3): they register no route, so requiring them here
 // cannot move one or join a cycle. `crypto.js` is THE one place this service
@@ -2192,6 +2194,14 @@ class AdminApi {
   // Whether the caller is a program rather than a person, for the write
   // budget above: a `client_credentials` token, or a service account's.
   // An entry that cannot be read is a person, the stricter budget.
+  //
+  // ASKED IN THE REALM THAT ISSUED THE TOKEN (#2767), as the gate resolved
+  // the subject, and never in the realm the request administers: the same
+  // username in another realm is somebody else. Until then a default-realm
+  // administrator calling `/realm/{id}/admin-api` took the answer of that
+  // realm's service account of their name, and so was never asked for a
+  // recent sign-in, while a default-realm service account was not found
+  // there and was asked for one. A token whose realm is gone is a person's.
   /**
    * Says whether an API caller is a program (#2247).
    *
@@ -2206,7 +2216,10 @@ class AdminApi {
     }
     let service = false;
     try {
-      service = serviceAccounts.isServiceAccountName(caller.name) === true;
+      const issuedIn = realms.get(String(caller.realm || ''));
+      service = !!issuedIn && realms.run(issuedIn, function () {
+        return serviceAccounts.isServiceAccountName(caller.name) === true;
+      });
     } catch (e) {
       log.debug("Caught in AdminApi.callerIsProgram(): " +
                 ((e && e.message) || e));
@@ -2431,19 +2444,25 @@ class AdminApi {
     const result = await dualControl.approve(id, caller, function (row) {
       return self.replayHeld(row, caller);
     });
-    if (result.approval === undefined) {
-      log.debug("Leaving AdminApi.decideHeld(). Refused.");
+    if (result.approval === undefined ||
+        result.errorCode === 'STS-ADMIN-0987') {
+      log.debug("Leaving AdminApi.decideHeld(). Refused, or still running.");
       return result;
     }
     log.debug("Leaving AdminApi.decideHeld(). Approved, " + result.status +
               ".");
+    // A FAILED act answers 409 as a refused one does, never 5xx: the
+    // approval and its record stand, and only the act was undone.
+    const failed = result.recorded === 'STS-ADMIN-0988';
     return { ok: result.ok,
              status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
-             errorCode: result.ok ? '' : 'STS-ADMIN-0980',
+             errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
                ? 'Approved: ' + result.approval.what + ' ran as ' +
                  result.approval.requester + '\'s act.'
-               : 'Approved, and the act was refused when it ran.',
+               : (failed ? 'Approved, and the act failed when it ran; what ' +
+                           'it changed was undone.'
+                         : 'Approved, and the act was refused when it ran.'),
              errors: result.ok ? undefined
                : [].concat((result.body && result.body.errors) || [
                  'The act was refused when it ran.']),
@@ -2461,7 +2480,7 @@ class AdminApi {
    * @param approver - the approver, as the gate named them
    * @returns `{ status, body }`
    */
-  replayHeld(row, approver): Promise<{ status: number; body: any }> {
+  replayHeld(row, approver): Promise<any> {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
@@ -2502,7 +2521,25 @@ class AdminApi {
       approvedBy: approver && approver.name
     };
     req.adminApiCaller = caller;
-    return new Promise(function (resolve) {
+    // TWO ANSWERS (#1590): what the handler answered, whenever it does, and
+    // the one this returns, which at the time limit is `timedOut` with the
+    // first still to come. The act is NOT given up on: a handler past the
+    // limit may still be writing, so undoing what it wrote so far would
+    // leave half an act (`dual_control.ts`'s `approve()`).
+    let finish: (answer: { status: number; body: any }) => void = null;
+    const finished = new Promise<{ status: number; body: any }>(
+      function (resolveFinished) {
+        finish = resolveFinished;
+      });
+    return new Promise(function (resolveFirst) {
+      let first = false;
+      const resolve = function (answer) {
+        finish(answer);
+        if (!first) {
+          first = true;
+          resolveFirst(answer);
+        }
+      };
       const captured = { status: 0, text: '' };
       let settled = false;
       // A PER-REQUEST TIMEOUT, not periodic work: a handler that never
@@ -2593,8 +2630,13 @@ class AdminApi {
         log.debug("Leaving next().");
       };
       timer = setTimeout(function () {
-        next(new Error('the held act did not answer within 120 seconds'));
-      }, 120000);
+        log.debug("The held act has not answered within the time limit.");
+        if (!first) {
+          first = true;
+          resolveFirst({ status: 0, body: null, timedOut: true,
+                         finished: finished });
+        }
+      }, HELD_ACT_ANSWER_MS);
       if (timer && typeof timer.unref === 'function') {
         timer.unref();
       }
@@ -4155,15 +4197,20 @@ class AdminApi {
       ApiRows.actions({ method: 'POST', route: BASE + '/vc-status/:action',
         tag: 'Credential status',
         mirrors: 'POST /admin/vc/monitor',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API credential status action.");
-          const result = vcStatusAdmin.statusAction(
+          const result = await vcStatusAdmin.statusAction(
             self.withAction(req, parseBody(req)),
             'the management API at /admin-api/vc-status');
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-VC-0082');
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          const status = result.ok ? HttpStatus.OK
+            : (result.status || HttpStatus.BAD_REQUEST);
+          if (!result.ok) {
+            delete result.status;
+          }
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API credential status action.");
         },
         // The publish action below carries a body of another shape; each

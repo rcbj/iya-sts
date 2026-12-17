@@ -20,8 +20,8 @@
     "text": "Expiration des approbations à deux personnes"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Fait passer à expiré chaque acte d'administration retenu pour un second administrateur (#2166) dont l'échéance est dépassée, en écrivant sa ligne d'audit, supprime un acte terminé une semaine après sa fin et répare la liste des actes en attente. Une lecture applique elle-même l'échéance : ceci est l'enregistrement et le nettoyage, jamais ce qui décide."
+    "en": "09aece75f51ba3f5",
+    "text": "Fait passer à expiré chaque acte d'administration retenu pour un second administrateur (#2166) dont l'échéance est dépassée, en écrivant sa ligne d'audit, termine en échec un acte dont le nœud s'est arrêté pendant son exécution et supprime un acte terminé une semaine après sa fin. Une lecture applique elle-même l'échéance : un acte expiré n'est donc jamais exécuté entre deux passages."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -422,6 +422,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Supprime les enregistrements de jetons ayant dépassé leur expiration et oauth2.expiredTokenRetentionS, ainsi que les révocations de jetons qui ont expiré."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management : jetons des autorisations révoquées"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Révoque chaque jeton encore enregistré comme valide sous une autorisation OAuth révoquée, afin que la liste d’état le mentionne."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
