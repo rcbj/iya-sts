@@ -1158,6 +1158,72 @@ async function sectionE(t, db, dir) {
   t.equal(JSON.stringify([atOnce, wrong()]), '[[],[]]',
           'of twenty at once, the ten signed out stay so and the other ten ' +
           'are kept, undone where their operation was');
+
+  // AN ON-DEMAND ROW THIS NODE NO LONGER HOLDS (a refresh token's shape):
+  // the operation deleted it, and node A ended it meanwhile. Its change is
+  // not read for a row held nowhere, except where a rollback would put one
+  // back.
+  const REFRESH = 'test.lww.refresh';
+  const refresh = realms.map({ persist: REFRESH, tombstone: true,
+                               onDemand: { maxEntries: 50 } });
+  const handles = Array.from({ length: 20 }, function (_none, i) {
+    return 'refresh-' + i;
+  });
+  handles.forEach(function (name) {
+    refresh.set(name, { rotated: false });
+  });
+  await minted.flush();
+  await Promise.all(handles.map(async function (name, i) {
+    const unit = writeScope.begin(name, null);
+    await tick(i % 4);
+    writeScope.run(unit, function () {
+      refresh.delete(name);
+    });
+    if (i % 2) {
+      await endedAtA(REFRESH, name);
+    }
+    await tick(i % 3);
+    writeScope.end(unit, 'abort', 'the test');
+  }));
+  const heldHere = realms.handleFor(REFRESH);
+  const back = handles.map(function (name) {
+    return heldHere.read('default', name).present ? 'held' : 'gone';
+  });
+  t.equal(back.join(' '), handles.map(function (_none, i) {
+    return i % 2 ? 'gone' : 'held';
+  }).join(' '), 'A TOKEN ENDED AT ANOTHER NODE WHILE AN OPERATION HERE HAD ' +
+          'DELETED IT is not put back by that operation\'s rollback, and ' +
+          'one nobody ended is, twenty at once');
+  t.check(!realms.handleFor('oauth2_bcp.refreshTokens') ||
+          realms.handleFor('oauth2_bcp.refreshTokens').onDemand,
+          'and refresh tokens are such a store');
+
+  // A REVOCATION KEPT AS A VALUE: an opaque access token's own store.
+  const opaque = require('../oauth-oidc/opaque_access_token');
+  const OPAQUE = 'oauth2.opaqueAccessTokens';
+  const seconds = Math.floor(Date.now() / 1000);
+  const token = opaque.mint({ jti: 'lww-opaque', sub: 'alice', iat: seconds,
+                              exp: seconds + 3600 }, {});
+  await minted.flush();
+  const revoking = writeScope.begin('a revocation that fails', null);
+  writeScope.run(revoking, function () {
+    opaque.markRevoked(token);
+  });
+  const row = Array.from(db.minted.values()).find(function (one) {
+    return one.handle === OPAQUE;
+  });
+  row.body = keystore.seal(JSON.stringify(Object.assign(
+    JSON.parse(keystore.open(row.body, 'minted-rows')), { revokedAt: 77 })),
+                           'minted-rows');
+  const digest = require('../common/crypto').digest('sha256', token,
+                                                    'base64url');
+  await minted.applyChange({ realm: 'default', origin: 'node-a',
+    kind: 'minted', key: Buffer.from(OPAQUE).toString('base64url') + '.' +
+      Buffer.from(digest).toString('base64url') });
+  writeScope.end(revoking, 'abort', 'the test');
+  t.equal(opaque.lookup(token).kind, 'inactive', 'AN OPAQUE TOKEN REVOKED ' +
+          'AT ANOTHER NODE IS STILL REVOKED after a revocation here that ' +
+          'failed is rolled back, before any save');
   log.debug("Leaving sectionE().");
 }
 

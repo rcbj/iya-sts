@@ -1659,7 +1659,12 @@ function applyChange(change, refreshed) {
     log.debug("Leaving applyChange(). On demand, another origin's row.");
     return Promise.resolve(true);
   }
-  if (store.onDemand && !store.keysResident && demandLiveFor(handle)) {
+  // UNLESS AN OPEN OPERATION'S UNDO IMAGE HOLDS IT (#1590): one that deleted
+  // the row, or whose row the cache has since evicted, holds nothing here and
+  // would put the row back on a rollback, so a refresh token another node
+  // ended was accepted again.
+  if (store.onDemand && !store.keysResident && demandLiveFor(handle) &&
+      !writeScope.hasImage('m', demandId(handle, change.realm, split.key))) {
     const local = store.read(change.realm, split.key);
     if (!local || !local.present) {
       forgetAbsentIn(store, change.realm, split.key);
@@ -1859,6 +1864,9 @@ function applyLocally(store, realmId, key, value, remove) {
   const was = restoring;
   restoring = true;
   try {
+    if (!remove) {
+      mergeIntoImages(store, realmId, key, value);
+    }
     let decision = remove ? 'remove' : 'restore';
     // AN ON-DEMAND STORE ADMITS NOTHING (#820): another process's row
     // replaces one this process holds, and is not taken otherwise — it is
@@ -1918,6 +1926,41 @@ function applyLocally(store, realmId, key, value, remove) {
   } finally {
     restoring = was;
   }
+}
+
+// NOR IS A CHANGE ANOTHER PROCESS MADE UNDONE BY ONE (#1590). An opaque
+// access token revoked at another node while an operation here had changed
+// its row read as not revoked once that operation was rolled back, until the
+// next save. The image is merged with the arriving row by the store's own
+// `mergeRow`, which is what that save would make of the two, whether or not
+// the row is held here. A store that declares no merge is left as it was: its
+// rows have no order, and an arriving one may be the older. An image that is
+// absent stays so.
+// Hot path (every row applied): no Entering/Leaving pair.
+function mergeIntoImages(store, realmId, key, value) {
+  if (!store || typeof store.mergeRow !== 'function' || !value ||
+      typeof value !== 'object') {
+    return;
+  }
+  writeScope.rebase('m', demandId(store.handle, realmId, key),
+                    function (image) {
+    if (!image || !image.present || !image.value ||
+        typeof image.value !== 'object') {
+      return image;
+    }
+    try {
+      return Object.assign({}, image,
+                           { value: store.mergeRow(image.value, value) });
+    } catch (e) {
+      log.debug("Caught in mergeIntoImages(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-STORE-0175') + 'persistence: another ' +
+               'process\'s "' + store.handle + '" row could not be merged ' +
+               'with what a rollback here would put back (' +
+               ((e && e.message) || e) + '), so a rollback puts back the ' +
+               'row as it was.');
+      return image;
+    }
+  });
 }
 
 // WHAT ANOTHER PROCESS ENDED IS NOT PUT BACK BY A ROLLBACK (#1590). An
