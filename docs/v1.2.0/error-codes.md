@@ -4694,6 +4694,7 @@ Raised from: ssf/.
 | `STS-SSF-0165` | Whether a person has an active session on an application could not be decided, because the sessions or the GNAP grants could not be read (#2234). The event is withheld from that application's stream, and an Add Subject is refused, rather than sent to a receiver that may not be entitled to it (SSF 1.0 section 10.1). | none (logged); the event is not delivered to that stream |
 | `STS-SSF-0166` | pep-policies-changed could not be built or sent for a remote PEP embedded in an application (#2028). Logged and nothing else: the event is a hint, the policy change it follows has happened, and the PEP converges on its fallback poll. | none (a log line) |
 | `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
+| `STS-SSF-0168` | A Security Event Token was not pushed, because what was written before the push could not be committed first (#1590). It was not signed badly; the store refused a write. | none (the transmit report says it was not delivered) |
 
 ## STS-RISK
 

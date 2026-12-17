@@ -22470,6 +22470,11 @@ const CODES = [
       'or was made and could not be recorded here, and is undone at the ' +
       'partner (#1590).',
     spec: 'none (an administrator\'s act)' },
+  { code: 'STS-SSF-0168',
+    summary: 'A Security Event Token was not pushed, because what was ' +
+      'written before the push could not be committed first (#1590). It ' +
+      'was not signed badly; the store refused a write.',
+    spec: 'none (the transmit report says it was not delivered)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +

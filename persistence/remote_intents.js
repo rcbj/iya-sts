@@ -53,6 +53,18 @@
 // kind's `recover()` finds the thing by looking (a stream, by the reference
 // this service put in its description) or says that it cannot (a client).
 //
+// A SETTLE WHOSE COMMIT IS IN DOUBT (#1590 P5) is compensated like any
+// other that failed, and that is right: its unit is rolled back, memory is
+// put back and its keys noted again, so the next flush writes the rolled-back
+// state over whatever the in-doubt COMMIT left. The store converges to "not
+// done", and the partner's copy is undone to match.
+//
+// A KNOWN LIMIT: a settle that starts just inside `MARGIN_MS` and whose
+// commit takes longer than the margin can meet another node's
+// `recoverDue()`, which has taken the expired claim and undoes the act at the
+// partner while the settle commits here. Recovery does not re-check the
+// settle's fence; the window is a commit slower than `MARGIN_MS` (60 s).
+//
 // IN MEMORY MODE the rows live as long as the process, as everything does, so
 // only the first half applies.
 //

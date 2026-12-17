@@ -1134,7 +1134,7 @@ class SharedSignals {
         writeScope.afterCommit(() => {
           log.debug('Entering transmitNow()\'s push after the commit.');
           const live: Json = streams.liveRecord(record) || record;
-          this.pushEntry(live, entry).catch(function (e) {
+          this.pushEntry(live, entry, true).catch(function (e) {
             log.debug('Caught in transmitNow()\'s push after the commit: ' +
                       ((e && e.message) || e));
           });
@@ -1151,6 +1151,19 @@ class SharedSignals {
     }).catch((e): TransmitReport => {
       log.debug('Caught in SharedSignals.transmit(): ' +
                 ((e && e.message) || e));
+      if (e && e.unitRefused) {
+        // NOT A SIGNATURE (the review of #2910): what was written before the
+        // push could not be committed, so the push was not made. The event
+        // stays queued with the rest of the operation's writes.
+        log.warn(errorCodes.tag('STS-SSF-0168') + 'ssf: a Security Event ' +
+                 'Token was not pushed, because what was written before ' +
+                 'it could not be committed (' + e.message + ').');
+        log.debug('Leaving SharedSignals.transmitNow(). Not committed.');
+        return this.transmitRefused('STS-SSF-0168', record, uri, {
+          ok: false, delivered: false, jti: '',
+          why: 'The event was not pushed: what was written before it could ' +
+               'not be stored just now. Try again.' }, 'error');
+      }
       log.error(errorCodes.tag('STS-SSF-0031') +
                 'ssf: a Security Event Token could not be signed: ' +
                 e.message);
@@ -1290,7 +1303,17 @@ class SharedSignals {
     return out;
   }
 
-  private pushEntry(record: Json, entry: Json): Promise<TransmitReport> {
+  /**
+   * Pushes one queued SET to its stream's receiver.
+   *
+   * @param record - the stream
+   * @param entry - the queue entry
+   * @param committed - true when called after the operation that raised
+   *   the SET committed: no unit is open, and nothing else is waited for
+   * @returns the report
+   */
+  private pushEntry(record: Json, entry: Json, committed?: boolean):
+      Promise<TransmitReport> {
     const { log, streams, transport } = this.deps;
     const { iso } = this.deps.helpers;
     log.debug('Entering SharedSignals.pushEntry(). ' + entry.jti);
@@ -1306,10 +1329,18 @@ class SharedSignals {
     // section 8.1.5 orders the event against the status change. What was
     // written before the push is committed first, the queued event included,
     // so one that cannot be committed is not sent.
-    return writeScope.outside('ssf.push', () => {
+    const send = () => {
       return transport.pushSetWithRetries(record.delivery.endpoint_url, token,
                                           this.pushOptionsFor(record));
-    }).then((result: Json): TransmitReport => {
+    };
+    // AFTER ITS OPERATION COMMITTED (the review of #2910): an after-commit
+    // callback runs outside every unit, and the operation's own rows were
+    // settled by its own commit. `outside()` with no unit waits for
+    // everything this process has pending, so one unrelated row the store
+    // refused stranded the SET on its queue with nothing to push it again.
+    const sent = committed ? Promise.resolve().then(send)
+      : writeScope.outside('ssf.push', send);
+    return sent.then((result: Json): TransmitReport => {
       // The push was a network round trip, so the same reason as above.
       record = streams.liveRecord(record);
       record.lastPushAt = iso();

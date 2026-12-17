@@ -27,7 +27,10 @@
 //   C. A GNAP PUSH FINISH: not sent while the approval's unit is open, never
 //      when it is rolled back, and after the caller has saved the grant;
 //   D. AN AUTHZEN DECISION'S CALLBACK: the same, and a decision rolled back
-//      is pending again.
+//      is pending again;
+//   E. A SET AN OPERATION RAISED, pushed once it committed, while the store
+//      refuses some other pending write: delivered and off the queue (the
+//      review of #2910).
 //
 // A commit that fails is the committer's answer (`setCommitter()`, the hook
 // `persistence.js` fills): nothing in the product is told it is a test.
@@ -165,8 +168,16 @@ async function registrations(t) {
   config.setOverride('federation.enabled', 'true');
   config.setOverride('federation.outboundAllowHttp', 'true');
   const op = await registrationPartner();
-  // Whether a unit was open at each request that is not a read.
+  // Whether a unit was open at each request that is not a read, and
+  // whether the intent row was in a commit made before it: the committer
+  // notes how many intents the store was handed at its last commit.
   const openAt = [];
+  const durableAt = [];
+  let committedIntents = 0;
+  writeScope.setCommitter(function () {
+    committedIntents = intents.list().length;
+    return Promise.resolve({ failed: [], lost: [] });
+  });
   const request = http.request;
   http.request = /** @type {any} */ (function (...args) {
     const o = args.filter(function (one) {
@@ -174,6 +185,7 @@ async function registrations(t) {
     })[0] || {};
     if (o.method && o.method !== 'GET') {
       openAt.push(!!writeScope.current());
+      durableAt.push(committedIntents > 0);
     }
     return request.apply(http, /** @type {any} */ (args));
   });
@@ -195,6 +207,9 @@ async function registrations(t) {
   const one = await asRequest('register', function () {
     return register(make('ra-one'));
   });
+  t.check(durableAt[0] === true,
+          'A. the intent was in a commit made before the partner was called',
+          JSON.stringify(durableAt));
   t.check(one.value.ok && op.posts === 1 && openAt.join() === 'false' &&
           one.unit.state === 'open' && !intents.list().length &&
           federation.get('ra-one').fedClientId === 'c-1',
@@ -573,6 +588,74 @@ async function authzenCallback(t) {
   log.debug("Leaving authzenCallback().");
 }
 
+// --- E ---------------------------------------------------------------------
+
+// A SET an operation raised, pushed once the operation committed, while the
+// store refuses some OTHER pending write (the review of #2910).
+async function ssfAfterCommit(t) {
+  log.debug("Entering ssfAfterCommit().");
+  const http = require('http');
+  const writeScope = require('../persistence/write_scope');
+  const config = require('../common/config');
+  const ssf = require('../ssf/ssf');
+  const streams = require('../ssf/ssf_streams');
+  const person = 'ura-e-person';
+  config.setOverride('ssf.pushAllowHttp', true);
+  const jtis = [];
+  const server = http.createServer(function (req, res) {
+    let text = '';
+    req.on('data', function (chunk) {
+      text += chunk;
+    });
+    req.on('end', function () {
+      jtis.push(JSON.parse(Buffer.from(text.split('.')[1], 'base64url')
+        .toString('utf8')).jti);
+      res.statusCode = HttpStatus.ACCEPTED;
+      res.end();
+    });
+  });
+  await new Promise(function (resolve) {
+    server.listen(0, '127.0.0.1', function () {
+      resolve(null);
+    });
+  });
+  try {
+    require('../ldap/ldap_server').createUser(person, { invent: false });
+    const made = streams.createStream({
+      delivery: { method: 'urn:ietf:rfc:8935', endpoint_url:
+        'http://127.0.0.1:' + server.address().port + '/events' },
+      events_requested: ['https://schemas.openid.net/secevent/risc/' +
+                         'event-type/sessions-revoked'] },
+    { issuer: 'https://sts.test', principal: 'ura-e-receiver',
+      audience: 'https://receiver.test/ura-e' });
+    writeScope.setCommitter(function () {
+      return Promise.resolve({ failed: ['an unrelated row could not be ' +
+                                        'written, for the test'], lost: [] });
+    });
+    const unit = writeScope.begin('an operation that raises a SET', null);
+    await writeScope.run(unit, function () {
+      return ssf.riscAction('emit', { type: 'sessions-revoked',
+                                      account_id: person }, { raised: true });
+    });
+    writeScope.end(unit, 'commit', 'the test');
+    for (let i = 0; i < 40 && !jtis.length; i += 1) {
+      await tick(50);
+    }
+    const rec = streams.getStream(made.stream.stream_id);
+    t.check(jtis.length === 1 && streams.queueOf(rec).length === 0,
+            'E. a SET raised by an operation that committed is pushed, and ' +
+            'leaves the queue, while the store refuses an unrelated write',
+            JSON.stringify({ delivered: jtis.length,
+                             queued: streams.queueOf(rec).length }));
+  } finally {
+    writeScope.setCommitter(function () {
+      return Promise.resolve({ failed: [], lost: [] });
+    });
+    server.close();
+  }
+  log.debug("Leaving ssfAfterCommit().");
+}
+
 async function childMain() {
   log.debug("Entering childMain().");
   const findings = [];
@@ -588,7 +671,7 @@ async function childMain() {
   };
   require('../common/protocol_stack');
   for (const part of [registrations, signalStreams, gnapFinish,
-                      authzenCallback]) {
+                      authzenCallback, ssfAfterCommit]) {
     try {
       await part(t);
     } catch (e) {
