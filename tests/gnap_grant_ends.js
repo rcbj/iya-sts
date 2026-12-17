@@ -27,6 +27,8 @@
 //   G  CONCURRENCY: twenty grants at once, half of them revoked
 //   H  #2802's `decision` and `owner-decision` claims with the merge: who
 //      holds the claim decides, and the merge keeps what that side wrote
+//   I  #2801: the merge keeps the requirement and the narrowing an approval
+//      was given for, over an older undecided copy changed more often
 //
 // IN A CHILD PROCESS over `cluster_lww_stores.js`'s database double: a
 // process has one persistence.
@@ -110,6 +112,54 @@ function sectionA(t) {
   log.debug("Leaving sectionA().");
 }
 
+// I. #2801: what an approval was GIVEN FOR is part of the decision. A
+// grant's `requirement` (the interaction and assurance the policy asked
+// for) and `narrowed` (the rights the policy cut, which the page listed)
+// are set where the request is judged, and the person approves what that
+// page showed. A copy changed more often (a higher `rev`) but decided
+// earlier must not bring its own, older values back over the decided
+// copy's: until 1.1.x took `DECIDED`'s two names, the merge kept the
+// decided copy's `decision` and the undecided copy's `requirement` and
+// `narrowed`, so the approval stood for something it was not given for.
+function sectionI(t) {
+  log.debug("Entering sectionI().");
+  const merge = require('../gnap/grant_merge').merge;
+  const base = { id: 'g', continuationSeq: 1, polls: 0, updatedAt: 100,
+                 tokens: [], history: [] };
+  // The older copy, undecided, written more often by the client.
+  const older = Object.assign({}, base, { state: 'pending', rev: 5,
+    decisionSeq: 1,
+    requirement: { always: ['stale'], acr: [] },
+    narrowed: [{ type: 'stale', dropped: ['read'] }] });
+  // The copy decided last, with what the person was shown.
+  const decided = Object.assign({}, base, { state: 'approved', rev: 3,
+    decisionSeq: 2, decision: { approved: true, subject: false, tokens: [] },
+    requirement: { always: ['photos'], acr: ['mfa'] },
+    narrowed: [{ type: 'photos', dropped: ['delete'] }] });
+  const wanted = JSON.stringify([decided.decision, decided.requirement,
+                                 decided.narrowed]);
+  const got = [merge(older, decided), merge(decided, older)]
+    .map(function (one) {
+      return JSON.stringify([one.decision, one.requirement, one.narrowed]);
+    });
+  t.check(got[0] === wanted && got[1] === wanted,
+          'I1. a merged grant keeps the requirement and narrowing its ' +
+          'approval was given for, from either side, over an older ' +
+          'undecided copy changed more often', got.join(' | '));
+  // Decided with nothing narrowed: the older copy's narrowing is not kept.
+  const plain = Object.assign({}, decided);
+  delete plain.narrowed;
+  const none = [merge(older, plain), merge(plain, older)];
+  t.check(none.every(function (one) {
+    return !('narrowed' in one) &&
+      JSON.stringify(one.requirement) === JSON.stringify(plain.requirement);
+  }), 'I2. a decision made with nothing narrowed does not take the older ' +
+      'copy\'s narrowing', JSON.stringify(none.map(function (one) {
+    return [one.requirement, one.narrowed];
+  })));
+  log.debug("Leaving sectionI().");
+}
+
 async function arm(dir) {
   log.debug("Entering arm().");
   const keystore = require('../common/keystore');
@@ -173,6 +223,7 @@ function engineOver(box) {
 async function body(t, dir) {
   log.debug("Entering body().");
   sectionA(t);
+  sectionI(t);
   const db = require('./cluster_lww_stores').fakeDatabase();
   require('./tools/store_double')
     .install(require('./cluster_lww_stores').fakePg(db));
@@ -545,7 +596,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length === 18, 'every assertion of the child ran',
+  t.check(result.seen.length === 20, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving run().");
 }
