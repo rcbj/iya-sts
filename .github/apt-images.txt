@@ -46,3 +46,6 @@ client-lab-cards      tests/client-lab/Dockerfile                tests/client-la
 client-lab-runtime    tests/client-lab/Dockerfile                tests/client-lab                lab-apt            -
 saml-pysaml2          tests/saml-peers/pysaml2/Dockerfile        tests/saml-peers/pysaml2        peer-apt           -
 saml-simplesamlphp    tests/saml-peers/simplesamlphp/Dockerfile  tests/saml-peers/simplesamlphp  peer-apt           -
+icap-clamav           icap-clamav/Dockerfile                     icap-clamav                     icap-apt           -
+corpora-fetch         tests/corpora/Dockerfile                   .                               fetch-apt          -
+schema-validation-stores  tests/schema-validation/Dockerfile     .                               stores-apt         -

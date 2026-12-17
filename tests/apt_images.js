@@ -32,12 +32,16 @@
 //     stage the manifest names, or from the selector of another kind's row
 //     it names (`fetch:<name>`, #2854); every context file a depended-on
 //     stage copies is named too;
-//  3. no `apt-get install` in a Dockerfile compose builds is outside a
-//     listed stage, but the service's opt-in pkcs11js compiler, which is
-//     retried in-line;
+//  3. no `apt-get install` (or `apt install`) in ANY Dockerfile of the
+//     tree is outside a listed stage (#2854, phase 4: it was the ones
+//     compose builds, which left the ICAP adapter, the schema-validation
+//     image and the corpora's fetch tools going to the mirror), but the
+//     service's opt-in pkcs11js compiler and the schema-validation image's
+//     install from its own `-apt` stage's downloads, each retried in-line,
+//     and the cloud deployment images EXEMPT names, each with its reason;
 //  4. the compose file carries each `apt-<name>` context under the mirror
 //     prefix at its tag variable, and passes each arg with its stage as the
-//     default;
+//     default where compose builds that Dockerfile;
 //  5. `inputs` is the layout, the name, the Dockerfile, the platform, each
 //     stage's base digest and comment-free text, the depended-on files'
 //     sha256 and the tag of each row of another kind it names, recomputed
@@ -45,8 +49,9 @@
 //  6. in a copy of the tree, a changed package moves the tag, a changed
 //     comment does not, and a `-apt` stage that copies from the context
 //     makes the script refuse;
-//  7. the launchers ask the script, and the script builds no label and no
-//     attestation into an image another is built FROM;
+//  7. the launchers ask the script (the corpora's and the schema-validation
+//     mode's too), and the script builds no label and no attestation into
+//     an image another is built FROM;
 //  8. the workflow publishes on a push touching any input, and by hand,
 //     never on a pull request.
 //
@@ -77,7 +82,34 @@ const DIGEST = 'sha256:' + '0'.repeat(64);
 // The one install left in-line, in the service's `sdk-npm` stage (the
 // `dependencies` stage's until #2854): a compiler only a build that asks for
 // pkcs11js in STS_CLOUD_SDKS installs, which no test-stack build does.
-const INLINE_ALLOWED = { 'Dockerfile': ['sdk-npm'] };
+// And the schema-validation image's final stage (#2854, phase 4), which is
+// FROM the tests image built from this tree and so cannot be an image of
+// its own: it installs with `--no-download` from the .debs and the index
+// its `stores-apt` stage fetched, and goes to the mirror, retried, only
+// when that refuses (tests/schema-validation/Dockerfile argues it).
+const INLINE_ALLOWED = { 'Dockerfile': ['sdk-npm'],
+  'tests/schema-validation/Dockerfile': ['schema-validation'] };
+// The Dockerfiles whose installs stay where they are, and why. Each is a
+// cloud DEPLOYMENT image (the Terraform runners and the init containers),
+// not a test-stack one: built by the AWS workflows or by an operator's
+// terraform-local.sh, FROM a registry's base that is not on the mirror
+// (Docker Hub, mcr.io, gcr.io, mirror.gcr.io), so an apt image could not be
+// tagged over a digest the mirror holds, and a build of them takes nothing
+// from ghcr.io today. #2854 is the test stack's builds.
+const EXEMPT = {
+  'deploy/aws/Dockerfile': 'the AWS Terraform image (aws-cluster.yml, ' +
+    'testidp-deploy.yml), FROM Docker Hub\'s ubuntu',
+  'deploy/gcp/Dockerfile': 'the GCP Terraform image, built by hand',
+  'deploy/gcp/node-init/Dockerfile': 'a GCP init container, built by hand',
+  'deploy/azure/node-init/Dockerfile': 'an Azure init container, built ' +
+    'by hand',
+  'deploy/azure/schema-init/Dockerfile': 'an Azure init container, ' +
+    'built by hand',
+  'deploy/multicloud/Dockerfile': 'the multicloud Terraform image, ' +
+    'built by hand'
+};
+// An install, by apt-get or by apt.
+const APT_INSTALL = /\bapt(?:-get)?\s[^;&|]*\binstall\b/;
 
 function read(rel, root) {
   log.debug("Entering read(). " + rel);
@@ -282,6 +314,34 @@ function composeDockerfiles(compose) {
   return Array.from(out);
 }
 
+// Every Dockerfile in the tree, relative to the root: every file called
+// `Dockerfile` or `<x>.Dockerfile`, outside what is not the tree's own (a
+// submodule, an install, a worktree, build output).
+function allDockerfiles() {
+  log.debug("Entering allDockerfiles().");
+  const out = [];
+  const skip = new Set(['.git', 'node_modules', 'node-ldapjs', 'target',
+                        'coverage', 'report', 'apidocs']);
+  const walk = function (rel) {
+    fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })
+      .forEach(function (d) {
+        const child = rel ? rel + '/' + d.name : d.name;
+        if (d.isDirectory()) {
+          if (!skip.has(d.name) && !/^wt-/.test(d.name)) {
+            walk(child);
+          }
+          return;
+        }
+        if (d.isFile() && /^(?:Dockerfile|.+\.Dockerfile)$/.test(d.name)) {
+          out.push(child);
+        }
+      });
+  };
+  walk('');
+  log.debug("Leaving allDockerfiles(). " + out.length);
+  return out.sort();
+}
+
 // Copies what the script reads into a scratch tree, for check 6.
 function scratchTree(entries) {
   log.debug("Entering scratchTree().");
@@ -405,17 +465,23 @@ function checkStages(t, entries, list) {
 function checkCoverage(t, entries, compose) {
   log.debug("Entering checkCoverage().");
   const built = composeDockerfiles(compose);
+  const every = allDockerfiles();
   const listed = {};
   entries.forEach(function (e) {
     (listed[e.dockerfile] = listed[e.dockerfile] || []).push(e.stage);
   });
   const outside = [];
-  built.forEach(function (rel) {
+  const exemptUnused = Object.keys(EXEMPT);
+  every.forEach(function (rel) {
     stages(read(rel)).list.forEach(function (s) {
       const installs = instructions(s).filter(function (i) {
-        return /\bapt-get\b[^;&|]*\binstall\b/.test(i);
+        return APT_INSTALL.test(i);
       });
       if (!installs.length || (listed[rel] || []).indexOf(s.name) >= 0) {
+        return;
+      }
+      if (EXEMPT[rel]) {
+        exemptUnused.splice(exemptUnused.indexOf(rel), 1);
         return;
       }
       const allowed = (INLINE_ALLOWED[rel] || []).indexOf(s.name) >= 0;
@@ -426,10 +492,23 @@ function checkCoverage(t, entries, compose) {
       }
     });
   });
-  t.check(built.length > 8 && outside.length === 0,
-          'no apt install in a Dockerfile compose builds is outside a ' +
-          'listed stage (the opt-in pkcs11js compiler aside, retried)',
-          built.length + ' Dockerfile(s); outside: ' + outside.join(', '));
+  // The walk found what compose builds, so it cannot pass by finding
+  // nothing (a tree it could not read, a renamed file).
+  const unwalked = built.filter(function (rel) {
+    return every.indexOf(rel) < 0;
+  });
+  t.check(built.length > 8 && unwalked.length === 0 &&
+          outside.length === 0,
+          'no apt install in any Dockerfile of the tree is outside a ' +
+          'listed stage (the opt-in pkcs11js compiler and the ' +
+          'schema-validation image\'s offline install aside, retried; the ' +
+          'cloud deployment images exempt)',
+          every.length + ' Dockerfile(s); outside: ' + outside.join(', ') +
+          '; not found by the walk: ' + unwalked.join(', '));
+  t.check(exemptUnused.length === 0,
+          'every exempt Dockerfile is there and still installs with apt ' +
+          '(an exemption with nothing to exempt is removed)',
+          'unused: ' + exemptUnused.join(', '));
 
   // 4. the contexts and the args.
   const missing = [];
@@ -440,6 +519,11 @@ function checkCoverage(t, entries, compose) {
       '_TAG:-absent}\n';
     if (compose.indexOf(ctx) < 0) {
       missing.push('context apt-' + e.name);
+    }
+    // A Dockerfile compose does not build (the ICAP adapter, the corpora,
+    // the schema-validation image) has no build args there to pass.
+    if (built.indexOf(e.dockerfile) < 0) {
+      return;
     }
     const re = new RegExp('^\\s+' + arg + ': \\$\\{' + arg + ':-' +
                           e.stage + '\\}$', 'm');
@@ -551,10 +635,17 @@ function checkWiring(t, entries) {
           /dependency-images\.sh all build-flags tests\/Dockerfile/
             .test(read('docker-npm-test.sh')) &&
           /dependency-images\.sh all build-flags tests\/Dockerfile/
-            .test(read('tests/tools/oasdiff-gate.sh')),
-          'every launcher that builds the stack, the tests image or the ' +
-          'API gate\'s images asks the script',
-          'run-tests.sh, run-coverage.sh, docker-npm-test.sh, oasdiff-gate.sh');
+            .test(read('tests/tools/oasdiff-gate.sh')) &&
+          /dependency-images\.sh all build-flags \\\n\s+tests\/schema-validation\/Dockerfile/
+            .test(read('tests/schema-validation/run.sh')) &&
+          /dependency-images\.sh all build-flags \\\n\s+tests\/corpora\/Dockerfile/
+            .test(read('tests/tools/build-corpora-image.sh')),
+          'every launcher that builds the stack, the tests image, the API ' +
+          'gate\'s images, the schema-validation image or the corpora ' +
+          'asks the script',
+          'run-tests.sh, run-coverage.sh, docker-npm-test.sh, ' +
+          'oasdiff-gate.sh, schema-validation/run.sh, ' +
+          'build-corpora-image.sh');
   const scriptText = read(SCRIPT).split('\n').filter(function (line) {
     return !/^\s*#/.test(line);
   }).join('\n');

@@ -77,6 +77,8 @@ on:
       - tests/saml-peers/simplesamlphp/Dockerfile
       - tests/peer/Dockerfile
       - tests/schema-validation/Dockerfile
+      - icap-clamav/Dockerfile
+      - tests/corpora/Dockerfile
       - tests/kerberos-interop/build-samba.sh
       - tests/kerberos-interop/build-heimdal.sh
       - package.json

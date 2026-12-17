@@ -179,6 +179,9 @@ x-mirror-contexts: &mirror-contexts
   apt-client-lab-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/client-lab-runtime:${STS_APT_CLIENT_LAB_RUNTIME_TAG:-absent}
   apt-saml-pysaml2: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/saml-pysaml2:${STS_APT_SAML_PYSAML2_TAG:-absent}
   apt-saml-simplesamlphp: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/saml-simplesamlphp:${STS_APT_SAML_SIMPLESAMLPHP_TAG:-absent}
+  apt-icap-clamav: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/icap-clamav:${STS_APT_ICAP_CLAMAV_TAG:-absent}
+  apt-corpora-fetch: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/corpora-fetch:${STS_APT_CORPORA_FETCH_TAG:-absent}
+  apt-schema-validation-stores: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/schema-validation-stores:${STS_APT_SCHEMA_VALIDATION_STORES_TAG:-absent}
   npm-sts: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/sts:${STS_NPM_STS_TAG:-absent}
   npm-sts-sdk: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/sts-sdk:${STS_NPM_STS_SDK_TAG:-absent}
   npm-tests-runner: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/tests-runner:${STS_NPM_TESTS_RUNNER_TAG:-absent}
