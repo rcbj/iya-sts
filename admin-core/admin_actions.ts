@@ -1115,6 +1115,10 @@ interface AdminActionsDeps {
   saml11: typeof saml11;
   authorizationServers: typeof authorizationServers;
   refreshTokenCrypto: typeof refreshTokenCrypto;
+  // The opaque access tokens (#501), lazily: a pasted handle is looked up
+  // there (#2863), and a require at load would close a cycle through
+  // `admin_stats`.
+  loadOpaqueAccessToken: () => any;
   resourceMetadata: typeof resourceMetadata;
   softwareStatement: typeof softwareStatement;
   tlsClientCertificates: typeof tlsClientCertificates;
@@ -1210,6 +1214,9 @@ class AdminActions {
       saml11: saml11,
       authorizationServers: authorizationServers,
       refreshTokenCrypto: refreshTokenCrypto,
+      loadOpaqueAccessToken: function () {
+        return require('../oauth-oidc/opaque_access_token');
+      },
       resourceMetadata: resourceMetadata,
       softwareStatement: softwareStatement,
       tlsClientCertificates: tlsClientCertificates,
@@ -1406,27 +1413,40 @@ class AdminActions {
   // RFC 7009's endpoint does verify, because there the token is the credential
   // being presented; here it is merely a way of typing a jti that is 22
   // characters long.
+  // WHAT IS NOT READ IS NEVER KEPT (#2863, rcbj's rule of 2026-12-17: no
+  // token is stored or logged unless a specification requires it). A pasted
+  // value this realm cannot read a jti out of was taken as the jti itself,
+  // so an opaque handle, another realm's encrypted token or a mangled JWT
+  // became a key of the persisted `revokedJtis`, a line of the log and a
+  // sentence of the answer, in full. A bare value is now a jti only when
+  // this realm knows it as one (the register or the revoked set), and an
+  // opaque access token this realm issued is read through its handle's
+  // digest to the jti it carries. Anything else is refused with
+  // `unread`, and neither the value nor any part of it goes anywhere.
   /**
-   * Reads the `jti` out of what an administrator pasted: a jti, a JWT, or an
-   * encrypted refresh token opened with this realm's keys. The signature is not
+   * Reads the `jti` out of what an administrator pasted: a jti this realm
+   * knows, a JWT, an encrypted refresh token opened with this realm's keys,
+   * or an opaque access token this realm issued. The signature is not
    * verified; the jti is only looked up in this service's own registry.
    *
    * @param target - the pasted text
-   * @returns the jti, and how it was read
+   * @returns `{ jti, how }`; `jti` is '' and `unread` true when nothing was
+   *   read, and the text is then neither kept nor repeated
    */
-  jtiFrom(target) {
-    const { log, b64uDecode, refreshTokenCrypto } = this.deps;
+  jtiFrom(target): { jti: string; how: string; claims?: any;
+                    unread?: boolean } {
+    const { log, b64uDecode, refreshTokenCrypto, stats } = this.deps;
     log.debug("Entering AdminActions.jtiFrom().");
     const text = String(target || '').trim();
     if (!text) {
       log.debug("Leaving AdminActions.jtiFrom(). Nothing was given.");
       return { jti: '', how: 'nothing was given' };
     }
+    const unread = { jti: '', unread: true as boolean,
+                     how: 'not a jti or a token this realm can read' };
     const parts = text.split('.');
     // AN ENCRYPTED REFRESH TOKEN (2026-09-12) is five parts, and its jti is
-    // inside the JWE. Opened with this realm's keys; one that will not open is
-    // read as a jti, which matches nothing and says so, rather than being
-    // refused.
+    // inside the JWE, opened with this realm's keys.
     if (parts.length === 5) {
       const opened = refreshTokenCrypto.claimsOfIssued(text);
       if (opened && opened.jti) {
@@ -1437,28 +1457,44 @@ class AdminActions {
                    'read out of an encrypted refresh token after decrypting ' +
                    'it' };
       }
+      log.debug("Leaving AdminActions.jtiFrom(). Five parts that will not " +
+                "open.");
+      return unread;
     }
-    if (parts.length !== 3) {
-      log.debug("Leaving AdminActions.jtiFrom(). Treating it as a jti.");
+    if (parts.length === 3) {
+      let claims = null;
+      try {
+        claims = JSON.parse(b64uDecode(parts[1]).toString('utf8'));
+      } catch (e) {
+        log.debug("Caught in AdminActions.jtiFrom(): " +
+                  ((e && e.message) || e));
+        claims = null;
+      }
+      if (claims && typeof claims === 'object' && claims.jti) {
+        log.debug("Leaving AdminActions.jtiFrom(). Read the jti out of a " +
+                  "JWT.");
+        return { jti: String(claims.jti), how: 'read out of the JWT ' +
+                                               'payload without verifying it',
+                 claims: claims };
+      }
+      // Three parts, but no jti to read: a known jti that happens to hold
+      // two dots is still one, below.
+    }
+    if (stats.tokenRecordOf(text) || stats.isRevoked(text)) {
+      log.debug("Leaving AdminActions.jtiFrom(). A jti this realm knows.");
       return { jti: text, how: 'read as a jti' };
     }
-    try {
-      const claims = JSON.parse(b64uDecode(parts[1]).toString('utf8'));
-      log.debug("Leaving AdminActions.jtiFrom(). Read the jti out of a JWT.");
-      return { jti: String(claims.jti || ''), how: 'read out of the JWT ' +
-                                                   'payload without ' +
-                                                       'verifying it',
-               claims: claims };
-    } catch (e) {
-      // Three dot-separated parts that are not a JWT. Fall back to treating the
-      // whole string as a jti rather than refusing: it costs nothing and a jti
-      // containing two dots is not forbidden anywhere.
-      log.debug("Leaving AdminActions.jtiFrom(). It has three parts but is " +
-                "not a JWT: " +
-                e.message);
-      return { jti: text, how: 'read as a jti (it looked like a JWT but did ' +
-                               'not decode)' };
+    if (parts.length === 1) {
+      const opaqueJti = this.deps.loadOpaqueAccessToken().jtiOf(text);
+      if (opaqueJti) {
+        log.debug("Leaving AdminActions.jtiFrom(). Read the jti of an " +
+                  "opaque access token.");
+        return { jti: opaqueJti, how: 'read from the opaque access token ' +
+                                      'this realm issued' };
+      }
     }
+    log.debug("Leaving AdminActions.jtiFrom(). Not read.");
+    return unread;
   }
 
   /**
@@ -1480,6 +1516,13 @@ class AdminActions {
 
     if (action === 'revoke' || action === 'restore') {
       const found = this.jtiFrom(body.target || body.jti || body.token);
+      if (found.unread) {
+        log.debug("Leaving AdminActions.tokenAction(). Not read.");
+        return this.refused('STS-ADMIN-1133', { ok: false, errors: ['That ' +
+          'is not a jti this realm knows, nor a token it can read a jti out ' +
+          'of, so nothing was changed. Paste the whole token as it was ' +
+          'issued, or its jti as /admin/tokens lists it.'] });
+      }
       if (!found.jti) {
         log.debug("Leaving AdminActions.tokenAction(). No jti was given.");
         return this.refused('STS-ADMIN-0502', { ok: false, errors: ['Give a ' +
@@ -2086,6 +2129,13 @@ class AdminActions {
       // it was always spelt `found.jti` — which is why /admin/tokens' restore
       // worked and this one did not.
       const found = this.jtiFrom(String(body.jti || ''));
+      if (found.unread) {
+        log.debug("Leaving AdminActions.logoutAction(). Not read.");
+        return this.refused('STS-ADMIN-1133', { ok: false, errors: ['That ' +
+          'is not a jti this realm knows, nor a token it can read a jti out ' +
+          'of, so nothing was changed. Paste the whole token as it was ' +
+          'issued, or its jti as /admin/tokens lists it.'] });
+      }
       if (!found.jti) {
         log.debug("Leaving AdminActions.logoutAction().");
         return this.refused('STS-ADMIN-0502', { ok: false, errors: ['Name ' +

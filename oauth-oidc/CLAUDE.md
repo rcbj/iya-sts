@@ -2666,7 +2666,9 @@ goes red without it.
 **EVERY READER OPENS FIRST, AND THERE ARE SIX**: the refresh grant,
 introspection, revocation, token exchange's `subject_token`, `jtiOf()` and the
 code-replay jti reader — plus `admin-core/admin_actions.ts`'s `jtiFrom()`, so a
-pasted refresh token can still be revoked on the console. **A new reader of a
+pasted refresh token can still be revoked on the console (and one that will
+not open is refused, never kept: `admin-core/CLAUDE.md`, *A pasted token
+is read, never kept*). **A new reader of a
 refresh token must go through `refresh_token_crypto.open()`**; a `split('.')[1]`
 on one reads the JWE's encrypted key and throws somewhere unhelpful.
 
