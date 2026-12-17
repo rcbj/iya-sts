@@ -487,9 +487,22 @@ each fall out of that and none of them is a preference:
   does on one node: for a hand-sent SET the register follows what the
   receivers were told. A
   move made at a node of an older build is dated by that node's clock, so
-  skew between the two can lose it — finish upgrading first. A deleted row is
-  not merged: `clear()`, `trim()` and a rename at one node delete what another
-  node stored, an opt-out among it (#2841).
+  skew between the two can lose it — finish upgrading first.
+* **A dropped row is a MARKER, not a delete (#2841, 2026-12-17).** A delete
+  removed the row in the store whatever another node had written there, so
+  `clear()`, the cap's `trim()`, a rename and `retireNamesake()` at one node
+  removed an opt-out another node had just recorded. `dropRow()` writes a
+  marker (the row's identity, `dropped`, and for a reset or the cap the opt
+  state this node holds), and `mergeRows()` decides its opt state against
+  the stored row like any other copy. Every reader goes through `register`,
+  a facade over the map: an opted-in marker is no row, and one carrying an
+  opt-out reads as the blank row with the holder's choice (its mark taken
+  off the held copy, so an in-place move to opt-in leaves a row). An
+  opted-in marker a day old is deleted for good in `trim()`
+  (`RISC_MARKER_KEEP_MS`). **What it cannot do**: a marker
+  for a rename or a namesake's move carries no opt state, so a later opt
+  move the OLD account made at another node, merged onto the name, is read
+  by whoever holds the name now; and the day-old delete is still a delete.
 
 ---
 
