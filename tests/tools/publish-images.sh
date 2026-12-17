@@ -6,11 +6,13 @@
 #
 # ---------------------------------------------------------------------------
 # THE STEPS THE PUBLISHING JOBS TAKE (#2806): build-container.yml's
-# `release` job (behind the `release` environment's approval) and its
-# `candidate` job (no approval) publish the same two images in the same way
-# and differ only in which tags they make, and release-published.yml's
-# `floats` job (behind the same approval) moves `M.N` and `latest`. What
-# they share is here, once, rather than written out in each workflow:
+# `release` job (behind the `release` environment's ONE approval: it
+# publishes the images, the tags and the release, and then moves `M.N` and
+# `latest`) and its `candidate` job (no approval) publish the same two
+# images in the same way and differ only in which tags they make;
+# release-published.yml's `floats` job (behind the same approval) is the
+# repair path for `M.N` and `latest`. What they share is here, once, rather
+# than written out in each workflow:
 #
 #   load                     load the images the `build` job saved, and
 #                            refuse unless their image IDs are the ones it
@@ -42,9 +44,12 @@
 #   check-held               refuse unless each of a release's tags
 #                            (RELEASE_TAG and the full version, both images,
 #                            both registries) is absent or already holds
-#                            THIS build's image config (STS_ID, PEP_ID)
-#   floats vM.N.O            move `M.N` and `latest` (release-published.yml
-#                            argues the rule and when it runs)
+#                            THIS build's image config (STS_ID, PEP_ID);
+#                            `pushed=true` in $GITHUB_OUTPUT when all hold it
+#   floats vM.N.O            move `M.N` and `latest`, re-reading each tag
+#                            immediately before it copies it
+#                            (release-published.yml argues the rule);
+#                            `latest_moved=` in $GITHUB_OUTPUT
 #   point-latest SOURCE      THE OPERATOR'S OVERRIDE (point-latest.yml, rcbj
 #                            2026-12-17): point `latest` of both images, in
 #                            both registries, at the existing tag SOURCE,
@@ -311,27 +316,41 @@ manifest_config() {
 # each registry, must be absent or hold THIS build — the image config
 # digest STS_ID or PEP_ID that `build` checked. The same digest is a re-run
 # of failed jobs, and its push changes nothing; another is refused. A
-# version string would not do: a release build's full re-run stamps the
-# same VERSION (1.1.1.0) on a different image.
+# version string would not do: a build numbered by hand stamps the same
+# VERSION (1.1.1.0) on a different image when it is built again.
+#
+# AND WHEN EVERY ONE OF THEM HOLDS THIS BUILD (#2806, one approval) it
+# writes `pushed=true` to $GITHUB_OUTPUT and the digest table `push` would
+# have written to $RUNNER_TEMP/published-images.md, so the release job
+# skips the download, the load and the push: a re-run of a release whose
+# images went out works after its artifact has expired. Otherwise
+# `pushed=false`.
 cmd_check_held() {
-  local registry name want held tag
+  local registry name want held tag version answer at rows="" all=true
   for registry in ghcr.io/rcbj docker.io/iyasec; do
     for name in iya-sts iya-sts-xacml-pep; do
       if [ "${name}" = iya-sts ]; then
         want="${STS_ID}"
-        tag="${VERSION}"
+        version="${VERSION}"
       else
         want="${PEP_ID}"
-        tag="${PEP_VERSION}"
+        version="${PEP_VERSION}"
       fi
-      for tag in "${RELEASE_TAG}" "${tag}"; do
-        held="$(cmd_image_config "${registry}/${name}" "${tag}")" ||
+      for tag in "${RELEASE_TAG}" "${version}"; do
+        answer="$(manifest_config "${registry}/${name}" "${tag}")" ||
           die "${registry}/${name}:${tag} could not be read; nothing was" \
               "published."
-        if [ -z "${held}" ]; then
+        held="${answer#* }"
+        at="${answer%% *}"
+        if [ -z "${answer}" ]; then
           echo "${registry}/${name}:${tag} is not there yet."
+          all=false
         elif [ "${held}" = "${want}" ]; then
           echo "${registry}/${name}:${tag} already holds this build."
+          if [ "${tag}" = "${version}" ]; then
+            rows="${rows}| \`${registry}/${name}:${version}\` |"
+            rows="${rows} \`${at}\` |"$'\n'
+          fi
         else
           die "${registry}/${name}:${tag} already holds ${held}, not this" \
               "run's ${want}: a release's tags are made once. Use" \
@@ -341,6 +360,11 @@ cmd_check_held() {
       done
     done
   done
+  if [ "${all}" = true ]; then
+    printf '%s' "${rows}" > "${RUNNER_TEMP}/published-images.md"
+    echo "Every tag holds this build already: nothing is pushed again."
+  fi
+  echo "pushed=${all}" >> "${GITHUB_OUTPUT:-/dev/null}"
 }
 
 higher() {
@@ -355,7 +379,7 @@ float_line() {
   local built="" v_latest v_line current_latest="" current_line="" decided
   local -A digest=()
   local -a moves=()
-  local answer version at
+  local answer version at now skipped=""
   for registry in ghcr.io/rcbj docker.io/iyasec; do
     for name in iya-sts iya-sts-xacml-pep; do
       answer="$(cmd_image_version "${registry}/${name}" "${release}")" ||
@@ -408,8 +432,23 @@ float_line() {
     moves+=(latest)
   fi
   for registry in ghcr.io/rcbj docker.io/iyasec; do
-    for name in iya-sts iya-sts-xacml-pep; do
-      for tag in "${moves[@]}"; do
+    for tag in "${moves[@]}"; do
+      # RE-READ IMMEDIATELY BEFORE THE COPY (#2806, one approval): the
+      # release job of another line may run at the same moment (each line
+      # has its own concurrency group), and may have moved this tag since it
+      # was read above. Never lower, by the service image's version, as
+      # read now; the PEP follows the service.
+      now="$(cmd_image_version "${registry}/iya-sts" "${tag}")" ||
+        die "${registry}/iya-sts:${tag} could not be read again; it was" \
+            "not moved."
+      if ! node tests/tools/release-floats.js --point "${built}" \
+           --current-latest "${now%% *}" </dev/null >/dev/null; then
+        echo "::warning::${registry}/iya-sts:${tag} holds ${now%% *} now," \
+             "above ${built}: left." >&2
+        skipped="${skipped} ${registry}:${tag}"
+        continue
+      fi
+      for name in iya-sts iya-sts-xacml-pep; do
         # From the DIGEST read and checked above, never from the tag
         # `:M.N.O`, so the floating tag names exactly the build checked.
         docker buildx imagetools create --prefer-index=false \
@@ -423,7 +462,11 @@ float_line() {
        echo moved || echo 'NOT moved'). \`latest\`: was" \
        "${current_latest:-none}; $(grep -qx 'latest=true' <<<"${decided}" &&
        echo "moved to ${built}" || echo 'NOT moved')."
-  if grep -qx 'latest=true' <<<"${decided}"; then
+  if [ -n "${skipped}" ]; then
+    echo "  Left, being higher when re-read:${skipped}."
+  fi
+  if grep -qx 'latest=true' <<<"${decided}" &&
+     [[ "${skipped}" != *":latest"* ]]; then
     LATEST_MOVED="v${release}"
   fi
 }
@@ -467,12 +510,14 @@ cmd_floats() {
   {
     echo ""
     if [ -n "${LATEST_MOVED}" ]; then
-      echo "Mark the GitHub release the latest:" \
-           "\`gh release edit ${LATEST_MOVED} --latest\`."
+      echo "\`latest\` moved to ${LATEST_MOVED}: the release job marks that" \
+           "GitHub release the latest; after a repair run, mark it on the" \
+           "Releases page."
     else
       echo "\`latest\` did not move: leave the GitHub releases as they are."
     fi
   } >> "${GITHUB_STEP_SUMMARY}"
+  echo "latest_moved=${LATEST_MOVED}" >> "${GITHUB_OUTPUT:-/dev/null}"
 }
 
 # POINT `latest` AT AN EXISTING TAG: THE OPERATOR'S OVERRIDE (rcbj,
