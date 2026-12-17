@@ -1096,11 +1096,15 @@ class GrantManagement {
    * @returns a promise of `{ summary }` for the scheduler
    */
   async sweepEnded(): Promise<Json> {
-    const { log, now, stats } = this.deps;
+    const { log, now, stats, config } = this.deps;
     log.debug("Entering GrantManagement.sweepEnded().");
     // An expired token is refused by its `exp` everywhere; listing it would
-    // only fill the list.
-    const nowS = Math.floor(now() / 1000);
+    // only fill the list. EXPIRED MEANS PAST ITS SKEW TOO: a verifier
+    // accepts a token `oauth2.clockSkewS` past its `exp`, and the leader's
+    // clock may be ahead of that verifier's, so a token in its last moments
+    // is still listed.
+    const skewS = Math.max(0, Number(config.value('oauth2.clockSkewS')) || 0);
+    const nowS = Math.floor(now() / 1000) - skewS;
     const due = new Set<string>();
     await loopSlices.walkInSlices(grants.realmMap(),
       function (record: Json, id: string): void {
