@@ -2094,8 +2094,13 @@ served requests before applying the rest a page later.
   still reads its own row from the store asynchronously, so a request can
   run between two rows of the same page. Doing it needs every applier
   split into a read step and an install step, which is a separate change.
-  What this change guarantees is that every row of a transaction is in
-  the same page and is applied in one pass of it.
+  What this change guarantees is that every row of a transaction that had
+  COMMITTED when the page was read is in the same page and is applied in
+  one pass of it. **A transaction still committing when the page is read
+  is not covered** (review of #2907): its early row is a hole in that page
+  and its late row is in a later one, so it is applied in two passes, as
+  before. The hole re-check does not extend the group; doing so is a
+  separate change.
 * `replication.groupsExtended()` counts the extended pages. It is kept out
   of `status()`, whose API answer is a closed model.
   `tests/replication_txn_groups.js` covers the cut transaction,
