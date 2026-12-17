@@ -1691,7 +1691,9 @@ unit's current key queues the same job for that unit: the published next
 key signs as soon as the run finishes, the revoked certificate stays in
 the JWKS and the metadata until the tokens it signed have expired, and a
 new next key is published. Revoking the next key's certificate replaces
-that next key and does not change the current signer. A pinned certificate
+that next key and does not change the current signer. A next key whose
+certificate is revoked is never promoted. Revoking a live certificate that
+is already on the list queues the rotation again. A pinned certificate
 is not rotated; unpin it on `/admin/pki`. This is not the emergency form:
 sessions stay, and the reason on the CRL is the one you chose.
 

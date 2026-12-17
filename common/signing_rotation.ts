@@ -575,6 +575,26 @@ class SigningRotation {
       // list was read is still removed (#1392).
       await helpers.dropNextGenerations(realmId, { units: pinnedNext });
     }
+    // A next key whose certificate was revoked, and whose replacement never
+    // ran, is replaced here and not promoted in this run: the fresh key has
+    // not been published for an interval (#1392).
+    const published = helpers.signingUnitsOf(keys)
+      .map(function (u: Json): string {
+        return String(u.unit);
+      }).filter(function (unit: string): boolean {
+        return pinned.indexOf(unit) < 0 && lacking.indexOf(unit) < 0;
+      });
+    const revokedNext = this.revokedNextUnits(realmId, keys, published);
+    if (revokedNext.length) {
+      await this.replaceRevokedNext(realmId, {
+        units: revokedNext, reason: 'next certificate revoked',
+        trigger: (ctx && ctx.trigger) || 'schedule' });
+      for (let i = due.length - 1; i >= 0; i--) {
+        if (revokedNext.indexOf(due[i]) >= 0) {
+          due.splice(i, 1);
+        }
+      }
+    }
     let minted: Json = { minted: [] };
     if (lacking.length) {
       minted = await helpers.ensureNextGenerations(realmId,
@@ -640,6 +660,19 @@ class SigningRotation {
       // derive-from-the-set rule cannot close by itself.
       this.noteHistory(realmId, 'an emergency rotation');
       compromised = this.revokeCompromised(realmId, keys, wanted);
+    } else {
+      // A NEXT KEY WHOSE CERTIFICATE IS REVOKED IS NEVER PROMOTED (#1392).
+      // It is replaced first, and the fresh key is the one promoted: the
+      // unit asked to rotate still moves off its current key.
+      const revokedNext = this.revokedNextUnits(realmId, keys,
+        wanted.map(function (u: Json): string {
+          return String(u.unit);
+        }));
+      if (revokedNext.length) {
+        await this.replaceRevokedNext(realmId, {
+          units: revokedNext, reason: 'next certificate revoked',
+          trigger: o.trigger });
+      }
     }
     // One promotion per distinct grace, so each unit keeps its own; almost
     // always one call, two when the credential signer is a unit of its own.
@@ -966,6 +999,127 @@ class SigningRotation {
              generation: done.generation || 0, revoked: 0, sessionsEnded: 0 };
   }
 
+  // THE UNITS WHOSE PUBLISHED NEXT KEY HAS A REVOKED CERTIFICATE (#1392).
+  // Promoting one of those would make a revoked certificate the signer. It
+  // happens when the next certificate is revoked while a rotation for the
+  // current one is still queued, and when the replacement of a revoked next
+  // key could not be queued and the hourly rotation reaches the unit. Asked
+  // of the Issuing CA's own list, which is where the revoke wrote it.
+  /**
+   * Lists the units, among those given, whose next key's certificate is on
+   * its Issuing CA's revocation list.
+   *
+   * @param realmId - the realm id
+   * @param keys - the realm's key set
+   * @param units - the unit names to look at
+   * @returns the unit names whose next certificate is revoked
+   */
+  revokedNextUnits(realmId: string, keys: Json, units: string[]): string[] {
+    const { log, helpers, pki, revocation } = this.deps;
+    log.debug("Entering SigningRotation.revokedNextUnits().");
+    const scope = String((keys && keys.realm) || realmId || '');
+    const out: string[] = [];
+    helpers.signingUnitsOf(keys).forEach(function (u: Json): void {
+      if (units.indexOf(u.unit) < 0 || u.kind === 'bbs') {
+        return;
+      }
+      const next = helpers.standbyOf(keys, u.unit)
+        .filter(function (one: Json): boolean {
+          return one.role === 'next' &&
+                 (u.kind !== 'group' || one.slot === u.slot);
+        })[0];
+      if (!next || !next.kid) {
+        return;
+      }
+      let revoked: Json = null;
+      try {
+        const held = pki().certificateFor(scope, u.useCase, u.slot,
+                                          next.kid);
+        revoked = held && held.serialHex
+          ? revocation().isRevoked(scope, u.useCase, held.serialHex)
+          : null;
+      } catch (e) {
+        // A certificate that will not read is not known to be revoked. The
+        // unit is promoted as before.
+        log.debug("Caught in a callback in " +
+                  "SigningRotation.revokedNextUnits(): " +
+                  ((e && e.message) || e));
+        revoked = null;
+      }
+      if (revoked) {
+        out.push(String(u.unit));
+      }
+    });
+    log.debug("Leaving SigningRotation.revokedNextUnits(). " + out.length +
+              ".");
+    return out;
+  }
+
+  // THE KEY A QUEUED REVOCATION NAMED, AS IT STANDS WHEN THE RUN STARTS
+  // (#1392). The run was queued for a role, and the role can change before
+  // the leader reaches it: another revocation's rotation, or the hourly one,
+  // can promote that next key or retire that current one. So the run acts on
+  // the key: current is rotated, next is replaced, and anything else has
+  // already left the signing slot and is left alone.
+  /**
+   * Rotates or replaces the key a revocation queued a run for, by what that
+   * key is now.
+   *
+   * @param realmId - the realm id
+   * @param params - the run's params: `units` (one), `kid`, `reason`,
+   *   `retireReason`
+   * @param ctx - the scheduler context: `requestedBy`, `trigger`
+   * @returns what `rotate()` or `replaceRevokedNext()` answers, or
+   *   `{ rotated: [], replaced: [], skipped }` when the key has gone
+   */
+  async rotateForRevokedKey(realmId: string, params: Json,
+                            ctx?: Json): Promise<Json> {
+    const { log, helpers } = this.deps;
+    log.debug("Entering SigningRotation.rotateForRevokedKey(). realm=" +
+              realmId);
+    const p = params || {};
+    const c = ctx || {};
+    const unit = String((Array.isArray(p.units) && p.units[0]) || '');
+    const kid = String(p.kid || '');
+    const keys = helpers.keySetIfMade(realmId);
+    let role = '';
+    if (keys && unit && kid) {
+      helpers.signingUnitsOf(keys).forEach(function (u: Json): void {
+        if (u.unit === unit && u.kid === kid) {
+          role = 'current';
+        }
+      });
+      if (!role) {
+        helpers.standbyOf(keys, unit).forEach(function (one: Json): void {
+          if (one.kid === kid && !role) {
+            role = String(one.role || '');
+          }
+        });
+      }
+    }
+    if (role === 'next') {
+      log.debug("Leaving SigningRotation.rotateForRevokedKey(). Next.");
+      return this.replaceRevokedNext(realmId, {
+        units: [unit], reason: p.reason || 'revoked',
+        requestedBy: c.requestedBy || '', trigger: c.trigger });
+    }
+    if (role === 'current') {
+      log.debug("Leaving SigningRotation.rotateForRevokedKey(). Current.");
+      return this.rotate(realmId, {
+        units: [unit], reason: String(p.reason || 'revoked'),
+        retireReason: String(p.retireReason || 'revoked'),
+        requestedBy: c.requestedBy || '', trigger: c.trigger });
+    }
+    log.info('signing rotation: the "' + realmId + '" realm\'s ' + unit +
+             ' key ' + kid + ', whose certificate was revoked, is no longer ' +
+             'current or next (' + (role || 'gone') + '), so nothing was ' +
+             'rotated for it.');
+    log.debug("Leaving SigningRotation.rotateForRevokedKey(). " +
+              (role || 'gone') + ".");
+    return { rotated: [], replaced: [], generation: 0, revoked: 0,
+             sessionsEnded: 0, skipped: role || 'gone' };
+  }
+
   // ---------------------------------------------------------------------------
   // WHAT THE CONSOLE AND THE API ASK FOR (#48): a run of `signing.rotate-now`
   // queued, never a rotation in the request — so it runs once, on the
@@ -980,9 +1134,10 @@ class SigningRotation {
    * An emergency must carry `confirm: 'compromised'`.
    * @param realmId - the realm id
    * @param options - `{ units, emergency, confirm, reason, revokedRole,
-   *   retireReason, requestedBy, via, channel }`; no units means every unit.
-   *   `revokedRole: 'next'` replaces that next key. `revokedRole: 'current'`
-   *   is an ordinary rotation with `retireReason`.
+   *   retireReason, kid, requestedBy, via, channel }`; no units means every
+   *   unit. `revokedRole: 'next'` replaces that next key. `revokedRole:
+   *   'current'` is an ordinary rotation with `retireReason`. With `kid` the
+   *   run acts on what that key is when it starts (`rotateForRevokedKey()`).
    * @returns `{ ok: true, runId, alreadyQueued, emergency, units }`, or
    *   `{ ok: false, errorCode, status, why }` for an unknown unit, an
    *   unconfirmed emergency or a scheduler refusal
@@ -1021,7 +1176,8 @@ class SigningRotation {
       params: { units: units, emergency: !!o.emergency,
                 reason: o.reason ? String(o.reason) : '',
                 revokedRole: o.revokedRole ? String(o.revokedRole) : '',
-                retireReason: o.retireReason ? String(o.retireReason) : '' },
+                retireReason: o.retireReason ? String(o.retireReason) : '',
+                kid: o.kid ? String(o.kid) : '' },
       requestedBy: String(o.requestedBy || ''), via: String(o.via || ''),
       channel: String(o.channel || 'console') });
     log.debug("Leaving SigningRotation.requestRotation(). " +
@@ -1487,6 +1643,11 @@ class SigningRotation {
         const p = ctx.params || {};
         const units = Array.isArray(p.units) && p.units.length ? p.units
           : null;
+        // A revocation names its key: the run acts on what that key is
+        // when it starts, not on the role it had when it was queued.
+        if (p.kid && !p.emergency) {
+          return self.rotateForRevokedKey(ctx.realm, p, ctx);
+        }
         // A revoked NEXT certificate is replaced, not promoted: promoting
         // would install the key whose certificate was just revoked (#1392).
         // An emergency still wins when both are set.

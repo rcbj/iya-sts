@@ -733,6 +733,7 @@ class PkiAdmin {
     const queued = rotation.requestRotation(scope, {
       units: [slot.unit], reason: 'revoked', revokedRole: slot.role,
       retireReason: slot.role === 'current' ? 'revoked' : '',
+      kid: String(slot.kid || ''),
       requestedBy: String((body && body.requestedBy) || ''),
       via: '/admin/pki', channel: 'admin'
     });
@@ -2542,14 +2543,15 @@ class PkiAdmin {
               ? ' and a RISC credential-compromise' : '') + '.';
         }
       }
-      let rotationNote = '';
-      if (!done.already) {
-        rotationNote = self.rotationAfterRevoke(scope, body);
-      }
+      // ASKED AGAIN WHEN IT WAS ALREADY REVOKED (#1392). A rotation that
+      // could not be queued the first time (STS-KEYS-0297) is queued by
+      // revoking again; a certificate that has already left the signing
+      // slot answers no slot, and a run still queued is the same run.
+      const rotationNote = self.rotationAfterRevoke(scope, body);
       log.debug('Leaving PkiAdmin.pkiAction(). Revoked.');
       return { ok: true, entry: done.entry, already: !!done.already,
                why: done.already
-                 ? done.why
+                 ? done.why + rotationNote
                  : 'Certificate ' + done.entry.serialHex + ' is on the "' +
                    caOfList +
                    '" authority\'s revocation list as "' + done.entry.reason +

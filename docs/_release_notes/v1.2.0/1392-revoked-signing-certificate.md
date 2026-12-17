@@ -11,7 +11,10 @@ metadata until the tokens it signed have expired, and a new next key is
 published. Revoking the next key's certificate replaces that next key and
 leaves the current signer as it is. A pinned certificate is not rotated.
 A unit whose signer is a pinned key is not given a generated next key, and
-one minted before the pin is dropped.
+one minted before the pin is dropped. A next key whose certificate is
+revoked is never promoted, by this rotation or the hourly one: it is
+replaced. Revoking a live certificate that is already on the list queues
+the rotation again.
 
 Every advertised algorithm is published with a current certificate and a
 next one. The next key is minted when the key set is made, in every mode,

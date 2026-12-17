@@ -598,6 +598,112 @@ function childMain() {
          JSON.stringify({ current: keysNow().kid,
                           next: nextNow && nextNow.kid }));
 
+    // --- K5–K7. through the console's revoke, and what a queued run finds --
+    // The revoke queues a run naming the KEY. Revoking the current and then
+    // the next certificate before either run starts must not promote the
+    // revoked next key, and the second run finds its key gone and leaves
+    // the fresh next alone.
+    const pkiAdmin = require(ROOT + '/admin-ui/pki_admin');
+    const certOf = async function (kid) {
+      let held = null;
+      for (let w = 0; w < 200 && !held; w++) {
+        held = pki.certificateFor(scope, 'jose', 'RS256', kid);
+        if (!held) {
+          await new Promise(function (r) { setTimeout(r, 50); });
+        }
+      }
+      return held;
+    };
+    const runOf = async function (answer) {
+      const id = (/\((m-[^)]+)\)/.exec(String(answer && answer.why)) ||
+                  [])[1];
+      return id ? scheduler.findRun(id) : null;
+    };
+    const runBody = function (run) {
+      return scheduler.job('signing.rotate-now').run({
+        realm: REALM, params: run && run.params, requestedBy: '',
+        trigger: 'manual' });
+    };
+    const k5Current = keysNow().kid;
+    const k5Next = nextOf('jose:RS256');
+    const k5CurrentCert = await certOf(k5Current);
+    const k5NextCert = k5Next && await certOf(k5Next.kid);
+    const revokeCurrent = await pkiAdmin.pkiAction({
+      action: 'revoke-certificate', scope: scope, ca: 'jose',
+      serialHex: k5CurrentCert && k5CurrentCert.serialHex,
+      reason: 'keyCompromise' });
+    const revokeNext = await pkiAdmin.pkiAction({
+      action: 'revoke-certificate', scope: scope, ca: 'jose',
+      serialHex: k5NextCert && k5NextCert.serialHex,
+      reason: 'keyCompromise' });
+    const runCurrent = await runOf(revokeCurrent);
+    const runNext = await runOf(revokeNext);
+    note(runCurrent && runNext && runCurrent.params &&
+         runCurrent.params.kid === k5Current && runNext.params &&
+         runNext.params.kid === (k5Next && k5Next.kid),
+         'K5. each console revoke queues a run of signing.rotate-now naming ' +
+         'the revoked key',
+         JSON.stringify({ current: runCurrent && runCurrent.params,
+                          next: runNext && runNext.params,
+                          why: revokeCurrent && revokeCurrent.why }));
+    await runBody(runCurrent);
+    const k5Signer = keysNow().kid;
+    const k5SignerCert = await certOf(k5Signer);
+    const freshNext = nextOf('jose:RS256');
+    note(k5Signer !== k5Current && k5Next && k5Signer !== k5Next.kid &&
+         k5SignerCert && !revocation.isRevoked(scope, 'jose',
+                                               k5SignerCert.serialHex),
+         'K6. the current key\'s run does not promote a next key whose ' +
+         'certificate was revoked while the run waited: a fresh key signs',
+         JSON.stringify({ was: k5Current, revokedNext: k5Next && k5Next.kid,
+                          now: k5Signer }));
+    const nextRun = await runBody(runNext);
+    note(nextRun && nextRun.skipped && keysNow().kid === k5Signer &&
+         freshNext && nextOf('jose:RS256') &&
+         nextOf('jose:RS256').kid === freshNext.kid,
+         'K6a. the next key\'s run finds that key gone and replaces nothing',
+         JSON.stringify({ skipped: nextRun && nextRun.skipped,
+                          next: nextOf('jose:RS256') &&
+                                nextOf('jose:RS256').kid }));
+
+    // A revocation whose rotation was never queued (STS-KEYS-0297, or a
+    // revoke made before this change) is queued by revoking again.
+    const k7Cert = await certOf(k5Signer);
+    revocation.revoke(scope, 'jose', {
+      serialHex: k7Cert && k7Cert.serialHex, reason: 'superseded' });
+    const again = await pkiAdmin.pkiAction({
+      action: 'revoke-certificate', scope: scope, ca: 'jose',
+      serialHex: k7Cert && k7Cert.serialHex, reason: 'superseded' });
+    const againRun = await runOf(again);
+    if (againRun) {
+      await runBody(againRun);
+    }
+    note(again && again.ok && again.already && againRun &&
+         againRun.params && againRun.params.kid === k5Signer &&
+         keysNow().kid !== k5Signer,
+         'K7. revoking a live certificate again queues the rotation the ' +
+         'first revoke did not',
+         JSON.stringify({ why: again && again.why, now: keysNow().kid }));
+
+    // The hourly rotation never promotes a next key whose certificate is
+    // revoked: it replaces it, and does not promote the fresh one that run.
+    const k8Current = keysNow().kid;
+    const k8Next = nextOf('jose:RS256');
+    const k8NextCert = k8Next && await certOf(k8Next.kid);
+    revocation.revoke(scope, 'jose', {
+      serialHex: k8NextCert && k8NextCert.serialHex, reason: 'keyCompromise'
+    });
+    await own.rotateDue(REALM, { nowMs: function () {
+      return Date.now() + 400 * DAY;
+    } });
+    const k8After = nextOf('jose:RS256');
+    note(keysNow().kid === k8Current && k8Next && k8After &&
+         k8After.kid !== k8Next.kid,
+         'K8. the hourly rotation replaces a revoked next key rather than ' +
+         'promoting it',
+         JSON.stringify({ current: keysNow().kid, was: k8Current,
+                          next: k8After && k8After.kid }));
+
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
   })().catch(function (e) {

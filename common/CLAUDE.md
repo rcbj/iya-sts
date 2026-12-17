@@ -12301,7 +12301,20 @@ next key when it is made. A unit whose signer is a pinned key is not given
 a generated next key, and one minted before the pin is dropped, by the pin
 and again by `signing.rotate`. `common/signing_rotation.ts` and
 `common/helpers.js` hold it. The act is `admin-ui/pki_admin.ts`'s
-`revoke-certificate`, after the CRL write, and only when that write is new.
+`revoke-certificate`, after the CRL write. It is asked again when the
+certificate was already on the list, so revoking again queues a rotation the
+first revoke could not (`STS-KEYS-0297`); a certificate that has left the
+signing slot answers no slot, and a run still queued is the same run.
+
+**The run names the KEY, not the role it had when it was queued.** It
+carries the revoked key's kid, and `rotateForRevokedKey()` asks what that
+key is when the leader starts the run: current is rotated, next is
+replaced, anything else is left alone. Revoking the current certificate and
+then the next one before either run started had promoted the revoked next
+key. **And no rotation promotes a next key whose certificate is on its
+Issuing CA's list** (`revokedNextUnits()`): `rotate()` replaces it first and
+promotes the fresh key, and `signing.rotate` replaces it and does not
+promote that unit in the same run. `tests/signing_rotation.js` K5–K8.
 
 A next-key replace copies each credential-signer row with its certificate,
 so an mdoc issuing authority and its document signer keep the certificate
