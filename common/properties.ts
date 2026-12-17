@@ -43,6 +43,10 @@ class CommonProperties {
   static readonly REPAIR_MAX = 1000;
   // common/account_review.ts
   static readonly MEMO_MAX = 20000;
+  // common/admin_stats.js: the longest protected header a token's signing
+  // key id is read from, and the longest key id kept (#1392, rcbj's D4)
+  static readonly SIGNED_HEADER_MAX = 4096;
+  static readonly SIGNED_KID_MAX = 256;
   // common/admin_stats.js
   static readonly MAX_TOKENS = 5000;
   // common/admin_stats.js

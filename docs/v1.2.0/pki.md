@@ -593,11 +593,29 @@ with is certified again whenever the branch is rebuilt or the key set
 changes, whatever happened to its earlier certificate. To stop trusting a
 signing key, rotate it (`signing.rotate-now`), which retires the key and
 revokes its certificates. Revoking the live certificate on its Issuing CA's
-list does that rotation too: the published next key signs at once, and the
-revoked certificate stays published until the tokens it signed expire.
-That key is never given a new certificate: it keeps the revoked one until
-it leaves. A credential-signing certificate revoked here moves its
-credential family to a new key, whatever the reason. A `certificateHold`
+list does that rotation too: the published next key signs at once. That key
+is never given a new certificate: it keeps the revoked one until it leaves.
+What happens to the tokens it already signed depends on the reason you give:
+
+| Reason | What happens |
+|---|---|
+| `keyCompromise` | The key leaves the JWKS and the metadata at once. Every refresh token and access token it signed is refused, including at introspection and UserInfo. Every session holding one of those tokens is ended, as a sign-out ends it: an audit row, a CAEP `session-revoked` and the relying parties' back-channel logout. Each person affected gets a RISC `sessions-revoked`, so receivers make them sign in again and fetch new tokens. A key already retired and still in its grace is withdrawn the same way. |
+| Any other reason | The key stays published so the tokens of active sessions keep working. They are replaced as clients refresh or sign in again, with tokens from the new key. It stays published for its normal grace, but never longer than `signing.revokedKeyGraceLimitHours` (24 hours by default). After that limit the hourly `signing.retire` job withdraws the key, revokes the tokens it signed and ends the sessions still holding them, so those people sign in again. |
+
+The 24-hour default is longer than an access token or ID Token lives by
+default (an hour), so every client still in use has moved to the new key well
+before the limit. Only sessions that sat idle for a whole day are ended.
+Withdrawing the key, revoking its tokens and ending the sessions are writes to
+the shared store, so every node acts on them. If a session cannot be ended or
+a signal cannot be sent, the failure is logged with `STS-KEYS-0299` and the
+revocation still stands. If the key itself cannot be withdrawn at once, the
+failure is logged with `STS-KEYS-0300`, and the next `signing.retire` run
+withdraws it.
+
+**Verifiable credentials are out of scope.** A key that signs only verifiable
+credentials keeps its grace whatever the reason, and nothing is withdrawn or
+ended. A credential-signing certificate revoked here moves its credential
+family to a new key, whatever the reason. A `certificateHold`
 rotates for good: releasing the hold does not make the old key current
 again.
 

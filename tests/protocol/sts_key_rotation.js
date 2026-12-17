@@ -389,8 +389,13 @@ async function main() {
         function () {
           assert.strictEqual(tokenKid(signedByLive), liveCurrent.kid);
         });
+  // Revoked for a reason that is not keyCompromise (#1392, rcbj's D4): the
+  // key stops signing and stays published, up to
+  // signing.revokedKeyGraceLimitHours. A keyCompromise would withdraw it at
+  // once and revoke the tokens it signed, which tests/signing_rotation.js
+  // K13 holds in process.
   const revoke = await api("POST", R + "/admin-api/pki/revoke-certificate", {
-    ca: "jose", serialHex: liveSerial, reason: "keyCompromise"
+    ca: "jose", serialHex: liveSerial, reason: "superseded"
   });
   let revokeRun = "";
   check("revoking the live JOSE certificate queues a rotation", function () {

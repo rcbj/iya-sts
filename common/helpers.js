@@ -8197,8 +8197,12 @@ async function retireExpiredGenerationsNow(realmId, nowMs, attempt) {
             " signing and " + refreshKids.length + " refresh set(s) dropped.");
   return { ok: answer.ok, generation: answer.generation, why: answer.reason,
            dropped: answer.ok ? expired.map(function (one) {
+             // `reason` says why it was retired: `revoked` and `compromised`
+             // are a revoked signer, whose tokens' sessions are ended when
+             // it is dropped (#1392, rcbj's D4).
              return { unit: one.unit, kid: one.kid, useCase: one.useCase,
-                      slot: one.slot, role: 'retired' };
+                      slot: one.slot, role: 'retired',
+                      reason: String(one.reason || '') };
            }).concat(refreshGone.map(function (one) {
              return { unit: 'refresh:enc', kid: one.kid, useCase: 'refresh',
                       slot: '', role: 'retired' };
@@ -8206,6 +8210,75 @@ async function retireExpiredGenerationsNow(realmId, nowMs, attempt) {
              return { unit: 'request:enc', kid: one.kid, useCase: one.kind,
                       slot: '', role: 'retired' };
            })) : [] };
+}
+
+// ---------------------------------------------------------------------------
+// END A RETIRED KEY'S GRACE NOW (#1392, rcbj's D4). An administrator revoked
+// the certificate of a key already retired, for keyCompromise: it goes on
+// verifying nothing from this moment. `retiredUntil` becomes now, so every
+// reader that asks `standbyLive()` — the JWKS, the metadata, every verifier
+// here — drops it at once, and `signing.retire` drops the key itself.
+// Agreed like every generation a run writes, on the mint's queue.
+// ---------------------------------------------------------------------------
+/**
+ * Ends a retired signing key's grace now, recording why.
+ *
+ * @param realmId - the realm
+ * @param kid - the retired key's id
+ * @param reason - why, recorded on the retired entry (`compromised`)
+ * @returns a promise of `{ ok, ended, generation, why }`; `ended` is false
+ *   when no retired key of that id is held
+ */
+async function endRetiredGrace(realmId, kid, reason) {
+  log.debug("Entering endRetiredGrace(). realm=" + realmId + " " + kid);
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return endRetiredGraceNow(realmId, kid, reason, 0);
+    });
+    log.debug("Leaving endRetiredGrace().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in endRetiredGrace(): " + ((e && e.message) || e));
+    log.debug("Leaving endRetiredGrace(). Failed.");
+    throw e;
+  }
+}
+
+async function endRetiredGraceNow(realmId, kid, reason, attempt) {
+  log.debug("Entering endRetiredGraceNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  const now = Date.now();
+  const keys = stsKeysFor.of(id);
+  const wanted = String(kid || '');
+  const held = standbyOf(keys).filter(function (one) {
+    return one.role === 'retired' && one.kid === wanted &&
+           standbyLive(one, now);
+  });
+  if (!held.length) {
+    log.debug("Leaving endRetiredGraceNow(). Not a retired key in grace.");
+    return { ok: true, ended: false,
+             generation: Number(keys.generations &&
+                                keys.generations.generation) || 0 };
+  }
+  const copy = plainCopyOf(keys);
+  copy.generations.standby.forEach(function (one) {
+    if (one.role === 'retired' && one.kid === wanted) {
+      one.retiredUntil = now;
+      one.reason = String(reason || 'compromised');
+    }
+  });
+  const answer = await replaceGenerationAgreed(id, copy, 'the grace of ' +
+    'retired key ' + wanted + ' ended (' + String(reason || 'compromised') +
+    ')');
+  if (lostTheOffer(answer) &&
+      (Number(attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving endRetiredGraceNow(). Lost; asking again.");
+    return endRetiredGraceNow(id, kid, reason, (Number(attempt) || 0) + 1);
+  }
+  log.debug("Leaving endRetiredGraceNow(). " + (answer.ok ? 'Ended.'
+                                                         : 'Refused.'));
+  return { ok: answer.ok, ended: !!answer.ok, generation: answer.generation,
+           why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -11853,6 +11926,7 @@ module.exports = {
   hsmKeyReport: hsmKeyReport,
   promoteGenerations: promoteGenerations,
   retireExpiredGenerations: retireExpiredGenerations,
+  endRetiredGrace: endRetiredGrace,
   keySetIfMade: keySetIfMade,
   signingKeyFor: signingKeyFor,
   signingKeyForAsync: signingKeyForAsync,

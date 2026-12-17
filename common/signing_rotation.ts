@@ -107,6 +107,7 @@ const SECRET_EXPIRY_JOB = 'oauth2.client-secret-expiry';
 import CommonProperties = require('./properties');
 const CHECK_EVERY_MS = CommonProperties.CHECK_EVERY_MS;
 const DAY_MS = 86400000;
+const HOUR_MS = 3600000;
 // The clock skew every verifier here allows, added to the grace so that a
 // token minted in the last second of a key's life still verifies at its `exp`
 // on a clock running slightly behind.
@@ -147,6 +148,10 @@ interface SigningRotationDeps {
   // OBSERVED rather than told: it derives its rows from the key set, so
   // every path that changes a key is covered by a call at the end of it.
   history: () => Json;
+  // The issued-token register (`admin_stats.js`): a revoked signer's
+  // withdrawal finds the tokens it signed there, and their sessions
+  // (#1392, rcbj's D4). Lazy, as the rest.
+  tokens: () => Json;
   now: () => number;
 }
 
@@ -226,6 +231,9 @@ class SigningRotation {
       },
       history: function (): Json {
         return require('./signing_history');
+      },
+      tokens: function (): Json {
+        return require('./admin_stats');
       },
       now: function (): number {
         return Date.now();
@@ -449,6 +457,46 @@ class SigningRotation {
       this.longest([['oauth2.refreshTokenTtlS', 1000],
                     ['gnap.accessTokenLifetimeS', 1000]]) + SKEW_MS);
     log.debug("Leaving SigningRotation.refreshGraceMs(). " + answer + "ms.");
+    return answer;
+  }
+
+  // THE HARD LIMIT ON A REVOKED SIGNER'S GRACE (#1392, rcbj's D4). A key
+  // whose certificate an administrator revoked for any reason but
+  // keyCompromise verifies on, so the tokens of active sessions keep
+  // working and are replaced as they are refreshed or signed in again; but
+  // never for longer than this, whatever its unit's normal grace. When it
+  // passes the key is withdrawn and the sessions still holding its tokens
+  // are ended (`retireDue()`, `withdrawSigner()`).
+  /**
+   * Returns the longest a revoked signing key goes on verifying:
+   * `signing.revokedKeyGraceLimitHours`.
+   *
+   * @returns the limit in milliseconds
+   */
+  revokedGraceLimitMs(): number {
+    const { log, config } = this.deps;
+    log.debug("Entering SigningRotation.revokedGraceLimitMs().");
+    const hours = Number(config.value('signing.revokedKeyGraceLimitHours'));
+    const answer = Math.max(0, Number.isFinite(hours) ? hours : 0) *
+                   HOUR_MS;
+    log.debug("Leaving SigningRotation.revokedGraceLimitMs(). " + answer +
+              "ms.");
+    return answer;
+  }
+
+  // A unit whose keys sign verifiable credentials and no token: out of the
+  // revoked signer's withdrawal (rcbj's D4 leaves credentials alone for
+  // now), so a credential it signed verifies through the unit's whole
+  // grace.
+  signsCredentials(unit: string, keys?: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering SigningRotation.signsCredentials(). " + unit);
+    // A unit tokens also sign with is a TOKEN signer here: the key is
+    // withdrawn, and a credential it signed stops verifying with it.
+    const answer = unit === 'bbs:BBS' || this.isCredentialGroupUnit(unit) ||
+                   (unit === this.credentialUnit(keys) &&
+                    !this.sharedWithTokens(unit, keys));
+    log.debug("Leaving SigningRotation.signsCredentials(). " + answer);
     return answer;
   }
 
@@ -686,8 +734,14 @@ class SigningRotation {
     // always one call, two when the credential signer is a unit of its own.
     const byGrace: Json = {};
     const self = this;
+    // A REVOKED SIGNER'S GRACE IS CAPPED (#1392, rcbj's D4): 0 for
+    // keyCompromise, the hard limit otherwise. `graceCapMs` is only ever
+    // set by `rotateForRevokedKey()`.
+    const cap = typeof o.graceCapMs === 'number' && o.graceCapMs >= 0
+      ? o.graceCapMs : -1;
     wanted.forEach(function (u: Json): void {
-      const g = String(o.emergency ? 0 : self.graceMs(u.unit, keys));
+      const normal = o.emergency ? 0 : self.graceMs(u.unit, keys);
+      const g = String(cap >= 0 ? Math.min(normal, cap) : normal);
       (byGrace[g] = byGrace[g] || []).push(u.unit);
     });
     let rotated: Json[] = [];
@@ -830,7 +884,7 @@ class SigningRotation {
   // one did: CAEP's `initiating_entity` is then `admin`, and `system`
   // otherwise — a maintenance act nobody in particular initiated (#242).
   private endSessions(realmId: string, requestedBy?: string): Json[] {
-    const { log, authn, ssf, realms } = this.deps;
+    const { log, authn } = this.deps;
     log.debug("Entering SigningRotation.endSessions().");
     let ended: Json[] = [];
     try {
@@ -848,6 +902,171 @@ class SigningRotation {
         accounts.push(one.username);
       }
     });
+    this.tellRisc(realmId, accounts);
+    log.debug("Leaving SigningRotation.endSessions(). " + ended.length +
+              " session(s), " + accounts.length + " account(s).");
+    return ended;
+  }
+
+  // A KEY REVOKED FOR keyCompromise, WITHDRAWN NOW (#1392, rcbj's D4). Its
+  // grace is already 0 (`retiredUntil` now), so nothing here verifies it
+  // and no document publishes it; the retirement drops the key itself and
+  // supersedes nothing it has not already revoked. Then the tokens it
+  // signed, their sessions and the Shared Signals (`withdrawSigner()`).
+  private async withdrawCompromised(realmId: string, unit: string,
+                                    kid: string, ctx?: Json): Promise<Json> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering SigningRotation.withdrawCompromised(). " + kid);
+    const withdrawn = this.withdrawSigner(realmId, unit, kid, {
+      compromised: true, requestedBy: (ctx && ctx.requestedBy) || '' });
+    try {
+      await this.retireDue(realmId);
+    } catch (e) {
+      // The key verifies nothing already (its grace is over); the hourly
+      // `signing.retire` drops it.
+      log.error(errorCodes.tag('STS-KEYS-0300') + 'signing rotation: the ' +
+                '"' + realmId + '" realm\'s ' + unit + ' key ' + kid +
+                ', revoked for keyCompromise, verifies nothing, and could ' +
+                'not be dropped yet: ' + ((e && e.message) || e) + '. The ' +
+                'next signing.retire run drops it.');
+    }
+    log.debug("Leaving SigningRotation.withdrawCompromised().");
+    return withdrawn;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A REVOKED SIGNER'S TOKENS AND SESSIONS (#1392, rcbj's D4). Called when
+  // a key whose certificate an administrator revoked stops verifying: at
+  // once for keyCompromise, and from `retireDue()` when the grace limit
+  // passes for any other reason.
+  //
+  //   * every token it signed that the register still holds is revoked,
+  //     through the ONE revocation set introspection, UserInfo and every
+  //     resource server here read, so each fails closed whatever else;
+  //   * every live session such a token was issued under is ended through
+  //     `authn`'s ordinary door (`endSessionById()`): an audit row, a CAEP
+  //     session-revoked and its relying parties' back-channel Logout
+  //     Tokens each, exactly as a sign-out (logout/CLAUDE.md, the one model
+  //     of a live session);
+  //   * for keyCompromise, a RISC sessions-revoked for every account that
+  //     had one, at once, as an emergency rotation sends.
+  //
+  // The tokens are found by the key id the register records on each
+  // (`admin_stats.recordsSignedBy()`): no token is kept, only its record.
+  // A failure is recorded (STS-KEYS-0299) and undoes nothing: the key is
+  // already withdrawn and its certificate stays revoked. The register and
+  // the sessions are store-backed, so every node sees what was ended.
+  // ---------------------------------------------------------------------------
+  /**
+   * Revokes the tokens a withdrawn signing key signed and ends the sessions
+   * they were issued under; for keyCompromise also tells RISC.
+   *
+   * @param realmId - the realm id
+   * @param unit - the key's signing unit
+   * @param kid - the key's id
+   * @param options - `{ compromised, requestedBy }`
+   * @returns `{ tokensRevoked, sessionsEnded, accounts, failed }`
+   */
+  withdrawSigner(realmId: string, unit: string, kid: string,
+                 options?: Json): Json {
+    const { log, realms, errorCodes, audit } = this.deps;
+    const o = options || {};
+    log.debug("Entering SigningRotation.withdrawSigner(). " + kid);
+    const self = this;
+    const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
+    const via = o.compromised
+      ? 'its signing key was revoked for keyCompromise'
+      : 'its signing key\'s grace after revocation ended';
+    const out: Json = { tokensRevoked: 0, sessionsEnded: 0, accounts: [],
+                        failed: 0 };
+    const problems: string[] = [];
+    realms.run(realm, function (): void {
+      log.debug("Entering a callback in SigningRotation.withdrawSigner().");
+      const register = self.deps.tokens();
+      let records: Json[] = [];
+      try {
+        records = register.recordsSignedBy(kid);
+      } catch (e) {
+        problems.push('the tokens it signed could not be read: ' +
+                      ((e && e.message) || e));
+        records = [];
+      }
+      const sessionIds: string[] = [];
+      records.forEach(function (record: Json): void {
+        const sid = String((record && record.sessionId) || '');
+        if (sid && sessionIds.indexOf(sid) < 0) {
+          sessionIds.push(sid);
+        }
+      });
+      try {
+        out.tokensRevoked = register.revokeSignedBy(kid, 'signing-key',
+          { initiatingEntity: o.requestedBy ? 'admin' : 'policy' });
+      } catch (e) {
+        problems.push('its tokens could not be revoked: ' +
+                      ((e && e.message) || e));
+      }
+      const authn = self.deps.authn();
+      sessionIds.forEach(function (sid: string): void {
+        try {
+          const session = authn.sessionById(sid);
+          if (!session) {
+            return;
+          }
+          const ended = authn.endSessionById(sid, 'a session whose tokens ' +
+            via, o.requestedBy ? 'admin' : 'policy');
+          if (ended) {
+            out.sessionsEnded++;
+            const name = session.chosen !== false &&
+                         session.authenticated !== false
+              ? String((session.user && session.user.username) || '') : '';
+            if (name && out.accounts.indexOf(name) < 0) {
+              out.accounts.push(name);
+            }
+          }
+        } catch (e) {
+          out.failed++;
+          problems.push('session ' + sid + ' could not be ended: ' +
+                        ((e && e.message) || e));
+        }
+      });
+      log.debug("Leaving a callback in SigningRotation.withdrawSigner().");
+    });
+    if (o.compromised) {
+      this.tellRisc(realmId, out.accounts);
+    }
+    if (problems.length) {
+      log.error(errorCodes.tag('STS-KEYS-0299') + 'signing rotation: the "' +
+                realmId + '" realm\'s ' + unit + ' key ' + kid + ' is ' +
+                'withdrawn, and ' + problems.join('; ') + '.');
+      try {
+        audit().failure('STS-KEYS-0299', {
+          action: 'service.failure', protocol: 'Keys', channel: 'scheduler',
+          realm: realmId,
+          outcome: 'error',
+          summary: 'A withdrawn signing key\'s tokens or sessions could ' +
+                   'not all be ended',
+          detail: { unit: unit, kid: kid, problems: problems } });
+      } catch (e) {
+        // The log line above says it; an audit that cannot be written
+        // changes nothing about the withdrawal.
+        log.debug("Caught in SigningRotation.withdrawSigner(): " +
+                  ((e && e.message) || e));
+      }
+    }
+    log.info('signing rotation: the "' + realmId + '" realm\'s ' + unit +
+             ' key ' + kid + ' is withdrawn (' +
+             (o.compromised ? 'keyCompromise' : 'grace limit') + '): ' +
+             out.tokensRevoked + ' token(s) revoked, ' + out.sessionsEnded +
+             ' session(s) ended.');
+    log.debug("Leaving SigningRotation.withdrawSigner().");
+    return out;
+  }
+
+  // A RISC sessions-revoked for each account named, in the realm, at once.
+  // A process with no Shared Signals ends the sessions anyway.
+  private tellRisc(realmId: string, accounts: string[]): void {
+    const { log, ssf, realms } = this.deps;
+    log.debug("Entering SigningRotation.tellRisc(). " + accounts.length);
     const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
     accounts.forEach(function (username: string): void {
       try {
@@ -856,18 +1075,16 @@ class SigningRotation {
                                             account_id: username },
                                   { raised: true });
         })).catch(function (e: Json): void {
-          log.debug("Caught in a callback in SigningRotation.endSessions(): " +
+          log.debug("Caught in a callback in SigningRotation.tellRisc(): " +
                     ((e && e.message) || e));
         });
       } catch (e) {
         // No Shared Signals in this process: the sessions are ended anyway.
-        log.debug("Caught in a callback in SigningRotation.endSessions(): " +
+        log.debug("Caught in a callback in SigningRotation.tellRisc(): " +
                   ((e && e.message) || e));
       }
     });
-    log.debug("Leaving SigningRotation.endSessions(). " + ended.length +
-              " session(s), " + accounts.length + " account(s).");
-    return ended;
+    log.debug("Leaving SigningRotation.tellRisc().");
   }
 
   // The signing slot whose certificate carries this serial (#1392). Pins are
@@ -1091,7 +1308,7 @@ class SigningRotation {
    */
   async rotateForRevokedKey(realmId: string, params: Json,
                             ctx?: Json): Promise<Json> {
-    const { log, helpers } = this.deps;
+    const { log, helpers, errorCodes } = this.deps;
     log.debug("Entering SigningRotation.rotateForRevokedKey(). realm=" +
               realmId);
     const p = params || {};
@@ -1120,12 +1337,46 @@ class SigningRotation {
         units: [unit], reason: p.reason || 'revoked',
         requestedBy: c.requestedBy || '', trigger: c.trigger });
     }
+    // WHAT THE REVOCATION'S REASON DECIDES (#1392, rcbj's D4). Every reason
+    // stops the key signing at once. keyCompromise withdraws it at once —
+    // gone from the JWKS and the metadata, its tokens revoked and the
+    // sessions holding them ended, Shared Signals sent; any other reason
+    // lets it verify on, for at most `signing.revokedKeyGraceLimitHours`.
+    // A unit that signs verifiable credentials is left as it was.
+    const compromised = String(p.crlReason || '') === 'keyCompromise';
+    const credentials = keys ? this.signsCredentials(unit, keys) : false;
     if (role === 'current') {
-      log.debug("Leaving SigningRotation.rotateForRevokedKey(). Current.");
-      return this.rotate(realmId, {
+      const rotated = await this.rotate(realmId, {
         units: [unit], reason: String(p.reason || 'revoked'),
-        retireReason: String(p.retireReason || 'revoked'),
+        retireReason: compromised && !credentials ? 'compromised'
+          : String(p.retireReason || 'revoked'),
+        graceCapMs: credentials ? undefined
+          : (compromised ? 0 : this.revokedGraceLimitMs()),
         requestedBy: c.requestedBy || '', trigger: c.trigger });
+      if (compromised && !credentials) {
+        rotated.withdrawn = await this.withdrawCompromised(realmId, unit, kid,
+                                                           c);
+      }
+      log.debug("Leaving SigningRotation.rotateForRevokedKey(). Current.");
+      return rotated;
+    }
+    // A RETIRED KEY REVOKED FOR keyCompromise: still verifying through its
+    // grace, which ends now.
+    if (role === 'retired' && compromised && !credentials) {
+      const ended = await helpers.endRetiredGrace(realmId, kid,
+                                                  'compromised');
+      if (!ended.ok) {
+        log.error(errorCodes.tag('STS-KEYS-0300') + 'signing rotation: the ' +
+                  '"' + realmId + '" realm\'s retired ' + unit + ' key ' +
+                  kid + ', revoked for keyCompromise, could not be ' +
+                  'withdrawn: ' + (ended.why || 'refused') + '. Its ' +
+                  'certificate stays revoked.');
+      }
+      const withdrawn = await this.withdrawCompromised(realmId, unit, kid, c);
+      log.debug("Leaving SigningRotation.rotateForRevokedKey(). Retired.");
+      return { rotated: [], replaced: [], generation: ended.generation || 0,
+               revoked: 0, sessionsEnded: withdrawn.sessionsEnded,
+               withdrawn: withdrawn };
     }
     log.info('signing rotation: the "' + realmId + '" realm\'s ' + unit +
              ' key ' + kid + ', whose certificate was revoked, is no longer ' +
@@ -1151,7 +1402,8 @@ class SigningRotation {
    * An emergency must carry `confirm: 'compromised'`.
    * @param realmId - the realm id
    * @param options - `{ units, emergency, confirm, reason, revokedRole,
-   *   retireReason, kid, requestedBy, via, channel }`; no units means every
+   *   retireReason, kid, crlReason, requestedBy, via, channel }`; no units
+   *   means every
    *   unit. `revokedRole: 'next'` replaces that next key. `revokedRole:
    *   'current'` is an ordinary rotation with `retireReason`. With `kid` the
    *   run acts on what that key is when it starts (`rotateForRevokedKey()`).
@@ -1194,7 +1446,10 @@ class SigningRotation {
                 reason: o.reason ? String(o.reason) : '',
                 revokedRole: o.revokedRole ? String(o.revokedRole) : '',
                 retireReason: o.retireReason ? String(o.retireReason) : '',
-                kid: o.kid ? String(o.kid) : '' },
+                kid: o.kid ? String(o.kid) : '',
+                // The CRL reason the certificate was revoked with (#1392,
+                // rcbj's D4): keyCompromise withdraws the key at once.
+                crlReason: o.crlReason ? String(o.crlReason) : '' },
       requestedBy: String(o.requestedBy || ''), via: String(o.via || ''),
       channel: String(o.channel || 'console') });
     log.debug("Leaving SigningRotation.requestRotation(). " +
@@ -1361,12 +1616,31 @@ class SigningRotation {
     if ((done.dropped || []).length) {
       this.noteHistory(realmId, 'dropped past its grace');
     }
+    // A REVOKED SIGNER PAST ITS GRACE LIMIT (#1392, rcbj's D4): it no
+    // longer verifies (`standbyLive()` said so at the read from the moment
+    // the limit passed), and now that it is dropped, the sessions still
+    // holding tokens it signed are ended and those tokens revoked. A key
+    // withdrawn for keyCompromise was ended at the revocation; asked again
+    // here, without a second RISC notice, in case that was cut short.
+    let withdrawn = 0;
+    const self = this;
+    (done.dropped || []).forEach(function (one: Json): void {
+      const why = String(one.reason || '');
+      if ((why !== 'revoked' && why !== 'compromised') ||
+          self.signsCredentials(String(one.unit || ''), keys)) {
+        return;
+      }
+      const w = self.withdrawSigner(realmId, String(one.unit || ''),
+                                    String(one.kid || ''),
+                                    { compromised: false });
+      withdrawn += w.sessionsEnded;
+    });
     const pins = this.retirePinned(realmId, scope, now);
     log.debug("Leaving SigningRotation.retireDue(). " +
               (done.dropped || []).length + " dropped.");
     return { dropped: (done.dropped || []).length, superseded: superseded,
              generation: done.generation, pinnedDropped: pins.dropped,
-             pinnedWarned: pins.warned };
+             pinnedWarned: pins.warned, sessionsEnded: withdrawn };
   }
 
   // ---------------------------------------------------------------------------

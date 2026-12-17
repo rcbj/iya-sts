@@ -4814,6 +4814,19 @@ const CODES = [
       'signs. The hourly rotation in product, or the next act that asks, ' +
       'tries again (#1392).',
     spec: 'none — the current key still signs' },
+  { code: 'STS-KEYS-0299',
+    summary: 'A revoked signing key was withdrawn, and the tokens it signed ' +
+      'could not all be revoked or the sessions holding them could not all ' +
+      'be ended. The key is withdrawn and its certificate stays revoked; ' +
+      'what was not ended is named in the log (#1392, rcbj\'s D4).',
+    spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0300',
+    summary: 'A signing key whose certificate was revoked for keyCompromise ' +
+      'could not be withdrawn at once: its grace could not be ended or the ' +
+      'rotation off it failed. The certificate stays revoked; the next ' +
+      'signing.retire run, or revoking it again, tries again (#1392, ' +
+      'rcbj\'s D4).',
+    spec: 'none — the revocation stands' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

@@ -529,6 +529,71 @@ async function mintRaceSection(t, kek) {
   log.debug("Leaving mintRaceSection().");
 }
 
+// A REVOKED SIGNER WITHDRAWN ON ONE NODE IS WITHDRAWN ON EVERY NODE (#1392,
+// rcbj's D4). A keyCompromise revoke ends a retired key's grace in a new
+// generation (`helpers.endRetiredGrace()`), offered through
+// `proposeKeySet()`. The node that did not see it adopts it from the row, and
+// a node still holding the older generation cannot offer the key back.
+function withRetired(base, generation, until, reason) {
+  log.debug("Entering withRetired().");
+  log.debug("Leaving withRetired().");
+  return Object.assign({}, base, {
+    generations: { generation: generation, rotated: {}, parentCerts: [],
+                   standby: [{ unit: 'jose:RS256', role: 'retired',
+                               kid: 'retired-1', kind: 'rsa', alg: 'RS256',
+                               privateKeyPem: 'private-retired-1',
+                               createdAt: Date.now() - 1000,
+                               retiredAt: Date.now() - 1000,
+                               retiredUntil: until, reason: reason }] } });
+}
+
+async function withdrawalSection(t, kek) {
+  log.debug("Entering withdrawalSection().");
+  t.log.info('=== 5g. a revoked signer withdrawn on one node is withdrawn ' +
+             'on both (#1392, D4) ===');
+  const realm = 'withdrawn';
+  const store = sharedStore(5);
+  const a = await startNode(store, { adopted: [], published: [] });
+  const base = keySet('withdrawn');
+  const later = Date.now() + 30 * 86400000;
+  const graced = withRetired(base, 1, later, 'revoked');
+  a.remember(realm, graced);
+  await a.settleAll();
+  const b = await startNode(store, { adopted: [], published: [] });
+  await b.applyStoredChange(realm);
+  const retiredIn = function (blob) {
+    log.debug("Entering retiredIn().");
+    const one = ((blob && blob.generations && blob.generations.standby) ||
+                 []).filter(function (row) {
+      return row.kid === 'retired-1';
+    })[0];
+    log.debug("Leaving retiredIn().");
+    return one || null;
+  };
+  const now = Date.now();
+  const taken = await a.proposeKeySet(realm,
+    withRetired(base, 2, now, 'compromised'), 'the grace of retired-1 ended');
+  const applied = await b.applyStoredChange(realm);
+  const heldB = retiredIn(b.sharedBlobFor(realm));
+  t.check(taken && taken.ok && applied && heldB &&
+          Number(heldB.retiredUntil) <= now &&
+          heldB.reason === 'compromised',
+          'node B, which did not withdraw the key, holds it withdrawn once ' +
+          'the change reaches it',
+          JSON.stringify({ taken: taken, held: heldB }));
+  // Node B offering what it held BEFORE (generation 1, still in grace) as
+  // its own generation 2 loses to the row and adopts the withdrawal.
+  const stale = await b.proposeKeySet(realm,
+    withRetired(base, 2, later, 'revoked'), 'a stale offer');
+  const row = retiredIn(opened(kek, store.rows.get(realm)));
+  t.check(stale && !stale.ok && row && Number(row.retiredUntil) <= now &&
+          Number(retiredIn(b.sharedBlobFor(realm)).retiredUntil) <= now,
+          'and a node offering its older view of the same generation does ' +
+          'not publish the withdrawn key again',
+          JSON.stringify({ stale: stale, row: row }));
+  log.debug("Leaving withdrawalSection().");
+}
+
 // TWO REQUEST WORKERS OF ONE NODE MINT ONE SET'S NEXT KEY AT ONCE (#1392's
 // review). With `cluster.mode=off` no store arbitrates, and each worker's
 // `replaceKeySet()` published its own next key marked confirmed, which the
@@ -1779,6 +1844,7 @@ async function run(t) {
     await keysSection(t, kek);
     await lineageSection(t, kek);
     await mintRaceSection(t, kek);
+    await withdrawalSection(t, kek);
     await workerMintSection(t, kek);
     await proposeDekSection(t, kek);
     rotationMarkSection(t);

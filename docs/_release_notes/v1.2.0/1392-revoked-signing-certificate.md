@@ -6,9 +6,7 @@ issue: 1392
 
 Revoking the certificate of a realm's current signing key now queues
 `signing.rotate-now` for that unit. The published next key signs as soon
-as the run finishes, the revoked certificate stays in the JWKS and the
-metadata until the tokens it signed have expired, and a new next key is
-published. Revoking the next key's certificate replaces that next key and
+as the run finishes, and a new next key is published. Revoking the next key's certificate replaces that next key and
 leaves the current signer as it is. A pinned certificate is not rotated.
 A unit whose signer is a pinned key is not given a generated next key, and
 one minted before the pin is dropped. A next key whose certificate is
@@ -35,8 +33,26 @@ later (a post-quantum algorithm, BBS, a signer group) is given its next
 key when it is made. In development this adds about 120–160 ms per realm
 to the first request that makes its keys.
 
+What happens to the old key depends on the revocation's reason. Revoked
+for `keyCompromise`, it leaves the JWKS and the metadata at once, every
+refresh token and access token it signed is refused (introspection and
+UserInfo included), every session holding one of them is ended as a
+sign-out ends it (CAEP `session-revoked` and back-channel logout), and RISC
+receivers are sent `sessions-revoked` for each person, so they sign in
+again. A retired key still in its grace is withdrawn the same way. Revoked
+for any other reason, the key stays published so active sessions keep
+working while their tokens are refreshed under the new key, but for no
+longer than the new setting `signing.revokedKeyGraceLimitHours` (24 hours
+by default). After that the hourly `signing.retire` job withdraws it and
+ends the sessions still holding its tokens. A failure to end a session or
+send a signal is logged with `STS-KEYS-0299`, and a key that could not be
+withdrawn at once with `STS-KEYS-0300`; neither undoes the revocation.
+Keys that sign only verifiable credentials are out of scope and keep their
+grace. The token register now records the id of the key each token was
+signed with; no token is kept.
+
 The reason on the CRL is the one chosen on
-[the certificate authority page](pki.md). Sessions are not ended. The
+[the certificate authority page](pki.md). The
 emergency rotation on [the keys page](pki.md#signing-key-generations-and-the-crypto-metadata-document)
 is unchanged: it discards the published next key, drops the old keys at
 once and signs everybody out.

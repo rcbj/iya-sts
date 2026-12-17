@@ -12288,11 +12288,49 @@ one whose MAY list it is met in — because the citation is there to be followed
 
 Revoking the certificate of a unit's current signing key queues
 `signing.rotate-now` for that unit. The published next key becomes the
-signer when the run finishes, the revoked certificate stays published until
-the tokens it signed have expired, and a new next key is minted. That is
-the ordinary promotion, with the retirement recorded as `revoked`. It is
-not the emergency form: the stored next is kept, nobody is signed out, and
-the administrator's CRL reason is left as they set it.
+signer when the run finishes, and a new next key is minted. That is the
+ordinary promotion, with the retirement recorded as `revoked`. It is not
+the emergency form: the stored next is kept, only the sessions that hold
+the key's tokens can be ended, and the administrator's CRL reason is left
+as they set it.
+
+**What the CRL reason decides (rcbj's D4, 2026-12-17).** The run carries
+the reason (`crlReason`, from `pki_admin.ts`'s `rotationAfterRevoke()`).
+
+* **`keyCompromise`**: the promotion's grace is capped at 0 and the
+  retirement recorded as `compromised`, so `standbyLive()` drops the key from
+  the JWKS, the metadata and every verifier here at once, and `retireDue()`
+  drops it. A RETIRED key still in its grace is withdrawn the same way
+  (`helpers.endRetiredGrace()`, a new generation offered through
+  `replaceGenerationAgreed()`). Then `withdrawSigner()`: every token the
+  register holds that the key signed is revoked
+  (`admin_stats.revokeSignedBy()`, the one revocation set introspection,
+  UserInfo and the refresh grant read), every session one of them was
+  issued under is ended through `authn.endSessionById()` (audit, CAEP
+  `session-revoked`, back-channel logout: `logout/CLAUDE.md`'s one model),
+  and RISC `sessions-revoked` goes to each account (`tellRisc()`, shared
+  with the emergency rotation).
+* **Any other reason**: the grace is capped at
+  `signing.revokedKeyGraceLimitHours` (24 h by default, the setting row says
+  why). `signing.retire` drops the key at the limit, and for a retired entry
+  whose reason is `revoked` or `compromised` it runs `withdrawSigner()`
+  without RISC. The at-read `standbyLive()` check stops verification the
+  moment the limit passes; the job ends the sessions within the hour.
+* **A unit that signs only verifiable credentials is left alone**
+  (`signsCredentials()`): BBS, the credential signer group, or the
+  `oid4vci.credentialSigningAlgorithm` unit when no token setting shares it.
+  rcbj left credentials out of D4.
+
+**How the tokens are found.** `admin_stats.recordJwt()` records the `kid`
+of the signing key from the JWS protected header (`signingKidOf()`; a JWE
+records none) on each record, indexed as `k:<kid>`. A key id is not a
+secret; no token is kept. A record made before this carries no kid and its
+token expires in its own time. A failure to revoke or end is
+`STS-KEYS-0299`, a key that could not be withdrawn at once `STS-KEYS-0300`;
+neither undoes the revocation. The withdrawal is a generation every node
+adopts, and the revocations and session ends are rows of the shared store.
+`tests/signing_rotation.js` K13–K17, `tests/cluster_key_pki_agreement.js`
+section 5g.
 
 Revoking the next key's certificate replaces that next key. It has signed
 nothing, so it leaves publication at once, and the current signer does not

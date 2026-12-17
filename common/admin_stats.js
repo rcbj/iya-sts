@@ -141,6 +141,8 @@ const STARTED_AT = Date.now();
  */
 const CommonProperties = require('./properties');
 const MAX_TOKENS = CommonProperties.MAX_TOKENS;
+const SIGNED_HEADER_MAX = CommonProperties.SIGNED_HEADER_MAX;
+const SIGNED_KID_MAX = CommonProperties.SIGNED_KID_MAX;
 /**
  * The most non-JWT artifact records (assertions, tickets, SVIDs, credentials)
  * the register keeps.
@@ -530,6 +532,13 @@ const tokens = realms.map({
     if (record && record.x5tSpki) {
       out.push('spki:' + String(record.x5tSpki));
     }
+    // THE SIGNING KEY THAT SIGNED IT (#1392, rcbj's D4): a revoked signer
+    // withdrawn — at once for keyCompromise, at its grace limit otherwise —
+    // finds the tokens it signed, and their sessions, by this key and not
+    // by a walk. A key id is not a secret, and no token is kept.
+    if (record && record.kid) {
+      out.push('k:' + String(record.kid));
+    }
     // THE REPLY IT CAME BACK IN (2026-10-22, #820): Monitoring → Tokens
     // opens one issuance by its `set:<id>`, and on demand the members of a
     // set are found by this key rather than by walking what is held. The
@@ -917,6 +926,31 @@ function viewOfTokenRecord(record, view) {
   return out;
 }
 
+// The `kid` of a compact JWS's protected header, or '' for anything else: a
+// JWE (whose `kid` names an encryption key, not the signer), no header, or
+// one that does not parse. Read once per token issued. A HOT PATH (every
+// token issued): no Entering/Leaving pair, which would drown the log.
+function signingKidOf(signed) {
+  const text = String(signed || '');
+  const dot = text.indexOf('.');
+  if (dot <= 0 || dot > SIGNED_HEADER_MAX) {
+    return '';
+  }
+  let header = null;
+  try {
+    header = JSON.parse(Buffer.from(text.slice(0, dot), 'base64url')
+      .toString('utf8'));
+  } catch (e) {
+    log.debug("Caught in signingKidOf(): " + ((e && e.message) || e));
+    return '';
+  }
+  if (!header || typeof header !== 'object' || header.enc ||
+      typeof header.kid !== 'string') {
+    return '';
+  }
+  return header.kid.slice(0, SIGNED_KID_MAX);
+}
+
 function recordJwt(payload, signed, context) {
   log.debug("Entering recordJwt(). typ=" + (payload.typ || '(none)'));
   const rolesClaim = String(config.value('roles.claimName') || 'roles');
@@ -1097,6 +1131,10 @@ function recordJwt(payload, signed, context) {
       !detailsKept(payload.authorization_details),
     acr: typeof payload.acr === 'string' ? payload.acr.slice(0, 512) : '',
     amr: claimNames(payload.amr),
+    // THE KEY THAT SIGNED IT (#1392, rcbj's D4), off the JWS's own
+    // protected header: what a revoked signing key's withdrawal finds the
+    // token by (`recordsSignedBy()`). The key id, never the token.
+    kid: signingKidOf(signed),
     issuedAt: Date.now(),
     revoked: false,
     revokedAt: 0,
@@ -8635,6 +8673,72 @@ function revokeWhere(predicate, via, how, candidates) {
   return count;
 }
 
+// ---------------------------------------------------------------------------
+// THE TOKENS A SIGNING KEY SIGNED (#1392, rcbj's D4). A revoked signer is
+// withdrawn — at once for keyCompromise, at its grace limit otherwise
+// (`signing_rotation.ts`, `withdrawSigner()`): the records still held for
+// tokens it signed are found through the register's `k:` index (or, held
+// whole, a walk), and their sessions are the ones ended. Records are kept
+// until their own expiry, so what is found is what can still be presented.
+// A record made before the key id was recorded carries none and is not
+// found; its token expires in its own time.
+// ---------------------------------------------------------------------------
+/**
+ * Lists the token records still held for tokens one signing key signed.
+ *
+ * @param kid - the signing key's id
+ * @returns the records
+ */
+function recordsSignedBy(kid) {
+  log.debug("Entering recordsSignedBy(). " + kid);
+  const wanted = String(kid || '');
+  const out = [];
+  if (!wanted) {
+    log.debug("Leaving recordsSignedBy(). No key named.");
+    return out;
+  }
+  if (!tokens.onDemandLive()) {
+    tokens.forEach(function (record) {
+      if (record && record.kid === wanted) {
+        out.push(record);
+      }
+    });
+  } else {
+    tokens.lookup('k:' + wanted).forEach(function (key) {
+      const record = tokens.get(key);
+      if (record && record.kid === wanted) {
+        out.push(record);
+      }
+    });
+  }
+  log.debug("Leaving recordsSignedBy(). " + out.length + " record(s).");
+  return out;
+}
+
+/**
+ * Revokes every token one signing key signed that is still held and not
+ * revoked, through the one revocation set introspection and every resource
+ * server here read.
+ *
+ * @param kid - the signing key's id
+ * @param via - which door revoked them
+ * @param how - the door's statement of the act, passed to `revoke()`
+ * @returns how many were newly revoked
+ */
+function revokeSignedBy(kid, via, how) {
+  log.debug("Entering revokeSignedBy(). " + kid);
+  const wanted = String(kid || '');
+  if (!wanted) {
+    log.debug("Leaving revokeSignedBy(). No key named.");
+    return 0;
+  }
+  const count = revokeWhere(function (record) {
+    return record.kid === wanted;
+  }, via, how, ['k:' + wanted]);
+  log.debug("Leaving revokeSignedBy(). " + count + " revoked.");
+  return count;
+}
+
 // How many revocations `revokeWhereAsync()` makes between yields.
 const REVOKE_BATCH = CommonProperties.REVOKE_BATCH;
 
@@ -9342,6 +9446,8 @@ module.exports = {
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,
+  recordsSignedBy: recordsSignedBy,
+  revokeSignedBy: revokeSignedBy,
   revokeHeldBy: revokeHeldBy,
   revokeFiledUnder: revokeFiledUnder,
   carriedKey: carriedKey,

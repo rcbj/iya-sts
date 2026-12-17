@@ -642,11 +642,11 @@ function childMain() {
     const revokeCurrent = await pkiAdmin.pkiAction({
       action: 'revoke-certificate', scope: scope, ca: 'jose',
       serialHex: k5CurrentCert && k5CurrentCert.serialHex,
-      reason: 'keyCompromise' });
+      reason: 'superseded' });
     const revokeNext = await pkiAdmin.pkiAction({
       action: 'revoke-certificate', scope: scope, ca: 'jose',
       serialHex: k5NextCert && k5NextCert.serialHex,
-      reason: 'keyCompromise' });
+      reason: 'superseded' });
     const runCurrent = await runOf(revokeCurrent);
     const runNext = await runOf(revokeNext);
     note(runCurrent && runNext && runCurrent.params &&
@@ -743,7 +743,7 @@ function childMain() {
       const revokeOf = function (cert) {
         return pkiAdmin.pkiAction({
           action: 'revoke-certificate', scope: scope, ca: 'jose',
-          serialHex: cert && cert.serialHex, reason: 'keyCompromise' });
+          serialHex: cert && cert.serialHex, reason: 'superseded' });
       };
       const first = await revokeOf(nextFirst ? nxtCert : curCert);
       const second = await revokeOf(nextFirst ? curCert : nxtCert);
@@ -1056,6 +1056,285 @@ function childMain() {
     } finally {
       ks.setKeyProposer(null);
     }
+
+    // --- K13–K17. rcbj's D4: what a revoked signer's REASON decides -------
+    // keyCompromise withdraws the key at once, revokes the tokens it signed,
+    // ends their sessions and tells RISC; any other reason lets the key
+    // verify on for at most signing.revokedKeyGraceLimitHours, and ends them
+    // then. A unit that signs only credentials is left alone (#1392).
+    const stats = require(ROOT + '/common/admin_stats');
+    const risc = [];
+    const d4 = new Cls(Object.assign(Cls.defaultDeps(), {
+      ssf: function () {
+        return {
+          signingKeyRotated: function () {
+            return Promise.resolve({ sent: 0 });
+          },
+          riscAction: function (op, body) {
+            risc.push({ op: op, type: body && body.type,
+                        account: body && body.account_id });
+            return Promise.resolve({ ok: true });
+          }
+        };
+      }
+    }));
+    // The CAEP transmitter is the session observer; this one stands in for
+    // it and records every session-revoked it would have sent.
+    const caep = [];
+    authn.setSessionObserver(function (notice) {
+      if (notice && notice.kind === 'revoked' && notice.session) {
+        caep.push(notice.session.id);
+      }
+    });
+    const d4Res = function () {
+      const res = { set: function () { return res; },
+                    append: function () { return res; },
+                    status: function () { return res; },
+                    type: function () { return res; },
+                    send: function () { return res; },
+                    cookie: function () { return res; },
+                    req: null };
+      return res;
+    };
+    let d4Seq = 0;
+    const sessionWithTokens = function (username) {
+      d4Seq++;
+      const session = authn.startSession(d4Res(), username, ['pwd'], '1',
+        'OIDC', { key: 'k13-' + d4Seq + '-' + Date.now(), cookie: false });
+      const nowS = Math.floor(Date.now() / 1000);
+      const jti = function (kind) {
+        return 'k13-' + kind + '-' + d4Seq + '-' +
+               require('crypto').randomBytes(6).toString('hex');
+      };
+      const rt = { jti: jti('rt'), typ: 'Refresh', sub: username,
+                   client_id: 'k13-client', iat: nowS,
+                   exp: nowS + 30 * 86400 };
+      const at = { jti: jti('at'), typ: 'Bearer', sub: username,
+                   client_id: 'k13-client', iat: nowS, exp: nowS + 3600 };
+      helpers.signJwt(rt, { kind: 'refresh_token',
+                            sessionId: session && session.id });
+      helpers.signJwt(at, { kind: 'access_token',
+                            sessionId: session && session.id });
+      return { session: session, rt: rt.jti, at: at.jti };
+    };
+    const publishedKid = function (kid) {
+      return helpers.ownRsaCertificates('jose').some(function (one) {
+        return one.kid === kid;
+      });
+    };
+    const heldStandby = function (kid) {
+      return helpers.standbyOf(keysNow(), 'jose:RS256').filter(
+        function (one) { return one.kid === kid; })[0];
+    };
+    const waitForNext = async function () {
+      for (let w = 0; w < 200 && !nextOf('jose:RS256'); w++) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+    };
+
+    // K13. keyCompromise of the live signer.
+    await waitForNext();
+    const k13Kid = keysNow().kid;
+    const k13 = sessionWithTokens('k13-alice');
+    const k13Other = sessionWithTokens('k13-bob');
+    const k13Recorded = stats.recordsSignedBy(k13Kid).map(function (r) {
+      return r.jti;
+    });
+    note(k13Recorded.indexOf(k13.rt) >= 0 &&
+         k13Recorded.indexOf(k13.at) >= 0,
+         'K13a. the token register records the key id each token was ' +
+         'signed with (no token is kept)',
+         JSON.stringify({ kid: k13Kid, found: k13Recorded.length }));
+    const k13Cert = await certOf(k13Kid);
+    const k13Revoke = await pkiAdmin.pkiAction({
+      action: 'revoke-certificate', scope: scope, ca: 'jose',
+      serialHex: k13Cert && k13Cert.serialHex, reason: 'keyCompromise' });
+    const k13Run = await runOf(k13Revoke);
+    note(k13Run && k13Run.params &&
+         k13Run.params.crlReason === 'keyCompromise' &&
+         /keyCompromise/.test(String(k13Revoke && k13Revoke.why)),
+         'K13b. the console\'s revoke queues the rotation with the CRL ' +
+         'reason, and says the key is withdrawn at once',
+         JSON.stringify({ params: k13Run && k13Run.params,
+                          why: String(k13Revoke && k13Revoke.why)
+                            .slice(0, 300) }));
+    const caepBefore = caep.length;
+    const k13Done = await d4.rotateForRevokedKey(REALM,
+      (k13Run && k13Run.params) || { units: ['jose:RS256'], kid: k13Kid,
+                                     crlReason: 'keyCompromise' },
+      { requestedBy: 'K13', trigger: 'manual' });
+    note(keysNow().kid !== k13Kid && !publishedKid(k13Kid) &&
+         !heldStandby(k13Kid),
+         'K13c. a key revoked for keyCompromise stops signing and leaves ' +
+         'the JWKS and the verification keys at once',
+         JSON.stringify({ current: keysNow().kid, kid: k13Kid,
+                          published: publishedKid(k13Kid) }));
+    note(stats.isRevoked(k13.rt) && stats.isRevoked(k13.at),
+         'K13d. its refresh token and access token are refused ' +
+         '(introspection and UserInfo read the same revocation set)',
+         JSON.stringify({ rt: stats.isRevoked(k13.rt),
+                          at: stats.isRevoked(k13.at) }));
+    note(k13.session && !authn.sessionById(k13.session.id) &&
+         k13Other.session && !authn.sessionById(k13Other.session.id),
+         'K13e. every session holding a token it signed is ended',
+         JSON.stringify(k13Done && k13Done.withdrawn));
+    note(caep.slice(caepBefore).indexOf(k13.session && k13.session.id) >= 0 &&
+         risc.some(function (one) {
+           return one.op === 'emit' && one.type === 'sessions-revoked' &&
+                  one.account === 'k13-alice';
+         }),
+         'K13f. Shared Signals go out at once: a CAEP session-revoked per ' +
+         'session and a RISC sessions-revoked per account',
+         JSON.stringify({ caep: caep.slice(caepBefore), risc: risc }));
+
+    // K14. any other reason: the key verifies on, up to the hard limit.
+    config.setOverride('signing.retiredKeyGraceDays', 30);
+    await waitForNext();
+    const k14Kid = keysNow().kid;
+    const k14 = sessionWithTokens('k14-carol');
+    const k14Cert = await certOf(k14Kid);
+    const k14Revoke = await pkiAdmin.pkiAction({
+      action: 'revoke-certificate', scope: scope, ca: 'jose',
+      serialHex: k14Cert && k14Cert.serialHex, reason: 'superseded' });
+    const k14Run = await runOf(k14Revoke);
+    const riscBefore14 = risc.length;
+    await d4.rotateForRevokedKey(REALM,
+      (k14Run && k14Run.params) || { units: ['jose:RS256'], kid: k14Kid,
+                                     crlReason: 'superseded' },
+      { requestedBy: 'K14', trigger: 'manual' });
+    const k14Held = heldStandby(k14Kid);
+    const limitMs = 24 * 3600000;
+    note(keysNow().kid !== k14Kid && publishedKid(k14Kid) && k14Held &&
+         k14Held.reason === 'revoked' &&
+         Number(k14Held.retiredUntil) <= Date.now() + limitMs + 60000 &&
+         !stats.isRevoked(k14.rt) && !!authn.sessionById(k14.session.id),
+         'K14a. revoked for another reason, the key stops signing and ' +
+         'stays published, capped at the hard limit (24 h) though the ' +
+         'grace is 30 days, and its session and tokens keep working',
+         JSON.stringify({ held: k14Held && { reason: k14Held.reason,
+           inMs: Number(k14Held.retiredUntil) - Date.now() },
+           published: publishedKid(k14Kid) }));
+    const k14Early = await d4.retireDue(REALM, { nowMs: function () {
+      return Date.now() + limitMs - 3600000;
+    } });
+    note(heldStandby(k14Kid) && !stats.isRevoked(k14.rt) &&
+         !!authn.sessionById(k14.session.id),
+         'K14b. before the limit the retirement leaves it alone',
+         JSON.stringify(k14Early));
+    const k14Late = await d4.retireDue(REALM, { nowMs: function () {
+      return Date.now() + limitMs + 3600000;
+    } });
+    note(!heldStandby(k14Kid) && stats.isRevoked(k14.rt) &&
+         stats.isRevoked(k14.at) && !authn.sessionById(k14.session.id) &&
+         risc.length === riscBefore14,
+         'K14c. past the limit the key is dropped, its tokens revoked and ' +
+         'the sessions holding them ended (no RISC: not a compromise)',
+         JSON.stringify(k14Late));
+    config.clearOverride('signing.retiredKeyGraceDays');
+
+    // K15. keyCompromise of a key already RETIRED and still verifying; the
+    // withdrawal is offered to the store as a new generation, which is what
+    // every other node adopts (K17 is that offer).
+    await waitForNext();
+    const k15Kid = keysNow().kid;
+    const k15 = sessionWithTokens('k15-dave');
+    await d4.rotate(REALM, { units: ['jose:RS256'], reason: 'K15' });
+    const k15Before = heldStandby(k15Kid);
+    const k15Cert = await certOf(k15Kid);
+    const offers = [];
+    ks.setKeyProposer(function (realmId, blob) {
+      const entry = ((blob.generations && blob.generations.standby) || [])
+        .filter(function (one) { return one.kid === k15Kid; })[0];
+      offers.push({ generation: Number(blob.generations.generation),
+                    until: entry ? Number(entry.retiredUntil) : null,
+                    reason: entry ? entry.reason : null });
+      return Promise.resolve({ won: true, blob: blob });
+    });
+    let k15Run = null;
+    let k15Revoke = null;
+    const genBefore = Number(keysNow().generations.generation) || 0;
+    try {
+      k15Revoke = await pkiAdmin.pkiAction({
+        action: 'revoke-certificate', scope: scope, ca: 'jose',
+        serialHex: k15Cert && k15Cert.serialHex, reason: 'keyCompromise' });
+      k15Run = await runOf(k15Revoke);
+      await d4.rotateForRevokedKey(REALM,
+        (k15Run && k15Run.params) || { units: ['jose:RS256'], kid: k15Kid,
+                                       crlReason: 'keyCompromise' },
+        { requestedBy: 'K15', trigger: 'manual' });
+    } finally {
+      ks.setKeyProposer(null);
+    }
+    note(k15Before && k15Before.role === 'retired' && k15Run &&
+         k15Run.params && k15Run.params.crlReason === 'keyCompromise' &&
+         !publishedKid(k15Kid) && stats.isRevoked(k15.rt) &&
+         !authn.sessionById(k15.session.id),
+         'K15. a RETIRED key revoked for keyCompromise is withdrawn at ' +
+         'once too: its grace ends, its tokens are refused and their ' +
+         'sessions ended',
+         JSON.stringify({ before: k15Before && k15Before.role,
+                          run: k15Run && k15Run.params,
+                          why: String(k15Revoke && k15Revoke.why)
+                            .slice(0, 200) }));
+    const ended15 = offers.filter(function (one) {
+      return one.reason === 'compromised' && one.until !== null &&
+             one.until <= Date.now();
+    })[0];
+    note(ended15 && ended15.generation === genBefore + 1,
+         'K17. the withdrawal is a new generation offered to the store, ' +
+         'so every node adopts it (the session ends and the revocations ' +
+         'are rows of the shared store)',
+         JSON.stringify({ offers: offers, genBefore: genBefore }));
+
+    // K16. verifiable credentials are out of scope: a unit that signs only
+    // credentials keeps its whole grace, and nothing is withdrawn.
+    // ES512: P-384 also signs the signed metadata and WS-Trust's JWTs by
+    // default, so a P-384 key is a token signer and is withdrawn.
+    config.setOverride('oid4vci.credentialSigningAlgorithm', 'ES512');
+    // The P-521 key is made the first time something signs with it.
+    helpers.signJwt({ jti: 'k16-make', typ: 'vc', iat: 0, exp: 1 }, null,
+                    { algorithm: 'ES512' });
+    let d4VcUnit = '';
+    for (let w = 0; w < 200 && !d4VcUnit; w++) {
+      d4VcUnit = d4.credentialUnit(keysNow());
+      if (!helpers.signingUnitsOf(keysNow()).some(function (u) {
+        return u.unit === d4VcUnit;
+      })) {
+        d4VcUnit = '';
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+    }
+    const d4VcRow = helpers.signingUnitsOf(keysNow()).filter(function (u) {
+      return u.unit === d4VcUnit;
+    })[0];
+    if (d4VcRow) {
+      for (let w = 0; w < 200 && !helpers.standbyOf(keysNow(), d4VcUnit)
+        .some(function (one) { return one.role === 'next'; }); w++) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+    }
+    const d4VcKid = d4VcRow ? d4VcRow.kid : '';
+
+    const caepBefore16 = caep.length;
+    const d4VcDone = d4VcRow ? await d4.rotateForRevokedKey(REALM,
+      { units: [d4VcUnit], kid: d4VcKid, crlReason: 'keyCompromise',
+        reason: 'revoked' }, { requestedBy: 'K16', trigger: 'manual' })
+      : null;
+    const d4VcHeld = helpers.standbyOf(keysNow(), d4VcUnit).filter(
+      function (one) { return one.kid === d4VcKid; })[0];
+    note(d4VcRow && d4.signsCredentials(d4VcUnit, keysNow()) && d4VcHeld &&
+         d4VcHeld.reason === 'revoked' &&
+         Number(d4VcHeld.retiredUntil) > Date.now() + DAY &&
+         !(d4VcDone && d4VcDone.withdrawn) && caep.length === caepBefore16,
+         'K16. a key that signs only verifiable credentials, revoked for ' +
+         'keyCompromise, keeps its grace and ends nothing (out of scope)',
+         JSON.stringify({ unit: d4VcUnit, row: !!d4VcRow,
+           next: helpers.standbyOf(keysNow(), d4VcUnit).map(function (o) {
+             return o.role;
+           }), done: d4VcDone, held: d4VcHeld && {
+           reason: d4VcHeld.reason,
+           inMs: Number(d4VcHeld.retiredUntil) - Date.now() } }));
+    config.clearOverride('oid4vci.credentialSigningAlgorithm');
 
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

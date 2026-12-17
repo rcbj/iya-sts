@@ -698,7 +698,8 @@ class PkiAdmin {
   // `signing.rotate-now` so every node hears it through the key-set door.
   // The CRL write has already happened. A failure to queue is recorded and
   // the revocation stands. A pin is named and left for the operator.
-  private rotationAfterRevoke(scope: string, body: Json): string {
+  private rotationAfterRevoke(scope: string, body: Json,
+                              crlReason?: string): string {
     const { log, errorCodes, pkiRevocation } = this.deps;
     log.debug("Entering PkiAdmin.rotationAfterRevoke().");
     if (!scope || scope.charAt(0) === '*') {
@@ -723,8 +724,12 @@ class PkiAdmin {
                 "A credential signer, or nothing.");
       return this.credentialRotationAfterRevoke(scope, body);
     }
+    // A RETIRED KEY STILL VERIFIES THROUGH ITS GRACE, so a keyCompromise
+    // revoke of its certificate ends that grace now (#1392, rcbj's D4).
+    const compromised = String(crlReason || '') === 'keyCompromise';
+    const retiredCompromised = slot.role === 'retired' && compromised;
     if (slot.role !== 'current' && slot.role !== 'next' &&
-        slot.role !== 'pinned') {
+        slot.role !== 'pinned' && !retiredCompromised) {
       log.debug("Leaving PkiAdmin.rotationAfterRevoke(). " +
                 "Not a live signer.");
       return '';
@@ -747,6 +752,7 @@ class PkiAdmin {
       units: [slot.unit], reason: 'revoked', revokedRole: slot.role,
       retireReason: slot.role === 'current' ? 'revoked' : '',
       kid: String(slot.kid || ''),
+      crlReason: String(crlReason || ''),
       requestedBy: String((body && body.requestedBy) || ''),
       via: '/admin/pki', channel: 'admin'
     });
@@ -765,17 +771,35 @@ class PkiAdmin {
     }
     const run = queued.runId ? ' (' + queued.runId + ')' : '';
     log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Queued.");
+    if (retiredCompromised) {
+      return ' That certificate is a RETIRED ' + slot.unit + ' signing ' +
+        'key\'s, still verifying through its grace. Revoked for ' +
+        'keyCompromise, its grace ends' + run + ': it leaves the JWKS and ' +
+        'the metadata, the tokens it signed are revoked, and the sessions ' +
+        'holding them are ended.';
+    }
     if (slot.role === 'next') {
       return ' That certificate is the realm\'s NEXT ' + slot.unit +
         ' signing certificate, which has signed nothing. A replacement ' +
         'was queued' + run + ': that next key leaves publication at once ' +
         'and a new next key is minted. The current signer is unchanged.';
     }
+    if (compromised) {
+      return ' That certificate is the realm\'s live ' + slot.unit +
+        ' signing certificate, revoked for keyCompromise, so a rotation ' +
+        'was queued' + run + ': the published next key signs from the ' +
+        'moment that run finishes, this key leaves the JWKS and the ' +
+        'metadata at once, the tokens it signed are revoked, the sessions ' +
+        'holding them are ended, and Shared Signals receivers are told. ' +
+        'A new next key is minted.';
+    }
     return ' That certificate is the realm\'s live ' + slot.unit +
       ' signing certificate, so a rotation was queued' + run + ': the ' +
       'published next key signs from the moment that run finishes, this ' +
-      'certificate stays published until the tokens it signed have ' +
-      'expired, and a new next key is minted.';
+      'certificate stays published so the tokens of active sessions keep ' +
+      'working, for at most signing.revokedKeyGraceLimitHours, and a new ' +
+      'next key is minted. After that limit the key is withdrawn and the ' +
+      'sessions still holding its tokens are ended.';
   }
 
   // A CREDENTIAL SIGNER'S LIVE CERTIFICATE REVOKED (#1880, #1392's review).
@@ -2617,7 +2641,8 @@ class PkiAdmin {
       // could not be queued the first time (STS-KEYS-0297) is queued by
       // revoking again; a certificate that has already left the signing
       // slot answers no slot, and a run still queued is the same run.
-      const rotationNote = self.rotationAfterRevoke(scope, body);
+      const rotationNote = self.rotationAfterRevoke(scope, body,
+        String((done.entry && done.entry.reason) || ''));
       log.debug('Leaving PkiAdmin.pkiAction(). Revoked.');
       return { ok: true, entry: done.entry, already: !!done.already,
                why: done.already

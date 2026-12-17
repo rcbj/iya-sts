@@ -13255,6 +13255,14 @@
     "en": "d6c12cde42825fbb",
     "text": "Wie lange ein gerade ersetzter Schlüssel weiter PRÜFT, was er signiert hat — und bei einem RSA-Schlüssel entschlüsselt, was an ihn verschlüsselt wurde —, bevor `signing.retire` ihn entfernt und sein Zertifikat mit dem Grund superseded widerruft. 0, die Vorgabe, bedeutet das ABGELEITETE Minimum: die längste Lebensdauer von allem, was der Schlüssel signiert haben könnte (Access-Token, ID-Token, Refresh-Token, SAML- und WS-Federation-Assertions). Ein Wert unter diesem Minimum wird darauf angehoben, weil eine Ausmusterung, die ein lebendes Token stranden ließe, der Ausfall wäre, den die Rotation vermeiden soll."
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Einem widerrufenen Signaturschlüssel nicht mehr vertrauen nach (Stunden)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "Wenn ein Administrator das Zertifikat eines aktiven Signaturschlüssels aus einem anderen Grund als keyCompromise widerruft, signiert der Schlüssel sofort nicht mehr und PRÜFT weiterhin die Token, die er signiert hat, damit aktive Sitzungen weiter funktionieren, während ihre Token mit dem nächsten Schlüssel erneuert werden. Dies ist die längste Zeit, in der er das tut, unabhängig von der Karenzzeit eines ausgemusterten Schlüssels: danach verlässt der Schlüssel das JWKS und die Metadaten, die von ihm signierten Token werden widerrufen und die Sitzungen, die sie noch halten, beim nächsten Lauf von `signing.retire` beendet. 0 zieht ihn sofort zurück. Ein Widerruf wegen keyCompromise zieht den Schlüssel immer sofort zurück. Schlüssel, die überprüfbare Nachweise signieren, sind nicht betroffen."
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "Geplante Jobs ausführen"
