@@ -106,10 +106,9 @@
 //       first; spent links give no place back and no fixed boundary
 //       admits N more; two nodes at the edge admit exactly the limit
 //
-// D9's and R2-5's "cannot be read" cases STUB the credential read to throw.
-// Credentials.accountDisabled() itself answers false when the directory
-// throws (older code, a separate ticket), so they show what this code does
-// with a throw, not that a real directory failure reaches it.
+// D9's and R2-5's "cannot be read" cases STUB the credential read to answer
+// `unknown`, which is what Credentials.accountDisabledState() answers when
+// the directory's read throws (#2865, merged from develop).
 //
 // In a child process on a loopback port, as authorization_details_par.js
 // is, because the whole stack is loaded and its settings are changed.
@@ -902,12 +901,12 @@ async function child() {
   };
 
   // D9: isDisabled() fails closed
-  const realDisabled = credentials.accountDisabled;
-  credentials.accountDisabled = function () {
-    throw new Error('the directory is down');
+  const realDisabled = credentials.accountDisabledState;
+  credentials.accountDisabledState = function () {
+    return 'unknown';
   };
   out.d9closed = accountState.isDisabled('eve');
-  credentials.accountDisabled = realDisabled;
+  credentials.accountDisabledState = realDisabled;
 
   // D9: a profile write waits for the person's lock
   const profileSaid = [];
@@ -1023,15 +1022,15 @@ async function child() {
                                           sessionId: 's' },
                        { confirm: true });
   set('selfService.deletionRetentionDays', 0);
-  const realDisabled2 = credentials.accountDisabled;
-  credentials.accountDisabled = function (who) {
+  const realDisabled2 = credentials.accountDisabledState;
+  credentials.accountDisabledState = function (who) {
     if (String(who).toLowerCase() === 'unreadable') {
-      throw new Error('the directory is down');
+      return 'unknown';
     }
     return realDisabled2.apply(this, arguments);
   };
   await job.deletionAsync();
-  credentials.accountDisabled = realDisabled2;
+  credentials.accountDisabledState = realDisabled2;
   out.r25 = { kept: !!entry('unreadable') };
 
   // R4-2: the quota on registrations nobody has activated.
@@ -1994,7 +1993,7 @@ async function run(t) {
           got.r42.unlimited === 201, 'R4-2. activating one frees a place, ' +
           'and 0 is no limit', say(got.r42));
   t.check(got.r25.kept === true, 'R2-5. the retention job keeps an account ' +
-          'when the disabled read throws (stubbed, as for D9)', say(got.r25));
+          'when the disabled read cannot tell (stubbed, as for D9)', say(got.r25));
   t.check(got.r26.answers.length === 3 && /^202 /.test(got.r26.answers[0]) &&
           got.r26.answers.every(function (one) {
             return one === got.r26.answers[0];
@@ -2047,9 +2046,9 @@ async function run(t) {
           'D9. the link is the verified subject, never the connect\'s',
           say(got.d9finish));
   t.check(got.d9closed === true, 'D9. isDisabled() answers disabled when ' +
-          'the credential read throws (it is stubbed to throw: ' +
-          'Credentials.accountDisabled() itself answers false on a ' +
-          'directory failure, a separate ticket)', say(got.d9closed));
+          'the credential read cannot tell (stubbed to answer unknown, as ' +
+          'Credentials.accountDisabledState() does when the directory ' +
+          'throws)', say(got.d9closed));
   t.check(say(got.d9profile.said) === say(['409 STS-SREG-0015']) &&
           got.d9profile.phone === '+1 555 0100',
           'D9. a profile write waits for the person\'s registration lock',
