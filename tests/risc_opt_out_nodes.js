@@ -23,7 +23,9 @@
 //      writes an event about each
 //   P  a node of an older build's opt-out and opt-in stand (P1, P1b, P1c);
 //      the holder's cancel stands over the job's opt-out-effective from the
-//      same state (P2); an opt event sent by hand is not counted (P4)
+//      same state (P2); an opt event sent by hand is not counted (P4); the
+//      job's own SET after a cancel won does not undo it (P6); an act on
+//      three streams is one counted move (P7)
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -32,7 +34,7 @@ const log = require('bunyan').createLogger({ name: 'risc_opt_out_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'risc.register';
-const ASSERTIONS = 12;
+const ASSERTIONS = 14;
 const ISS = 'https://sts.example';
 
 function row(fields) {
@@ -272,6 +274,54 @@ async function body(t, node) {
           (Number(risc.get('p4').optGen) || 0),
           'P4. an opt-in sent by hand moves the state and is not counted ' +
           'as the holder\'s move', JSON.stringify(held));
+  // The ordinary path: a stream takes the event, the act's move is counted
+  // once (`countOptMove()`), and each stream's SET comes back through
+  // `noteTransmitted()` after signing.
+  const sent = function (due, streams) {
+    for (let i = 0; i < streams; i += 1) {
+      risc.noteTransmitted({ stream_id: 's' + i }, { iss: ISS,
+        jti: 'j' + Math.random(), sub_id: due.subject,
+        events: { [due.uri]: due.payload } });
+    }
+  };
+  const viaStreams = function (who, name) {
+    const dues = risc.observeAct({ username: who, act: name, issuer: ISS });
+    dues.forEach(function (one) {
+      risc.countOptMove(one);
+    });
+    return dues;
+  };
+  // P6: the job makes the opt-out effective here; the holder's cancel at
+  // the other node from the same state wins; then the job's own SET is
+  // counted here after signing.
+  optOut('p6');
+  await node.minted.flush();
+  const job = viaStreams('p6', 'optOutEffective');
+  await node.minted.flush();
+  const effective = node.stored(HANDLE, 'p6');
+  node.write(HANDLE, 'p6', Object.assign({}, effective, {
+    optOut: 'opt-in', optOutInitiatedAt: '', optBy: undefined,
+    optAt: new Date(Date.now() - 1000).toISOString(), optMark: 'opt-in' }));
+  await node.arrives(HANDLE, 'p6');
+  job.forEach(function (one) {
+    sent(one, 2);
+  });
+  await node.minted.flush();
+  t.check(risc.get('p6').optOut === 'opt-in' &&
+          node.stored(HANDLE, 'p6').optOut === 'opt-in',
+          'P6. the job\'s own SET counted after the holder\'s cancel won ' +
+          'does not undo the cancel, here or in the store',
+          JSON.stringify(node.stored(HANDLE, 'p6')));
+  // P7.
+  const gen = Number((risc.get('p7') || {}).optGen) || 0;
+  viaStreams('p7', 'optOutInitiated').forEach(function (one) {
+    sent(one, 3);
+  });
+  t.check(risc.get('p7').optOut === 'opt-out-initiated' &&
+          Number(risc.get('p7').optGen) === gen + 1 &&
+          risc.get('p7').total === 3,
+          'P7. an act sent on three streams is one counted move',
+          JSON.stringify(risc.get('p7')));
   log.debug("Leaving body().");
 }
 

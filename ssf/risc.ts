@@ -445,6 +445,14 @@ const OPT_MEMBERS = ['optOut', 'optOutInitiatedAt', 'optGen', 'optBy',
 // Typed `any`: a symbol may not index the `Record<string, any>` payloads.
 const COMMON_SOURCE: any = Symbol.for('sts.ssf.commonSource');
 
+// THE ACT'S OPT MOVE WAS COUNTED BEFORE ITS SETS WERE BUILT (#1590), marked
+// on the payload under a symbol so it rides along in this process, on every
+// stream's copy (`Object.assign` copies it) and never in a SET.
+// `noteTransmitted()` then leaves the opt state alone: applying it again per
+// stream, after signing, would re-date a move the merge had already decided
+// against — a holder's cancel at another node lost to the job's own SET.
+const OPT_MOVE_COUNTED: any = Symbol.for('sts.risc.optMoveCounted');
+
 class RiscRegister {
   /**
    * Merges two nodes' copies of one account's row (#1590): the opt state
@@ -1574,7 +1582,7 @@ class RiscRegister {
                     'CAEP\'s session-revoked whose subject names ONE of ' +
                     'them. The two names differ by one letter.');
     } else if (OPT_OUT_EVENTS[short]) {
-      this.applyOptOut(row, short, warnings);
+      this.applyOptOut(row, short, warnings, body);
     }
 
     row.notes = row.notes.slice(-5);
@@ -1592,10 +1600,22 @@ class RiscRegister {
   // receiver will believe, and a register that refused to follow would be
   // reporting something the far end does not think.
   private applyOptOut(row: RiscRow, short: string,
-                      warnings: string[]): void {
+                      warnings: string[], payload?: any): void {
     const { log } = this.deps;
     log.debug("Entering RiscRegister.applyOptOut(). " + short);
+    if (payload && payload[OPT_MOVE_COUNTED]) {
+      // The act's own SET: its move was counted at the act
+      // (`countOptMove()`), and the merge has the last word on it.
+      log.debug("Leaving RiscRegister.applyOptOut(). Counted at the act.");
+      return;
+    }
     const from = row.optOut;
+    if (from === OPT_OUT_EVENTS[short]) {
+      // The state it reports is the state held: nothing moves, and nothing
+      // is re-dated (a SET goes out once per stream).
+      log.debug("Leaving RiscRegister.applyOptOut(). Already there.");
+      return;
+    }
     const legal = {
       'opt-out-initiated': ['opt-in'],
       'opt-out-cancelled': ['opt-out-initiated'],
@@ -2184,6 +2204,34 @@ class RiscRegister {
    *
    * @param due - a descriptor `observe()` or `observeAct()` returned
    */
+  // An act's opt move, counted once before any SET of it is built (#1590):
+  // the ordinary path applies an act's state on the way back through
+  // `noteTransmitted()`, once per stream and after signing, which is no place
+  // to count a move or date it.
+  /**
+   * Applies and counts the opt move a due event reports, and marks its
+   * payload so the SETs built from it leave the opt state alone.
+   *
+   * @param due - a descriptor `observeAct()` returned
+   */
+  countOptMove(due?: Partial<DueEvent> | null): void {
+    const { log, iso } = this.deps;
+    log.debug("Entering RiscRegister.countOptMove().");
+    if (!due || !due.row || !due.act || !OPT_OUT_ACTS[due.act] ||
+        !due.payload) {
+      log.debug("Leaving RiscRegister.countOptMove(). Not an opt move.");
+      return;
+    }
+    const row = due.row;
+    row.optOut = OPT_OUT_ACTS[due.act];
+    row.optOutInitiatedAt = row.optOut === 'opt-out-initiated' ? iso() : '';
+    this.stampOpt(row, true, due.act === 'optOutEffective');
+    row.updatedAt = iso();
+    due.payload[OPT_MOVE_COUNTED] = true;
+    this.touch(row);
+    log.debug("Leaving RiscRegister.countOptMove(). " + row.optOut);
+  }
+
   applyDue(due?: Partial<DueEvent> | null): void {
     const { log } = this.deps;
     log.debug("Entering RiscRegister.applyDue().");
@@ -3127,6 +3175,7 @@ export = {
   applyToState: slot.forward('applyToState'),
   retireNamesake: slot.forward('retireNamesake'),
   applyDue: slot.forward('applyDue'),
+  countOptMove: slot.forward('countOptMove'),
   refusals: slot.forward('refusals'),
   noteTransmitted: slot.forward('noteTransmitted'),
   // The account holder's own acts, by `txn` (2026-11-03).
