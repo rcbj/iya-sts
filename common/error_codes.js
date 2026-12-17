@@ -789,6 +789,13 @@ const CODES = [
       'Express\'s own 404.',
     spec: 'HTTP 405 text/plain, with Allow. The code is recorded, never ' +
       'sent.' },
+  { code: 'STS-HTTP-0038',
+    summary: 'The count of refused passwords every node keeps could not be ' +
+      'read from the shared store, so the sign-in attempt waited the ' +
+      'longest wait rather than this node\'s count alone (#1590, ASVS ' +
+      '5.0.0 6.3.1).',
+    spec: 'none (logged); the attempt is answered as usual, after the ' +
+      'wait' },
   // ===== PROXY =============================================================
   { code: 'STS-PROXY-0001',
     summary: 'A connection from an address outside global.trustedProxies ' +
