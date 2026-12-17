@@ -611,8 +611,10 @@ class WebSecurity {
   // The shared window is a fixed quarter of an hour from the first failure
   // rather than one that every failure extends, so the bucket, which is,
   // keeps slowing a guesser that never pauses on this node.
+  // Null when the shared store could not be asked (#1590 review): the wait
+  // is then the cap, never this node's count alone.
   private sharedFailures(identity: unknown, count: boolean)
-    : Promise<number> {
+    : Promise<number | null> {
     const { log, clusterCounters } = this.deps;
     log.debug("Entering WebSecurity.sharedFailures().");
     if (!clusterCounters.sharesWindows()) {
@@ -624,11 +626,12 @@ class WebSecurity {
     const asked: Promise<any> = count ? clusterCounters.countInWindow(args)
       : clusterCounters.peekWindow(args);
     log.debug("Leaving WebSecurity.sharedFailures().");
-    return asked.then(function (answer: any): number {
-      // A store that cannot be asked logged STS-CLUSTER-0023 itself; the
-      // bucket still counts, so the wait is this node's, as it was.
-      return answer && answer.ok && answer.remainingMs > 0
-        ? Number(answer.count) || 0 : 0;
+    return asked.then(function (answer: any): number | null {
+      if (!answer || !answer.ok) {
+        // STS-CLUSTER-0023 is logged by the counters themselves.
+        return null;
+      }
+      return answer.remainingMs > 0 ? Number(answer.count) || 0 : 0;
     });
   }
 
@@ -639,12 +642,25 @@ class WebSecurity {
    * @returns a promise settled when the attempt may go on
    */
   async waitAfterFailures(identity: unknown): Promise<void> {
-    const { log, mode } = this.deps;
+    const { log, mode, errorCodes } = this.deps;
     log.debug("Entering WebSecurity.waitAfterFailures().");
     let wait = 0;
     if (mode.verifiesCredentials()) {
-      wait = Math.max(this.failureDelayMs(identity),
-        WebSecurity.delayFor(await this.sharedFailures(identity, false)));
+      const shared = await this.sharedFailures(identity, false);
+      if (shared === null) {
+        // FAIL CLOSED (#1590): a count every node keeps that cannot be
+        // read is not this node's alone, so the attempt waits the longest
+        // wait. It slows a sign-in while the store is out, and locks
+        // nobody out.
+        log.warn(errorCodes.tag('STS-HTTP-0038') + 'websecurity: the ' +
+                 'shared count of refused passwords could not be read; ' +
+                 'this attempt waits the longest wait, ' +
+                 FAILURE_DELAY_CAP_MS + ' ms.');
+        wait = FAILURE_DELAY_CAP_MS;
+      } else {
+        wait = Math.max(this.failureDelayMs(identity),
+                        WebSecurity.delayFor(shared));
+      }
     }
     if (wait > 0) {
       await new Promise(function (resolve) {
