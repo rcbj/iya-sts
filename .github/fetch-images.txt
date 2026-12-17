@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# THE fetch STAGES WHOSE RESULT IS PUBLISHED ON THE ghcr.io MIRROR, SO THAT A
+# CI BUILD DOWNLOADS NOTHING FROM AN OUTSIDE SERVICE (#2854, 2026-12-17).
+#
+# .github/apt-images.txt's arrangement, for every download that is neither
+# an apt package nor an npm one: a source tarball held to its sha256 and
+# built, a Go or cargo build that fetches its modules or crates, node's
+# release tarball, Chrome for Testing, a hash-pinned pip venv. Each is in a
+# stage of its own named `<something>-fetch`, FROM a mirrored base or from
+# the image of the apt row it names, that COPYs from the build context
+# exactly the files the row names; every fetch in it is retried, four
+# attempts a minute apart. What needs the result takes it from the stage an
+# ARG `STS_FETCH_<NAME>` selects, whose default is the `-fetch` stage, so a
+# plain `docker build` fetches in-line. A launcher that has SEEN
+# ghcr.io/rcbj/iya-sts/mirror/fetch/<name>:<hash> sets the ARG to the named
+# context `fetch-<name>` instead. tests/tools/dependency-images.sh computes
+# the hash, decides, and publishes; .github/workflows/dependency-images.yml
+# runs it; tests/fetch_images.js holds every file to this list, and holds
+# that no download in tests/Dockerfile is outside a `-fetch`, `-apt` or
+# `-npm` stage; tests/CLAUDE.md, *THE fetch STAGES*, argues it.
+#
+# THE KIND IS GENERIC, NOT THE TESTS IMAGE'S: a cargo vendor stage for the
+# XACML PEP, the client lab's card applets and the SAML peers' downloads
+# are rows of this file too when they come (#2854's later phases).
+#
+# Columns: the image name (under <IMAGE_MIRROR>/fetch/), the Dockerfile, its
+# build context, the `-fetch` stage, and what ELSE the stage's result
+# depends on, comma-separated, or `-`:
+#   apt:<name>     the apt row whose image the stage is built FROM (its
+#                  tag, which covers everything that decides it, is hashed);
+#   stage:<name>   another stage of the same Dockerfile;
+#   file:<path>    a file of the repository the stage copies;
+#   dir:<path>     a directory of the repository the stage copies;
+#   arg:<NAME=v>   a build argument the image is built with.
+# The ARG is STS_FETCH_ and the name in upper case with `-` as `_`. A row
+# is published after every image its `apt:`, `npm:` or `fetch:` names.
+#
+# name                    dockerfile        context  stage                   deps
+tests-enroll-go           tests/Dockerfile  .        enroll-go-fetch         -
+tests-eudi-wallet         tests/Dockerfile  .        eudi-wallet-fetch       -
+tests-oid4vc-wallet       tests/Dockerfile  .        oid4vc-wallet-fetch     apt:tests-oid4vc-wallet
+tests-enroll-c            tests/Dockerfile  .        enroll-c-fetch          apt:tests-enroll-c
+tests-scim2-test-suite    tests/Dockerfile  .        scim2-test-suite-fetch  file:tests/scim-conformance/build-test-suite.sh
+tests-samba-krb5          tests/Dockerfile  .        samba-krb5-fetch        apt:tests-samba-krb5,file:tests/kerberos-interop/build-samba.sh
+tests-heimdal             tests/Dockerfile  .        heimdal-fetch           apt:tests-heimdal,file:tests/kerberos-interop/build-heimdal.sh
+tests-node                tests/Dockerfile  .        node-fetch              -
+tests-chrome              tests/Dockerfile  .        chrome-fetch            -
+tests-python              tests/Dockerfile  .        python-fetch            apt:tests-runner,file:tests/tools/certbot-requirements.txt,file:tests/scim-conformance/requirements.txt,file:tests/schemathesis/requirements.txt,file:tests/tlsfuzzer/build-tlsfuzzer.sh,file:tests/tlsfuzzer/requirements.txt

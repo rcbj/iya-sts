@@ -1257,6 +1257,7 @@ Three rules that are not optional here:
 | `unit_shared_counters.js` | **REQUESTS THAT HAVE NOTHING TO DO WITH EACH OTHER WRITE NO KEY IN COMMON** (#1590): over the whole stack, two token, PAR, introspection, revocation and registration requests of one client share no key of a unit; a client's request that fails with a 500 leaves another in flight alone; twenty at once, half failing. And over an ldif store, so that the directory's entries count: two DIFFERENT people at one application share none over SCIM, WS-Trust, SAML, CIBA, the device grant, GNAP, OpenID4VCI, a KDC's two exchanges and an LDAP add; and a use of a row falls with the operation creating it |
 | `grant_revocation_nodes.js` | **A REVOKED OAUTH GRANT STAYS REVOKED ON EVERY NODE** (#1590), with the tokens minted under it, over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side; the mark kept longer than the two token lifetimes' `max`; a refresh here behind a revocation there; a token another node minted meanwhile, refused when its row arrives and listed at the job's next run by no node's clock, however late the row and while it is inside the clock skew past its `exp`, and one recorded under a grant known to be revoked listed at once; a token whose grant has not arrived, or expired, NOT revoked; an older build's whole copy; a merge of a revoked grant; a token of a revoked grant not restored, by the console or `restore()`, alone or in a set, here or in a cell that cannot see the grant (what its revocation recorded, kept when a plain revocation of the token is written at once at the other node, in either order); twenty at once |
 | `acme_account_nodes.js` | **WHAT TWO NODES CHANGE ON ONE ACME ACCOUNT ALL STANDS** (#1590), over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side, clocks that disagree and an account written before it included; an order here beside a change there; an older build's whole copy; a replaced key finding no account; a rollback here after a deactivation arrived; one binding key, one account; twenty at once |
+| `account_activity_nodes.js` | **ONE PERSON'S ACCOUNT-REVIEW ACTIVITY, FILED AT TWO NODES** (#1590, ASVS 5.0.0 14.2.7): two `AccountReview` instances with their own copies of the store. A sign-in at one node and a lock filed at the other on an older copy both stand, merged either way; a lock lifted and a rename made later stand; a seeded fuzz of 20,000 triples holds the merge associative and commutative; and the store merges a person's row both ways round and takes a hint row as it arrives |
 | `failure_delay_nodes.js` | **THE GROWING WAIT AFTER A REFUSED PASSWORD, ON EVERY NODE** (#1590, ASVS 5.0.0 6.3.1): two `WebSecurity` instances with their own bucket tables over one shared window store with postgres's semantics. Failures alternating between the nodes wait for all of them, twenty at once reach the cap at both, a success at either clears the shared count, no shared store leaves the bucket alone as before, and the prune at the table's cap keeps the name being guessed under a spray of fresh names |
 | `unit_atomicity.js` | **ONE BUSINESS OPERATION IS ONE UNIT OF WORK** (#1590 P1). A: `write_scope.js` alone, with a store of its own: disjoint keys both commit; one key waits; a cycle dooms the later writer (0195) and spares the other; a cascade rolls back the dependant in one pass (0194); writer 0 pins a key (0197); a rollback across an `await`; a wait past its bound (0196); savepoints; `afterCommit()`; a write after the end (0193); an abort after a committed save re-journals; the switch off. B: in a child over the ldif store and the whole stack, `writeScope.wrote` wrapped so the N-th write in the unit throws, for every N of a SCIM create, a service-account create and a person's `update-fields`: every 5xx leaves the realm's stores, directory and settings as they were |
 | `runner_flushes_output.js` | **THE RUNNER EXITS ONLY ONCE ITS OUTPUT IS WRITTEN** (#2381, 2026-12-01): `run.js` called `process.exit()` straight after its summary, and a write to a PIPE is asynchronous in node, so what was still queued was lost. `xacml_alfa.js` logs two lines of over 100 KB per template, so under `./docker-npm-test.sh` the run ended inside it with no summary line and exit 0, and CI's report counted the 7 assertions that got through, of 92, and called the file passed. Every exit now waits for an empty write to stdout and stderr to be called back (`exitWhenFlushed()`, bounded at 30 s). The test runs `run.js --only=xacml_alfa` with its stdout a pipe left unread for two seconds and requires the summary and all 92 assertion lines. Before the fix it read 8 and no summary |
@@ -1843,7 +1844,8 @@ Three rules that are not optional here:
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
 | `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, 2026-11-30; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here from the files (the layout number, the Maven image of tests/Dockerfile's three Java stages, `maven-resolve.sh`'s dependency-plugin version, each driver's pom.xml and jars.sha256); the three stages name one Maven image and the deps image is built FROM it; every pom pins the plugin at that version; each build.sh resolves through `maven-resolve.sh`, calls `mvn` nowhere and downloads nothing itself; each stage copies the helper and mounts the selected stage at `/maven-deps` read-write; `STS_MAVEN_DEPS` defaults to an EMPTY stage; the compose context is named what the script selects at the tag it computes, and the tests build passes the arg; `run-tests.sh`, `run-coverage.sh`, `docker-npm-test.sh` and `tests/tools/oasdiff-gate.sh` ask the script (the last did not until 2026-12-16); the workflow publishes on a push touching any input and by hand, never on a pull request; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse. Every one of those fails OPEN — a build that quietly goes back to Central — which is why it is a test |
 | `npm_images.js` | **THE npm STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (#2854; *THE npm STAGES*, under the image mirror below). `apt_images.js`'s checks for `.github/npm-images.txt`, on its helpers: each stage is `<x>-npm`, its ARG's default, selected by a FROM, FROM a mirrored base or a stage its row names; each install is retried; it copies from the context exactly what its row names, by name; no npm install in a Dockerfile the stack builds is outside a listed stage; compose carries every `npm-<name>` context and arg, and `sts-sdk`'s list is compose's; the script's inputs (dirs and args included) are recomputed; in a copy of the tree a changed lockfile moves the tag and a changed comment or source file does not, and an unnamed copy is refused; every lockfile's install scripts are the argued list; the schema-validation launcher and the workflow ask for both kinds |
-| `apt_images.js` | **THE apt STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (2026-12-09; *THE apt STAGES*, under the image mirror below). Every stage `.github/apt-images.txt` lists is in its Dockerfile once, is called `<x>-apt`, is FROM a mirrored base, is the default of its `STS_APT_<NAME>` ARG, and is selected by some `FROM ${STS_APT_<NAME>}`; each retries (`Acquire::Retries=5` and the four-attempt loop), copies nothing from the build context and only from the stages the manifest names, whose context files the manifest names too; no `apt-get install` (or `apt install`) in ANY Dockerfile of the tree is outside a listed stage (#2854 phase 4; the service's opt-in pkcs11js compiler and the schema-validation image's offline install aside, retried; the cloud deployment images `EXEMPT` names, each with its reason, and an exemption with nothing left to exempt fails); compose carries every `apt-<name>` context at its tag variable and passes every arg with its stage as the default where it builds that Dockerfile; the script's `inputs`, `hash` and `ref` are recomputed here with the base digest fixed; in a copy of the tree a changed package moves a tag, a changed comment does not, and a context COPY makes the script refuse; the launchers ask the script; the script builds no label and no attestation into an image others are built FROM; and the workflow publishes on a push touching any input and by hand, never on a pull request. Each of those fails OPEN — a build that quietly goes back to the apt mirror |
+| `fetch_images.js` | **THE fetch STAGES' IMAGES, AND NO DOWNLOAD OUTSIDE A DEPENDENCY STAGE** (#2854 phase 2; *THE fetch STAGES*, under the image mirror below). `apt_images.js`'s checks for `.github/fetch-images.txt`, on its helpers: each stage is `<x>-fetch`, its ARG's default, selected by a FROM, FROM a mirrored base or the image of the `apt:` row it names; every `-fetch` stage of a guarded Dockerfile is a row; every download in it is inside a retry loop with a wait and every build outside one, offline; it copies exactly what its row names; each download is pinned by itself (a `sha256sum -c` naming the file that curl or wget wrote, a piped one refused, `--require-hashes`, `--locked`, the Go checksum database on); **no download in `tests/Dockerfile` or any Dockerfile the manifest names is outside a stage a manifest lists** (a name ending `-fetch` exempts nothing) (a command in a RUN, or a copied script a RUN runs, followed through the scripts it runs), the Maven drivers aside (#2264), and a synthetic stage of each kind is caught; compose carries every `fetch-<name>` context and arg; the inputs are recomputed, the `apt:` line included; in a copy of the tree a changed checksum moves a tag, a comment does not, a changed package in an apt stage moves the fetch tags built on it and the runner's, and an unnamed copy is refused; the changes that once passed it (an unlisted `extra-fetch` stage, a second unchecked curl in a RUN or a script, a deleted row, a piped download) each fail (#2898's review); the script has the kind and the workflow watches and publishes it |
+| `apt_images.js` | **THE apt STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (2026-12-09; *THE apt STAGES*, under the image mirror below). Every stage `.github/apt-images.txt` lists is in its Dockerfile once, is called `<x>-apt`, is FROM a mirrored base, is the default of its `STS_APT_<NAME>` ARG, and is selected by some `FROM ${STS_APT_<NAME>}`; each retries (`Acquire::Retries=5` and the four-attempt loop), copies nothing from the build context and only from the stages the manifest names (or the selector of a row of another kind it names, `fetch:<name>`, #2854), whose context files the manifest names too; no `apt-get install` (or `apt install`) in ANY Dockerfile of the tree is outside a listed stage (#2854 phase 4; the service's opt-in pkcs11js compiler and the schema-validation image's offline install aside, retried; the cloud deployment images `EXEMPT` names, each with its reason, and an exemption with nothing left to exempt fails); compose carries every `apt-<name>` context at its tag variable and passes every arg with its stage as the default where it builds that Dockerfile; the script's `inputs`, `hash` and `ref` are recomputed here with the base digest fixed; in a copy of the tree a changed package moves a tag, a changed comment does not, and a context COPY makes the script refuse; the launchers ask the script; the script builds no label and no attestation into an image others are built FROM; and the workflow publishes on a push touching any input and by hand, never on a pull request. Each of those fails OPEN — a build that quietly goes back to the apt mirror |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
 
@@ -5654,13 +5656,14 @@ registry.gitlab.com.
   ECR.
 * **THE MAVEN DRIVERS' DEPENDENCIES ARE AN IMAGE ON THE MIRROR TOO (#2264,
   2026-11-30)** — the next section — **and so is the result of every apt
-  install (2026-12-09)**, the section after it. They are the two kinds of
-  download inside a build that are.
-* **Not covered either: source downloads inside a build.** Samba,
-  Heimdal, libest, sscep, certmonger, tlsfuzzer and the rest are fetched
-  inside `tests/Dockerfile`, and on 2026-09-27 a cold build died on a 504 from
-  download.samba.org. The mirror does not change that; only a warm layer cache
-  or a pushed tests image does.
+  install (2026-12-09), every npm install and every other download in
+  `tests/Dockerfile` (#2854)**, the three sections after it.
+* **Source downloads in the other Dockerfiles are not covered yet**: the
+  XACML PEP's crates, the client lab's applets and the SAML peers' are
+  #2854's later phases, on the fetch kind. Until then a cold build of those
+  still meets the outside service; on 2026-09-27 a cold tests build died on
+  a 504 from download.samba.org, which is what the fetch stages ended
+  there.
 
 ## THE MAVEN DRIVERS' DEPENDENCIES: AN IMAGE ON THE MIRROR, AND `mvn -o` (#2264, 2026-11-30)
 
@@ -5795,7 +5798,9 @@ upstream was `apt-get`.
   blank lines, the text of any stage it depends on and the files those copy
   (the manifest's last column — only `runner-apt` has any: it installs what
   the Samba and Heimdal builds wrote into their RUNTIME_PACKAGES, a list
-  only a build of them can produce), the platform, `LAYOUT`, and **the
+  only a build of them can produce, and since #2854 it names those builds
+  as `fetch:` rows, whose tags carry their stages and scripts), the
+  platform, `LAYOUT`, and **the
   DIGEST of each such stage's base on the mirror**, so the weekly refresh
   of `ubuntu:latest` gives a new tag rather than an image on a base the
   in-line build no longer has. The build pins that base at that digest.
@@ -5919,14 +5924,108 @@ otherwise.
 * **Retried in-line**: four attempts a minute apart around each install
   (npm starts each `npm ci` by removing node_modules) and the fetch
   scripts, over npm's own per-request retries.
-* **Not yet taken**: `build-container.yml`'s smoke `npm install` (later),
-  `deploy/aws/runner/Dockerfile`'s (not a test-stack image), and the
-  downloads, Go, cargo and PyPI fetches of #2854's later phases.
+* **Not yet taken**: `build-container.yml`'s smoke `npm install` (later)
+  and `deploy/aws/runner/Dockerfile`'s (not a test-stack image). The
+  tests image's other downloads are the fetch stages, next.
 * **A new npm install** goes in an `-npm` stage: a row in
   `.github/npm-images.txt` naming every file it copies, its ARG before the
   first FROM, the selector, the retry loop, its context and arg in
   `docker-compose-run-tests.yml`, and its inputs in the workflow's
   `paths`. `tests/npm_images.js` fails on any one missing.
+
+## THE fetch STAGES: EVERY OTHER DOWNLOAD, THE SAME MECHANISM (#2854, 2026-12-17)
+
+Phase 2 of #2854: every download `tests/Dockerfile` still made from an
+outside service — tarballs from GitHub, openssl.org, samba.org and curl.se,
+the Go module proxy, crates.io, PyPI, nodejs.org (and nvm's install script
+from raw.githubusercontent.com), Google's Chrome for Testing bucket. *THE
+apt STAGES* is the mechanism; what differs is said here.
+
+* **ONE GENERIC KIND, `fetch`**, the third of `dependency-images.sh`'s
+  `KINDS` (`.github/fetch-images.txt`, `<x>-fetch`, `STS_FETCH_<NAME>`,
+  `fetch-<name>`, `<mirror>/fetch/<name>`). Not a kind per ecosystem: what
+  pins a download is its stage's text (the version, the URL, the sha256)
+  and the files it copies, whatever fetches it. So the later phases'
+  cargo vendor stage and the SAML peers' and client lab's downloads are
+  rows here, in their own Dockerfiles.
+* **A row may name another row's IMAGE** (`apt:<name>`, `npm:<name>`,
+  `fetch:<name>`): the line `image <kind> <name> <tag>` goes into its
+  inputs, which carries everything that decides that image, and `publish`
+  publishes it first (running the script again for that kind, so that its
+  refusals stop it). Four fetch stages are built on apt images — the OID4VC
+  wallet, the C clients, Samba and Heimdal, each on its build packages —
+  and `python-fetch` on the runner's own apt image, because a venv points
+  at the interpreter that made it. `runner-apt` names the Samba and Heimdal
+  fetch rows the same way, for their RUNTIME_PACKAGES; that moved the
+  `tests-runner` apt tag once, with no change to what it installs.
+* **The ten**: `tests-enroll-go` (lego, scepclient: `go install`, the Go
+  checksum database on), `tests-eudi-wallet` and `tests-oid4vc-wallet`
+  (archives by sha256, `go build`, `cargo build --locked`),
+  `tests-enroll-c` (OpenSSL 1.1.1w, libest, sscep), `tests-scim2-test-suite`,
+  `tests-samba-krb5`, `tests-heimdal` (Heimdal and its curl),
+  `tests-node`, `tests-chrome` (the browser and its driver) and
+  `tests-python` (the certbot, scim2-tester, schemathesis and tlsfuzzer
+  venvs, `--require-hashes`). The packages to make private after the first
+  publish are `iya-sts/mirror/fetch/<each of those>`.
+* **Every download is pinned BY ITSELF**: each curl or wget writes a file
+  of its own and an `echo "<sha256>  FILE" | sha256sum -c` names that
+  file, so one checked download covers no other, and a piped one cannot
+  be checked and is refused; pip installs with `--require-hashes`, cargo
+  with `--locked`, Go against sum.golang.org.
+* **ONLY THE DOWNLOADS ARE RETRIED; EVERY BUILD RUNS ONCE** (#2898's
+  review). Each download is in a loop of four attempts a minute apart from
+  a clean file (enroll-go's `go install` keeps its five with a growing
+  wait), and the build follows the loop, offline: the Go modules come down
+  with `go mod download` and the compile runs `GOPROXY=off`, the crates
+  with `cargo fetch --locked` and the build `--offline`. The Samba,
+  Heimdal, scim2 and tlsfuzzer scripts retry their own downloads, so their
+  RUNs call them once. A loop round the whole build cost four Samba builds,
+  about eighty minutes, before a compile error failed. Each script removes
+  its `mktemp` directory by an EXIT trap, so a failed run leaves nothing
+  in a layer.
+* **`tests/fetch_images.js` holds all of it**, by command rather than by
+  text (a command in a retry loop, or after one), and that no download in
+  the file is outside a stage a manifest LISTS: a stage merely named
+  `-fetch`, `-apt` or `-npm` is exempt from nothing, and every `-fetch`
+  stage must be a row. `checkMutations` keeps the three changes that once
+  passed it (an unlisted `extra-fetch` stage with an unchecked curl, a
+  second curl in `chrome-fetch`'s RUN, one in `build-heimdal.sh`), a
+  deleted row and a piped download, each failing.
+* **Two checksums are new**: Chrome for Testing publishes none beside its
+  archives, so `chrome-fetch` pins the sha256 of each, checked when pinned
+  against the MD5 the bucket reports; and node's comes from nodejs.org's
+  SHASUMS256.txt, which `nvm install` used to check the same tarball
+  against.
+* **NODE WITHOUT nvm.** nvm's script was fetched live on every cold build
+  and contributed nothing but the tarball it unpacks: nothing in the
+  repository sources nvm.sh or reads its aliases. `node-fetch` unpacks the
+  same tarball where nvm did (`/usr/local/nvm/versions/node/v<version>`,
+  root-owned, as nvm's `--no-same-owner` left it), and PATH, NVM_DIR and
+  NODE_PATH are what they were. The runner loses nvm.sh, nvm-exec, its
+  bash completion, its alias directory and cache, and the lines nvm wrote
+  into /root/.bashrc. The final stage checks `node -v` against its
+  NODE_VERSION.
+* **certmonger's .deb stays in `runner-apt`**: it is fetched from the
+  Ubuntu archive and installed by apt in that stage, so the apt image
+  already carries it.
+* **The tests image is the same files** (compared on 2026-12-17, every
+  path a fetch stage produces: path, type, mode, owner, size, link and
+  sha256): the build taking the ten images locally and the in-line build
+  are identical; against develop's image, node's tree, Chrome and its
+  driver, lego, scepclient, the eudi wallet and every non-bytecode file of
+  the four venvs are identical, and the paths are the same less nvm's own
+  files. What differs is what was REBUILT because its stage text changed
+  (the retry loops), and differs between any two builds: each `.pyc`'s
+  source timestamp in its header (the rest of the file is the same), and
+  the Samba, Heimdal, estclient, scim-compliance and OID4VC wallet
+  binaries, which embed their build's `mktemp` directory.
+* **A new download** goes in a `-fetch` stage: a row in
+  `.github/fetch-images.txt` naming every file it copies and the apt image
+  it is built on, its ARG before the first FROM, the selector
+  (`FROM ${STS_FETCH_<NAME>} AS <name>`), the download's retry loop with
+  the build after it, its own file's checksum, its
+  context and arg in `docker-compose-run-tests.yml`, and its inputs in the
+  workflow's `paths`. `tests/fetch_images.js` fails on any one missing.
 
 ## THE RELEASE APPROVAL GATE, AND WHAT NEVER WAITS FOR IT (#2806, 2026-12-17)
 

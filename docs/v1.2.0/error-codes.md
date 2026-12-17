@@ -520,6 +520,7 @@ Raised from: persistence/.
 | `STS-STORE-0201` | An operation that had written was rolled back, and its writes were undone. Recorded on the persistence.unit-rolled-back audit row when the rollback carried no code of its own (#1590). | none — recorded on an audit row, never sent |
 | `STS-STORE-0202` | A run of the persistence.username-fold-key-backfill job, which gives the directory entries written before #1395 their usernamefold and registrationpending index keys, stopped on a store error; the pages it finished are kept, and the next run resumes after the last one. | none — logged; until the walk finishes, self-registration's lookalike refusal in a windowed process misses the people not yet reached |
 | `STS-STORE-0203` | The username fold key backfill (#1395) skipped a directory entry whose sealed attributes do not open in this process, even after the data-key rows were read again; the walk finishes and writes its mark, and the entry is keyed when it is next written. The first few are named, then a count per run. | — |
+| `STS-STORE-0205` | A flush of the realms, the settings and the directory in one transaction met a permanent data error. It was written again step by step, which drops only the rows that can never commit. The merges of rows another node had changed run after that transaction's COMMIT, so an error there is met after the rest committed, and the steps write the same rows again (#1590). | none — logged, never sent |
 | `STS-STORE-0210` | What an operation had written could not be committed before a call to another party, so the call was not made and the operation was rolled back (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After) |
 | `STS-STORE-0211` | A call to another party was asked for inside a savepoint, which cannot be committed before it. The call was not made. A defect in this service (#1590). | none — an error in the log |
 | `STS-STORE-0212` | A request that changes something at another party was about to be sent while the operation that asked for it was open, so a rollback could not have taken it back. It was not sent. A defect in this service; the line names the call and the operation (#1590). | none — an error in the log |
@@ -3991,7 +3992,7 @@ Raised from: scim/.
 | `STS-SCIM-0001` | A SCIM endpoint (or HOBA key registration) was called while SCIM is turned off (scim.enabled). | HTTP 501 (SCIM Error; plain JSON on /.well-known/hoba/register) |
 | `STS-SCIM-0002` | A SCIM request body was not JSON. | SCIM invalidSyntax (HTTP 400) |
 | `STS-SCIM-0003` | A SCIM request body was refused by the document safety check (a polluting key, too deep or too many members) before scimmy coerced it. | SCIM invalidSyntax (HTTP 400) |
-| `STS-SCIM-0004` | A SCIM filter, attributes, excludedAttributes, sortBy or sortOrder parameter was longer than the limit. | SCIM invalidFilter (HTTP 400) |
+| `STS-SCIM-0004` | A SCIM filter, attributes, excludedAttributes, sortBy or sortOrder parameter was longer than the limit, or (#2916) a SearchRequest body member, a resource id, a PATCH path or one string of a PATCH remove's values was. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0005` | A SCIM startIndex or count was not an integer. | SCIM invalidValue (HTTP 400) |
 | `STS-SCIM-0006` | A SCIM filter could not be evaluated against the resources here. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0007` | A SCIM User request named an id with no person entry under ou=users. | HTTP 404 (SCIM Error) |
@@ -4074,6 +4075,7 @@ Raised from: scim/.
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
 | `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
+| `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
 
 ## STS-SPIFFE
 

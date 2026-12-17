@@ -23,6 +23,7 @@ OUT="${1:-/opt/samba}"
 SAMBA_VERSION=4.25.0
 SAMBA_SHA256=2e2cb7296833b35b8f7a7fb76045e0c57adc0c2cd03264b37df5d58e40f28437
 WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
 cd "$WORK"
 # THE TARBALL IS FETCHED FROM THE FIRST SOURCE THAT ANSWERS (2026-12-17).
 # download.samba.org refused every connection for hours that day and failed
@@ -34,23 +35,31 @@ SAMBA_SOURCES=(
   "https://download.samba.org/pub/samba/stable"
   "https://ftp.gwdg.de/pub/samba/stable"
 )
+# Every download is retried here, four attempts a minute apart over both
+# sources, and nothing else is (#2854): the build below runs once, so a compile
+# error fails in minutes rather than after four builds. The trap removes
+# WORK however the script ends, so a failed run leaves nothing in a layer.
 fetched=""
-for base in "${SAMBA_SOURCES[@]}"; do
-  if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 \
-       -o samba.tgz "${base}/samba-${SAMBA_VERSION}.tar.gz" &&
-     echo "${SAMBA_SHA256}  samba.tgz" | sha256sum -c --quiet -; then
-    fetched="$base"
-    break
+for try in 1 2 3 4; do
+  for base in "${SAMBA_SOURCES[@]}"; do
+    rm -f samba.tgz
+    if curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 \
+         -o samba.tgz "${base}/samba-${SAMBA_VERSION}.tar.gz" &&
+       echo "${SAMBA_SHA256}  samba.tgz" | sha256sum -c --quiet -; then
+      fetched="$base"
+      break
+    fi
+    echo "build-samba: ${base} did not serve samba-${SAMBA_VERSION}" \
+         "with the pinned sha256; trying the next source." >&2
+  done
+  [ -n "$fetched" ] && break
+  if [ "${try}" = 4 ]; then
+    echo "build-samba: no source served samba-${SAMBA_VERSION} with the" \
+         "pinned sha256; giving up." >&2
+    exit 1
   fi
-  echo "build-samba: ${base} did not serve samba-${SAMBA_VERSION}" \
-       "with the pinned sha256; trying the next source." >&2
-  rm -f samba.tgz
+  sleep 60
 done
-if [ -z "$fetched" ]; then
-  echo "build-samba: no source served samba-${SAMBA_VERSION} with the" \
-       "pinned sha256; giving up." >&2
-  exit 1
-fi
 echo "build-samba: samba-${SAMBA_VERSION} from ${fetched}"
 tar xzf samba.tgz
 cd "samba-${SAMBA_VERSION}"
