@@ -652,8 +652,8 @@
     "text": "Exclusiones voluntarias de RISC que entran en vigor"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Envía RISC opt-out-effective para cada cuenta cuyo titular se excluyó en /portal/signals hace al menos risc.optOutDelayHours y no lo canceló (RISC 1.0 sección 2.8), lo que pasa la cuenta al estado de exclusión."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Envía RISC opt-out-effective para cada cuenta cuyo titular se excluyó en /portal/signals hace al menos risc.optOutDelayHours y no lo canceló (RISC 1.0 sección 2.8), lo que pasa la cuenta al estado de exclusión. Antes elimina las marcas del registro con un día de antigüedad."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
