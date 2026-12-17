@@ -743,7 +743,7 @@ A store that cannot be asked refuses with `STS-GNAP-0716`. What is decided:
 * **AND GIVEN BACK WHEN THE OPERATION IS ROLLED BACK** (#1590):
   `store.unspendOnRollback(handle)`, after every claim that guards a change
   to the grant (a start link, a user code, a decision on the page or the
-  portal, a continuation, an interaction reference). The grant is undone, so
+  portal, the questions a modification ends, a continuation, an interaction reference). The grant is undone, so
   it waits again, and the claim must not stop the next answer
   (`cluster/CLAUDE.md`, the claims).
 * **The replay cache's cluster half is at the ASYNC BOUNDARY.**
@@ -1139,6 +1139,7 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | `tests/gnap_grant_ends.js` | #1590: a grant ended at one node or while a request about it waits stays ended, its tokens with it |
 | `tests/gnap_person_grants.js` | #432 phase 7 in process: per-client opaque identifiers and references, subject released once on an authorization, the grant lifetime and the expiry job, finalization reasons, `too_fast`, self-declared display, one person's grants and who may revoke them |
 | `tests/gnap_interaction.js` | #432 phase 6 in process: the interaction and acr verdicts, who may skip through `createGrant()`, a remembered approval and `gnap.consentRequired` off not standing in for `always`, the issue stage's two drops, the step-up and its refusal, the absent owner's queue, answer, cap, timeout, forward and unknown name, `gnap.allowCrossUser` gone; `interact.acr` (#738) on that step-up, the one-trip refusal `STS-GNAP-0905`, and a skip that the class blocks |
+| `tests/protocol/sts_gnap_modified_while_asked.js` | a grant modified while its approval page, or its owner's portal, is open: refused, it changes nothing; accepted, it ends the old question; an approval that does not say what was shown is refused |
 | `tests/protocol/sts_gnap_interaction.js` | the same over HTTP: `never` without interaction, the trusted client against `always` and a consent action, a remembered `always` drawing the page again, an `mfa` type's step-up and refusal, and an absent owner approving and denying on `/portal/ciba` while the client polls |
 | `tests/gnap_interact_api.js` | #578 in a child serving the whole stack: the shells and their policy, the bundle, the index, the start mode's 303 and its 400 refusals, the approval page's redirect to the sign-in screen, a cancelled sign-in's finish with a verified hash, the view (facts, `csrf`, `next: page` with no session), the binding (415, 403 three ways, an unknown field, a bad limit control), Allow answering the finish URI with the section 4.2.3 hash and only the ticked right approved, a second answer refused, Deny's done view, the user code case-folded and spent once, the old form POSTs gone, and the compiled renderer drawing the API's view. The pages' renderers are held by `tests/web_surfaces.js`'s round trip |
 | `tests/access_token_status.js` | #432 p2b in process: the access-token list, both JWT formats' claim, the bit after `revokeTokens()` and after the register forgets, the biscuit list, discovery, and `rsCovers()` |
@@ -1697,3 +1698,36 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## An approval is of what was shown
+
+A page posts the rights left ticked as POSITIONS (`t0r0`), and a client may
+modify a grant (RFC 9635 section 5.3) while the page is open. Three rules keep
+the answer to the question the person read:
+
+* **A modification is applied whole or not at all** (`modifyGrant()`): what it
+  asks for is kept beside the grant until nothing is left that can refuse it.
+  Do not write to `grant` above `apply()`.
+* **Accepted, it spends the open page's claim and the portal's**
+  (`endOpenQuestion()`), the ones an answer takes, so an answer to the old
+  question is refused at every node. Where the owner holds the claim, they are
+  answering and the modification is refused instead.
+* **An approval carries `shown`**, `GnapApproval.shownDigest()` of the view it
+  was drawn from, and is refused without it or where it differs
+  (STS-GNAP-0912): on `/gnap-api/approve`, on the portal's `/account-api/ciba`,
+  and for a remembered approval. It is asked AGAIN after the claim, because
+  everything between was awaited. A denial needs none. **A new fact on the
+  page goes into the digest.**
+
+The rights' sign-in levels (`grant.requirement.byRight`) are positions too, so
+they are replaced with the rights.
+
+**A bearer token is more than a key-bound one.** A modification asking for an
+approved right on a bearer token is within the approval only where that right
+was approved on one (`grant.approvedBearerAccess`), what is remembered of a
+right says which it was (`digestTokenOf()`), and both pages name it. An
+approval remembered for a key-bound token stands; one a bearer token was
+approved under does not, and is asked for once more.
+
+**A screen that asks for an approval keeps the request as it was shown, or is
+answered by a digest of it.** A new one picks one of the two.

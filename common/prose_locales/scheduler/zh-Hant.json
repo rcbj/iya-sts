@@ -423,6 +423,14 @@
     "en": "f3b55c35762b6af1",
     "text": "刪除已超過到期時間及 oauth2.expiredTokenRetentionS 的權杖記錄，以及已到期權杖的撤銷記錄。"
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management：已撤銷授與的權杖"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "撤銷在已撤銷的 OAuth 授與下仍記錄為有效的每個權杖，讓狀態清單列出它。"
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management：過期授與"

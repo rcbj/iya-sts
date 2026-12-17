@@ -25,6 +25,7 @@
   "gnap.expires": "Upphör {when}. Avmarkera allt du inte vill tillåta.",
   "gnap.whoYouAre": "<strong>Vem du är</strong>",
   "gnap.everyAction": "varje åtgärd som det här API:et definierar",
+  "gnap.bearer": "— en innehavartoken som kan användas av den som har den",
   "done.codeSet": "Din användarkod är angiven.",
   "done.codeCleared": "Din användarkod är rensad.",
   "done.approved": "Godkänt: programmet loggar in dig.",

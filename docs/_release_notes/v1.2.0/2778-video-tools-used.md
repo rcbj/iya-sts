@@ -1,10 +1,12 @@
 ---
-title: "Every video page names the tools its video was made with"
+title: "How the videos are made, and the tools each one used"
 kind: changed
 issue: 2778
 ---
 
-Each page that carries a video now has a *Tools used* section beside it, for
-example on [The embedded LDAP directory over LDAPS](ldap-video.md#tools-used).
-It names what was recorded, how the browser was driven and captured, the
-text-to-speech voice, and what composed and encoded the video.
+A new page, [How the videos are made](how-the-videos-are-made.md), says how
+every video in this documentation was made: the browser driven by scripts over
+the Chrome DevTools Protocol, a synthetic voice run locally, the picture fitted
+to the narration, and the frames drawn with Pillow and encoded with FFmpeg. It
+then lists, video page by video page, the tools that page's videos used. Each
+video page links to its section there.

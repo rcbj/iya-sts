@@ -291,6 +291,7 @@
   "federation.what.signsNobodyIn": "该合作方不会让任何人登录",
   "gnap.alreadyAnswered": "此请求的回答已被记录——在另一个标签页中的此页面上，或由于再次提交。每个请求只回答一次。",
   "gnap.answerNotCompleted": "无法完成该回答。",
+  "gnap.changedSinceShown": "此请求在向您显示之后发生了更改，因此您的答复未被记录。请查看它现在请求的内容，然后重新答复。",
   "gnap.codeNotRecognised": "无法识别该代码，或者它已过期。",
   "gnap.csrfStale": "{header} 标头缺失或不属于此浏览器。请重新加载页面。",
   "gnap.heading.alreadyAnswered": "此请求已被回答",

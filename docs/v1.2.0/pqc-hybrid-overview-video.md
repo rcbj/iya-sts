@@ -50,23 +50,6 @@ What the video shows:
 
   <video controls preload="metadata" width="100%" src="videos/pqc-hybrid-overview.mp4"></video>
 
-## Tools used
-
-The tools this video was made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Browser control and screen capture | Headless Google Chrome, driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## The setup
 
 **Nothing is configured before the recording.** The instance is a fresh
@@ -119,6 +102,10 @@ composite numbers, the composite XML URIs and `ssh-mldsa-65`
 | 24 | Slide | Final standards: FIPS 203, 204, 205 and the RFCs built on them | Final: FIPS 203, 204 and 205, and the RFCs built on them, for JOSE and COSE, X.509, CMS, composite ML-DSA, the TLS hybrid key exchange, and OpenPGP. |
 | 25 | Slide | Still drafts: composite JOSE/COSE, JWE KEM and HPKE, composite KEM, XML URIs, PKINIT, ML-DSA in TLS | Still drafts: composite JOSE and COSE, ML-KEM and HPKE in JWE, composite ML-KEM, the XML identifiers, PKINIT, ML-DSA in TLS, and W3C's cryptosuites. Where there is no assigned identifier yet, iya STS uses a provisional one, kept in one place. SSH, mdoc and DKIM have no standard yet. |
 | 26 | Closing card | Post-quantum on every surface; hybrid by default where it is safe; the drafts called out | Every surface can go post-quantum, most of them hybrid too. TLS and passkeys are post-quantum first by default, each surface chooses what it signs with, and the Iya libraries verify all of it. The drafts are labelled as drafts. |
+
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#pqc-hybrid-overview-video).
 
 ## Related
 

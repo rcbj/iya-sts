@@ -423,6 +423,14 @@
     "en": "f3b55c35762b6af1",
     "text": "Löscht die Token-Datensätze, die ihren Ablauf und oauth2.expiredTokenRetentionS überschritten haben, und die Widerrufe von Token, die abgelaufen sind."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: Tokens widerrufener Grants"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Widerruft jedes Token, das unter einem widerrufenen OAuth-Grant noch als gültig verzeichnet ist, damit die Statusliste es nennt."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: abgelaufene Grants"

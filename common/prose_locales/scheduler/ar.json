@@ -423,6 +423,14 @@
     "en": "f3b55c35762b6af1",
     "text": "يحذف سجلات الرموز التي تجاوزت انتهاء صلاحيتها وoauth2.expiredTokenRetentionS، وإلغاءات الرموز التي انتهت صلاحيتها."
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: رموز المنح المُبطلة"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "يُبطل كل رمز ما زال مسجلًا على أنه صالح تحت منحة OAuth مُبطلة، كي تذكره قائمة الحالة."
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: المنح المنتهية"

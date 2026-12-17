@@ -25,24 +25,6 @@ The SOAP Body and headers are signed and encrypted in both directions, and the r
 
   <video controls preload="metadata" width="100%" src="videos/wstrust-post-quantum.mp4"></video>
 
-## Tools used
-
-The tools this video was made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Client recorded | The hosted [idptools.com](https://idptools.com) protocol debugger |
-| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## The setup
 
 **The realm signs XML with ML-DSA.** `keys.signerModel` is `hybrid-groups` and `saml.signatureAlgorithm` is `ml-dsa-65` (Settings → Global settings → *Shared profile settings*). The response and the assertion it carries are then signed with ML-DSA-65; the realm's XML signer certificate is issued by its XML Signing CA.
@@ -93,6 +75,10 @@ The licences of the recording tools are on [how the flow videos were made](oidc-
 | 28 | iya STS admin console — the administrator | And the TLS key exchange: X25519MLKEM768 | Back in the iya STS admin console, one leg is left: the connections themselves. Every listener here offers the hybrid ML-KEM groups first, and the browser chose X25519 ML-KEM 768. The crypto report's post-quantum tab counts every handshake by the group it negotiated: these were post-quantum. |
 | 29 | Slide | Every leg post-quantum | Every leg of that exchange was post-quantum. Alice signed the request with ML-DSA-65. It was encrypted to the application's ML-KEM-768 key. iya STS signed the response and the SAML token with ML-DSA-65, and encrypted the response to Alice's ML-KEM-768 key. And the TLS connections under all of it agreed their keys with X25519 ML-KEM 768. Beyond WS-Trust, the same algorithms are available across iya STS: ML-DSA and composite signatures on JWTs, ID tokens and access tokens; JWE encryption with ML-KEM, and HPKE with X-Wing; ML-DSA passkeys; post-quantum and composite certificates from its own certificate authority; and ML-DSA signatures on SAML assertions and metadata. Each one is off until a key or a setting asks for it. |
 | 30 | Closing card | WS-Trust, post-quantum both ways | Eight ticks in the admin console put the SOAP Body and headers under a signature and encryption in both directions. Two certificates from the admin console: Alice's ML-DSA signing certificate, her credential, and the application's ML-KEM decryption key. One from Alice's own browser on idptools dot com: her ML-KEM certificate, to receive the response. Her signature is her credential: no password crosses the wire. |
+
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#ws-trust-post-quantum-video).
 
 ## Related
 

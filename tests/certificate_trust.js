@@ -422,6 +422,33 @@ async function run(t, double, crls) {
           'naming the base, under STS-PKI-0196',
           brokenNc.code + ' ' + JSON.stringify(brokenNc.checks) + ' ' +
           brokenNc.why);
+  // An empty base is every name of its form (#2800): `none` allows no
+  // address and no URI, `every` allows all of either.
+  const both = ['email:', 'URI:'];
+  const none = await kit.mint({ cn: 'no address root', ca: true,
+                                excluded: both });
+  const every = await kit.mint({ cn: 'any address root', ca: true,
+                                 permitted: both });
+  const under = async function (ca, san) {
+    const leaf = await kit.mint({ cn: 'under an empty base', issuer: ca,
+                                  san: [san] });
+    const out = await trust.assess('client-attestation', { leaf: leaf.pem },
+      { anchors: [ca.pem], anchorSources: ['caller'] });
+    return out.ok ? 'ok' : out.code;
+  };
+  const answers = [];
+  for (const ca of [none, every]) {
+    for (const san of ['DNS:good.example', 'email:a@good.example',
+                       'URI:https://good.example/x', 'email:nobody',
+                       'URI:urn:example:no-host']) {
+      answers.push(await under(ca, san));
+    }
+  }
+  t.equal(answers.join(' '), ['ok'].concat(Array(4).fill('STS-PKI-0194'),
+    Array(3).fill('ok'), Array(2).fill('STS-PKI-0194')).join(' '),
+          'F. an empty email or URI constraint is every one: excluded it ' +
+          'refuses them and nothing else, permitted it allows them, and a ' +
+          'URI with no host or an address with none is refused under either');
   const criticalLeaf = await kit.mint({ cn: 'critical', issuer: root,
                                         critical: '1.3.6.1.4.1.55555.7.2' });
   const crit = await trust.assess('client-attestation',

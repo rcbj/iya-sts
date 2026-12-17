@@ -291,6 +291,7 @@
   "federation.what.signsNobodyIn": "Ese socio no inicia la sesión de nadie",
   "gnap.alreadyAnswered": "Ya se registró una respuesta a esta solicitud: en esta página en otra pestaña, o por un segundo envío. Se responde una sola vez.",
   "gnap.answerNotCompleted": "No se pudo completar la respuesta.",
+  "gnap.changedSinceShown": "Esta solicitud cambió después de que se le mostrara, por lo que su respuesta no se ha registrado. Lea lo que pide ahora y responda de nuevo.",
   "gnap.codeNotRecognised": "Ese código no se reconoce, o ha caducado.",
   "gnap.csrfStale": "Falta la cabecera {header} o no es la de este navegador. Vuelva a cargar la página.",
   "gnap.heading.alreadyAnswered": "Esta solicitud ya se ha respondido",

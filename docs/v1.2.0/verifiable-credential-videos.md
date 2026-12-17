@@ -42,25 +42,6 @@ curl -s -X POST "$STS/admin-api/applications/create" -H "Authorization: Bearer $
 
 [Configuring OpenID4VCI](configure-oid4vci.md) and [Configuring OpenID4VP](configure-oid4vp.md) cover every setting the videos leave at its default.
 
-## Tools used
-
-The tools these videos were made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Client recorded | The hosted [idptools.com](https://idptools.com) protocol debugger |
-| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Second factor | `oathtool`, for the authenticator app's codes |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## 1. Issuance over OpenID4VCI
 
 * **Video:** [vc-issuance-openid4vci.mp4](videos/vc-issuance-openid4vci.mp4) (6 min 44 s)
@@ -107,7 +88,7 @@ curl -s "$STS/admin-api/verifications?state=<state>" -H "Authorization: Bearer $
 
 ## How they were made
 
-Both were recorded against iya-sts 1.2.0 in product mode on one fresh container, so the second video presents the credential the first issued, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools are listed under [Tools used](#tools-used). Three things were fixed on the way: idptools.com's notification now carries a DPoP-bound token as DPoP, its metadata check accepts an mdoc's numeric COSE algorithm identifiers, and the console's *Start a verification* gained its QR code and Copy button.
+Both were recorded against iya-sts 1.2.0 in product mode on one fresh container, so the second video presents the credential the first issued, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#verifiable-credential-videos). Three things were fixed on the way: idptools.com's notification now carries a DPoP-bound token as DPoP, its metadata check accepts an mdoc's numeric COSE algorithm identifiers, and the console's *Start a verification* gained its QR code and Copy button.
 
 ## Narration: issuance
 

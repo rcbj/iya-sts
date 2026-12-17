@@ -265,6 +265,7 @@ function childMain() {
     r = await get(jar, one.api);
     const view = r.json && r.json.view;
     const csrf = r.json && r.json.csrf;
+    const shown = r.json && r.json.view.shown;
     note(r.status === HttpStatus.OK && view && view.kind === 'approve' &&
          view.username === 'gia-alice' && view.client.identifier === CLIENT &&
          view.client.nameDeclared === true && !view.client.logo &&
@@ -337,8 +338,72 @@ function childMain() {
          '5b. a field the act does not take, and a limit control it does ' +
          'not draw, are refused', unknownField.status + ' ' + r.status);
 
+    // --- 5c, 5d. changed while the claim is awaited --------------------------
+    const spend = store.spend;
+    const changedInTheClaim = function (grant) {
+      const was = grant.request;
+      store.spend = function (kind, value, lifetimeS, code) {
+        const now = store.getGrant(grant.id);
+        now.request = Object.assign({}, was, { tokens: [{ label: '',
+          bearer: false, access: [{ type: 'gia-type',
+                                    actions: ['delete'] }] }] });
+        return spend(kind, value, lifetimeS, code);
+      };
+      return function () {
+        store.spend = spend;
+        store.getGrant(grant.id).request = was;
+      };
+    };
+    let restore = changedInTheClaim(one.grant);
+    r = await send(jar, one.api, { action: 'allow', right: 't0r1',
+                                   shown: shown }, { csrf: csrf });
+    restore();
+    note(r.status === HttpStatus.CONFLICT && codeFree(r.text) &&
+         !store.getGrant(one.grant.id).decision,
+         '5c. a request changed while the answer was being claimed is ' +
+         'refused and not decided', r.status + ' ' + r.text.slice(0, 300));
+    const before = made();
+    const consent = require(ROOT_DIR + '/common/consent');
+    consent.record('gia-alice', CLIENT,
+      before.grant.request.tokens[0].access.map(function (right) {
+        return grants.digestTokenOf(right);
+      }), 'gia-alice');
+    restore = changedInTheClaim(before.grant);
+    r = await get(jar, before.approve);
+    restore();
+    const undecided = !store.getGrant(before.grant.id).decision;
+    const again = await get(jar, before.approve);
+    consent.forget('gia-alice', 'gia-alice');
+    note(r.status === HttpStatus.SEE_OTHER && undecided &&
+         String(r.headers.location).endsWith(before.approve) &&
+         String(again.headers.location).indexOf(FINISH) === 0,
+         '5d. nor does a remembered approval answer one: the page is asked ' +
+         'for again, and the claim is given back', r.status + ' ' +
+         r.headers.location + ' ' + again.headers.location);
+
+    const replaced = made(null);
+    r = await get(jar, replaced.api);
+    const replacedCsrf = r.json && r.json.csrf;
+    store.spend = function () {
+      setTimeout(function () {
+        const now = store.getGrant(replaced.grant.id);
+        now.interaction = Object.assign({}, now.interaction,
+                                        { approvalId: store.handle(18) });
+      }, 100);
+      return Promise.resolve({ ok: false, reason: 'used',
+                               errorCode: 'STS-GNAP-0717' });
+    };
+    r = await send(jar, replaced.api, { action: 'deny' },
+                   { csrf: replacedCsrf });
+    store.spend = spend;
+    note(r.status === HttpStatus.BAD_REQUEST && /changed after/.test(r.text) &&
+         !store.getGrant(replaced.grant.id).decision,
+         '5e. a No that a modification beat is told that the request ' +
+         'changed', r.status + ' ' + r.text.slice(0, 300));
+
     // --- 6. the answer -------------------------------------------------------
-    r = await send(jar, one.api, { action: 'allow', right: 't0r1' },
+    r = await send(jar, one.api, { action: 'allow', right: 't0r1',
+                                     shown: shown },
                    { csrf: csrf });
     const to = r.json && r.json.location ? new URL(r.json.location) : null;
     const after = store.getGrant(one.grant.id);
@@ -360,7 +425,8 @@ function childMain() {
     note(kept.indexOf('gia-type') >= 0 &&
          kept.indexOf('gia-ref-' + SUFFIX) < 0,
          '6b. only the right left ticked is approved', kept.slice(0, 400));
-    r = await send(jar, one.api, { action: 'allow', right: 't0r1' },
+    r = await send(jar, one.api, { action: 'allow', right: 't0r1',
+                                     shown: shown },
                    { csrf: csrf });
     note(r.status === HttpStatus.BAD_REQUEST && r.json && r.json.ok === false &&
          r.json.view && r.json.view.kind === 'problem' && codeFree(r.text),
@@ -445,6 +511,12 @@ function childMain() {
          /as it describes itself/.test(drawn),
          '9. the compiled renderer draws the approval page from the view ' +
          'the API answered', drawn.slice(0, 400));
+    const bearerView = JSON.parse(JSON.stringify(view));
+    bearerView.tokens[0].bearer = true;
+    note(!/usable by whoever holds it/.test(drawn) &&
+         /usable by whoever holds it/.test(
+           Pages.render(one.approve, bearerView, { t: t, query: {} })),
+         '9b. and says that a token is a bearer token, labelled or not');
 
     server.close();
     fs.writeFileSync(OUT, JSON.stringify(findings));

@@ -15,25 +15,6 @@ A narrated video. iya-sts is the WS-Federation identity provider and [idptools.c
 
   <video controls preload="metadata" width="100%" src="videos/ws-federation-passive-requestor.mp4"></video>
 
-## Tools used
-
-The tools this video was made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Client recorded | The hosted [idptools.com](https://idptools.com) protocol debugger |
-| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Second factor | `oathtool`, for the authenticator app's codes |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## The one application
 
 | Field | Value | Why |
@@ -73,7 +54,7 @@ curl -s -X POST "$STS/admin-api/applications/create" -H "Authorization: Bearer $
 
 ## How it was made
 
-Recorded against iya-sts 1.2.0 in product mode on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools are listed under [Tools used](#tools-used).
+Recorded against iya-sts 1.2.0 in product mode on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#ws-federation-video).
 
 ## Narration
 

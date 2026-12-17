@@ -38,26 +38,6 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 **Which reading is iya-sts's.** RFC 8693 defines delegation and impersonation; WS-Trust, Kerberos and GNAP do not use the words. That `ActAs` is delegation and `OnBehalfOf` impersonation, that S4U2Self is impersonation, and that a GNAP user assertion is impersonation and a GNAP derivation delegation, is how iya-sts files each act, and the narration says so each time.
 
-## Tools used
-
-The tools these videos were made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Client recorded | The [protocol debugger](https://github.com/rcbj/id-proto-debugger), run locally |
-| Browser control and screen capture | Google Chrome (headless for the console, a visible window for the client), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Second factor (videos 2, 4, 5 and 6) | `oathtool`, for the authenticator app's codes |
-| Sequence diagrams | From the article [Iya-STS: Delegation Chains, Token By Token](https://medium.com/p/f44c6b843f20) |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## 1. One configuration for every protocol
 
 * **Video:** [delegation-1-configuration.mp4](videos/delegation-1-configuration.mp4) (3 min 08 s)
@@ -121,7 +101,7 @@ The licences of the recording tools are on [how the flow videos were made](oidc-
 
 ## How they were made
 
-Recorded against iya-sts 1.2.0 in product mode, on one container, with a local debugger; the tools are listed under [Tools used](#tools-used). The sequence diagrams are from the article [Iya-STS: Delegation Chains, Token By Token](https://medium.com/p/f44c6b843f20), which the narration follows. Making them found and fixed, in iya-sts: a Kerberos service is now the application that lists its SPN, so each tier is one entry in every protocol (#2675), and the KDC verifies `PA-S4U-X509-USER` under the request's subkey when there is one (#2706). In the debugger: WS-Trust `ActAs` and `OnBehalfOf` chains, token exchange's *Use as next subject token* and its claims tab, FAST armor with OTP pre-authentication, and S4U2Self with `PA-S4U-X509-USER`.
+Recorded against iya-sts 1.2.0 in product mode, on one container, with a local debugger; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#delegation-videos). The sequence diagrams are from the article [Iya-STS: Delegation Chains, Token By Token](https://medium.com/p/f44c6b843f20), which the narration follows. Making them found and fixed, in iya-sts: a Kerberos service is now the application that lists its SPN, so each tier is one entry in every protocol (#2675), and the KDC verifies `PA-S4U-X509-USER` under the request's subkey when there is one (#2706). In the debugger: WS-Trust `ActAs` and `OnBehalfOf` chains, token exchange's *Use as next subject token* and its claims tab, FAST armor with OTP pre-authentication, and S4U2Self with `PA-S4U-X509-USER`.
 
 ## Narration: one configuration
 

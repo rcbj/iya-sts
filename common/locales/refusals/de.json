@@ -291,6 +291,7 @@
   "federation.what.signsNobodyIn": "Dieser Partner meldet niemanden an",
   "gnap.alreadyAnswered": "Eine Antwort auf diese Anfrage wurde bereits gespeichert — auf dieser Seite in einem anderen Tab oder durch ein zweites Absenden. Sie wird einmal beantwortet.",
   "gnap.answerNotCompleted": "Die Antwort konnte nicht abgeschlossen werden.",
+  "gnap.changedSinceShown": "Diese Anfrage wurde geändert, nachdem sie Ihnen angezeigt wurde; Ihre Antwort wurde daher nicht gespeichert. Lesen Sie, was sie jetzt verlangt, und antworten Sie erneut.",
   "gnap.codeNotRecognised": "Dieser Code wird nicht erkannt oder ist abgelaufen.",
   "gnap.csrfStale": "Der Header {header} fehlt oder gehört nicht zu diesem Browser. Laden Sie die Seite erneut.",
   "gnap.heading.alreadyAnswered": "Diese Anfrage wurde bereits beantwortet",

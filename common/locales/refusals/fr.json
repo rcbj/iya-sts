@@ -291,6 +291,7 @@
   "federation.what.signsNobodyIn": "Ce partenaire ne connecte personne",
   "gnap.alreadyAnswered": "Une réponse à cette demande a déjà été enregistrée — sur cette page dans un autre onglet, ou par un second envoi. Elle n’est répondue qu’une fois.",
   "gnap.answerNotCompleted": "La réponse n’a pas pu être finalisée.",
+  "gnap.changedSinceShown": "Cette demande a changé après vous avoir été présentée ; votre réponse n’a donc pas été enregistrée. Lisez ce qu’elle demande maintenant et répondez à nouveau.",
   "gnap.codeNotRecognised": "Ce code n’est pas reconnu, ou il a expiré.",
   "gnap.csrfStale": "L’en-tête {header} est absent ou n’appartient pas à ce navigateur. Rechargez la page.",
   "gnap.heading.alreadyAnswered": "Cette demande a déjà reçu une réponse",
