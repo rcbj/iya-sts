@@ -558,8 +558,14 @@ const PKI_BUILD_SCOPE = 'pki.build';
 const STATUS_INDEX_SCOPE = 'oid4vci.status-index';
 const STATUS_CHANGE_SCOPE = 'oid4vci.status-change';
 
+// ONE CHANGE OF A NAMED AUTHORIZATION SERVER (#1590,
+// `oauth-oidc/authorization_servers.ts`): the profile is one row for every
+// cell, so its changes are ordered across them.
+const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
+
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
-                             STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE];
+                             STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE,
+                             PROFILE_CHANGE_SCOPE];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.

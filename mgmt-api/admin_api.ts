@@ -7246,15 +7246,19 @@ class AdminApi {
         route: BASE + '/authorization-servers/:action',
         tag: 'Authorization servers',
         mirrors: 'POST /admin/authorization-servers',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API authorization servers " +
                     "action endpoint.");
           const body = parseBody(req);
-          const result = adminActions.asAction(self.withAction(req, body));
+          const result: any =
+            await adminActions.asAction(self.withAction(req, body));
+          const status = result.ok ? 200
+            : (result.status || 400);
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0049');
+            delete result.status;
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API authorization servers action " +
                     "endpoint.");
         },
