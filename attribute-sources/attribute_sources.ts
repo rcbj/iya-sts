@@ -150,6 +150,14 @@ const lookupCount = cacheRegistry.register({
 const status = realms.map({ persist: 'attribute_sources.status',
                             retain: 'age' });
 
+// THE SCHEDULED RUN'S PLACE IS A ROW OF ITS OWN (#1590), `<id>|run` (an id
+// holds no `|`), written only by the job. It was on the status row, which
+// a lookup in any request at any node also writes whole after a failure,
+// so a request's copy from before the job's last page put the cursor back
+// and the run read the same people again, or its cycle never ended.
+const RUN_FIELDS = ['cursor', 'cursorKind', 'cursorOpen', 'cycleEndedAt',
+                    'lastRunAt', 'lastRunPeople'];
+
 // THE DIRECTORY'S SLOT, filled by `ldap_server.js` when it loads. Held at
 // module level rather than on the instance, so the order the composition
 // root builds this in and the directory loads in cannot matter.
@@ -199,6 +207,17 @@ const DEFINITION_KINDS: Record<string, string> = {
 };
 
 class AttributeSources {
+  /**
+   * The key of a source's scheduled-run row (#1590).
+   *
+   * @param id - the source
+   * @returns the key
+   */
+  static runKey(id: string): string {
+    // A HOT PATH (every scheduled page and view): no Entering/Leaving pair.
+    return String(id) + '|run';
+  }
+
   deps: AttributeSourcesDeps;
 
   /**
@@ -688,6 +707,27 @@ class AttributeSources {
   // What happened, on the source's status row: a failure always, a success
   // only when it clears a failure or ends a scheduled run — a steady sign-in
   // is not a persisted write.
+  // The scheduled run's place: its own row, or, before it was written, the
+  // fields an older build kept on the status row.
+  private runOf(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AttributeSources.runOf(). " + id);
+    const own = status.get(AttributeSources.runKey(id));
+    if (own) {
+      log.debug("Leaving AttributeSources.runOf(). Its own row.");
+      return own;
+    }
+    const legacy: Json = status.get(id) || {};
+    const out: Json = {};
+    RUN_FIELDS.forEach(function (field: string): void {
+      if (legacy[field] !== undefined) {
+        out[field] = legacy[field];
+      }
+    });
+    log.debug("Leaving AttributeSources.runOf(). From the status row.");
+    return out;
+  }
+
   private noteStatus(source: Json, change: Json): void {
     const { log, now } = this.deps;
     log.debug("Entering AttributeSources.noteStatus(). " + source.id);
@@ -844,7 +884,7 @@ class AttributeSources {
       return { sources: done };
     }
     for (const source of this.list()) {
-      const was = status.get(source.id) || {};
+      const was = this.runOf(source.id);
       const running = !!was.cursorOpen;
       const due = source.enabled && source.refresh.indexOf('schedule') >= 0 &&
         now() - (Number(was.cycleEndedAt) || 0) >= source.scheduleS * 1000;
@@ -882,13 +922,14 @@ class AttributeSources {
                                                 source.id);
         failures += result.failures.length;
       }
-      this.noteStatus(source, { force: true, cleared: failures === 0,
-        fields: { cursor: ended ? '' : next,
-                  cursorKind: paged ? 'key' : 'name',
-                  cursorOpen: !ended,
-                  cycleEndedAt: ended ? now() : was.cycleEndedAt,
-                  lastRunAt: new Date(now()).toISOString(),
-                  lastRunPeople: page.length } });
+      status.set(AttributeSources.runKey(source.id), {
+        cursor: ended ? '' : next,
+        cursorKind: paged ? 'key' : 'name',
+        cursorOpen: !ended,
+        cycleEndedAt: ended ? now() : was.cycleEndedAt,
+        lastRunAt: new Date(now()).toISOString(),
+        lastRunPeople: page.length });
+      this.noteStatus(source, { force: true, cleared: failures === 0 });
       done.push({ source: source.id, people: page.length, ended: ended,
                   failures: failures });
     }
@@ -943,7 +984,11 @@ class AttributeSources {
     const { log, config } = this.deps;
     log.debug("Entering AttributeSources.view().");
     const sources = this.list().map((source) => {
-      return Object.assign({}, source, { status: status.get(source.id) || {},
+      // The run's own row over what an older build left on the status row.
+      const shown = Object.assign({}, status.get(source.id) || {},
+                                  status.get(
+                                    AttributeSources.runKey(source.id)) || {});
+      return Object.assign({}, source, { status: shown,
                                          trust: this.trustOf(source) });
     });
     log.debug("Leaving AttributeSources.view().");
@@ -1051,6 +1096,7 @@ class AttributeSources {
       }
       this.forget(id);
       status.delete(id);
+      status.delete(AttributeSources.runKey(id));
       note('remove', 'removed attribute source ' + id + '; what it wrote on ' +
            'people\'s entries stays');
       log.debug("Leaving AttributeSources.act(). Removed.");

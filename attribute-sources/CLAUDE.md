@@ -120,8 +120,14 @@ assertion is minted on the next request:
 * **What one run does:** for each source whose interval is due, or whose Read
   everyone now asked, it reads the next `attributeSources.refreshBatch`
   people after the source's cursor.
-* **The cursor** is on the source's status row (`attribute_sources.status`,
-  persisted, `retain: 'age'`), and a pass ends when a page comes back short.
+* **The cursor** is on the source's RUN row, `<id>|run` in
+  `attribute_sources.status` (persisted, `retain: 'age'`), and a pass ends
+  when a page comes back short. **Only the job writes that row (#1590).**
+  The cursor was on the status row itself, which a lookup in any request at
+  any node writes whole after a failure, so a request's copy from before the
+  job's last page put the cursor back. A row an older build left still
+  answers until the job writes the run row; the view lays the run row over
+  the status row. `tests/attribute_sources.js` E2.
 * **A page is ONE store question since #615** — the directory's
   `peoplePage()`: a `page()` after the last entry KEY of the previous page
   (the normalised DN, opaque here; `cursorKind: 'key'`). It used to be
