@@ -45,5 +45,8 @@ class SsfProperties {
   static readonly STREAM_TOUCH_MS = 2000;
   // ssf/ssf_transmitters.ts
   static readonly POLL_MARK_RECHECK_MS = 250;
+  // ssf/ssf_transmitters.ts: how long a forgotten relationship's stream
+  // marker is kept, far longer than a node can be behind (#1590)
+  static readonly STREAM_MARKER_KEEP_MS = 24 * 3600 * 1000;
 }
 export = SsfProperties;
