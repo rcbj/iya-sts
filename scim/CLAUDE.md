@@ -440,6 +440,22 @@ keeps the console until removed on it.
   sent or taken away and the delivery is retried (`STS-SCIMC-0038`, kind
   `local`, which pauses nobody).
 
+## scimmy's FILTER TOKENISER IS BOUNDED BEFORE IT RUNS (#2916; 1.1.x #2915)
+
+**A crafted SCIM filter, path or id could make scimmy 1.3.5's filter
+tokeniser backtrack for seconds per request.** It is the library's code, not
+ours, so `Scim.scimmyTextRefusal()` bounds what reaches it, in `handle()`
+after the credential and the If-Match: at most `SCIM_FILTER_ESCAPES_MAX`
+(8) escape characters, backslashes and line feeds together, per text
+(`STS-SCIM-0092`), and at most `SCIM_QUERY_MAX` characters
+(`STS-SCIM-0004`). **Every text scimmy tokenises is on the list, and a new
+one owes a line there**: `filter`, `attributes`, `excludedAttributes` (query
+and SearchRequest body), the resource id in the path, a PATCH `path`, a
+PATCH `remove`'s values (each string bounded alone, the escapes over all of
+them), and the same inside a Bulk, which scimmy applies without passing the
+handlers. `tests/scim_filter_backtracking.js` times each one. The details
+of the weakness are held back until the fix has shipped in 1.1.1 and 1.2.0.
+
 ## What it deliberately does not do
 
 * **SCIM WRITES INTO THE DIRECTORY AND WAS THE FIRST SURFACE HERE THAT ASKED

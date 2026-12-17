@@ -17157,7 +17157,9 @@ const CODES = [
     spec: 'SCIM invalidSyntax (HTTP 400)' },
   { code: 'STS-SCIM-0004',
     summary: 'A SCIM filter, attributes, excludedAttributes, sortBy or ' +
-      'sortOrder parameter was longer than the limit.',
+      'sortOrder parameter was longer than the limit, or (1.1.x) a ' +
+      'SearchRequest body member, a resource id, a PATCH path or one ' +
+      'string of a PATCH remove\'s values was.',
     spec: 'SCIM invalidFilter (HTTP 400)' },
   { code: 'STS-SCIM-0005',
     summary: 'A SCIM startIndex or count was not an integer.',
@@ -17509,6 +17511,16 @@ const CODES = [
       'scim.protectAdministrators is on (the default). Inside a Bulk the ' +
       'operation is refused alone.',
     spec: 'HTTP 403 (SCIM Error)' },
+  // #2916 (1.1.x #2915): a text scimmy tokenises as a filter is bounded
+  // before it does.
+  { code: 'STS-SCIM-0092',
+    summary: 'A text the SCIM library parses as a filter expression (a ' +
+      'filter, attributes or excludedAttributes, on the query string or ' +
+      'in a SearchRequest body; a resource id; a PATCH path; the values of ' +
+      'a PATCH remove; any of them inside a Bulk) held more than eight ' +
+      'escape characters (backslashes and line feeds together), which ' +
+      'the library\'s filter tokeniser is slow on.',
+    spec: 'SCIM invalidFilter (HTTP 400)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
