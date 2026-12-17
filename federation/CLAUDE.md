@@ -323,7 +323,12 @@ line each that matters:
    equality, and section 15.5.2 suggests the derived value itself. A context
    that is not held throws rather than send a nonce nothing could check; one
    written by an older build carries `nonce` raw and is checked by its
-   digest. **The one raw copy left is required**: a Request Object by
+   digest. **An older node in a rolling upgrade refuses this build's
+   contexts**: the build before checks the nonce only when `nonce` is set, so
+   every context carries `NONCE_DIGEST_ONLY` there, a value no request sends
+   and this build ignores in favour of the digest; an older node compares the
+   partner's nonce with it and refuses (`tests/federation_oidc_rp.js` 1a4).
+   **The one raw copy left is required**: a Request Object by
    reference (RFC 9101 section 5.2) is a signed JWT of every parameter, the
    nonce among them, held until the partner fetches it.
 

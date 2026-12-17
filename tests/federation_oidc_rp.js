@@ -462,9 +462,12 @@ function childMain() {
     // --- 1. the code flow ----------------------------------------------------
     const CODE = make('frp-code-' + stamp);
     note(CODE === 'frp-code-' + stamp, '0. a code-flow relationship', CODE);
-    const codeCase = async function (what, back, userinfo, code) {
+    const codeCase = async function (what, back, userinfo, code, held) {
       const jar = {};
       const started = await begin(CODE, jar);
+      if (held) {
+        held(started);
+      }
       op.calls = [];
       op.scenario = { backClaims: function () {
         return back(started);
@@ -510,6 +513,49 @@ function childMain() {
          'nonce (#2866), with the PKCE verifier beside it',
          sentNonce.length + ' rows=' + heldRows.length + ' raw=' +
          (heldText.indexOf(sentNonce) >= 0));
+    // AN OLDER NODE REFUSES THIS BUILD'S CONTEXT (#2866, a rolling upgrade).
+    // The build before checks the ID Token's nonce only when the context's
+    // `nonce` is set, and then by equality — so the context must carry a
+    // `nonce`, and one the URL's nonce is not. Its two checks, as it made
+    // them (`context.nonce && payload.nonce !== context.nonce`).
+    const nonceRow = heldRows.filter(function (one) {
+      return one.value && one.value.nonceDigest === digestOf(sentNonce);
+    })[0];
+    const olderNodeSkips = !(nonceRow && nonceRow.value.nonce);
+    const olderNodeAccepts = !olderNodeSkips &&
+      sentNonce === nonceRow.value.nonce;
+    note(nonceRow && !olderNodeSkips && !olderNodeAccepts,
+         '1a4. a node of the build before, reading this context, checks the ' +
+         'nonce and refuses the partner\'s (#2866)',
+         JSON.stringify(nonceRow ? nonceRow.value.nonce : null));
+    // A CONTEXT WRITTEN BEFORE THE UPGRADE holds the nonce raw and no digest,
+    // and is still checked: the nonce it sent is accepted, another refused.
+    const preUpgrade = function (started) {
+      const realmId = require(ROOT_DIR + '/common/realms').DEFAULT_REALM.id;
+      const sent = String(started.params.get('nonce') || '');
+      nonceStore.dump(realmId).forEach(function (one) {
+        if (one.value && one.value.nonceDigest === digestOf(sent)) {
+          const old = Object.assign({}, one.value, { nonce: sent });
+          delete old.nonceDigest;
+          nonceStore.restore(realmId, one.key, old);
+        }
+      });
+    };
+    got = await codeCase('pre-upgrade', function (s) {
+      return claims(s);
+    }, null, null, preUpgrade);
+    note(got.r.status < HttpStatus.BAD_REQUEST &&
+         got.asked.indexOf('/op/userinfo') >= 0,
+         '1a5. a context written before #2866, holding the nonce raw, still ' +
+         'signs in with the nonce it sent',
+         got.r.status + ' ' + got.r.text.slice(0, 200));
+    got = await codeCase('pre-upgrade, another nonce', function (s) {
+      return claims(s, { nonce: 'n-not-this-one' });
+    }, null, 'STS-FED-0039', preUpgrade);
+    note(got.r.status === HttpStatus.UNAUTHORIZED && got.coded === 1 &&
+         got.asked.indexOf('/op/userinfo') < 0,
+         '1a6. and refuses another nonce (STS-FED-0039)',
+         got.r.status + ' ' + got.coded + ' ' + got.r.text.slice(0, 200));
     const refusals = [
       ['1a3. the nonce\'s digest presented as the nonce', function (s) {
         return claims(s, { nonce: digestOf(s.params.get('nonce')) });
