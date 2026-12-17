@@ -5028,10 +5028,19 @@ a job — which is #176's, where it lives.
   `admin_stats.isRevoked()` asks `endedGrantOf()`, and an ABSENT grant proves
   nothing (it may not have arrived yet, or have expired). The status list is
   built from what was revoked, so the job `oauth2.grant-management-ended`
-  revokes every token of the grant not revoked yet, once their rows have had
-  time to arrive. **The question reaches one cell**: grants are the cell's, so
-  another cell refuses such a token once the job has revoked it there. The
-  guarantee holds once every node runs this build.
+  revokes, at EVERY run, every token recorded under a revoked grant that the
+  list does not hold yet, and a token recorded under a grant this node
+  already knows was revoked is listed at once (`noteIssued()`). **It once
+  waited thirty seconds by the revoking node's clock and swept a grant
+  once**, so a node whose clock ran ahead had it swept early, and a row that
+  arrived after the sweep was never listed (#1590's follow-up). A run that
+  finds every token listed writes nothing; about 5 ms over 100,000 rows.
+  **An expired token is not listed, and expired means past
+  `oauth2.clockSkewS` too**: a verifier accepts a token that long past its
+  `exp`, and the leader's clock may run ahead of it.
+  **The question reaches one cell**: grants are the cell's, so another cell
+  refuses such a token once the job has listed it, within a minute of its
+  row arriving. The guarantee holds once every node runs this build.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.
