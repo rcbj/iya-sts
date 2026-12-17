@@ -63,6 +63,11 @@ class Oid4vcProperties {
   static readonly CLAIM_SKEW_MS = 60 * 1000;
   // oid4vc/vc_status.ts
   static readonly LIST_SIZE = 131072;
+  static readonly STATUS_CHANGE_CLAIM_MS = 5 * 60 * 1000;
+  // oid4vc/vc_issuer.ts: a day, and the time a status entry allows between
+  // its allocation and the signing of its credential.
+  static readonly DAY_MS = 24 * 60 * 60 * 1000;
+  static readonly STATUS_SIGNING_SKEW_MS = 60 * 1000;
   // oid4vc/vc_status.ts
   static readonly TSL_BITS = 2;
   // oid4vc/vc_status.ts

@@ -364,9 +364,10 @@ const VERIFIABLE_SUITES = ['eddsa-rdfc-2022', 'eddsa-jcs-2022',
 
 const DATA_INTEGRITY_V2 = 'https://w3id.org/security/data-integrity/v2';
 
-// How long a status index an adapter credential takes is held, when the
-// credential names no `validUntil` (a year, `vc_status.allocate()`'s own
-// default).
+// How long a status index an adapter credential takes is held when its
+// `validUntil` has passed already (a year). One that names NO `validUntil`
+// never expires, so its index is held for good (expiresAt 0, #1590): the
+// document the caller asked to have signed is never given an end.
 import Oid4vcProperties = require('./properties');
 const DEFAULT_STATUS_MS = Oid4vcProperties.DEFAULT_STATUS_MS;
 // How many issued credentials a realm remembers for a status change.
@@ -927,7 +928,8 @@ class VcApi {
       const until = Date.parse(document.validUntil || '') || 0;
       const allocated = await status.allocate({ base: baseUrlOf(req),
         format: 'ldp_vc', configId: 'vc-api',
-        expiresAt: until > now() ? until : now() + DEFAULT_STATUS_MS });
+        expiresAt: !document.validUntil ? 0
+          : (until > now() ? until : now() + DEFAULT_STATUS_MS) });
       idx = allocated.key;
       const purpose = options.credentialStatus.statusPurpose;
       document.credentialStatus = allocated.credentialStatus
@@ -1165,8 +1167,11 @@ class VcApi {
     if (!issued.has(String(id))) {
       cacheRegistry.makeRoom(issued, MAX_ISSUED, { counter: issuedCount });
     }
+    // No `validUntil` (0): remembered for good, as its index is held, so a
+    // status change can still find it; MAX_ISSUED still bounds the register.
     issued.set(String(id), { idx: idx,
-      expiresAt: until > now() ? until : now() + DEFAULT_STATUS_MS });
+      expiresAt: !until ? 0 : (until > now() ? until : now() +
+                                                     DEFAULT_STATUS_MS) });
     log.debug("Leaving VcApi.remember().");
   }
 
@@ -1466,7 +1471,7 @@ class VcApi {
   // A STATUS CHANGE: `{ credentialId, credentialStatus: { type,
   // statusPurpose }, status? }` — `status` true (the default) sets the bit
   // for the purpose, false clears a suspension. Revocation is final
-  // (`vc_status.setStatus()`).
+  // (`vc_status.changeStatus()`).
   // ---------------------------------------------------------------------------
   /**
    * Handles `/credentials/status`: sets or clears a credential's status bit for
@@ -1475,7 +1480,7 @@ class VcApi {
    * @param req - the request
    * @param res - the response
    */
-  changeStatus(req: any, res: any): void {
+  async changeStatus(req: any, res: any): Promise<void> {
     const { log, issued, status, now } = this.deps;
     log.debug("Entering VcApi.changeStatus().");
     const body = this.readBody(req, res);
@@ -1521,7 +1526,25 @@ class VcApi {
         log.debug("Leaving VcApi.changeStatus(). Revocation is final.");
         return;
       }
-      status.setStatus(row.idx, wanted, 'the VC-API status endpoint');
+      const changed = await status.changeStatus(row.idx, wanted,
+        'the VC-API status endpoint');
+      if (changed.reason === 'revoked') {
+        this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-VC-0107',
+                    'A revoked credential stays revoked.');
+        log.debug("Leaving VcApi.changeStatus(). Revoked.");
+        return;
+      }
+      if (!changed.ok && status.statusOf(row.idx) !== wanted) {
+        const store = changed.reason === 'store';
+        this.refuse(res, store ? HttpStatus.SERVICE_UNAVAILABLE
+                               : HttpStatus.CONFLICT,
+                    store ? 'STS-VC-0198' : 'STS-VC-0197',
+                    store ? 'The change could not be recorded. Try again.'
+                          : 'The credential\'s status was changed at the ' +
+                            'same moment. Read it again.');
+        log.debug("Leaving VcApi.changeStatus(). Not changed.");
+        return;
+      }
     }
     this.send(res, HttpStatus.OK, { credentialId: body.credentialId,
       credentialStatus: cs, status: set });
@@ -1798,7 +1821,7 @@ class VcApi {
     app.post(BASE + '/credentials/status',
       this.handler('POST ' + BASE + '/credentials/status', SCOPE_ISSUE,
                    function (req, res) {
-        self.changeStatus(req, res);
+        return self.changeStatus(req, res);
       }));
     // DID RESOLUTION AND DEREFERENCING (#199): DID Core section 7's two
     // functions over `vc_did_resolver.ts`, answering its result structures
