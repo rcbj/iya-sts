@@ -1255,7 +1255,7 @@ Three rules that are not optional here:
 | `dual_control_one_decision.js` | **A HELD ADMINISTRATOR ACT IS DECIDED ONCE, WHOEVER DECIDES IT AND WHERE** (#1590, #2166): every pair of approval, refusal and withdrawal at once, and one approver twice, on one node and on two, the act run at most once and the loser told how it was decided; expiry as one of the deciders; an approval rolled back after the act ran; a refusal and a withdrawal made again after a rollback; a node that stops during the act or before it; no claim store, an approval that cannot be saved, and one whose undo fails too; a failed act undone and a refused one kept, each recorded as what it was; an act still running at the time limit (202, nothing undone, ended with its own answer); a decision whose winner has not arrived; and acts held at two nodes at once. Over instances with rows of their own and `cluster_single_use_credentials.js`'s claim table |
 | `dual_control_runner_threads.js` | **AN ACT APPROVED IN A REQUEST WORKER IS ALIVE TO EVERY THREAD OF ITS NODE** (#1590): a real worker thread started with the pool's own environment (`request_pool.threadEnvironment()`) answers its front's `cluster.startId()`; the real `runnerAlive()` reads that runner alive, another start's gone and none unknown; and the job leaves an approved act that worker recorded, an hour on. Unclustered |
 | `unit_shared_counters.js` | **REQUESTS THAT HAVE NOTHING TO DO WITH EACH OTHER WRITE NO KEY IN COMMON** (#1590): over the whole stack, two token, PAR, introspection, revocation and registration requests of one client share no key of a unit; a client's request that fails with a 500 leaves another in flight alone; twenty at once, half failing. And over an ldif store, so that the directory's entries count: two DIFFERENT people at one application share none over SCIM, WS-Trust, SAML, CIBA, the device grant, GNAP, OpenID4VCI, a KDC's two exchanges and an LDAP add; and a use of a row falls with the operation creating it |
-| `grant_revocation_nodes.js` | **A REVOKED OAUTH GRANT STAYS REVOKED ON EVERY NODE** (#1590), with the tokens minted under it, over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side; the mark kept longer than the two token lifetimes' `max`; a refresh here behind a revocation there; a token another node minted meanwhile, refused when its row arrives and swept once; a token whose grant has not arrived, or expired, NOT revoked; an older build's whole copy; a merge of a revoked grant; twenty at once |
+| `grant_revocation_nodes.js` | **A REVOKED OAUTH GRANT STAYS REVOKED ON EVERY NODE** (#1590), with the tokens minted under it, over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side; the mark kept longer than the two token lifetimes' `max`; a refresh here behind a revocation there; a token another node minted meanwhile, refused when its row arrives and listed at the job's next run by no node's clock, however late the row and while it is inside the clock skew past its `exp`, and one recorded under a grant known to be revoked listed at once; a token whose grant has not arrived, or expired, NOT revoked; an older build's whole copy; a merge of a revoked grant; a token of a revoked grant not restored, by the console or `restore()`, alone or in a set, here or in a cell that cannot see the grant (what its revocation recorded, kept when a plain revocation of the token is written at once at the other node, in either order); twenty at once |
 | `acme_account_nodes.js` | **WHAT TWO NODES CHANGE ON ONE ACME ACCOUNT ALL STANDS** (#1590), over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side, clocks that disagree and an account written before it included; an order here beside a change there; an older build's whole copy; a replaced key finding no account; a rollback here after a deactivation arrived; one binding key, one account; twenty at once |
 | `unit_atomicity.js` | **ONE BUSINESS OPERATION IS ONE UNIT OF WORK** (#1590 P1). A: `write_scope.js` alone, with a store of its own: disjoint keys both commit; one key waits; a cycle dooms the later writer (0195) and spares the other; a cascade rolls back the dependant in one pass (0194); writer 0 pins a key (0197); a rollback across an `await`; a wait past its bound (0196); savepoints; `afterCommit()`; a write after the end (0193); an abort after a committed save re-journals; the switch off. B: in a child over the ldif store and the whole stack, `writeScope.wrote` wrapped so the N-th write in the unit throws, for every N of a SCIM create, a service-account create and a person's `update-fields`: every 5xx leaves the realm's stores, directory and settings as they were |
 | `runner_flushes_output.js` | **THE RUNNER EXITS ONLY ONCE ITS OUTPUT IS WRITTEN** (#2381, 2026-12-01): `run.js` called `process.exit()` straight after its summary, and a write to a PIPE is asynchronous in node, so what was still queued was lost. `xacml_alfa.js` logs two lines of over 100 KB per template, so under `./docker-npm-test.sh` the run ended inside it with no summary line and exit 0, and CI's report counted the 7 assertions that got through, of 92, and called the file passed. Every exit now waits for an empty write to stdout and stderr to be called back (`exitWhenFlushed()`, bounded at 30 s). The test runs `run.js --only=xacml_alfa` with its stdout a pipe left unread for two seconds and requires the summary and all 92 assertion lines. Before the fix it read 8 and no summary |
@@ -1442,7 +1442,7 @@ Three rules that are not optional here:
 | `console_tokens_metrics_scale.js` | **MONITORING → TOKENS, METRICS, THE DASHBOARD AND VC STATUS READ THE STORE AND AN INDEX, NOT EVERY ROW** (#820, 2026-10-22), in a child process: `minted.newest` and `minted.count` built and capped; held whole, `issuedSetsAsync()` and `tokensViewAsync()` answer what the held list does; `userCountsAsync()` equal to the rows' counts; on demand, with a stand-in reader that counts its calls, the list the store's newest labelled as a window with the store's count and no synchronous walk, a session through `sid:`, a set through `set:`, an unreadable store falling back and saying so; Metrics and the dashboard asking `userCountsAsync()` and never `userRowsAsync()`; and the status monitor's counts and page equal to a walk of every entry while walking none. Seven mutants (the held list, rows for Metrics, rows for the dashboard, counts by walking, a page by walking, a session by the newest, a set held only), all caught |
 | `console_consent_scale.js` | **MONITORING → CONSENT READS ONE PAGE OF PEOPLE** (#820, 2026-10-22), in a child process with a stand-in consent directory: the store's two statements (`countWithAttribute`, `withAttributeAt`) through the asked names' index; `consentPageViewAsync()` counting 470,000 holders from the store and reading one page of people at the paging's offset with `listConsents()` never called; an exact search asking a username by name and scanning at most 5,000 holders, saying it was incomplete; no paged hooks, or hooks answering null, answering as `consentPageView()` with each person counted once; the real directory in memory answering null. The mutant forcing the synchronous path fails three |
 | `http_signatures.js` | **RFC 9421 HTTP MESSAGE SIGNATURES, RFC 9530 CONTENT-DIGEST AND RFC 8941 STRUCTURED FIELDS** (2026-09-12 as `gnap_httpsig.js`; renamed by #178, when the code moved to `common/crypto.js` section 14 and `common/structured_fields.ts`). It holds that code to RFC 9421's Appendix B and section 2.4 test vectors, because a signature base built by one function at both ends verifies and interoperates with nobody. Since #178 it also covers `;req`, every JWS algorithm under section 3.3.7 (post-quantum and composite included) and keys given as JWKs. It runs in process because a vector is a chosen key, a chosen message and a chosen instant, and no request may name the instant |
-| `gnap_grant_ends.js` | **A GNAP GRANT THAT HAS ENDED STAYS ENDED** (#1590), over `cluster_lww_stores.js`'s database double in a child: the merge from either side for every pair of copies; a revocation at node A under a continuation here, and the reverse; an owner's decision under a poll; a revocation while a token is minted and while one is rotated; a token node A issued meanwhile, refused and then revoked by the expiry job; twenty grants at once. Each part of the fix, taken out, fails one |
+| `gnap_grant_ends.js` | **A GNAP GRANT THAT HAS ENDED STAYS ENDED** (#1590), over `cluster_lww_stores.js`'s database double in a child: the merge from either side for every pair of copies; a revocation at node A under a continuation here, and the reverse; an owner's decision under a poll; a revocation while a token is minted and while one is rotated; a token node A issued meanwhile, refused and then revoked by the expiry job; twenty grants at once. Each part of the fix, taken out, fails one; a rotation rolled back gives its spend of the management token back |
 | `gnap_token_formats.js` | **THE FIVE RFC 9767 TOKEN FORMATS AS LIBRARIES** (2026-09-12): one matrix — round trip, nbf/exp, audience, three binding kinds, access, tamper, another AS's key, garbage — run over all five, plus attenuation for the three that attenuate. **The two JWT formats joined the matrix later the same day** through an adapter, "another AS key" being another REALM's; it found that a JWT was minted from an invalid model without complaint and that a model with no `nbf` minted an EMPTY token, because `null` reached jsonwebtoken as a claim. **A zcap audience that is not a URI** is carried as `urn:gnap:rs:<id>`; that case was added after `tests/protocol/sts_gnap_rs.js` found every zcap token for a plainly named resource server refused, because every audience in this file was a URL. **Since #432 the full model carries a two-link `act` chain** every format round-trips, an `act` caveat a holder appends to a macaroon is refused (0316), and the chain's own grammar is held. **And the first biscuit verification in twenty-five fresh processes** (#432): the engine's first rule-applying evaluation could time out whatever the budget, which `token_biscuit.ts` primed at load until #2413 (the native engine has no such first evaluation; the cases stay, as a regression check). **And since #2413 the switch-over in `crypto.js`**: an attenuation parameter that is not a term refused by `token_biscuit.ts`'s own check and named (not by the engine), a query past the caller's `max_facts` reported as its `RunLimit` with no rows and no authorization, the same token answering under a roomier limit, and a token that does not verify refused at `parse` before the authorizer is built. Mutants in `crypto.js`'s biscuit section: the authorization error, the query error, the run limits, the date terms both ways, the revocation identifiers, the parse order, the caller's refusal and the query terms each dropped — all caught; not cleansing the secret key's copy is not observable here. **And (#2413's integration review)**: what the addon throws (a token over 1 MiB, a date before 1970, more than 4096 parameters) a refusal with its stage, never a rejection, through the real addon; a rejection, a synchronous throw and unreadable JSON through a fake addon in a fresh process, with twelve authorizations at once never running more than the per-thread cap (`floor((UV_THREADPOOL_SIZE - 1) / threads)`) and all answering; and a token the WebAssembly library minted before the upgrade from `token_biscuit.ts`'s own authority program (captured as the module mints, never copied) verifying through `TokenBiscuit.verify()` and `crypto.biscuitAuthorize()` with the full model, its revocation identifiers as the engine reads them the ones recorded at its mint, and a native mint's recorded identifiers the reference's reading; an integer past 2^53 an exact BigInt and bytes a Buffer. Mutants: a synchronous throw rejecting, a rejection not caught, the pool cap ignored, a too-long token handed to the addon, a big integer read as a Number, unreadable JSON thrown — each caught |
 | `macaroon_openssl.js` | **THE MACAROON CHAIN ON NODE'S OPENSSL IS THE npm PACKAGE'S, BOTH WAYS** (ASVS 5.0.0 11.2.1, #2414): the package (a test-only oracle in `tests/package.json`) against `crypto.js`'s MACAROONS section — its published V2 and V1 vectors reproduced, read and re-encoded; macaroons of 0 to 12 caveats minted by each verified and read by the other; attenuation across the two both ways; a tampered caveat or identifier, another key, a truncated, empty, extended or flipped signature, a removed or swapped caveat, a caveat that is not UTF-8, a third-party caveat and a short key refused by both; the reader against the importer on every truncation and three flips of every byte; as source, no service file requiring the package, the manifests, the derivation constant's place and the constant-time compare; the description naming OpenSSL. Mutants: the derivation constant changed, the HMAC's key and data swapped, a caveat dropped from the chain, `Buffer.equals()` for the compare |
 | `gnap_delegation.js` | **WHO MAY ACT FOR WHOM IN GNAP** (#432 phase 1), in a child serving the whole stack, in both modes: impersonation by a verified ID Token refused in product (`STS-GNAP-0772`) and recorded "would have been refused" in development, allowed with impersonation in the client's semantics, 0770 without reach, the client itself as R for unregistered rights, `stsNotDelegated` and `appDelegationSubjectGroup` (0771) with may_act standing in, may_act naming somebody else in EVERY mode (0774), the client as itself releasing no subject, `appAllowedProtocol` at the gate; derivation refused (0776) and allowed with `act` on the token, the subset rule in both modes (0513), the depth cap (0782), the chain nesting and at introspection; `act` verified back from each of the five formats; the register, its summary and its map. Each response's code is read off the response object |
@@ -1833,6 +1833,7 @@ Three rules that are not optional here:
 | `devices_android_recheck.js` | **The Android attestation recheck reads its holders** (#615): over 3,000 people with 6 Android holders in the in-memory directory, the old walk asks `persons()` once and reads 3,006 keys; the holder path asks `persons()` never, reads no person one at a time and gets one holder query of 6 rows; the backfill reads only the key holders and writes exactly the 6 markers; the recheck untrusts exactly what the walk and the same lookup say and the marker goes with them; a scheduled run after a complete one reads nothing and says why, and a registration (through `addKey()` too), a run asked for and a new list each read again; `DirectoryWindow.holdersAsync()` asks `withAttribute` through `queryAsync()` and never `byKeys`. NAMED to sort after `attestation_revocation.js` and `device_enrolment.js`: the list it activates stays active for every later file. |
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
 | `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, 2026-11-30; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here from the files (the layout number, the Maven image of tests/Dockerfile's three Java stages, `maven-resolve.sh`'s dependency-plugin version, each driver's pom.xml and jars.sha256); the three stages name one Maven image and the deps image is built FROM it; every pom pins the plugin at that version; each build.sh resolves through `maven-resolve.sh`, calls `mvn` nowhere and downloads nothing itself; each stage copies the helper and mounts the selected stage at `/maven-deps` read-write; `STS_MAVEN_DEPS` defaults to an EMPTY stage; the compose context is named what the script selects at the tag it computes, and the tests build passes the arg; `run-tests.sh`, `run-coverage.sh`, `docker-npm-test.sh` and `tests/tools/oasdiff-gate.sh` ask the script (the last did not until 2026-12-16); the workflow publishes on a push touching any input and by hand, never on a pull request; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse. Every one of those fails OPEN — a build that quietly goes back to Central — which is why it is a test |
+| `npm_images.js` | **THE npm STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (#2854; *THE npm STAGES*, under the image mirror below). `apt_images.js`'s checks for `.github/npm-images.txt`, on its helpers: each stage is `<x>-npm`, its ARG's default, selected by a FROM, FROM a mirrored base or a stage its row names; each install is retried; it copies from the context exactly what its row names, by name; no npm install in a Dockerfile the stack builds is outside a listed stage; compose carries every `npm-<name>` context and arg, and `sts-sdk`'s list is compose's; the script's inputs (dirs and args included) are recomputed; in a copy of the tree a changed lockfile moves the tag and a changed comment or source file does not, and an unnamed copy is refused; every lockfile's install scripts are the argued list; the schema-validation launcher and the workflow ask for both kinds |
 | `apt_images.js` | **THE apt STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (2026-12-09; *THE apt STAGES*, under the image mirror below). Every stage `.github/apt-images.txt` lists is in its Dockerfile once, is called `<x>-apt`, is FROM a mirrored base, is the default of its `STS_APT_<NAME>` ARG, and is selected by some `FROM ${STS_APT_<NAME>}`; each retries (`Acquire::Retries=5` and the four-attempt loop), copies nothing from the build context and only from the stages the manifest names, whose context files the manifest names too; no `apt-get install` in a Dockerfile compose builds is outside a listed stage (the service's opt-in pkcs11js compiler aside, retried); compose carries every `apt-<name>` context at its tag variable and passes every arg with its stage as the default; the script's `inputs`, `hash` and `ref` are recomputed here with the base digest fixed; in a copy of the tree a changed package moves a tag, a changed comment does not, and a context COPY makes the script refuse; the launchers ask the script; the script builds no label and no attestation into an image others are built FROM; and the workflow publishes on a push touching any input and by hand, never on a pull request. Each of those fails OPEN — a build that quietly goes back to the apt mirror |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
@@ -5740,7 +5741,8 @@ upstream was `apt-get`.
   in ten RUNs down the file), the XACML PEP's, the companion's two, the
   client lab's two and the two SAML peers' that use apt. The one install
   left in-line is the service's opt-in pkcs11js compiler in the
-  `dependencies` stage, which no test-stack build asks for.
+  `sdk-npm` stage (`dependencies` until #2854), which no test-stack build
+  asks for.
 * **The stage that needs the packages is `FROM ${STS_APT_<NAME>}`**, an ARG
   declared before the first FROM whose default IS the `-apt` stage. So a
   plain `docker build`, a release build (`build-container.yml` passes no
@@ -5755,9 +5757,11 @@ upstream was `apt-get`.
   of another architecture installs in-line). It carries **no label and no
   attestation**, because it is the BASE of a stage: either would reach the
   config of every image built FROM it, the service's included.
-* **The tag is a hash and ONE script computes it**: `tests/tools/apt-images.sh`
-  (`list`, `inputs`, `hash`, `ref`, `present`, `build-flags`, `compose-env`,
-  `build`, `publish`). Its inputs are the stage's text without comment or
+* **The tag is a hash and ONE script computes it**:
+  `tests/tools/dependency-images.sh apt` (`list`, `inputs`, `hash`, `ref`,
+  `present`, `build-flags`, `compose-env`, `build`, `publish`; it was
+  `apt-images.sh` until npm became its second kind, #2854, and no apt tag
+  moved). Its inputs are the stage's text without comment or
   blank lines, the text of any stage it depends on and the files those copy
   (the manifest's last column — only `runner-apt` has any: it installs what
   the Samba and Heimdal builds wrote into their RUNTIME_PACKAGES, a list
@@ -5769,7 +5773,7 @@ upstream was `apt-get`.
 * **How a build takes it**: as the Maven deps image does, an arg and a named
   context. The launchers set `STS_APT_<NAME>=apt-<name>` only after the
   script has SEEN the image (local store first, then the registry):
-  `run-tests.sh` and `run-coverage.sh` through `aptImagesEnv()` in
+  `run-tests.sh` and `run-coverage.sh` through `dependencyImagesEnv()` in
   `tests/tools/compose.sh` (which fills `STS_APT_<NAME>` and
   `STS_APT_<NAME>_TAG` for `x-mirror-contexts` and each build's `args`),
   `docker-npm-test.sh` and `tests/tools/oasdiff-gate.sh` through
@@ -5784,10 +5788,11 @@ upstream was `apt-get`.
   could not read (no login), and every machine that is not amd64. The probe
   costs about two manifest requests per image, some forty seconds for all
   fourteen.
-* **Publishing** is `.github/workflows/apt-images.yml`: on a push to develop
-  or main that touches an input, when Mirror Images finishes (its refresh
-  moves the digests), daily, and by hand; never on a pull request. It is
-  `apt-images.sh publish`, which builds and pushes only an ABSENT tag, top to
+* **Publishing** is `.github/workflows/dependency-images.yml` (it was
+  `apt-images.yml`): on a push to develop or main that touches an input,
+  when Mirror Images finishes (its refresh moves the digests), daily, and
+  by hand; never on a pull request. It is `dependency-images.sh apt
+  publish`, which builds and pushes only an ABSENT tag, top to
   bottom so that `tests-runner` builds its Samba and Heimdal stages on their
   own published `-apt` images. Scheduled and workflow_run runs do develop and
   main both, since each branch's Dockerfiles name their own tags. It is the
@@ -5803,9 +5808,95 @@ upstream was `apt-get`.
   `FROM ${STS_APT_<NAME>}` that uses it, the retry loop, its context and arg
   in `docker-compose-run-tests.yml`, and its Dockerfile in the workflow's
   `paths`. `tests/apt_images.js` fails on any one missing.
-* **By hand**: `tests/tools/apt-images.sh build <name>` builds one into the
-  local image store, where `present` and the launchers find it before the
-  registry; `publish` needs a login that can write packages.
+* **By hand**: `tests/tools/dependency-images.sh apt build <name>` builds
+  one into the local image store, where `present` and the launchers find it
+  before the registry; `publish` needs a login that can write packages.
+
+## THE npm STAGES: THE SAME MECHANISM, KEYED BY THE LOCKFILES (#2854, 2026-12-17)
+
+rcbj, 2026-12-17: move as many of the build's external dependencies as
+possible into prebuilt images (#2854; Maven Central's twenty minutes of 429s
+on 1.1.x were the occasion). Phase 1 is every `npm ci` and `npm install` a
+test-stack Dockerfile runs against the registry; *THE apt STAGES*, above,
+is the mechanism, and everything said there holds here unless this says
+otherwise.
+
+* **ONE SCRIPT AND ONE WORKFLOW FOR BOTH KINDS, NOT A PARALLEL COPY.**
+  `tests/tools/apt-images.sh` became `tests/tools/dependency-images.sh
+  KIND …` and `apt-images.yml` became `dependency-images.yml`, which
+  publishes apt and then npm (an npm stage may be built on an apt image).
+  What differs between kinds follows from KIND alone: the manifest
+  (`.github/<kind>-images.txt`), the `<x>-<kind>` stage, the
+  `STS_<KIND>_<NAME>` arg, the `<kind>-<name>` context and the
+  `<mirror>/<kind>/<name>` image. A launcher asks `all build-flags` or
+  `all compose-env`. The apt inputs are byte for byte what they were, so no
+  apt image was republished.
+* **What the generalisation added**, each usable by either kind: a stage
+  may copy from the build context, but only the files (`file:`) and
+  directories (`dir:`, every file `.dockerignore` lets through) its row
+  names, by name — the script refuses anything else, because a copied file
+  the hash does not cover decides content without moving the tag; and a
+  row may name a build argument (`arg:NAME=value`), hashed and passed to
+  the publishing build.
+* **`.github/npm-images.txt` lists the nine**: the service's `sts`
+  (`modules-npm`: the service's tree and the tests' tree, installed ONCE
+  and copied into both `typescript` and `dependencies`, where it used to be
+  installed twice) and `sts-sdk` (`sdk-npm`); the tests image's
+  `tests-runner` (`runner-npm`, both trees), `tests-pkcs11js`,
+  `tests-vc-suites` and `tests-biscuit-samples` (a download stage with no
+  npm, taken here because every build of that file fetched it); the test
+  peer's; the companion's `companion-build`; and the schema-validation
+  mode's two SDKs. The packages to make private after the first publish
+  are `iya-sts/mirror/npm/<each of those names>`.
+* **The tag moves when a lockfile does and at no other edit**: an `-npm`
+  stage copies the package.json and lockfile it installs from, `.npmrc`,
+  and node-ldapjs whole where the root lockfile links it (`ldapjs` and five
+  `@ldapjs/*` packages point into the submodule, and npm reads each one's
+  package.json), so a submodule pin moves `sts` and `tests-runner` too.
+  pkcs11js and the schema-validation SDKs have no lockfile: their tag is
+  the stage text and the base, and the image holds what the registry
+  answered when it was published, which is what the in-line install always
+  held on the day it ran.
+* **How a stage takes its result** differs from the apt stages only in
+  shape: where the install sat in the middle of a stage, it is a `-npm`
+  stage of its own and the old stage copies the tree out of a one-line
+  selector (`FROM ${STS_NPM_STS} AS modules`, then
+  `COPY --from=modules …`), because `COPY --from` cannot name an ARG. The
+  test peer's image is built FROM its selector directly.
+* **The shipped image is the same files**: the service's `node_modules`,
+  `node-ldapjs`, `/opt/sts-sdk` and the SBOMs (less their serial number and
+  timestamp) were compared file by file, link by link and mode by mode
+  between develop, this build in-line and this build taking locally tagged
+  images, and matched; only `version.json`'s build stamp differs.
+* **Native modules are built on the base of the stage that loads them**:
+  `sdk-npm` and `dependencies` are both the slim node image (pkcs11js), and
+  `companion-build` is FROM `build-apt` as its install always was (the
+  `kerberos` module). The service's and the runner's trees compile nothing
+  — the service's installs run no script, and of the runner's,
+  dtrace-provider's `node-gyp` never built there either (no `make` in the
+  runner, no Python in the slim image), protobufjs's prints, esbuild's
+  checks a binary its platform package brought, @scarf/scarf's reports —
+  so `runner-npm` is the slim node image, not the runner's ubuntu, and the
+  runner loses only the Makefiles node-gyp left in dtrace-provider/build
+  and the node headers it downloaded to fail. `tests/npm_images.js` holds
+  every lockfile's install scripts to that list.
+* **`sts-sdk` is built for ONE SDK list**, the test stack's
+  (`STS_CLOUD_SDKS: "mysql2"` in `docker-compose-run-tests.yml`, the row's
+  `arg:`). `sdk-npm` writes the list it installed, and `dependencies` stops
+  a build whose `STS_CLOUD_SDKS` is another, naming the way out; in-line
+  the two are one argument and always agree. A release build passes no
+  image and is never affected.
+* **Retried in-line**: four attempts a minute apart around each install
+  (npm starts each `npm ci` by removing node_modules) and the fetch
+  scripts, over npm's own per-request retries.
+* **Not yet taken**: `build-container.yml`'s smoke `npm install` (later),
+  `deploy/aws/runner/Dockerfile`'s (not a test-stack image), and the
+  downloads, Go, cargo and PyPI fetches of #2854's later phases.
+* **A new npm install** goes in an `-npm` stage: a row in
+  `.github/npm-images.txt` naming every file it copies, its ARG before the
+  first FROM, the selector, the retry loop, its context and arg in
+  `docker-compose-run-tests.yml`, and its inputs in the workflow's
+  `paths`. `tests/npm_images.js` fails on any one missing.
 
 ## THE RELEASE APPROVAL GATE, AND WHAT NEVER WAITS FOR IT (#2806, 2026-12-17)
 
