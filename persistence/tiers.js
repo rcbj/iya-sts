@@ -551,7 +551,15 @@ const GLOBAL_RUN_SCOPE = 'scheduler.run.global';
 // different authorities"), where the `cluster` mode, one database, did not.
 const PKI_BUILD_SCOPE = 'pki.build';
 // The claim scopes kept in the global tier.
-const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE];
+// A STATUS-LIST INDEX, and one change of its status (#1590,
+// `oid4vc/vc_status.ts`): the list is one per realm for every cell
+// (`vc_status.entries`), so two cells may neither allocate one index to two
+// credentials nor each change it.
+const STATUS_INDEX_SCOPE = 'oid4vci.status-index';
+const STATUS_CHANGE_SCOPE = 'oid4vci.status-change';
+
+const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
+                             STATUS_INDEX_SCOPE, STATUS_CHANGE_SCOPE];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.
