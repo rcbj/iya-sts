@@ -41,12 +41,14 @@
 #                GitHub release. The environment admits `main` and `*.x`
 #                only.
 #   `candidate`  a candidate only, with NO environment, so it never waits:
-#                M.N.O.<build>, M.N.O-candidate, and its git tags.
+#                M.N.O.<build>, M.N.O-candidate, and its git tags; Docker
+#                Hub only when the job can read its secrets.
 #
-# tests/release_gate.js fails if a step that pushes, tags or creates a
-# release sits in a job without `environment: release`, `candidate` being
-# the one named exception and held to candidates by its `if`. A develop
-# build makes no publish job at all, so nothing there waits either.
+# tests/release_gate.js reads every workflow and fails if a job outside
+# `environment: release` publishes anything its allow-list does not name
+# (`candidate`'s is exactly the four names above), or if a job that could
+# publish runs text it cannot judge. A develop build makes no publish job
+# at all, so nothing there waits either.
 #
 # SEVERAL RELEASE LINES ARE MAINTAINED AT ONCE (#2806, rcbj 2026-12-17).
 # main publishes the newest line, and each older line that is still patched
@@ -73,8 +75,8 @@
 # THE FLOATING IMAGE TAGS, `M.N` AND `latest`, ARE NOT MOVED HERE. A
 # release is built as a DRAFT, and `latest` is the newest REAL release
 # (rcbj, 2026-12-17), so both move when the release is PUBLISHED:
-# .github/workflows/release-published.yml, on `release: published`, one
-# release at a time across every line, behind the same environment. Its
+# .github/workflows/release-published.yml, on `release: released`, one
+# run at a time, each deciding every line, behind the same environment. Its
 # header has the rule; tests/tools/release-floats.js is it. Neither ever
 # moves to a lower version than it holds. No bare major `M` tag is
 # published. Before #2806 every build of main moved `latest` here and no
@@ -134,9 +136,12 @@ on:
       #     it as usual;
       #   * NO GitHub release is made, because a release is permanent. The
       #     notes it would carry go to the run summary instead.
-      # Ignored on main, which always publishes the real release. On a
-      # maintenance branch it wins over `release`: ticking both publishes
-      # a candidate, never the release.
+      # Ignored on main, which always publishes the real release. TICKED
+      # WITH `release` ON ANY OTHER BRANCH THE RUN IS REFUSED (#2806,
+      # second review) before anything is built: the pair stamps the
+      # release build M.N.O.<build number>, and the candidate would push
+      # :M.N.O.0 and tag v<M.N.O>.0, the names the real release takes, so
+      # the release would later push its images and then fail to tag.
       candidate:
         description: >-
           Release candidate: publish this branch as M.N.O-candidate (no bare
@@ -266,6 +271,14 @@ jobs:
             inputs.release == true }}
         run: |
           set -euo pipefail
+          if [ "${CANDIDATE}" = true ] && [ "${RELEASE_RUN}" = true ]; then
+            echo "::error::\`candidate\` and \`release\` were both ticked." \
+                 "A candidate stamped as a release build would push and tag" \
+                 "the names the release itself takes (M.N.O.<build number>)." \
+                 "Tick one: \`release\` on a maintenance branch to release," \
+                 "\`candidate\` alone for a candidate."
+            exit 1
+          fi
           kind=none
           if [ "${REF}" = refs/heads/main ]; then
             kind=main
@@ -716,6 +729,12 @@ jobs:
       - name: Save the images for the publishing job
         id: save
         if: ${{ steps.publish-plan.outputs.publish == 'true' }}
+        env:
+          KIND: ${{ steps.release.outputs.kind }}
+          RELEASE_TAG: ${{ steps.publish-plan.outputs.release_tag }}
+          VERSION: ${{ steps.publish-plan.outputs.version }}
+          PEP_VERSION: ${{ steps.publish-plan.outputs.pep_version }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/publish"
@@ -728,6 +747,31 @@ jobs:
             echo "pep_id=${pep_id}"
           } >> "$GITHUB_OUTPUT"
           ls -l "${RUNNER_TEMP}/publish"
+          # WHAT AN APPROVAL APPROVES (#2806, second review): the approver
+          # reads this run's summary, and the publishing job refuses any
+          # image but these two IDs.
+          {
+            echo "### What this run publishes (${KIND})"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Release | \`${RELEASE_TAG}\` |"
+            echo "| Service version | \`${VERSION}\` |"
+            echo "| Remote XACML PEP version | \`${PEP_VERSION}\` |"
+            echo "| Commit | \`${SHA}\` |"
+            echo "| Service image ID | \`${sts_id}\` |"
+            echo "| PEP image ID | \`${pep_id}\` |"
+            echo ""
+            if [ "${KIND}" = candidate ]; then
+              echo "Published WITHOUT an approval, as a candidate:" \
+                   "\`${VERSION}\` and \`${RELEASE_TAG}-candidate\`."
+            else
+              echo "Published by the \`release\` job once its approval is" \
+                   "given: \`${VERSION}\` and \`${RELEASE_TAG}\`, git tags" \
+                   "\`v${VERSION}\` and \`v${RELEASE_TAG}\`, and a DRAFT" \
+                   "GitHub release."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Kept a week: a release may wait that long for its approval.
       - name: Upload the images
@@ -788,7 +832,17 @@ jobs:
   # One release per line at a time, as the workflow's `concurrency` says;
   # a release waiting for approval holds its group, so a later build of the
   # same line waits behind it (and a third cancels the second while it
-  # waits, as before).
+  # waits, as before: GitHub keeps one waiting run per group, and the
+  # cancelled run is shown as cancelled, never as published).
+  #
+  # NOT IN release-published.yml's GROUP (#2806, second review, which asked
+  # for that or an equivalent): this job holds its group while it waits for
+  # an approval, which may be hours, and every floating-tag run would wait
+  # behind it, the later ones cancelling each other. Instead the two things
+  # that group would protect are made true here: `:M.N.O` is made once
+  # (*Check the release is still this run's* refuses another build under
+  # it), and release-published.yml moves a floating tag to the DIGEST it
+  # read and checked, never to the tag.
   #
   # NOT ghcr.io/rcbj/iya-sts/<name>. That namespace is the test stack's
   # (run-tests.sh names ghcr.io/rcbj/iya-sts/sts and its siblings; tests.yml
@@ -806,9 +860,10 @@ jobs:
   # DOCKER HUB, the iyasec organization, logs in with a personal access
   # token held in two repository secrets, the parent project's:
   # DOCKERHUB_USERNAME (an account that may push to iyasec) and
-  # DOCKERHUB_TOKEN (Read & Write). A publish that has neither FAILS rather
-  # than publishing to one registry of two, which would leave the tags
-  # disagreeing. A repository a first push creates takes the organization's
+  # DOCKERHUB_TOKEN (Read & Write), as repository secrets or as the
+  # `release` environment's. A release that has neither FAILS rather than
+  # publishing to one registry of two, which would leave the tags
+  # disagreeing (a candidate goes to ghcr.io alone instead). A repository a first push creates takes the organization's
   # default visibility: create iyasec/iya-sts public before the first push,
   # or make iyasec's default public.
   # ---------------------------------------------------------------------------
@@ -839,13 +894,24 @@ jobs:
         uses: actions/checkout@v7
 
       # AND THE NUMBER IS STILL THIS RUN'S TO TAKE, asked AFTER the approval,
-      # which may have taken hours. Builds of main run one at a time
-      # (`concurrency`), so this cannot fail in the ordinary course; it is
-      # what stops a publish if a tag was made by hand, or by a run outside
-      # that group, meanwhile — before an image is pushed under a release
-      # somebody else has. A maintenance release takes VERSION's number as
-      # written, so its question is only whether v<M.N.O> now names
-      # ANOTHER commit.
+      # which may have taken hours, and BEFORE THE FIRST PUSH. Builds of
+      # main run one at a time (`concurrency`), so this cannot fail in the
+      # ordinary course; it is what stops a publish if a tag was made by
+      # hand, or by a run outside that group, meanwhile — before an image
+      # is pushed under a release somebody else has. A maintenance release
+      # takes VERSION's number as written, so its question is only whether
+      # v<M.N.O> now names ANOTHER commit. Three more, for both kinds (#2806,
+      # second review):
+      #
+      #   * v<M.N.O.build> — the full version's tag, which *Tag the release
+      #     in git* makes `once` — must not name another commit either, or
+      #     the images would go out and the tagging fail after them;
+      #   * :<M.N.O>, in each registry, must not already hold ANOTHER build:
+      #     a release's tag is made once. A full re-run rebuilds (a new
+      #     build number) and is refused here; "Re-run failed jobs" reuses
+      #     the build this job was approved for, and passes. This is also
+      #     what keeps release-published.yml's reading of `:M.N.O` true
+      #     while it moves `latest` (it copies by digest besides).
       - name: Check the release is still this run's
         run: |
           set -euo pipefail
@@ -867,6 +933,30 @@ jobs:
               exit 1
             fi
           fi
+          at="$(bash tests/tools/publish-images.sh tag-commit "v${VERSION}")"
+          if [ -n "${at}" ] && [ "${at}" != "${SHA}" ]; then
+            echo "::error::v${VERSION} already names ${at}, not ${SHA};" \
+                 "nothing was published."
+            exit 1
+          fi
+          for registry in ghcr.io/rcbj docker.io/iyasec; do
+            for name in iya-sts iya-sts-xacml-pep; do
+              want="${VERSION}"
+              if [ "${name}" = iya-sts-xacml-pep ]; then
+                want="${PEP_VERSION}"
+              fi
+              held="$(bash tests/tools/publish-images.sh image-version \
+                      "${registry}/${name}" "${RELEASE_TAG}")"
+              held="${held%% *}"
+              if [ -n "${held}" ] && [ "${held}" != "${want}" ]; then
+                echo "::error::${registry}/${name}:${RELEASE_TAG} already" \
+                     "holds ${held}, not this run's ${want}: a release's" \
+                     "tag is made once. Use \"Re-run failed jobs\" (the" \
+                     "approved build), or release the next patch."
+                exit 1
+              fi
+            done
+          done
           echo "Release ${RELEASE_TAG} is still this run's."
 
       - name: Download the images that were built
@@ -1034,7 +1124,11 @@ jobs:
   # It publishes `:<M.N.O.build>` and `:<M.N.O>-candidate` (never the bare
   # `:<M.N.O>`), tags git `v<M.N.O>.<build>` once and `v<M.N.O>-candidate`
   # MOVED to this commit, and puts the notes the release would carry in the
-  # run summary: no GitHub release, because a release is permanent.
+  # run summary: no GitHub release, because a release is permanent. That
+  # list is the job's allow-list in tests/release_gate.js, which refuses
+  # anything else it would publish (Artifact Hub's metadata included: the
+  # `release` job keeps that current). Docker Hub only when the job has
+  # the secrets (*Log in to Docker Hub*, below).
   # ---------------------------------------------------------------------------
   candidate:
     name: Publish the candidate
@@ -1071,20 +1165,18 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" |
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Log in to Docker Hub
+      # OPTIONAL here, and only here (#2806, second review): the Docker Hub
+      # secrets may be kept in the `release` environment, which this job
+      # never enters, and then the candidate goes to ghcr.io alone and its
+      # summary says so. The `release` job's login is required.
+      - name: Log in to Docker Hub, when this job has the secrets
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: bash tests/tools/publish-images.sh docker-hub-login
+        run: bash tests/tools/publish-images.sh docker-hub-login optional
 
       - name: Publish the candidate images
         run: bash tests/tools/publish-images.sh push "${RELEASE_TAG}-candidate"
-
-      - name: Install oras
-        uses: oras-project/setup-oras@v2
-
-      - name: Publish Artifact Hub repository metadata
-        run: bash tests/tools/publish-images.sh artifacthub
 
       - name: Tag the candidate in git
         run: |

@@ -16,3 +16,7 @@ after a newer line, moves only its own line's tag.
 A patch of an older line, such as 1.1.1, is published from that line's
 maintenance branch (`1.1.x`), with the same images, registries and tags as any
 other release. See [Branches and releases](branching.md).
+
+A release candidate (`M.N.O-candidate`) may be published to `ghcr.io` only,
+when the run that builds it cannot read the Docker Hub credentials. A
+release is always published to both registries.

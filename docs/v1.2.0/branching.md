@@ -135,8 +135,9 @@ number after it.
   images, once the release is approved (below).
 * **From a maintenance branch.** When every fix for the patch is in, set
   `VERSION` to the patch (`1.1.1`), run
-  `node common/version.js --sync-manifests`, and run the whole test suite on
-  the branch. You may tag that commit `v1.1.1` yourself; a tag never moves
+  `node common/version.js --sync-manifests`, make sure
+  `docs/v1.1.0/release-notes.md` has a `## 1.1.1` section first (above
+  `## 1.1.0`), and run the whole test suite on the branch. You may tag that commit `v1.1.1` yourself; a tag never moves
   once it names a published release. Then start the **Build container**
   workflow on the branch with `release` ticked and a build number:
 
@@ -155,7 +156,12 @@ number after it.
 Pushing to a maintenance branch, or starting the workflow there without
 `release`, builds and checks the images and publishes nothing. Started by
 hand on another branch with `candidate` ticked, the workflow publishes that
-branch as a release candidate, such as `1.1.1-candidate`.
+branch as a release candidate, such as `1.1.1-candidate`. Ticking both
+`candidate` and `release` is refused: the candidate would take the names
+the release needs. A candidate goes to Docker Hub only when its job can
+read the Docker Hub secrets; otherwise it goes to `ghcr.io` alone and its
+run summary says so. A release always goes to both, and fails without
+them.
 
 ### The approval gate
 
@@ -166,8 +172,17 @@ run, and it admits only `main` and the maintenance branches. The workflow
 builds and checks the images first, without waiting. The job that pushes
 them, tags the release in git and creates the draft GitHub release then
 waits in the Actions tab for **Review deployments**, and publishes exactly
-the images that were checked. Develop builds and release candidates never
-wait.
+the images that were checked. The build's run summary lists what the
+approval covers: the release, both image versions, the commit and both
+image IDs. Develop builds and release candidates never wait.
+
+Before it pushes anything, the approved job checks again that the release
+is still its own: neither `v1.1.1` nor the build's own tag
+(`v1.1.1.<build>`) may name another commit, and neither registry may
+already hold another build as `1.1.1`. A release's `M.N.O` image tag is
+made once. If the job fails after the approval, use **Re-run failed jobs**,
+which publishes the same build; re-running every job builds a new one, which
+is refused.
 
 ### Image tags with several release lines
 
@@ -184,11 +199,34 @@ moves to a lower version than the one it names. While `latest` names a
 1.2.0 candidate, publishing 1.1.1 moves `1.1` and leaves `latest` alone;
 publishing 1.2.0 then moves both. A later 1.1.2 moves only `1.1`.
 
-If the move does not start on its own when the release is published, start
-it from the line's branch:
+Each move looks at every release line, not only the one just published,
+so a later run also finishes the work of an earlier one. That matters
+because GitHub keeps only one waiting run: if a third release is published
+while one move runs and another waits, the waiting one is cancelled, and
+the newest run does its work.
+
+The move starts by itself when a draft is published, or when a pre-release
+is changed into a release, but only if the tag's commit has the workflow.
+Otherwise, or after a failed run, start it from the line's branch:
 
 ```bash
 gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1
+```
+
+### The first release of 1.2.0
+
+The tag `v1.2.0`, with a draft release, was made on a `develop` commit
+before these workflows existed. `main`'s build treats a release tag on
+another commit as taken and would number its release `1.2.1`. So delete
+that tag and its draft before `develop` is merged into `main` for 1.2.0.
+`main`'s build then makes `v1.2.0` on its own commit, which contains these
+workflows.
+
+Publishing the new draft starts the move of `1.2` and `latest` only if the
+tag's commit has `release-published.yml`. If it does not start, run:
+
+```bash
+gh workflow run release-published.yml --ref main -f tag=v1.2.0
 ```
 
 ## Related
