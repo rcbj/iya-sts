@@ -12358,18 +12358,26 @@ when it is newer than the set the worker holds
 other worker, and that worker would have gone on alone.
 
 **Every generation a run writes is offered, not installed** (the second
-review of #1392): the promotion, a pinned unit's next-key drop and the
-request-decryption key rotation go through `replaceGenerationAgreed()` like
-the mint. A promotion installed in a worker and then published could reach
-the front after another worker's lazy mint had taken the same generation;
-the front refused it as a roll-back, and the run had already recorded
-`rotated`. One that lost is built again on the winner's set and offered
-again, `KEY_GENERATION_RETRIES` times; a unit whose current key the winner
-had already moved on is not rotated twice, and `rotated` names only what was
+review of #1392): the promotion, a pinned unit's next-key drop, the
+request-decryption and refresh-token key rotations and the retirement go
+through `replaceGenerationAgreed()` like the mint, each on the mint's queue.
+A promotion installed in a worker and then published could reach the front
+after another worker's lazy mint had taken the same generation; the front
+refused it as a roll-back, and the run had already recorded `rotated`. One
+that lost is built again on the winner's set and offered again,
+`KEY_GENERATION_RETRIES` times; a unit whose current key the winner had
+already moved on is not rotated twice, and `rotated` names only what was
 taken. A promotion that never wins fails the run (`STS-KEYS-0063`), which
-writes no audit row. `tests/signing_rotation.js` K12–K12c. The retirement
-(`retireExpiredGenerations()`) and the refresh-token key rotation still
-install through `replaceGeneration()`. **A revoked next key and its replacement are one generation**:
+writes no audit row. A retirement that lost is worked out again on the
+winner's set and supersedes only what was dropped there; a refresh-token
+rotation the winner already made is `skipped` and not reported.
+`tests/signing_rotation.js` K12–K12e. `replaceGeneration()` (install, then
+publish) had no caller left, and is gone; the lazy units
+(post-quantum, BBS, signer groups, request-decryption keys, a credential
+signer's member) add members to the SAME generation through
+`publishShared()`, which `keystore.enriches()` arbitrates.
+
+**A revoked next key and its replacement are one generation**:
 `replaceNextGenerations()` mints first and offers the drop and the new key
 together, so there is never a set with that unit's next key gone and no
 replacement.

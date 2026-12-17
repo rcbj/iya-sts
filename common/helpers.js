@@ -1854,8 +1854,8 @@ const certifying = new Map();   // realm id -> promise of the certification
 // unit's next key and a rotation of the request-decryption keys take the
 // same chain: each replaces the generation, and the one that copied the set
 // first would be refused as not newer. The body never calls back into the
-// chain: `replaceGeneration()` certifies with `mintNext: false`, which is
-// what keeps a mint from waiting on itself.
+// chain: `replaceGenerationAgreed()` certifies with `mintNext: false`,
+// which is what keeps a mint from waiting on itself.
 const nextMinting = new Map();  // realm id -> promise of the latest mint
 
 // An empty id and `default` are the same realm (`realms.get`). Filing a
@@ -1901,8 +1901,8 @@ function afterNextMint(realmId, fn) {
 function certifyLater(realmId, keys, options) {
   log.debug("Entering certifyLater().");
   const id = String(realmId || '');
-  // A follow-up from `replaceGeneration()` certifies the keys just stored,
-  // including a next key this call minted, and must not mint again.
+  // A follow-up from `replaceGenerationAgreed()` certifies the keys just
+  // stored, including a next key this call minted, and must not mint again.
   const mintNext = !options || options.mintNext !== false;
   /** @type {{ resolve: (() => void) | null }} */
   const deferred = { resolve: null };
@@ -1977,8 +1977,8 @@ function certifyLater(realmId, keys, options) {
     // AFTER the certificates, whether or not they landed. `prepareKeySet()`
     // waits on this promise, so the first request sees a next key for every
     // unit the set already holds (#1392). The follow-up certification of
-    // those next keys is `replaceGeneration()`'s, with minting off, so this
-    // wait cannot include a second mint of the same realm.
+    // those next keys is `replaceGenerationAgreed()`'s, with minting off,
+    // so this wait cannot include a second mint of the same realm.
     certify.then(function () {
       if (!mintNext) {
         return null;
@@ -7411,37 +7411,6 @@ function plainCopyOf(keys, overrides) {
   return Object.assign(out, overrides || {});
 }
 
-// Hand a new generation to every copy, then certify its new keys.
-function replaceGeneration(realmId, next, why) {
-  log.debug("Entering replaceGeneration(). realm=" + realmId);
-  // THE CERTIFICATE THIS GENERATION REPLACES. Read from the set still in
-  // use: a promotion has already swapped the copy's birth certificate, and
-  // an emergency rotation does not leave the old key on standby. Without
-  // this name, `supersedes()` would refuse the rotation and put the old
-  // set back.
-  const current = stsKeysFor.of(realmId);
-  const birth = (current &&
-                 (current.selfSignedCertB64 || current.certB64)) || '';
-  const prior = (next.generations && next.generations.parentCerts) || [];
-  const parents = prior.slice();
-  if (birth && parents.indexOf(birth) < 0) {
-    parents.push(birth);
-  }
-  next.generations.parentCerts = parents;
-  next.generations.generation =
-    (Number(next.generations.generation) || 0) + 1;
-  const answer = keystore.replaceKeySet(realmId, next, why);
-  if (answer.ok) {
-    // Certify the generation just stored, including a next key minted by
-    // the caller. Minting again here would wait on the mint that called
-    // this (#1392).
-    answer.certification = certifyLater(realmId, stsKeysFor.of(realmId),
-                                        { mintNext: false });
-  }
-  log.debug("Leaving replaceGeneration(). " + JSON.stringify(answer));
-  return answer;
-}
-
 // A generation offered and not taken because another process's was first
 // (#1392's review): `lost`, where the store or the front process chose the
 // other one and this process adopted it, and `not-newer`, where this process
@@ -7456,7 +7425,8 @@ function lostTheOffer(answer) {
   return lost;
 }
 
-// The same, agreed with the store BEFORE this process uses it (#1392): the
+// HAND A NEW GENERATION TO EVERY COPY, then certify its new keys — agreed
+// with the store BEFORE this process uses it (#1392): the
 // next-key mint runs wherever a set or a lazy unit is made, so two nodes can
 // mint one realm's next keys at once. `keystore.proposeKeySet()` lets the
 // store choose; the keys are certified only when this generation is the one

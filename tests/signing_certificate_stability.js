@@ -92,7 +92,7 @@ async function run(t) {
 
   t.log.info('=== A. a new generation keeps the certificates of keys that ' +
              'did not change ===');
-  // A new `next` key for ONE unit; `replaceGeneration()` then certifies
+  // A new `next` key for ONE unit; `replaceGenerationAgreed()` then certifies
   // the set (`certifyLater()`, not awaited), and the call below is that
   // same certification, awaited so the comparison is not a race.
   const curveUnit = helpers.signingUnitsOf(keys).filter(function (u) {
@@ -108,7 +108,7 @@ async function run(t) {
   t.check(minted.ok && minted.minted.indexOf(curveUnit.unit) >= 0,
           'a next key is minted for ' + curveUnit.unit + ', moving the set ' +
           'to a new generation', JSON.stringify(minted));
-  // The certification replaceGeneration() started, settled first.
+  // The certification replaceGenerationAgreed() started, settled first.
   await helpers.prepareKeySet(REALM);
   keys = helpers.stsKeysFor.of(REALM);
   const again = await pki.certifyKeySet(REALM, keys);

@@ -15,7 +15,7 @@
 // This module decides WHEN a unit moves on, and does nothing to a key itself:
 // every change goes through `helpers.ensureNextGenerations()`,
 // `promoteGenerations()` and `retireExpiredGenerations()`, so there is still
-// one place keys are made and one door (`keystore.replaceKeySet()`) by which
+// one place keys are made and one door (`keystore.proposeKeySet()`) by which
 // a realm's set changes while in use.
 //
 // THREE JOBS, ALL PER REALM, ALL CLUSTER JOBS (run once, on the leader):
