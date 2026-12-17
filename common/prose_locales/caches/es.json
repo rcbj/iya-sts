@@ -1264,8 +1264,8 @@
     "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
   },
   "caches.store.registration.signups.bound": {
-    "en": "94d99d70f09085b3",
-    "text": "Aplicado: selfService.maxPendingSignups por reino, rechazado al insertar; selfService.maxPendingSignupsPerClient por cliente; tres por dirección."
+    "en": "b51aa4a1069218d1",
+    "text": "Aplicado: selfService.maxSignupsPerHour por reino y selfService.maxSignupsPerHourPerClient por cliente en cualquier hora, es decir, el límite horario por cada hora que vive un enlace; rechazado al insertar por encima de eso; tres por dirección."
   },
   "caches.store.registration.signups.hitMeaning": {
     "en": "eef6d82e0b0d7afd",

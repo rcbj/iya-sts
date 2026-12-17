@@ -14559,21 +14559,21 @@
     "en": "9b33ac5dd45c8e52",
     "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
   },
-  "selfService.maxPendingSignups|label": {
-    "en": "6a3d082472a97e02",
-    "text": "Sign-up links outstanding at most"
+  "selfService.maxSignupsPerHour|label": {
+    "en": "4c6e5ec76045601b",
+    "text": "الحد الأقصى للتسجيلات الأصلية في الساعة"
   },
-  "selfService.maxPendingSignups|description": {
-    "en": "8ca6c8f053b6fcc5",
-    "text": "الحد الأقصى لعدد روابط التسجيل الأصلية غير المفتوحة التي يحتفظ بها النطاق. كل رابط هو الخطوة الأولى من تسجيل أصلي: عنوان أُرسل إليه رابط، ويُحتفظ به حتى يُستخدم الرابط أو تنتهي صلاحيته (mail.verificationTtlMinutes). يحتفظ العنوان الواحد بثلاثة على الأكثر، ويُحذف الأقدم بعد إرسال رابط أحدث. وما زاد على ذلك يُرفض التسجيل الجديد أيًّا كان العنوان (STS-SREG-0036)، ولا يُحذف شيء أقدم. هذا هو الحد الاحتياطي: selfService.maxPendingSignupsPerClient هو الحد الذي يصادفه العميل أولًا."
+  "selfService.maxSignupsPerHour|description": {
+    "en": "1db76a69a7b45b71",
+    "text": "عدد التسجيلات الأصلية (الخطوة 1، عنوان يُرسَل إليه رابط) التي يقبلها النطاق في أي ستين دقيقة، وهي نافذة متحركة تحسبها جميع العُقد معًا. تُحسب كل خطوة 1 أيًّا كان العنوان وأيًّا كان مصير رابطها. وبعد تجاوزه يُرفض التسجيل الجديد أيًّا كان العنوان (STS-SREG-0036) حتى يمضي على أقدم تسجيل محسوب ساعة؛ ولا يُحذف شيء أقدم. وهو الحد الاحتياطي: selfService.maxSignupsPerHourPerClient هو الحد الذي يبلغه العميل أولًا."
   },
-  "selfService.maxPendingSignupsPerClient|label": {
-    "en": "88df23fd892c1d20",
-    "text": "الحد الأقصى لروابط التسجيل المعلقة لكل عميل"
+  "selfService.maxSignupsPerHourPerClient|label": {
+    "en": "91f2378180e510e9",
+    "text": "الحد الأقصى للتسجيلات الأصلية في الساعة لكل عميل"
   },
-  "selfService.maxPendingSignupsPerClient|description": {
-    "en": "8a847ac629773ef7",
-    "text": "عدد روابط التسجيل الأصلية غير المفتوحة التي يجوز لعنوان عميل واحد الاحتفاظ بها في وقت واحد. وما زاد على ذلك تُرفض عمليات التسجيل الجديدة لذلك العميل (HTTP 429، STS-SREG-0039) قبل فحص أي عنوان، حتى لا يتمكن عميل واحد من ملء selfService.maxPendingSignups بعناوين وهمية ومراسلة الغرباء. وخلف الوكيل هو العنوان الذي تقرؤه حدود المعدل."
+  "selfService.maxSignupsPerHourPerClient|description": {
+    "en": "94564f74fe3dd600",
+    "text": "عدد التسجيلات الأصلية التي يجوز لعنوان عميل واحد إجراؤها في أي ستين دقيقة، وهي نافذة متحركة تحسبها جميع العُقد معًا. وبعد تجاوزه تُرفض تسجيلات ذلك العميل الجديدة (HTTP 429، STS-SREG-0039) قبل النظر في أي عنوان، فلا يستطيع عميل واحد ملء selfService.maxSignupsPerHour بعناوين عشوائية ومراسلة الغرباء. وخلف الوكيل هو العنوان الذي تقرؤه حدود المعدل."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

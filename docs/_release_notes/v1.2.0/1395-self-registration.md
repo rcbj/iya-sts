@@ -42,10 +42,11 @@ the disabled-account flag. The jobs that delete an expired registration
 or an account that asked to be deleted read the person again under a
 lock first, verifying an address takes the same lock at every door, and
 enabling such an account by any door, SCIM and LDAP included, cancels its
-deletion. A realm holds at most `selfService.maxPendingSignups` (500 by default)
-unopened sign-up links, and one client at most
-`selfService.maxPendingSignupsPerClient` (10), and every step 1 counts
-against both whatever the address; asking again never invalidates a
+deletion. A realm admits at most `selfService.maxSignupsPerHour` (500 by default)
+native sign-ups in any sixty minutes, and one client at most
+`selfService.maxSignupsPerHourPerClient` (10), a rolling window every
+node counts together, and every step 1 counts against both whatever the
+address; asking again never invalidates a
 link already mailed. A social registration whose verification link was
 lost can ask for a new one at `POST /authn-api/register/resend`, which
 answers the same 202 for any address. A realm holds at most `selfService.maxPendingRegistrations`

@@ -792,6 +792,12 @@ class CommonProperties {
   // authn/registration_signups.ts: how many live sign-up links one address
   // holds at once; the oldest goes only once a newer one has been queued
   static readonly REGISTRATION_SIGNUP_LINKS_PER_ADDRESS = 3;
+  // authn/registration_signups.ts: the rolling window the sign-up limits
+  // count step-1 attempts in (rcbj on PR #2754: one hour, rolling)
+  static readonly REGISTRATION_SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+  // authn/registration_signups.ts: how many limits' search hints one
+  // process keeps per realm; past it the oldest goes (a longer search)
+  static readonly REGISTRATION_SIGNUP_WINDOW_HINTS = 1024;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

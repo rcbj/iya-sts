@@ -471,24 +471,26 @@ class Registration {
       return;
     }
     const signups = registrationSignups.shared();
-    if (!signups.hasRoom()) {
-      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SREG-0036',
-        FAILED, [TOO_MANY_SIGNUPS], 'registerNative');
-      log.debug("Leaving Registration.postStart(). Full.");
-      return;
-    }
     const client = this.clientOf(req);
-    if (!signups.clientHasRoom(client)) {
-      this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-SREG-0039',
-        FAILED, [TOO_MANY_SIGNUPS], 'registerNative');
-      log.debug("Leaving Registration.postStart(). Client full.");
+    // THE ONE-HOUR ROLLING WINDOW (rcbj on PR #2754, 2026-12-17): the
+    // realm's and the client's limits count step-1 attempts in the last
+    // sixty minutes, each a permit claimed for an hour, so two nodes at
+    // the edge cannot both pass (registration_signups.ts, THE LIMITS).
+    const windowed = await signups.admit(client);
+    if (!windowed.ok) {
+      const byClient = windowed.code === 'STS-SREG-0039';
+      // error-code: none — refuse() marks the code it is handed
+      this.refuse(res, byClient ? HttpStatus.TOO_MANY_REQUESTS
+        : HttpStatus.SERVICE_UNAVAILABLE, windowed.code, FAILED,
+        [TOO_MANY_SIGNUPS], 'registerNative');
+      log.debug("Leaving Registration.postStart(). Over the limit.");
       return;
     }
-    // EVERY STEP 1 TAKES A SLOT, HELD ADDRESS OR FREE (round eight): the
-    // caps above count slots, and a slot only a free address took let a
-    // client tell the two apart by where its 429 began. The slot is taken
-    // here, before the answer, so the next request counts it whatever the
-    // address; a free address's slot becomes its link after the answer.
+    // EVERY STEP 1 TAKES ITS PERMITS AND A SLOT, HELD ADDRESS OR FREE
+    // (round eight): a permit or a slot only a free address took let a
+    // client tell the two apart by where its 429 began. Both are taken
+    // here, before the answer, whatever the address; a free address's
+    // slot becomes its link after the answer.
     const slot = signups.mint('', client);
     if (!slot.ok) {
       this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SREG-0036',

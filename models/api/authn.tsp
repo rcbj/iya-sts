@@ -4739,7 +4739,7 @@ op getAuthnRegisterStatus(
     `operationId`: "postAuthnRegisterStart",
     `tags`: #["Sign-in"],
     `summary`: "Start a native registration with an address",
-    `description`: "Step 1 of email-first native registration (#1395). Names one address and nothing else. The answer is the same 202 whatever the address: free, held, disabled or pending. A free address is mailed a single-use link to step 2; a held one's holders are mailed a notice instead. Nothing is written to the directory and no username is reserved. Refused, before the address is looked at, while the realm has no mail provider, or holds selfService.maxPendingSignups unopened links. Limited per client and per address.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `description`: "Step 1 of email-first native registration (#1395). Names one address and nothing else. The answer is the same 202 whatever the address: free, held, disabled or pending. A free address is mailed a single-use link to step 2; a held one's holders are mailed a notice instead. Nothing is written to the directory and no username is reserved. Refused, before the address is looked at, while the realm has no mail provider, or has admitted selfService.maxSignupsPerHour sign-ups in the last sixty minutes. Limited per client (selfService.maxSignupsPerHourPerClient in the same rolling hour) and per address.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
     `parameters`: #[
       #{
         `name`: "X-CSRF-Token",

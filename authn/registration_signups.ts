@@ -33,25 +33,58 @@
 // `expiresAt` field) and the cache registry's per-process ejection job for
 // this process's map. Nothing here starts a timer.
 //
-// THE CAPS. A realm holds at most `selfService.maxPendingSignups` records,
-// and one client address at most `selfService.maxPendingSignupsPerClient`
-// of them (round seven: 500 junk addresses from one client filled the
-// realm). Past either a step 1 is refused before any address is looked at
+// THE LIMITS ARE A ONE-HOUR ROLLING WINDOW (rcbj on PR #2754, 2026-12-17:
+// "yes, turn it into a rolling window"). A realm admits at most
+// `selfService.maxSignupsPerHour` step-1 attempts in any sixty minutes, and
+// one client address at most `selfService.maxSignupsPerHourPerClient` of
+// them (round seven: 500 junk addresses from one client filled the realm).
+// Past either a step 1 is refused before any address is looked at
 // (STS-SREG-0036, STS-SREG-0039), so the refusal says nothing about the
-// address; nothing older is evicted to make room, because evicting would
-// let one client cancel everybody else's links. The record keeps the
-// client's address as a keyed MAC (the `registration-client` cluster
-// secret, over the realm and the address), never the address itself and
-// never an unsalted digest, which over IPv4 is a lookup table.
+// address; nothing is evicted to make room, because evicting would let one
+// client cancel everybody else's links.
 //
-// EVERY STEP 1 TAKES A SLOT (round eight): a record with no address,
-// taken before the answer whatever the address. A free address's slot is
-// given the address (`assign()`) and becomes its link; a held address's,
-// or one whose mail was not queued, stays a slot until it expires. Round
-// seven counted only the links free addresses minted, so nine junk
-// addresses, a candidate and one more told a held candidate (202) from a
-// free one (429) by where the cap began. A slot is never a link:
-// `open()` refuses a record with no address.
+// Until then the limits counted the LIVE records, each living as long as
+// its link (`mail.verificationTtlMinutes`, a day by default), which was two
+// things at once: a client was shut out for a day, and a record that went
+// early (a link spent, a mail not queued, the fourth link to one address)
+// gave its place back, so more than the limit could be made in an hour.
+// The window counts ATTEMPTS, and an attempt counts for exactly an hour
+// whatever becomes of its record.
+//
+// HOW THE WINDOW IS COUNTED, ACROSS NODES. A limit of N is N PERMITS, each
+// a claim (`cluster/cluster_claims.js`, scope `registration.signup-window`)
+// on the value "limit, permit number" with a lifetime of one hour. An
+// attempt is admitted when it takes a free permit, and a permit is free
+// exactly when the attempt that last took it is an hour old. So at most N
+// attempts hold a permit in any hour: that is the rolling window, with no
+// boundary at which a fixed window would admit N more. The claim is one
+// atomic insert on a database store, so two nodes at the edge cannot both
+// take the last permit; on any other store it is this process's map, which
+// is the whole service. What is stored is the claim layer's keyed digest
+// of the value — the client's part of it already a MAC — never an address.
+// The rows go with the claims' own scheduler sweep (`cluster.claims-purge`);
+// nothing here starts a timer. A permit is looked for from where this
+// process last found one, and a limit found full is not asked again until
+// its first permit comes free (`windowHints`, both only hints: what decides
+// is the claim).
+//
+// The client's address is a keyed MAC (the `registration-client` cluster
+// secret, over the realm and the address), on the record and in the permit,
+// never the address itself and never an unsalted digest, which over IPv4 is
+// a lookup table. A rotation of that secret starts a client's count again
+// (the permits are named by the current key); a rotation is an operator's
+// act, rarer than an hour.
+//
+// EVERY STEP 1 TAKES ITS PERMITS AND A SLOT BEFORE THE ANSWER (round
+// eight), whatever the address, so the limits count held and free addresses
+// alike: round seven counted only the links free addresses minted, so nine
+// junk addresses, a candidate and one more told a held candidate (202) from
+// a free one (429) by where the limit began. The slot is a record with no
+// address; a free address's slot is given the address (`assign()`) and
+// becomes its link, and a held address's, or one whose mail was not queued,
+// stays a slot until it expires. A slot is never a link: `open()` refuses a
+// record with no address. The store holds at most the realm's hourly limit
+// for every hour a link lives (`storeBound()`), the cache registry's bound.
 //
 // A LIVE LINK IS NEVER KILLED BY A MAIL THAT WAS NOT SENT (round seven).
 // One address holds up to `REGISTRATION_SIGNUP_LINKS_PER_ADDRESS` live
@@ -102,6 +135,9 @@ const MAX_ATTEMPTS = CommonProperties.REGISTRATION_SIGNUP_ATTEMPTS;
 const SPENT_SLACK_MS = CommonProperties.REGISTRATION_SIGNUP_SPENT_SLACK_MS;
 const LINKS_PER_ADDRESS =
   CommonProperties.REGISTRATION_SIGNUP_LINKS_PER_ADDRESS;
+// The rolling window's scope and length (see THE LIMITS, above).
+const WINDOW_SCOPE = 'registration.signup-window';
+const WINDOW_MS = CommonProperties.REGISTRATION_SIGNUP_WINDOW_MS;
 // The cluster secret a client's address is MACed under, and the label
 // that keeps the MAC to this one use.
 const CLIENT_SECRET = 'registration-client';
@@ -148,6 +184,53 @@ const signups = realms.map({ persist: 'registration.signups',
                              // The record's `expiresAt`, in ms.
                              expiresAt: realms.expiryField('expiresAt', 1) });
 
+// THE WINDOW'S HINTS, per realm: for each limit, the permit to try first
+// (`next`) and until when it was last found full (`fullUntil`), with the
+// limit they were found under. Only hints — a stale one costs claims,
+// never a wrong answer, because the claim decides — and BOUNDED at the
+// insert: past `HINTS_MAX` rows the oldest goes, which costs that limit a
+// longer search and nothing else. Without them a client's k-th attempt in
+// an hour searched k permits, and a realm found full searched all of its
+// permits on every refusal.
+const windowHints = realms.map();
+const HINTS_MAX = CommonProperties.REGISTRATION_SIGNUP_WINDOW_HINTS;
+
+/**
+ * Records a limit's hint, dropping the oldest past `HINTS_MAX`.
+ *
+ * @param limit - the limit's name
+ * @param hint - `{ next, fullUntil, max }`
+ * @returns nothing
+ */
+function rememberHint(limit: string, hint: Json): void {
+  log.debug("Entering rememberHint().");
+  windowHints.delete(limit);
+  while (windowHints.size >= HINTS_MAX) {
+    const oldest = windowHints.keys().next();
+    if (oldest.done) {
+      break;
+    }
+    windowHints.delete(oldest.value);
+  }
+  windowHints.set(limit, hint);
+  log.debug("Leaving rememberHint().");
+}
+
+/**
+ * How many records the ambient realm's store may hold: the hourly limit
+ * for every hour a link lives, which the window already enforces.
+ *
+ * @returns the bound
+ */
+function storeBound(): number {
+  log.debug("Entering storeBound().");
+  const perHour = Number(config.value('selfService.maxSignupsPerHour'));
+  const minutes = Number(config.value('mail.verificationTtlMinutes'));
+  const hours = Math.max(1, Math.ceil((minutes > 0 ? minutes : 1) / 60));
+  log.debug("Leaving storeBound().");
+  return Math.max(1, perHour) * hours;
+}
+
 const signupsCount = cacheRegistry.register({
   name: 'registration.signups',
   title: 'Pending self-registration sign-ups',
@@ -159,13 +242,14 @@ const signupsCount = cacheRegistry.register({
   kind: 'replay',
   persisted: true,
   hitMeaning: 'a sign-up link this realm mailed, so step 2 may go on',
-  settings: ['selfService.maxPendingSignups', 'mail.verificationTtlMinutes'],
+  settings: ['selfService.maxSignupsPerHour', 'mail.verificationTtlMinutes'],
   maxEntries: function (): number {
-    return Number(config.value('selfService.maxPendingSignups'));
+    return storeBound();
   },
-  bound: 'Enforced: selfService.maxPendingSignups per realm, refused at ' +
-    'the insert; selfService.maxPendingSignupsPerClient per client; three ' +
-    'per address.',
+  bound: 'Enforced: selfService.maxSignupsPerHour per realm and ' +
+    'selfService.maxSignupsPerHourPerClient per client in any hour, so ' +
+    'the hourly limit for every hour a link lives; refused at the insert ' +
+    'past that; three per address.',
   lifetime: function (): string {
     return 'mail.verificationTtlMinutes (' +
       Number(config.value('mail.verificationTtlMinutes')) + ' min), or ' +
@@ -271,16 +355,14 @@ class RegistrationSignups {
   }
 
   /**
-   * Whether one more record fits under the cap. Asked before the address
-   * is looked at.
+   * Whether one more record fits in the store: the backstop behind the
+   * window, reached only when the limit was lowered while links live.
    *
    * @returns whether a record may be added
    */
   hasRoom(): boolean {
     log.debug("Entering RegistrationSignups.hasRoom().");
-    const max = Number(this.deps.config.value(
-      'selfService.maxPendingSignups'));
-    const room = !(max > 0) || this.count() < max;
+    const room = this.count() < storeBound();
     log.debug("Leaving RegistrationSignups.hasRoom(). " + room);
     return room;
   }
@@ -312,51 +394,94 @@ class RegistrationSignups {
   }
 
   /**
-   * Every value a client's address may have been kept as: one per key the
-   * secret accepts (the current one, a published next one, the previous
-   * one through its overlap), so a rotation does not reset a client's
-   * count while the overlap lasts.
+   * Admits one step 1 under both limits, or refuses it. The realm's
+   * permit is taken first and given back when the client's limit refuses,
+   * so one client at its limit spends nothing of everybody else's hour.
+   * Asked before the address is looked at, the same for every address.
    *
    * @param client - the client's address
-   * @returns the MACs, none for no address
+   * @returns `{ ok: true }`, or `{ ok: false, code }` — STS-SREG-0036 for
+   *   the realm (or a store that could not be asked: fail closed),
+   *   STS-SREG-0039 for the client
    */
-  static clientKeys(client: string): string[] {
-    log.debug("Entering RegistrationSignups.clientKeys().");
-    const out = clusterSecrets.keys(CLIENT_SECRET).map(function (key) {
-      return RegistrationSignups.clientKey(client, key);
-    }).filter(function (one) {
-      return !!one;
-    });
-    log.debug("Leaving RegistrationSignups.clientKeys().");
-    return out;
+  async admit(client: string): Promise<Json> {
+    log.debug("Entering RegistrationSignups.admit().");
+    const realmMax = Number(this.deps.config.value(
+      'selfService.maxSignupsPerHour'));
+    const realmPermit = await this.permit('realm', realmMax);
+    if (!realmPermit.ok) {
+      log.debug("Leaving RegistrationSignups.admit(). Realm.");
+      return { ok: false, code: 'STS-SREG-0036' };
+    }
+    const mac = RegistrationSignups.clientKey(String(client || ''));
+    const clientMax = Number(this.deps.config.value(
+      'selfService.maxSignupsPerHourPerClient'));
+    const clientPermit = mac
+      ? await this.permit('client\n' + mac, clientMax)
+      : { ok: true };
+    if (!clientPermit.ok) {
+      await this.release(realmPermit.handle);
+      log.debug("Leaving RegistrationSignups.admit(). Client.");
+      return { ok: false,
+               code: clientPermit.reason === 'store' ? 'STS-SREG-0036'
+                 : 'STS-SREG-0039' };
+    }
+    log.debug("Leaving RegistrationSignups.admit().");
+    return { ok: true };
   }
 
   /**
-   * Whether one client may hold one more unopened link. Asked before the
-   * address is looked at; the realm's cap is the backstop.
+   * Takes one of a limit's permits for an hour, or finds none free. The
+   * search starts at the permit after the one this process last took, and
+   * a limit found full is not searched again until its first permit comes
+   * free; a claim refused as held carries when it does.
    *
-   * @param client - the client's address
-   * @returns whether a record for it may be added
+   * @param limit - the limit's name: `realm`, or `client` and the MAC
+   * @param max - the limit; 0 or less for none
+   * @returns `{ ok: true, handle }`, or `{ ok: false, reason: 'full' |
+   *   'store' }`
    */
-  clientHasRoom(client: string): boolean {
-    log.debug("Entering RegistrationSignups.clientHasRoom().");
-    const max = Number(this.deps.config.value(
-      'selfService.maxPendingSignupsPerClient'));
-    const keys = RegistrationSignups.clientKeys(client);
-    if (!(max > 0) || !keys.length) {
-      log.debug("Leaving RegistrationSignups.clientHasRoom(). No cap.");
-      return true;
+  private async permit(limit: string, max: number): Promise<Json> {
+    log.debug("Entering RegistrationSignups.permit().");
+    if (!(max > 0)) {
+      log.debug("Leaving RegistrationSignups.permit(). No limit.");
+      return { ok: true, handle: null };
     }
     const now = this.deps.now();
-    let n = 0;
-    signups.forEach(function (row: Json) {
-      if (row && keys.indexOf(String(row.client || '')) >= 0 &&
-          Number(row.expiresAt) > now) {
-        n += 1;
+    const hint = Object.assign({ next: 0, fullUntil: 0, max: max },
+      windowHints.get(limit));
+    // A limit changed since the window was found full is asked again: a
+    // raised limit has room the remembered answer does not know of.
+    if (hint.max === max && hint.fullUntil > now) {
+      log.debug("Leaving RegistrationSignups.permit(). Full, remembered.");
+      return { ok: false, reason: 'full' };
+    }
+    const claims = this.deps.claims();
+    let earliest = 0;
+    for (let i = 0; i < max; i++) {
+      const n = (Math.floor(Number(hint.next) || 0) + i) % max;
+      const got = await claims.claim({ scope: WINDOW_SCOPE,
+        value: limit + '\n' + n, ttlMs: WINDOW_MS });
+      if (got && got.ok) {
+        rememberHint(limit, { next: (n + 1) % max, fullUntil: 0, max: max });
+        log.debug("Leaving RegistrationSignups.permit(). Permit " + n + ".");
+        return { ok: true, handle: got.handle };
       }
-    });
-    log.debug("Leaving RegistrationSignups.clientHasRoom(). " + n);
-    return n < max;
+      if (!got || got.reason !== 'used') {
+        log.debug("Leaving RegistrationSignups.permit(). Store.");
+        return { ok: false, reason: 'store' };
+      }
+      const until = Number(got.existing && got.existing.expiresAt) || 0;
+      if (until > 0 && (!earliest || until < earliest)) {
+        earliest = until;
+      }
+    }
+    // Until the first permit comes free; a store that did not say when is
+    // asked again in a minute.
+    rememberHint(limit, { next: hint.next,
+                          fullUntil: earliest || now + 60000, max: max });
+    log.debug("Leaving RegistrationSignups.permit(). Full.");
+    return { ok: false, reason: 'full' };
   }
 
   /**
@@ -741,6 +866,32 @@ function testOnlyRows(): Json[] {
 }
 
 /**
+ * FOR TESTS: how many of a limit's first permits are held in the ambient
+ * realm, so a test can set a limit relative to what this hour has used.
+ * Nothing in the service calls it.
+ *
+ * @param client - the client's address, or empty for the realm's limit
+ * @param upTo - how many permits to look at
+ * @returns the count
+ */
+async function testOnlyWindowHeld(client: string,
+                                  upTo: number): Promise<number> {
+  log.debug("Entering testOnlyWindowHeld().");
+  const claims = require('../cluster/cluster_claims');
+  const limit = client
+    ? 'client\n' + RegistrationSignups.clientKey(String(client)) : 'realm';
+  let n = 0;
+  for (let i = 0; i < upTo; i++) {
+    if (await claims.isClaimed({ scope: WINDOW_SCOPE,
+                                 value: limit + '\n' + i })) {
+      n += 1;
+    }
+  }
+  log.debug("Leaving testOnlyWindowHeld(). " + n);
+  return n;
+}
+
+/**
  * The pending sign-ups (#1395, email-first).
  * @namespace
  */
@@ -748,6 +899,9 @@ export = {
   RegistrationSignups: RegistrationSignups,
   shared: shared,
   testOnlyRows: testOnlyRows,
+  testOnlyWindowHeld: testOnlyWindowHeld,
+  WINDOW_SCOPE: WINDOW_SCOPE,
+  WINDOW_MS: WINDOW_MS,
   ATTEMPT_SCOPE: ATTEMPT_SCOPE,
   SPENT_SCOPE: SPENT_SCOPE
 };

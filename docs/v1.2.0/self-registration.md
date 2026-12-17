@@ -45,7 +45,10 @@ switch, and each stays off until it is turned on.
      your address* notice instead, which tells its owner to sign in or
      reset their password. Only the owner can read it.
    * The answer is sent first and the address is looked at after, so a
-     held address and a free one are answered in the same time.
+     held address and a free one are answered in the same time. The work
+     done after the answer (the lookup, the mail) can still leave a faint
+     trace in the timing of a later request to the same node; that was
+     weighed and accepted (2026-12-17).
 2. **Step 2, the account.** The link opens the registration page, which
    takes the token off the address bar and asks for a username, a password
    and the names the realm requires, with the consent boxes. They are sent
@@ -108,8 +111,8 @@ console's **Configuration** page in the *Self-service* group, and in
 | `selfService.defaultGroups` | empty | Groups a person who registers is put in. An administrative group is refused when the setting is written. |
 | `selfService.registrationExpiration` | `1440` | Minutes an unverified `pending` or `pending-verification` registration is kept. `0` deletes nobody. Each realm's own value is read when the job runs. |
 | `selfService.maxPendingRegistrations` | `200` | How many self-registered accounts nobody has activated (`pending`, `pending-verification`, `pending-approval`, `inactive`) the realm holds at most, 0 to 1000. Past it every registration that would add one is refused with the same answer, whether its address is held or not. An administrator's own create is not counted or refused. `0` is no limit. |
-| `selfService.maxPendingSignups` | `500` | How many native sign-up links the realm holds unopened at most, 1 to 10000. Every step 1 counts, held address or free. It is the backstop. One address holds three at most. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at; nothing older is dropped. Expired links are removed by the scheduler and are never accepted after their time. |
-| `selfService.maxPendingSignupsPerClient` | `10` | How many unopened native sign-up links one client address may hold, 1 to 10000. Every step 1 counts, whether the address is held or free, so where the limit starts says nothing about an address. Past it that client's step 1 is refused (`429`) before the address is looked at, so one client cannot fill the realm's cap with junk addresses or mail strangers in bulk. The client address is the one the rate limits read: with `global.trustProxy` on and `global.trustedProxies` empty, outside product mode, the left-most `X-Forwarded-For` entry is believed from any peer, so a client can name a fresh address on every request. Set `global.trustedProxies` behind a proxy. |
+| `selfService.maxSignupsPerHour` | `500` | How many native sign-ups (step 1) the realm admits in any sixty minutes, 1 to 10000: a rolling window, counted by every node together, so two nodes at the limit cannot both admit one more. Every step 1 counts, held address or free, and it counts for the full hour whatever becomes of its link. It is the backstop. One address holds three live links at most. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at, until the oldest counted one is an hour old; nothing older is dropped. A store that cannot be asked refuses too. Expired links are removed by the scheduler and are never accepted after their time. Until 2026-12-17 this was `selfService.maxPendingSignups`, a count of the unopened links, each held for its whole lifetime (a day by default). |
+| `selfService.maxSignupsPerHourPerClient` | `10` | How many native sign-ups one client address may make in any sixty minutes, 1 to 10000, counted the same way. Every step 1 counts, whether the address is held or free, so where the limit starts says nothing about an address. Past it that client's step 1 is refused (`429`) before the address is looked at, so one client cannot fill the realm's limit with junk addresses or mail strangers in bulk; a refused step 1 is not counted against the realm. The client address is the one the rate limits read: with `global.trustProxy` on and `global.trustedProxies` empty, outside product mode, the left-most `X-Forwarded-For` entry is believed from any peer, so a client can name a fresh address on every request. Set `global.trustedProxies` behind a proxy. Until 2026-12-17 this was `selfService.maxPendingSignupsPerClient`, a count of the client's unopened links. |
 | `selfService.allowedEmailDomains` | empty | The domains an address may use. Empty accepts any. |
 | `selfService.requiredAttributes` | empty | Attributes a registration must send, besides `sn` and `cn` or `givenName`. Only the attributes a person may assert about themselves (below). |
 | `selfService.identitiesPerProvider` | `1` | How many subjects of one relationship one person may link (1 to 10). |
@@ -175,7 +178,7 @@ for every address, and what is mailed goes to the address itself, so only
 its owner learns whether it holds an account. The attempt on a held
 address is recorded under `STS-SREG-0003`. A refusal at step 1 is about the
 request or the realm (its shape, the domain list, the rate limits, the
-switches, mail, `selfService.maxPendingSignups`) and is decided before the
+switches, mail, `selfService.maxSignupsPerHour`) and is decided before the
 address is looked up.
 
 **The limits can be turned against an address's owner.** Requests from

@@ -14559,21 +14559,21 @@
     "en": "9b33ac5dd45c8e52",
     "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
   },
-  "selfService.maxPendingSignups|label": {
-    "en": "6a3d082472a97e02",
-    "text": "Sign-up links outstanding at most"
+  "selfService.maxSignupsPerHour|label": {
+    "en": "4c6e5ec76045601b",
+    "text": "Pinakamaraming native na pag-sign-up bawat oras"
   },
-  "selfService.maxPendingSignups|description": {
-    "en": "8ca6c8f053b6fcc5",
-    "text": "Ilang native na link sa pag-sign-up ang pinakamaraming hindi pa nabubuksan na hawak ng isang realm. Bawat isa ay ang unang hakbang ng native na pagpaparehistro: isang address na pinadalhan ng link, itinatago hanggang magamit o mag-expire ang link (mail.verificationTtlMinutes). Ang isang address ay may hanggang tatlo; ang pinakaluma ay inaalis kapag naipadala na ang mas bago. Lampas dito, tinatanggihan ang bagong pag-sign-up, anuman ang address (STS-SREG-0036), at walang inaalis na mas luma. Ito ang huling hangganan: ang selfService.maxPendingSignupsPerClient ang unang hangganang tatamaan ng isang client."
+  "selfService.maxSignupsPerHour|description": {
+    "en": "1db76a69a7b45b71",
+    "text": "Ilang native na pag-sign-up (hakbang 1, isang address na padadalhan ng link) ang tinatanggap ng isang realm sa anumang animnapung minuto, isang gumugulong na window na binibilang ng lahat ng node nang magkakasama. Bawat hakbang 1 ay binibilang, anuman ang address at anuman ang mangyari sa link nito. Lampas dito, tinatanggihan ang bagong pag-sign-up, anuman ang address (STS-SREG-0036), hanggang isang oras na ang pinakalumang nabilang; walang mas lumang tinatanggal. Ito ang huling hangganan: ang selfService.maxSignupsPerHourPerClient ang hangganang unang naaabot ng isang client."
   },
-  "selfService.maxPendingSignupsPerClient|label": {
-    "en": "88df23fd892c1d20",
-    "text": "Pinakamaraming nakabinbing link sa pag-sign-up bawat client"
+  "selfService.maxSignupsPerHourPerClient|label": {
+    "en": "91f2378180e510e9",
+    "text": "Pinakamaraming native na pag-sign-up bawat oras bawat client"
   },
-  "selfService.maxPendingSignupsPerClient|description": {
-    "en": "8a847ac629773ef7",
-    "text": "Ilang hindi pa nabubuksang native na link sa pag-sign-up ang maaaring hawakan ng isang address ng client nang sabay. Lampas dito, tinatanggihan ang mga bagong pag-sign-up ng client na iyon (HTTP 429, STS-SREG-0039) bago tingnan ang anumang address, kaya hindi mapupuno ng isang client ang selfService.maxPendingSignups ng mga basurang address at hindi makapagpapadala ng mail sa mga estranghero. Sa likod ng proxy, ito ang address na binabasa ng mga rate limit."
+  "selfService.maxSignupsPerHourPerClient|description": {
+    "en": "94564f74fe3dd600",
+    "text": "Ilang native na pag-sign-up ang maaaring gawin ng isang address ng client sa anumang animnapung minuto, isang gumugulong na window na binibilang ng lahat ng node nang magkakasama. Lampas dito, tinatanggihan ang mga bagong pag-sign-up ng client na iyon (HTTP 429, STS-SREG-0039) bago tingnan ang anumang address, kaya hindi mapupuno ng isang client ang selfService.maxSignupsPerHour ng mga basurang address at hindi makapagpapadala ng mail sa mga estranghero. Sa likod ng proxy, ito ang address na binabasa ng mga rate limit."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

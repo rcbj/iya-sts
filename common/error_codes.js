@@ -34936,9 +34936,10 @@ const CODES = [
     spec: 'HTTP 400 "This link is not valid..."' },
   { code: 'STS-SREG-0036',
     summary: 'A native sign-up (step 1) was refused because the realm ' +
-      'already holds selfService.maxPendingSignups unopened sign-up ' +
-      'links. Decided before the address is looked at; nothing older is ' +
-      'dropped.',
+      'already admitted selfService.maxSignupsPerHour of them in the last ' +
+      'sixty minutes, or because the store that counts them could not be ' +
+      'asked (refused rather than admitted uncounted). Decided before the ' +
+      'address is looked at; nothing older is dropped.',
     spec: 'HTTP 503 "Too many registrations are waiting to be finished."' },
   { code: 'STS-SREG-0037',
     summary: 'Native step 2 named a sign-up link another submit is using ' +
@@ -34952,9 +34953,9 @@ const CODES = [
     spec: 'HTTP 503 "Registration could not be completed."' },
   { code: 'STS-SREG-0039',
     summary: 'A native sign-up (step 1) was refused because the client ' +
-      'address it came from already holds ' +
-      'selfService.maxPendingSignupsPerClient unopened sign-up links. ' +
-      'Decided before the address is looked at.',
+      'address it came from already made ' +
+      'selfService.maxSignupsPerHourPerClient of them in the last sixty ' +
+      'minutes. Decided before the address is looked at.',
     spec: 'HTTP 429 "Too many registrations are waiting to be finished."' },
   { code: 'STS-SREG-0040',
     summary: 'The work a registration door does after its uniform answer ' +

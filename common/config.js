@@ -26183,29 +26183,30 @@ const SETTINGS = [
                  'registration that would add one is refused alike. An ' +
                  'administrator\'s own create is not counted or refused. ' +
                  '0 is no limit.' },
-  { key: 'selfService.maxPendingSignups', group: 'Self-service',
-    label: 'Sign-up links outstanding at most',
-    env: 'STS_SELF_SERVICE_MAX_PENDING_SIGNUPS', type: 'int',
+  { key: 'selfService.maxSignupsPerHour', group: 'Self-service',
+    label: 'Native sign-ups per hour at most',
+    env: 'STS_SELF_SERVICE_MAX_SIGNUPS_PER_HOUR', type: 'int',
     dflt: 500, min: 1, max: 10000, runtime: true,
-    description: 'How many native sign-up links a realm holds unopened at ' +
-                 'most. Each is the first step of a native registration: ' +
-                 'an address that was mailed a link, kept until the link ' +
-                 'is used or expires (mail.verificationTtlMinutes). One ' +
-                 'address holds three at most, the oldest dropped once a ' +
-                 'newer one is mailed. Past it a new sign-up is refused, ' +
-                 'whatever the address (STS-SREG-0036), and nothing older ' +
-                 'is dropped. It is the backstop: ' +
-                 'selfService.maxPendingSignupsPerClient is the limit one ' +
+    description: 'How many native sign-ups (step 1, an address to be ' +
+                 'mailed a link) a realm admits in any sixty minutes, a ' +
+                 'rolling window counted by every node together. Every ' +
+                 'step 1 counts, whatever the address and whatever ' +
+                 'becomes of its link. Past it a new sign-up is refused, ' +
+                 'whatever the address (STS-SREG-0036), until the oldest ' +
+                 'counted one is an hour old; nothing older is dropped. ' +
+                 'It is the backstop: ' +
+                 'selfService.maxSignupsPerHourPerClient is the limit one ' +
                  'client meets first.' },
-  { key: 'selfService.maxPendingSignupsPerClient', group: 'Self-service',
-    label: 'Sign-up links outstanding per client at most',
-    env: 'STS_SELF_SERVICE_MAX_PENDING_SIGNUPS_PER_CLIENT', type: 'int',
+  { key: 'selfService.maxSignupsPerHourPerClient', group: 'Self-service',
+    label: 'Native sign-ups per hour per client at most',
+    env: 'STS_SELF_SERVICE_MAX_SIGNUPS_PER_HOUR_PER_CLIENT', type: 'int',
     dflt: 10, min: 1, max: 10000, runtime: true,
-    description: 'How many unopened native sign-up links one client ' +
-                 'address may hold at once. Past it that client\'s new ' +
-                 'sign-ups are refused (HTTP 429, STS-SREG-0039) before ' +
-                 'any address is looked at, so one client cannot fill ' +
-                 'selfService.maxPendingSignups with junk addresses and ' +
+    description: 'How many native sign-ups one client address may make ' +
+                 'in any sixty minutes, a rolling window counted by every ' +
+                 'node together. Past it that client\'s new sign-ups are ' +
+                 'refused (HTTP 429, STS-SREG-0039) before any address is ' +
+                 'looked at, so one client cannot fill ' +
+                 'selfService.maxSignupsPerHour with junk addresses and ' +
                  'mail strangers. Behind a proxy it is the address the ' +
                  'rate limits read.' },
   { key: 'selfService.allowedEmailDomains', group: 'Self-service',

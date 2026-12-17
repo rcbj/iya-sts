@@ -270,7 +270,7 @@ const DECLARED: Record<string, DeclaredSecret> = {
     what: 'The key a Device Bound Session Credentials challenge and bound ' +
           'cookie are MACed with (authn/device_bound_sessions.ts).' },
   // #1395: a self-registration slot records its client's address as a MAC
-  // under this, counted by every node (selfService.maxPendingSignupsPerClient).
+  // under this, counted by every node (selfService.maxSignupsPerHourPerClient).
   'registration-client': { bytes: 32, env: 'STS_REGISTRATION_CLIENT_SECRET',
     what: 'The key a native self-registration slot\'s client address is ' +
           'MACed with (authn/registration_signups.ts).' },

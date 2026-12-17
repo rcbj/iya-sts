@@ -389,7 +389,7 @@ async function openRealm() {
   const wired = await call('POST', '/admin-api/config/set-many',
     Object.assign(mail, { 'mail.ratePerCategory': '100',
       'mail.ratePerRecipient': '30', 'global.publicBaseUrl': base,
-      'selfService.maxPendingSignupsPerClient': '100' }));
+      'selfService.maxSignupsPerHourPerClient': '100' }));
   assert.strictEqual(wired.status, HttpStatus.OK, wired.text.slice(0, 300));
   await setSwitch('selfService.nativeRegistration', true);
   log.debug('Leaving openRealm().');

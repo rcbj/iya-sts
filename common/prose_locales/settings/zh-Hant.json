@@ -14559,21 +14559,21 @@
     "en": "9b33ac5dd45c8e52",
     "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
   },
-  "selfService.maxPendingSignups|label": {
-    "en": "6a3d082472a97e02",
-    "text": "Sign-up links outstanding at most"
+  "selfService.maxSignupsPerHour|label": {
+    "en": "4c6e5ec76045601b",
+    "text": "每小時原生註冊數上限"
   },
-  "selfService.maxPendingSignups|description": {
-    "en": "8ca6c8f053b6fcc5",
-    "text": "一個領域最多保留的未開啟原生註冊連結數量。每個連結都是原生註冊的第一步：一個已寄送連結的位址，保留到連結被使用或過期為止（mail.verificationTtlMinutes）。一個位址最多持有三個；較新的連結寄出後，最舊的會被捨棄。超過此數後，無論位址為何，新的註冊都會被拒絕（STS-SREG-0036），且不會捨棄任何較舊的連結。這是後備限制：selfService.maxPendingSignupsPerClient 是用戶端最先遇到的限制。"
+  "selfService.maxSignupsPerHour|description": {
+    "en": "1db76a69a7b45b71",
+    "text": "一個領域在任意六十分鐘內接受多少次原生註冊（第 1 步，即要向其傳送連結的位址），這是由所有節點共同計數的滾動視窗。每次第 1 步都計數，無論位址為何，也無論其連結結果如何。超過此數後，新的註冊將被拒絕，無論位址為何（STS-SREG-0036），直到最早計數的那次已滿一小時；不會刪除任何更早的內容。這是兜底限制：selfService.maxSignupsPerHourPerClient 是單一用戶端最先觸及的限制。"
   },
-  "selfService.maxPendingSignupsPerClient|label": {
-    "en": "88df23fd892c1d20",
-    "text": "每個用戶端最多未完成的註冊連結數"
+  "selfService.maxSignupsPerHourPerClient|label": {
+    "en": "91f2378180e510e9",
+    "text": "每個用戶端每小時原生註冊數上限"
   },
-  "selfService.maxPendingSignupsPerClient|description": {
-    "en": "8a847ac629773ef7",
-    "text": "一個用戶端位址同時可持有的未開啟原生註冊連結數量。超過此數後，該用戶端的新註冊會在查看任何位址之前被拒絕（HTTP 429，STS-SREG-0039），如此單一用戶端無法用垃圾位址填滿 selfService.maxPendingSignups 並寄信給陌生人。在代理伺服器之後，它是速率限制所讀取的位址。"
+  "selfService.maxSignupsPerHourPerClient|description": {
+    "en": "94564f74fe3dd600",
+    "text": "一個用戶端位址在任意六十分鐘內可以進行多少次原生註冊，這是由所有節點共同計數的滾動視窗。超過此數後，該用戶端的新註冊會在查看任何位址之前被拒絕（HTTP 429，STS-SREG-0039），因此單一用戶端無法用垃圾位址填滿 selfService.maxSignupsPerHour 並向陌生人寄送郵件。在代理之後，它是速率限制所讀取的位址。"
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

@@ -1264,8 +1264,8 @@
     "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
   },
   "caches.store.registration.signups.bound": {
-    "en": "94d99d70f09085b3",
-    "text": "लागू: प्रति रियल्म selfService.maxPendingSignups, सम्मिलन पर अस्वीकार; प्रति क्लाइंट selfService.maxPendingSignupsPerClient; प्रति पता तीन।"
+    "en": "b51aa4a1069218d1",
+    "text": "लागू: प्रति रियल्म selfService.maxSignupsPerHour और प्रति क्लाइंट selfService.maxSignupsPerHourPerClient किसी भी घंटे में, यानी लिंक के जीवित रहने के हर घंटे के लिए प्रति घंटा सीमा; उसके पार सम्मिलन पर अस्वीकार; प्रति पता तीन।"
   },
   "caches.store.registration.signups.hitMeaning": {
     "en": "eef6d82e0b0d7afd",

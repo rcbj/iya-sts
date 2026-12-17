@@ -98,8 +98,13 @@
 //       refused at the read
 //   E7  step 2 against an administrator's create of the same name on
 //       another node makes nobody
-//   E8  at selfService.maxPendingSignups step 1 is refused whatever the
+//   E8  at selfService.maxSignupsPerHour step 1 is refused whatever the
 //       address
+//   R9-1 to R9-3 (round nine, rcbj's rolling window): with an injected
+//       clock and a claim store of postgres's semantics, a limit of N
+//       admits N, refuses the next and admits again an hour after the
+//       first; spent links give no place back and no fixed boundary
+//       admits N more; two nodes at the edge admit exactly the limit
 //
 // D9's and R2-5's "cannot be read" cases STUB the credential read to throw.
 // Credentials.accountDisabled() itself answers false when the directory
@@ -1165,42 +1170,49 @@ async function child() {
   out.e7 = { status: adminRace.status, created: !!entry('adminrace'),
              said: say0(adminRace.json && adminRace.json.errors) };
 
-  // E8: THE SIGN-UP CAP. At selfService.maxPendingSignups unopened links
-  // step 1 is refused, whatever the address, and nothing older is dropped.
-  const waiting = signups.count();
-  set('selfService.maxPendingSignups', Math.max(1, waiting));
-  if (waiting < 1) {
-    signups.mint('capfill@x.example');
+  // E8: THE SIGN-UP LIMIT. At selfService.maxSignupsPerHour step-1
+  // attempts in the last hour step 1 is refused, whatever the address,
+  // and nothing older is dropped.
+  const loopbacks = ['127.0.0.1', '::ffff:127.0.0.1', '::1'];
+  const heldBy = async function (byClient) {
+    if (!byClient) {
+      return signupsMod.testOnlyWindowHeld('', 10000);
+    }
+    let n = 0;
+    for (const ip of loopbacks) {
+      n += await signupsMod.testOnlyWindowHeld(ip, 10000);
+    }
+    return n;
+  };
+  if ((await heldBy(false)) < 1) {
+    await post(start, { mail: 'capfill@x.example' });
+    await idle();
   }
+  const waiting = signups.count();
+  set('selfService.maxSignupsPerHour', await heldBy(false));
   signupMails.length = 0;
   const capped = await post(start, { mail: 'capped@x.example' });
   const cappedHeld = await post(start, { mail: 'held1@x.example' });
   await idle();
   const keptAfter = signups.count();
-  set('selfService.maxPendingSignups', 500);
+  set('selfService.maxSignupsPerHour', 500);
   out.e8 = { status: capped.status, held: cappedHeld.status,
              mailed: signupMails.length, kept: keptAfter >= waiting };
 
   // ===== THE SEVENTH ROUND =====
-  // Live records, all of them (the realm's cap) or those a client took
-  // over HTTP (every request here comes from this listener's loopback).
-  const liveNow = function (byClient) {
-    return signupsMod.testOnlyRows().filter(function (one) {
-      return one.row && Number(one.row.expiresAt) > Date.now() &&
-        (!byClient || !!one.row.client);
-    }).length;
-  };
-  // R7-4: one client holds selfService.maxPendingSignupsPerClient unopened
-  // links at most; past it its step 1 is refused before any lookup. Room
-  // for three more than it holds now (every step 1 so far took a slot).
-  set('selfService.maxPendingSignupsPerClient', liveNow(true) + 3);
+  // R7-4: one client makes selfService.maxSignupsPerHourPerClient step-1
+  // attempts in an hour at most; past it its step 1 is refused before any
+  // lookup. Room for three more than this hour has used (every request
+  // here comes from this listener's loopback, and every step 1 so far
+  // took a permit).
+  set('selfService.maxSignupsPerHourPerClient', (await heldBy(true)) + 3);
   const r74 = [];
   for (let k = 0; k < 4; k++) {
     const r = await post(start, { mail: 'junk' + k + '@x.example' });
     await idle();
     r74.push(r.status);
   }
-  set('selfService.maxPendingSignupsPerClient', 10000);
+  set('selfService.maxSignupsPerHourPerClient', 10000);
   out.r74 = r74;
 
   // R7-1 and R7-7: AT THE DEFAULT MAIL CEILINGS, the real mail module.
@@ -1328,7 +1340,6 @@ async function child() {
   // among the stored values.
   const RS = signupsMod.RegistrationSignups;
   const cryptoMod = require('../common/crypto');
-  const loopbacks = ['127.0.0.1', '::ffff:127.0.0.1', '::1'];
   const storedClients = signupsMod.testOnlyRows().map(function (one) {
     return String((one.row && one.row.client) || '');
   }).filter(function (one) {
@@ -1407,8 +1418,8 @@ async function child() {
     });
     return xs.length && ys.length ? wins / (xs.length * ys.length) : -1;
   };
-  set('selfService.maxPendingSignups', 10000);
-  set('selfService.maxPendingSignupsPerClient', 10000);
+  set('selfService.maxSignupsPerHour', 10000);
+  set('selfService.maxSignupsPerHourPerClient', 10000);
   mailModule.sendToSignupAddress = realSignupSend;
   ldap.createUser('timedpend', { invent: false, attributes: { sn: 'T',
     cn: 'T', mail: 'timedpend@x.example' } });
@@ -1554,7 +1565,7 @@ async function child() {
   timingClient.stdin.end();
   timingClient.kill();
   mailModule.sendToSignupAddress = stubSignupSend;
-  set('selfService.maxPendingSignups', 500);
+  set('selfService.maxSignupsPerHour', 10000);
   out.timing = { plain: plainTiming, held: heldTiming };
 
   // R8-2: THE CAPS SAY NOTHING ABOUT AN ADDRESS. With room for exactly
@@ -1564,7 +1575,7 @@ async function child() {
   // links a FREE address minted, so the eleventh answered 202 after a
   // held candidate and 429 (or 503) after a free one.
   const probe = async function (capKey, candidate, tag) {
-    set(capKey, liveNow(/PerClient$/.test(capKey)) + 10);
+    set(capKey, (await heldBy(/PerClient$/.test(capKey))) + 10);
     const got = [];
     for (let k = 0; k < 9; k++) {
       got.push((await post(start, { mail: 'probe' + tag + k +
@@ -1578,20 +1589,200 @@ async function child() {
     await idle();
     return got.join(',');
   };
-  set('selfService.maxPendingSignupsPerClient', 10000);
-  set('selfService.maxPendingSignups', 10000);
-  const clientHeld = await probe('selfService.maxPendingSignupsPerClient',
+  set('selfService.maxSignupsPerHourPerClient', 10000);
+  set('selfService.maxSignupsPerHour', 10000);
+  const clientHeld = await probe('selfService.maxSignupsPerHourPerClient',
     'held1@x.example', 'ch');
-  const clientFree = await probe('selfService.maxPendingSignupsPerClient',
+  const clientFree = await probe('selfService.maxSignupsPerHourPerClient',
     'probefree1@x.example', 'cf');
-  set('selfService.maxPendingSignupsPerClient', 10000);
-  const realmHeld = await probe('selfService.maxPendingSignups',
+  set('selfService.maxSignupsPerHourPerClient', 10000);
+  const realmHeld = await probe('selfService.maxSignupsPerHour',
     'held1@x.example', 'rh');
-  const realmFree = await probe('selfService.maxPendingSignups',
+  const realmFree = await probe('selfService.maxSignupsPerHour',
     'probefree2@x.example', 'rf');
-  set('selfService.maxPendingSignups', 500);
+  set('selfService.maxSignupsPerHour', 10000);
   out.r82 = { clientHeld: clientHeld, clientFree: clientFree,
               realmHeld: realmHeld, realmFree: realmFree };
+
+
+  // ===== ROUND NINE: THE ONE-HOUR ROLLING WINDOW =====
+  // rcbj on PR #2754 (2026-12-17): the sign-up limits count the step-1
+  // attempts of the last sixty minutes, not the live records. Driven
+  // through RegistrationSignups with an injected clock and a claim store
+  // of postgres's semantics (one atomic check-and-insert, an expiry by its
+  // own clock, `existing.expiresAt` on a refusal), in a realm of its own so
+  // the process's real window is untouched. Each case starts hours after
+  // the last, so no case sees another's permits.
+  const made9 = realms.create({ id: 'regwin', name: 'regwin',
+    description: 'Created by ' + __filename,
+    overrides: { 'selfService.maxSignupsPerHour': 1000,
+                 'selfService.maxSignupsPerHourPerClient': 3 } });
+  const HOUR = 60 * 60 * 1000;
+  const MINUTE = 60 * 1000;
+  const clock = { now: Date.now() + 24 * HOUR };
+  const claimStore = function () {
+    const held = new Map();
+    let n = 0;
+    return {
+      claim: async function (o) {
+        const key = String(o.scope) + '\u0000' + String(o.value);
+        // A round trip, so concurrent callers interleave here...
+        await new Promise(function (r) {
+          setImmediate(r);
+        });
+        // ...and the check and the insert are one step, as the database's
+        // INSERT ... ON CONFLICT is.
+        const row = held.get(key);
+        if (row && row.expiresAt > clock.now) {
+          return { ok: false, reason: 'used',
+                   existing: { expiresAt: row.expiresAt } };
+        }
+        n += 1;
+        held.set(key, { expiresAt: clock.now + Number(o.ttlMs),
+                        reservation: n });
+        return { ok: true, handle: { key: key, reservation: n } };
+      },
+      release: async function (handle) {
+        const row = handle && held.get(handle.key);
+        if (row && row.reservation === handle.reservation) {
+          held.delete(handle.key);
+        }
+        return { ok: true };
+      },
+      isClaimed: async function (o) {
+        const row = held.get(String(o.scope) + '\u0000' + String(o.value));
+        return !!row && row.expiresAt > clock.now;
+      }
+    };
+  };
+  const nodeOver = function (store) {
+    return new RS(Object.assign(RS.defaultDeps(), {
+      now: function () {
+        return clock.now;
+      },
+      claims: function () {
+        return store;
+      }
+    }));
+  };
+  // One step 1 as postStart takes it: the window, then the slot.
+  const step1 = async function (inst, client, address) {
+    const admitted = await inst.admit(client);
+    if (!admitted.ok) {
+      return admitted.code;
+    }
+    const slot = inst.mint('', client);
+    if (address && slot.ok) {
+      inst.assign(slot.digest, address);
+    }
+    return slot.ok ? 'ok' : 'full';
+  };
+  const r9 = await realms.run('regwin', async function () {
+    const got = {};
+    // R9-1: THE EDGE. Three allowed, the fourth refused, still refused
+    // half an hour on, and allowed again sixty-one minutes after the
+    // first. The same for the realm's limit (set to three here).
+    let store = claimStore();
+    let a = nodeOver(store);
+    const edge = [];
+    for (let k = 0; k < 4; k++) {
+      edge.push(await step1(a, '198.51.100.1'));
+    }
+    clock.now += 30 * MINUTE;
+    edge.push(await step1(a, '198.51.100.1'));
+    clock.now += 31 * MINUTE;
+    edge.push(await step1(a, '198.51.100.1'));
+    got.edgeClient = edge.join(',');
+    clock.now += 10 * HOUR;
+    realms.setOverride('regwin', 'selfService.maxSignupsPerHour', 3);
+    realms.setOverride('regwin', 'selfService.maxSignupsPerHourPerClient',
+      1000);
+    store = claimStore();
+    a = nodeOver(store);
+    const realmEdge = [];
+    for (let k = 0; k < 4; k++) {
+      realmEdge.push(await step1(a, '198.51.100.' + (10 + k)));
+    }
+    clock.now += 30 * MINUTE;
+    realmEdge.push(await step1(a, '198.51.100.20'));
+    clock.now += 31 * MINUTE;
+    realmEdge.push(await step1(a, '198.51.100.21'));
+    got.edgeRealm = realmEdge.join(',');
+    realms.setOverride('regwin', 'selfService.maxSignupsPerHour', 1000);
+    realms.setOverride('regwin', 'selfService.maxSignupsPerHourPerClient',
+      3);
+
+    // R9-2: NO SECOND ALLOWANCE IN ONE HOUR. What the live-record count
+    // allowed: three links opened and spent gave their places back, and a
+    // fourth step 1 ten minutes later was admitted. The window counts the
+    // attempts, so it is refused. And no boundary: three at minute fifty,
+    // a fourth at minute sixty-one (a fixed hourly window would have
+    // started again) is refused, and admitted at minute one hundred and
+    // eleven.
+    clock.now += 10 * HOUR;
+    store = claimStore();
+    a = nodeOver(store);
+    const spentStep = [];
+    for (let k = 0; k < 3; k++) {
+      const admitted = await a.admit('198.51.100.2');
+      const slot = admitted.ok ? a.mint('', '198.51.100.2') : null;
+      if (slot && slot.ok) {
+        a.assign(slot.digest, 'spent' + k + '@x.example');
+        const opened = await a.open(slot.token);
+        spentStep.push(opened.ok && await a.spend(opened) ? 'spent' :
+          'open ' + opened.code);
+      } else {
+        spentStep.push(admitted.code || 'full');
+      }
+    }
+    clock.now += 10 * MINUTE;
+    spentStep.push(await step1(a, '198.51.100.2'));
+    got.spent = spentStep.join(',');
+    clock.now += 10 * HOUR;
+    const hourStart = clock.now;
+    store = claimStore();
+    a = nodeOver(store);
+    const boundary = [];
+    clock.now = hourStart + 50 * MINUTE;
+    for (let k = 0; k < 3; k++) {
+      boundary.push(await step1(a, '198.51.100.3'));
+    }
+    clock.now = hourStart + 61 * MINUTE;
+    boundary.push(await step1(a, '198.51.100.3'));
+    clock.now = hourStart + 111 * MINUTE;
+    boundary.push(await step1(a, '198.51.100.3'));
+    got.boundary = boundary.join(',');
+
+    // R9-3: TWO NODES AT THE LIMIT AT ONCE. Two instances over one claim
+    // store: one client with two of its three used, one step 1 at each
+    // node at the same moment — exactly one is admitted. Then the realm's
+    // limit of five, twenty step 1s from twenty clients spread over both
+    // nodes at once: exactly five.
+    clock.now += 10 * HOUR;
+    store = claimStore();
+    a = nodeOver(store);
+    const b = nodeOver(store);
+    await step1(a, '198.51.100.4');
+    await step1(b, '198.51.100.4');
+    const pair = await Promise.all([step1(a, '198.51.100.4'),
+                                    step1(b, '198.51.100.4')]);
+    got.pair = pair.slice().sort().join(',');
+    clock.now += 10 * HOUR;
+    realms.setOverride('regwin', 'selfService.maxSignupsPerHour', 5);
+    store = claimStore();
+    const nodes = [nodeOver(store), nodeOver(store)];
+    const crowd = [];
+    for (let k = 0; k < 20; k++) {
+      crowd.push(step1(nodes[k % 2], '203.0.113.' + k));
+    }
+    const crowdGot = await Promise.all(crowd);
+    got.crowd = crowdGot.filter(function (one) {
+      return one === 'ok';
+    }).length;
+    realms.setOverride('regwin', 'selfService.maxSignupsPerHour', 1000);
+    return got;
+  });
+  out.r9 = Object.assign({ made: !!(made9 && made9.ok !== false) }, r9);
 
   mailUses.verificationBlocked = realBlockedTop;
   server.close();
@@ -1840,7 +2031,7 @@ async function run(t) {
   t.check(got.e8.status === HttpStatus.SERVICE_UNAVAILABLE &&
           got.e8.held === HttpStatus.SERVICE_UNAVAILABLE &&
           got.e8.mailed === 0 && got.e8.kept, 'E8. at ' +
-          'selfService.maxPendingSignups step 1 is refused whatever the ' +
+          'selfService.maxSignupsPerHour step 1 is refused whatever the ' +
           'address, and nothing older is dropped', say(got.e8));
   t.check(got.d9cas.status === HttpStatus.CONFLICT &&
           got.d9cas.final === 'rejected',
@@ -1868,8 +2059,9 @@ async function run(t) {
   }), 'S5. approve and reject ask for a recent administrator sign-in',
           say(got.s5));
   t.check(say(got.r74) === say([202, 202, 202, 429]),
-          'R7-4. one client holds selfService.maxPendingSignupsPerClient ' +
-          'unopened links at most; past it its step 1 is refused',
+          'R7-4. one client makes selfService.maxSignupsPerHourPerClient ' +
+          'step-1 attempts in an hour at most; past it its step 1 is ' +
+          'refused',
           say(got.r74));
   t.check(got.r71.mailed === 5 && got.r71.live === 3 && got.r71.token &&
           got.r71.made === 201, 'R7-1. at the default mail ceiling, seven ' +
@@ -1893,6 +2085,24 @@ async function run(t) {
           got.r76.across === 'true STS-SREG-0033', 'R7-6. turning native ' +
           'registration on in another realm is judged by THAT realm\'s mail',
           say(got.r76));
+  t.check(got.r9 && got.r9.made &&
+          got.r9.edgeClient === 'ok,ok,ok,STS-SREG-0039,STS-SREG-0039,ok' &&
+          got.r9.edgeRealm === 'ok,ok,ok,STS-SREG-0036,STS-SREG-0036,ok',
+          'R9-1. a limit of three admits three, refuses the fourth and ' +
+          'still refuses half an hour on, and admits again sixty-one ' +
+          'minutes after the first: per client and per realm',
+          say(got.r9));
+  t.check(got.r9 && got.r9.spent === 'spent,spent,spent,STS-SREG-0039' &&
+          got.r9.boundary === 'ok,ok,ok,STS-SREG-0039,ok',
+          'R9-2. no second allowance in one hour: links spent give no ' +
+          'place back, and three at minute fifty refuse a fourth at minute ' +
+          'sixty-one (no fixed boundary) until minute one hundred and ' +
+          'eleven', say(got.r9));
+  t.check(got.r9 && got.r9.pair === 'STS-SREG-0039,ok' &&
+          got.r9.crowd === 5,
+          'R9-3. two nodes at the limit at once: one of two is admitted ' +
+          'for the client\'s last place, and five of twenty for a realm ' +
+          'limit of five', say(got.r9));
   t.check(got.r85.stored > 0 && got.r85.ours && !got.r85.plain &&
           got.r85.perRealm && got.r85.keyed, 'R8-5. a slot keeps its ' +
           'client as a MAC under the registration-client secret, bound to ' +

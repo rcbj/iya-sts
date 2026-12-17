@@ -2041,8 +2041,8 @@ var config = {
     defaultGroups: "",                    // Default groups
     registrationExpiration: 1440,         // Incomplete registration lifetime (minutes)
     maxPendingRegistrations: 200,         // Unactivated registrations at most
-    maxPendingSignups: 500,               // Sign-up links outstanding at most
-    maxPendingSignupsPerClient: 10,       // Sign-up links outstanding per client at most
+    maxSignupsPerHour: 500,               // Native sign-ups per hour at most
+    maxSignupsPerHourPerClient: 10,       // Native sign-ups per hour per client at most
     allowedEmailDomains: "",              // Allowed email domains
     requiredAttributes: "",               // Required attributes
     identitiesPerProvider: 1,             // Identities per provider

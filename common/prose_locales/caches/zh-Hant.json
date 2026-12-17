@@ -1264,8 +1264,8 @@
     "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
   },
   "caches.store.registration.signups.bound": {
-    "en": "94d99d70f09085b3",
-    "text": "強制執行：每個領域 selfService.maxPendingSignups，插入時拒絕；每個用戶端 selfService.maxPendingSignupsPerClient；每個位址三個。"
+    "en": "b51aa4a1069218d1",
+    "text": "強制執行：每個領域 selfService.maxSignupsPerHour，每個用戶端 selfService.maxSignupsPerHourPerClient，按任意一小時計，即連結存活的每一小時的每小時上限；超過後在插入時拒絕；每個位址三個。"
   },
   "caches.store.registration.signups.hitMeaning": {
     "en": "eef6d82e0b0d7afd",

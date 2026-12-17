@@ -14559,21 +14559,21 @@
     "en": "9b33ac5dd45c8e52",
     "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
   },
-  "selfService.maxPendingSignups|label": {
-    "en": "6a3d082472a97e02",
-    "text": "Sign-up links outstanding at most"
+  "selfService.maxSignupsPerHour|label": {
+    "en": "4c6e5ec76045601b",
+    "text": "प्रति घंटा अधिकतम नेटिव साइन-अप"
   },
-  "selfService.maxPendingSignups|description": {
-    "en": "8ca6c8f053b6fcc5",
-    "text": "एक रियल्म अधिकतम कितने बिना खोले गए नेटिव साइन-अप लिंक रखता है। प्रत्येक नेटिव पंजीकरण का पहला चरण है: एक पता जिसे लिंक भेजा गया, जो लिंक के उपयोग होने या समाप्त होने तक रखा जाता है (mail.verificationTtlMinutes)। एक पता अधिकतम तीन रखता है; नया भेजे जाने पर सबसे पुराना हटा दिया जाता है। इससे अधिक होने पर नया साइन-अप अस्वीकार किया जाता है, पता चाहे जो हो (STS-SREG-0036), और कुछ भी पुराना नहीं हटाया जाता। यह अंतिम सीमा है: selfService.maxPendingSignupsPerClient वह सीमा है जिससे क्लाइंट पहले टकराता है।"
+  "selfService.maxSignupsPerHour|description": {
+    "en": "1db76a69a7b45b71",
+    "text": "एक रियल्म किन्हीं भी साठ मिनटों में कितने नेटिव साइन-अप (चरण 1, एक पता जिसे लिंक भेजा जाना है) स्वीकार करता है, यह एक रोलिंग विंडो है जिसे सभी नोड मिलकर गिनते हैं। हर चरण 1 गिना जाता है, पता कोई भी हो और उसके लिंक का कुछ भी हो। इसके पार, नया साइन-अप अस्वीकार किया जाता है, पता कोई भी हो (STS-SREG-0036), जब तक सबसे पुराना गिना गया एक घंटा पुराना न हो जाए; कुछ भी पुराना हटाया नहीं जाता। यह बैकस्टॉप है: selfService.maxSignupsPerHourPerClient वह सीमा है जिस तक एक क्लाइंट पहले पहुँचता है।"
   },
-  "selfService.maxPendingSignupsPerClient|label": {
-    "en": "88df23fd892c1d20",
-    "text": "प्रति क्लाइंट अधिकतम लंबित साइन-अप लिंक"
+  "selfService.maxSignupsPerHourPerClient|label": {
+    "en": "91f2378180e510e9",
+    "text": "प्रति घंटा प्रति क्लाइंट अधिकतम नेटिव साइन-अप"
   },
-  "selfService.maxPendingSignupsPerClient|description": {
-    "en": "8a847ac629773ef7",
-    "text": "एक क्लाइंट पता एक साथ कितने बिना खोले गए नेटिव साइन-अप लिंक रख सकता है। इससे अधिक होने पर उस क्लाइंट के नए साइन-अप किसी भी पते को देखे जाने से पहले अस्वीकार कर दिए जाते हैं (HTTP 429, STS-SREG-0039), ताकि एक क्लाइंट selfService.maxPendingSignups को फ़र्ज़ी पतों से न भर सके और अजनबियों को मेल न भेज सके। प्रॉक्सी के पीछे यह वही पता है जिसे दर सीमाएँ पढ़ती हैं।"
+  "selfService.maxSignupsPerHourPerClient|description": {
+    "en": "94564f74fe3dd600",
+    "text": "एक क्लाइंट पता किन्हीं भी साठ मिनटों में कितने नेटिव साइन-अप कर सकता है, यह एक रोलिंग विंडो है जिसे सभी नोड मिलकर गिनते हैं। इसके पार, उस क्लाइंट के नए साइन-अप किसी भी पते को देखे जाने से पहले अस्वीकार किए जाते हैं (HTTP 429, STS-SREG-0039), ताकि एक क्लाइंट selfService.maxSignupsPerHour को बेकार पतों से न भर सके और अजनबियों को मेल न भेज सके। प्रॉक्सी के पीछे यह वह पता है जिसे दर सीमाएँ पढ़ती हैं।"
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

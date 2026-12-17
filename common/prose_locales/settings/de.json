@@ -14559,21 +14559,21 @@
     "en": "9b33ac5dd45c8e52",
     "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
   },
-  "selfService.maxPendingSignups|label": {
-    "en": "6a3d082472a97e02",
-    "text": "Sign-up links outstanding at most"
+  "selfService.maxSignupsPerHour|label": {
+    "en": "4c6e5ec76045601b",
+    "text": "Native Registrierungen pro Stunde höchstens"
   },
-  "selfService.maxPendingSignups|description": {
-    "en": "8ca6c8f053b6fcc5",
-    "text": "Wie viele native Registrierungslinks ein Realm höchstens ungeöffnet hält. Jeder ist der erste Schritt einer nativen Registrierung: eine Adresse, an die ein Link gesendet wurde, gehalten bis der Link benutzt wird oder abläuft (mail.verificationTtlMinutes). Eine Adresse hält höchstens drei; der älteste wird verworfen, sobald ein neuerer gesendet wurde. Darüber hinaus wird eine neue Registrierung abgelehnt, unabhängig von der Adresse (STS-SREG-0036), und nichts Älteres wird verworfen. Es ist die Rückfallgrenze: selfService.maxPendingSignupsPerClient ist die Grenze, auf die ein Client zuerst trifft."
+  "selfService.maxSignupsPerHour|description": {
+    "en": "1db76a69a7b45b71",
+    "text": "Wie viele native Registrierungen (Schritt 1, eine Adresse, an die ein Link gesendet werden soll) ein Realm in beliebigen sechzig Minuten zulässt, ein gleitendes Fenster, das alle Knoten gemeinsam zählen. Jeder Schritt 1 zählt, unabhängig von der Adresse und davon, was aus seinem Link wird. Darüber hinaus wird eine neue Registrierung abgelehnt, unabhängig von der Adresse (STS-SREG-0036), bis die älteste gezählte eine Stunde alt ist; nichts Älteres wird verworfen. Es ist die Rückfallgrenze: selfService.maxSignupsPerHourPerClient ist die Grenze, die ein Client zuerst erreicht."
   },
-  "selfService.maxPendingSignupsPerClient|label": {
-    "en": "88df23fd892c1d20",
-    "text": "Höchstens ausstehende Registrierungslinks pro Client"
+  "selfService.maxSignupsPerHourPerClient|label": {
+    "en": "91f2378180e510e9",
+    "text": "Native Registrierungen pro Stunde und Client höchstens"
   },
-  "selfService.maxPendingSignupsPerClient|description": {
-    "en": "8a847ac629773ef7",
-    "text": "Wie viele ungeöffnete native Registrierungslinks eine Client-Adresse gleichzeitig halten darf. Darüber hinaus werden neue Registrierungen dieses Clients abgelehnt (HTTP 429, STS-SREG-0039), bevor eine Adresse geprüft wird, sodass ein Client selfService.maxPendingSignups nicht mit Junk-Adressen füllen und Fremde anschreiben kann. Hinter einem Proxy ist es die Adresse, die die Ratenlimits lesen."
+  "selfService.maxSignupsPerHourPerClient|description": {
+    "en": "94564f74fe3dd600",
+    "text": "Wie viele native Registrierungen eine Client-Adresse in beliebigen sechzig Minuten vornehmen darf, ein gleitendes Fenster, das alle Knoten gemeinsam zählen. Darüber hinaus werden neue Registrierungen dieses Clients abgelehnt (HTTP 429, STS-SREG-0039), bevor eine Adresse betrachtet wird, sodass ein Client selfService.maxSignupsPerHour nicht mit Wegwerfadressen füllen und Fremden Mails senden kann. Hinter einem Proxy ist es die Adresse, die die Ratenbegrenzungen lesen."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",
