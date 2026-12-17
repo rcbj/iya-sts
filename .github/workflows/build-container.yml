@@ -887,6 +887,9 @@ jobs:
       contents: write
       # The public ghcr.io/rcbj/iya-sts packages.
       packages: write
+      # The pull requests merged since this run's commit, READ, for the
+      # stale-run check (#2908).
+      pull-requests: read
     env:
       KIND: ${{ needs.build.outputs.kind }}
       VERSION: ${{ needs.build.outputs.version }}
@@ -911,7 +914,41 @@ jobs:
       #     are made once, so "Re-run all jobs" (a new image) is refused once
       #     anything is pushed. Any registry answer but 200 or 404 fails.
       #     When every one of them holds this build already, `pushed=true`
-      #     and the next three steps are skipped.
+      #     and the next three steps are skipped;
+      #   * AND THE RUN IS NOT STALE (#2908), unless the release is begun
+      #     already (v<M.N.O> made, or any registry tag holding this build:
+      #     a re-run then finishes it, since its version is spent). A run
+      #     waits for its approval for as long as nobody gives it, and its
+      #     branch moves on meanwhile. Approved late, it would publish
+      #     M.N.O without what merged after it, and the newer run for the
+      #     same M.N.O is then refused because v<M.N.O> exists. So it is
+      #     refused, nothing published, unless BOTH hold:
+      #       (a) the newest commit on the branch's first-parent history
+      #           that changed VERSION is this run's commit or an ancestor
+      #           of it: a later VERSION change is a later preparation.
+      #           First-parent, because the prepare pull request's own
+      #           commit changes VERSION too, and the run's commit is its
+      #           MERGE; an ancestor rather than only equal, because the
+      #           dispatch fallback builds the branch's head, which may be
+      #           past the VERSION change;
+      #       (b) no pull request merged into the branch after this run's
+      #           commit (its merge commit neither the run's commit nor an
+      #           ancestor of it) carries a note for the release: a
+      #           `## M.N.O release note` or `## M.N.x release note` that
+      #           is not `None`, or a change to the line's page.
+      #           release-prepare-notes.js `stale` decides, with the same
+      #           bodyNote() prepare-release.sh gathers with.
+      #     The branch is fetched from a day before the run's commit
+      #     (--shallow-since), which holds every commit (a) and (b) ask
+      #     about; any error fails the step. Re-prepare the release to go
+      #     on (tests/tools/prepare-release.sh LINE: its pull request adds
+      #     what merged since; merged, it starts a new run when it changes
+      #     VERSION, and otherwise the build is dispatched), and cancel
+      #     this run. It READS only: git fetch, `gh pr list` with this
+      #     job's token (`pull-requests: read`), node.
+      #     A RUN STARTED BEFORE THIS CHECK LANDED RUNS ITS OWN COMMIT'S
+      #     COPY OF THIS FILE, WHICH HAS NO SUCH CHECK: it protects only
+      #     the runs started after it.
       - name: Check the release is still this run's
         id: held
         run: |
@@ -925,7 +962,55 @@ jobs:
               exit 1
             fi
           done
-          bash tests/tools/publish-images.sh check-held
+          held="$(bash tests/tools/publish-images.sh check-held)"
+          printf '%s\n' "${held}"
+          begun="$(bash tests/tools/publish-images.sh tag-commit \
+            "v${RELEASE_TAG}")"
+          if [ -n "${begun}" ] ||
+             grep -q 'already holds this build' <<<"${held}"; then
+            echo "Release ${RELEASE_TAG} is begun already: this run" \
+                 "finishes it."
+          else
+            branch="${GITHUB_REF_NAME}"
+            again="re-prepare it (tests/tools/prepare-release.sh"
+            again="${again} ${branch}; merged, its pull request starts a"
+            again="${again} new run, or dispatch the build after it), and"
+            again="${again} cancel this run. Nothing was published."
+            ct="$(git show -s --format=%ct "${SHA}")"
+            since="$(date -u -d "@$((ct - 86400))" +%Y-%m-%dT%H:%M:%SZ)"
+            git fetch -q --no-tags --shallow-since="${since}" origin \
+              "+refs/heads/${branch}:refs/remotes/origin/${branch}"
+            newest="$(git log -1 --first-parent --format=%H \
+              "origin/${branch}" -- VERSION)"
+            if [ -z "${newest}" ] ||
+               ! git merge-base --is-ancestor "${newest}" "${SHA}"; then
+              echo "::error::VERSION on ${branch} last changed in" \
+                   "${newest:-a commit not found}, after this run's" \
+                   "${SHA}: the release was prepared again. This run is" \
+                   "stale; ${again}"
+              exit 1
+            fi
+            merged="${RUNNER_TEMP}/merged-since.json"
+            gh pr list --repo "${GITHUB_REPOSITORY}" --base "${branch}" \
+              --state merged --search "merged:>=${since%%T*}" \
+              --limit 1000 --json number,title,body,files,mergeCommit \
+              > "${merged}"
+            jq -r '.[].mergeCommit.oid // empty' "${merged}" |
+              while read -r oid; do
+                if git merge-base --is-ancestor "${oid}" "${SHA}"; then
+                  echo "${oid}"
+                fi
+              done > "${RUNNER_TEMP}/in-run.txt"
+            page="docs/v${RELEASE_TAG%.*}.0/release-notes.md"
+            if ! node tests/tools/release-prepare-notes.js stale \
+                 "${page}" "${RELEASE_TAG}" "${merged}" \
+                 "${RUNNER_TEMP}/in-run.txt"; then
+              echo "::error::A pull request with a note for" \
+                   "${RELEASE_TAG} merged into ${branch} after this run's" \
+                   "commit (above). This run is stale; ${again}"
+              exit 1
+            fi
+          fi
           echo "Release ${RELEASE_TAG} is still this run's."
 
       - name: Download the images that were built
