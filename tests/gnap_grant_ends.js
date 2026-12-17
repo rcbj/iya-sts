@@ -26,7 +26,9 @@
 //      its grant, and revoked by the expiry job
 //   G  CONCURRENCY: twenty grants at once, half of them revoked
 //   H  an operation that is rolled back undoes its change of a grant, not a
-//      revocation, and not what another node saved meanwhile
+//      revocation, and not what another node saved meanwhile; a token
+//      rotation that is rolled back gives its spend of the management token
+//      back, and one that stands does not
 //   I  an authorization to release the subject, once spent, stays spent
 //
 // IN A CHILD PROCESS over `cluster_lww_stores.js`'s database double: a
@@ -482,6 +484,38 @@ async function body(t, dir) {
   scope.end(open, 'abort', 'the test');
   t.equal(store.getGrant(nine.id).marker, 'theirs', 'H. what another node ' +
           'saved is put back as it arrived, whatever was edited here since');
+  // A rotation spends the management token once across the cluster. Rolled
+  // back, the spend is given back with it; the old token's revocation
+  // stands (a revocation is never undone), so it is refused as revoked
+  // rather than as already used, and a token not revoked could be managed
+  // again.
+  const claimOf = async function (value) {
+    const again = await store.spend('management', value, 0, 'STS-GNAP-0714');
+    return again.ok ? 'free' : 'held';
+  };
+  const rotations = async function (how) {
+    const grant = make('approved');
+    const held = store.putToken({ jti: store.handle(16), format: 'macaroon',
+      grantId: grant.id, instanceId: 'app', flags: ['bearer'], key: key,
+      access: [], iat: 1, exp: Math.floor(Date.now() / 1000) + 600,
+      revoked: false }, 'rotated-' + how);
+    const value = store.issueManagement(held);
+    const uri = held.manageHandle;
+    store.saveToken(held);
+    grant.tokens = [held.jti];
+    store.saveGrant(grant, 'issued');
+    await minted.flush();
+    const unit = scope.begin('a rotation', null);
+    const first = await scope.run(unit, function () {
+      return engine.manageToken(Object.assign({ token: value }, req), uri);
+    });
+    scope.end(unit, how, 'the test');
+    await new Promise(setImmediate);
+    return said(first) + ' ' + await claimOf(value);
+  };
+  t.equal(await rotations('abort') + ', ' + await rotations('commit'),
+          'ok free, ok held', 'H. a rotation that is rolled back gives its ' +
+          'spend of the management token back, and one that stands does not');
 
   // I.
   const ten = make('pending', Object.assign(approval(), { subject: true }));
@@ -559,7 +593,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length === 21, 'every assertion of the child ran',
+  t.check(result.seen.length === 22, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving run().");
 }
