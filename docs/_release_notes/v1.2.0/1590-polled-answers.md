@@ -2,6 +2,7 @@
 title: "an approval or a denial is no longer undone by the client asking for it"
 kind: security
 issue: 1590
+backport: "1.1.x"
 ---
 
 In a cluster, or with several request workers, a person's answer to a

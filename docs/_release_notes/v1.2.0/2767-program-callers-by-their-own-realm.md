@@ -2,6 +2,7 @@
 title: "Whether a management API caller is a program is decided in the realm that issued its token"
 kind: security
 issue: 2767
+backport: "none — the service-account lookup came with #2247, in 1.2.0"
 ---
 
 The management API asks a person for a recent sign-in before a sensitive act

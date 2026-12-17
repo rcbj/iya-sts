@@ -2,6 +2,7 @@
 title: "every cloud metadata address is refused in product, in every spelling"
 kind: security
 issue: 2480
+backport: "1.1.x"
 ---
 
 Product refused one cloud metadata address, `169.254.169.254`, and four

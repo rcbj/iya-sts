@@ -2,6 +2,7 @@
 title: "A composite passkey-evidence timestamp is chained from its own signer"
 kind: security
 issue: 2737
+backport: "none — the feature is new in 1.2.0"
 ---
 
 A time-stamp token signed with a composite ML-DSA algorithm had its chain

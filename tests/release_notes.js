@@ -25,7 +25,11 @@
 //      ambiguous), and no slug used for two issues;
 //   4. the page: the loop is there, over this folder and the same kinds, and
 //      no 1.2.0 entry is left inline;
-//   5. the collection is declared in _config.yml, never output.
+//   5. the collection is declared in _config.yml, never output;
+//   6. a `security` fragment says which maintained releases need the fix
+//      too (`backport`, rcbj 2026-12-16): one or more maintenance branches
+//      (`1.1.x`), each owing a pull request there, or `none — ` and why. So
+//      a patch release is never assembled by reading develop's history.
 //
 // WHY IN PROCESS: it reads files of the repository; nothing runs. The site
 // itself is built by GitHub's Pages action, which this cannot run.
@@ -56,7 +60,11 @@ const KINDS = {
   changed: 'Changed',
   fixed: 'Fixed'
 };
-const KEYS = { title: true, kind: true, issue: true, heading: true };
+const KEYS = { title: true, kind: true, issue: true, heading: true,
+               backport: true };
+// `backport`: maintenance branches (`1.1.x, 1.0.x`), or `none — ` and a
+// reason.
+const BACKPORT = /^(?:[1-9][0-9]*\.[0-9]+\.x(?:, [1-9][0-9]*\.[0-9]+\.x)*|none — \S.*)$/;
 const NAME = /^([1-9][0-9]*)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 
 // One scalar of the small YAML a fragment's front matter is: a double- or
@@ -152,6 +160,12 @@ function checkFragments(t) {
     if (String(f.issue) !== name[1] || !/^[1-9][0-9]*$/.test(f.issue)) {
       bad.push(file + ': issue ' + JSON.stringify(f.issue) +
                ' is not the number its name starts with');
+    }
+    if (f.kind === 'security' && !BACKPORT.test(String(f.backport || ''))) {
+      bad.push(file + ': a security note names the maintenance branches ' +
+               'that need the fix (backport: "1.1.x") or says why none ' +
+               'does (backport: "none — the code is new in 1.2.0"), not ' +
+               JSON.stringify(f.backport));
     }
     if (f.heading !== undefined && !String(f.heading).trim()) {
       bad.push(file + ': an empty heading');
@@ -253,6 +267,14 @@ function run(t) {
           kind.fields.issue === '7',
           'a plain value may carry a comment, a quoted one a colon',
           JSON.stringify(kind.fields));
+  const good = ['1.1.x', '1.1.x, 1.0.x', 'none — the code is new in 1.2.0'];
+  const poor = ['', 'none', 'none —', '1.1', 'develop', '1.1.x,1.0.x'];
+  t.check(good.every(function (v) {
+    return BACKPORT.test(v);
+  }) && !poor.some(function (v) {
+    return BACKPORT.test(v);
+  }), 'backport takes maintenance branches or none and a reason, nothing ' +
+     'else');
   log.debug("Leaving run().");
 }
 

@@ -2,6 +2,7 @@
 title: "SCIM never replicates administrators or role groups"
 kind: security
 issue: 2733
+backport: "1.1.x"
 ---
 **The outbound SCIM client never pushes an administrator, whatever its scope
 says.** A person who holds a console role in the realm (Admin Read, Admin

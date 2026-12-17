@@ -2,6 +2,7 @@
 title: "A request_uri fetch and the RFC 9728 import share the outbound limits"
 kind: security
 issue: 2321
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 Two outbound calls kept only an inactivity timeout and Node.js's global
 agent, so a host answering a byte at a time held them open for as long as
