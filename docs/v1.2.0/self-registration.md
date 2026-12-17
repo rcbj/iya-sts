@@ -217,14 +217,16 @@ again later is kept by the retention job; the person has to ask again.
   nothing is reserved, while a real account keeps its name. Registering the
   name again then shows the address was held; that is the accepted cost of
   not letting one known address reserve names for long.
-* A name that folds to the name of a person created BEFORE this build, in
-  a process that reads the directory through a database window (a
-  postgres store, `ldap.workerDirectory=auto`), is not refused until that
-  person's entry is next written: the store keys each name's fold at the
-  write, and older rows are not re-keyed. The exact name is always
-  refused. People created by this build are found in every process. The
-  same holds for the quota: an unactivated registration written before
-  this build is not counted until it is next written.
+* In a process that reads the directory through a database window (a
+  postgres store, `ldap.workerDirectory=auto`), a name is compared with
+  the people already in the realm through a key the store holds for each
+  name's fold. People created before this build get that key from a
+  one-time scheduler job, `persistence.username-fold-key-backfill`, which
+  walks the directory a page at a time after the upgrade and is off once
+  it has finished (Monitoring → Scheduler shows it). Until it reaches a
+  person, a name that only folds to theirs is not refused there; the
+  exact name always is. The same job gives the key the quota counts to an
+  unactivated registration written by an earlier build.
 * `inactive` is an account waiting for an administrator to activate it, so
   it never expires; it counts against `selfService.maxPendingRegistrations`
   instead. Two registrations at the same moment can each take the last

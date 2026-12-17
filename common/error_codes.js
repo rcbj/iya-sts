@@ -2624,6 +2624,22 @@ const CODES = [
       'writes were undone. Recorded on the persistence.unit-rolled-back ' +
       'audit row when the rollback carried no code of its own (#1590).',
     spec: 'none — recorded on an audit row, never sent' },
+  { code: 'STS-STORE-0202',
+    summary: 'A run of the persistence.username-fold-key-backfill job, ' +
+      'which gives the directory entries written before #1395 their ' +
+      'usernamefold and registrationpending index keys, stopped on a store ' +
+      'error; the pages it finished are kept, and the next run resumes ' +
+      'after the last one.',
+    spec: 'none — logged; until the walk finishes, self-registration\'s ' +
+      'lookalike refusal in a windowed process misses the people not yet ' +
+      'reached' },
+  { code: 'STS-STORE-0203',
+    summary: 'The username fold key backfill (#1395) skipped a directory ' +
+      'entry whose sealed attributes do not open in this process, even ' +
+      'after the data-key rows were read again; the walk finishes and ' +
+      'writes its mark, and the entry is keyed when it is next written. ' +
+      'The first few are named, then a count per run.',
+    spec: '' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

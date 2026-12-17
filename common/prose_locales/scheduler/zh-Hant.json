@@ -535,6 +535,14 @@
     "en": "98370fb755b4ba95",
     "text": "在以單元方式部署的服務中，以相同的批次從全域層的資料庫中刪除早於 persistence.mintedRetention 的已結束產生資料列的墓碑；其執行在全域層中認領，因此每個時段只有一個單元執行。在只有一個資料庫的服務中關閉，由另一項清理涵蓋。"
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
   "sched.jobs.pki.ca-renew.title": {
     "en": "cc4113b60886af6d",
     "text": "CA 憑證續期"

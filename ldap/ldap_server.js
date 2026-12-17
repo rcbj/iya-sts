@@ -3051,6 +3051,15 @@ function personFoldTaken(name) {
         });
     });
   if (asked) {
+    // A person written before #1395 carries the key only once the one-time
+    // walk has reached its row (`persistence/fold_index_backfill.js`); until
+    // its mark is seen, a miss may be one of those, and the log says so.
+    // Required here, not at load: it is a persistence library.
+    if (!require('../persistence/fold_index_backfill').keysComplete()) {
+      log.debug('personFoldTaken(): the username fold key backfill has not ' +
+                'finished; a person written before #1395 and not yet ' +
+                'reached is not found by the store.');
+    }
     log.debug('Leaving personFoldTaken(). Asked the store: ' + asked.length);
     return asked.length > 0;
   }

@@ -2217,6 +2217,11 @@ class ProtocolStack {
     // beside the krbtgt rotation for a reader; the store, the scheduler and
     // the keystore are reached lazily, so the order is for a reader too.
     require('../persistence/granting_index_backfill').install();
+    // 23b-iii-b2. THE `usernamefold` KEY BACKFILL (#1395): the same walk
+    // under a job, a handle and a mark of its own, for the keys
+    // self-registration asks a windowed store; beside the granting walk's,
+    // for the same reasons and as lazily.
+    require('../persistence/fold_index_backfill').install();
     // 23b-iii-c. THE XML RSA FLOOR'S UPGRADE STEP (#2404): a library FIRST
     // LOADED at 18-core by `admin-core/admin_views.ts`, whose load fills
     // `common/crypto.js`'s grandfathered-key slot (rule 3e) and marks a

@@ -40,7 +40,9 @@ one at `POST /authn-api/register/resend`, which answers the same 202 for
 any address. A realm holds at most `selfService.maxPendingRegistrations`
 (200 by default) self-registered accounts nobody has activated; past it a
 registration that would add one is refused, and an administrator's own
-create is not affected.
+create is not affected. After the upgrade, a one-time scheduler job
+(`persistence.username-fold-key-backfill`) indexes the people already in
+the directory so that the lookalike check finds them on a postgres store.
 
 An administrator lists pending people, approves or rejects them, and
 revokes a linked provider subject at Directory → Registration, including

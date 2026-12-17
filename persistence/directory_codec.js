@@ -130,9 +130,10 @@ const DIGEST_LABEL = 'directory-index';
 // one that has not been activated (pending, pending-verification,
 // pending-approval, inactive), so the quota on such entries is a bounded
 // lookup. Neither is an attribute on any entry. An entry written before this
-// carries neither key until it is next written (the no-migration rule
-// above); the one-time backfill (`granting_index_backfill.js`) is not
-// re-run for them, and docs/v1.2.0/self-registration.md says so.
+// build carries neither key until it is next written, or until the one-time
+// walk `fold_index_backfill.js` reaches it (FOLD_BACKFILL_ATTRIBUTES, below):
+// every person on an upgraded deployment predates self-registration, so the
+// no-migration rule above would leave the lookalike refusal blind to them.
 const VALUE_INDEXED = ['uid', 'didsubject', 'spiffesubject', 'x509subject',
                        'federationlink', 'stsdevicekeythumbprint',
                        'stsdevicesecrethash', 'stsdevicecredentialid',
@@ -189,6 +190,14 @@ const GRANTING_ATTRIBUTES = Object.freeze(['rolemembergroup', 'owner',
 // low-affinity `upn` binding without waiting for its entry's next write.
 const BACKFILL_ATTRIBUTES = Object.freeze(GRANTING_ATTRIBUTES.concat([
   'userprincipalname', 'stscertificatebinding']));
+
+// THE ATTRIBUTES WHOSE ENTRIES `fold_index_backfill.js` RE-KEYS (#1395):
+// `uid`, which `usernamefold` is derived from, and `stsRegistrationStatus`,
+// which `registrationpending` is. Only this build writes the second, but a
+// deployment of an earlier build of #1395 did too, without the key; naming
+// it costs the walk nothing, since such an entry also holds a `uid`.
+const FOLD_BACKFILL_ATTRIBUTES = Object.freeze(['uid',
+  'stsregistrationstatus']);
 
 // A value written as a DN: an attribute type and `=` at the front. The
 // directory's own `DN_SHAPED`.
@@ -774,6 +783,7 @@ module.exports = {
   usernameFoldOf: usernameFoldOf,
   GRANTING_ATTRIBUTES: GRANTING_ATTRIBUTES,
   BACKFILL_ATTRIBUTES: BACKFILL_ATTRIBUTES,
+  FOLD_BACKFILL_ATTRIBUTES: FOLD_BACKFILL_ATTRIBUTES,
   grantingKeysOf: grantingKeysOf,
   grantingGroupKeysOf: grantingGroupKeysOf,
   CLASS_INDEXED: CLASS_INDEXED,
