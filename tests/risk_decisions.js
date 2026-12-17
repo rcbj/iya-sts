@@ -19,7 +19,9 @@
 //   B. THE DECISIONS, through `issuance_gate.check()` with the facts named:
 //      LOW and UNSCORED permit; HIGH refuses; MEDIUM asks for a second
 //      factor, or a security key where a signal is about the device, and
-//      permits once the authentication carries it. A refusal tells a client
+//      permits once the authentication carries it. A MEDIUM that is the TLS
+//      stack alone (tls-only) is permitted on roles (#1389); the same facts
+//      without that flag still ask for a key. A refusal tells a client
 //      nothing about the level or the signals. No facts decides on roles.
 //      AND (#503) A SIGNAL BELOW MEDIUM: at LOW a Tor exit, a reputation
 //      list or the operator's deny list asks for a second factor, which
@@ -35,8 +37,9 @@
 //      is recorded as observed and the roles decide.
 //   F. THE SIGN-IN SCREEN, over HTTP, from an address on a Tor list (a
 //      first sign-in there is MEDIUM): a person holding no second factor is
-//      refused (STS-RISK-0018) rather than offered enrolment; a person
-//      holding an authenticator app is asked for a code and signed in with
+//      refused (STS-RISK-0018) rather than offered enrolment, and the
+//      screen says the password was accepted (#1389); a person holding an
+//      authenticator app is asked for a code and signed in with
 //      two factors, the session carrying its risk and the assessment its
 //      decision.
 //   G. EVERY TOKEN ON THE SESSION: the authorization endpoint refuses a
@@ -464,6 +467,59 @@ function childMain() {
          'B16. the refuse rule sits after HIGH and the step-up rule after ' +
          'the MEDIUM ones, so under ordered-deny-overrides the level\'s ' +
          'rule speaks first', ids(refusing));
+    // A TLS-only MEDIUM is decided on roles (#1389). The flag is what the
+    // engine sets when new-tls-stack is the only raising signal; a caller
+    // that omits it keeps the old step-up. rd-unit stays without a factor
+    // (section I). The console's step-up is asked of rd-tls, who holds an
+    // authenticator and no key.
+    ldap.createUser('rd-tls', { invent: false });
+    const tlsBegun = credentials.beginTotpEnrolment('rd-tls', {});
+    const tlsEnrolled = credentials.confirmTotpEnrolment('rd-tls',
+      totp.codeAt(tlsBegun.secret));
+    const decideFor = function (application, risk, username) {
+      const doc = templates.build('role-issuance', {},
+                                  { name: 'role-issuance' });
+      const req = rolePep.buildRequest({
+        application: application, kind: 'start-session',
+        subject: { kind: 'user', name: username, authenticated: true },
+        risk: Object.assign({ score: 2, satisfied: [], enforced: true },
+                            risk) }, ['EVERYBODY'], [], ['EVERYBODY']);
+      return doc.ok ? riskActionOf(pdp.evaluate(doc.policy, req, {}))
+                    : 'not built: ' + doc.why;
+    };
+    const tlsMedium = { level: 'MEDIUM', signals: ['new-tls-stack'] };
+    const onlyTls = decideFor(CLIENT,
+      Object.assign({ tlsOnly: true }, tlsMedium), 'rd-unit');
+    const plainTls = decideFor(CLIENT, tlsMedium, 'rd-unit');
+    const automated = decideFor(CLIENT, { level: 'MEDIUM',
+      signals: ['automated-client'] }, 'rd-unit');
+    const both = decideFor(CLIENT, { level: 'MEDIUM',
+      signals: ['new-tls-stack', 'automated-client'] }, 'rd-unit');
+    const failures = decideFor(CLIENT, { level: 'MEDIUM',
+      signals: ['account-failures'] }, 'rd-unit');
+    const highTls = decideFor(CLIENT, { level: 'HIGH',
+      signals: ['new-tls-stack'], tlsOnly: true }, 'rd-unit');
+    const consolePlain = decideFor(CONSOLE_APP, tlsMedium, 'rd-tls');
+    const consoleOnly = decideFor(CONSOLE_APP,
+      Object.assign({ tlsOnly: true }, tlsMedium), 'rd-tls');
+    note(tlsEnrolled && tlsEnrolled.ok && onlyTls === 'Permit' &&
+         plainTls === 'Deny:step-up:security-key' &&
+         automated === 'Deny:step-up:security-key' &&
+         both === 'Deny:step-up:security-key' &&
+         failures === 'Deny:step-up:second-factor' &&
+         highTls === 'Deny:refuse' &&
+         consolePlain === 'Deny:step-up:second-factor' &&
+         consoleOnly === 'Permit',
+         'B17. a MEDIUM that is the TLS stack alone is decided on roles; ' +
+         'without the flag, with a companion signal, and at HIGH the old ' +
+         'step-up or refusal stands, and the console steps up only when ' +
+         'the rise is not the stack alone (#1389)',
+         JSON.stringify({ enrolled: !!(tlsEnrolled && tlsEnrolled.ok),
+                          onlyTls: onlyTls, plainTls: plainTls,
+                          automated: automated, both: both,
+                          failures: failures, highTls: highTls,
+                          consolePlain: consolePlain,
+                          consoleOnly: consoleOnly }));
 
     // --- C. no way round ----------------------------------------------------
     note(!ask(facts('HIGH'), { application: '' }).allowed &&
@@ -724,7 +780,7 @@ function childMain() {
     const bobAnswer = await signIn(bob, 'rd-bob');
     const bobAssessed = await assessmentOf('rd-bob');
     note(bobAnswer.status === HttpStatus.BAD_REQUEST &&
-         /Authentication failed for rd-bob/.test(bobAnswer.text) &&
+         /The password for rd-bob was accepted/.test(bobAnswer.text) &&
          !authn.sessionsOf('rd-bob').length,
          'F1. from a Tor exit a first sign-in is MEDIUM, and a person ' +
          'holding no second factor is refused rather than offered one',
@@ -797,7 +853,7 @@ function childMain() {
     note(daveAssessed && daveAssessed.level === 'HIGH' &&
          daveAssessed.decision === 'refuse' && daveAnswer
            .status === HttpStatus.BAD_REQUEST &&
-         /Authentication failed for rd-dave/.test(daveAnswer.text) &&
+         /The password for rd-dave was accepted/.test(daveAnswer.text) &&
          !authn.sessionsOf('rd-dave').length,
          'H1. an address on the operator\'s deny list makes a sign-in ' +
          'HIGH, and it is refused', daveAnswer.status + ' ' +
@@ -1214,9 +1270,10 @@ module.exports = {
   describe: 'risk decided by the issuance policy (#62 P3): the risk rules in ' +
             'the built-in document, HIGH refused and MEDIUM stepped up, no ' +
             'shortcut round them, facts from the session or the standing, ' +
-            'development observing, the sign-in screen and the ' +
-            'authorization endpoint acting on the decision, the console ' +
-            'never locked out, lists set aside for special-purpose ' +
-            'addresses, and a known context capping address evidence (#226)',
+            'development observing, a TLS-only MEDIUM decided on roles ' +
+            '(#1389), the sign-in screen and the authorization endpoint ' +
+            'acting on the decision, the console never locked out, lists ' +
+            'set aside for special-purpose addresses, and a known context ' +
+            'capping address evidence (#226)',
   run: run
 };

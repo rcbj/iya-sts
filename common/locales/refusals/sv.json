@@ -108,6 +108,8 @@
   "authn.passwordReserved": "Det lösenordet är reserverat och avvisas vid varje inloggning, så det kan inte vara ditt.",
   "authn.passwordWrong": "Det lösenordet är fel.",
   "authn.passwordsDiffer": "De två lösenorden är inte likadana.",
+  "authn.policyRefused": "Inloggningen för {username} verifierades och avslogs sedan av principen. En administratör måste ändra den principen.",
+  "authn.policyRefusedPassword": "Lösenordet för {username} godtogs, och inloggningen avslogs av principen. En administratör måste ändra den principen.",
   "authn.policyRefusedSession": "Utfärdandepolicyn avvisade den här sessionen.",
   "authn.postLoginNotSkippable": "Den tillåtna tiden har gått ut, så det kan inte hoppas över längre. Registrera nyckeln för att slutföra inloggningen.",
   "authn.postLoginOtherActivityPasskey": "Det här steget begär en annan aktivitet efter inloggning, inte en nyckel för inloggning.",

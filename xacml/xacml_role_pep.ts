@@ -301,6 +301,8 @@ interface RiskFacts {
   satisfied: string[];
   enforced: boolean;
   assessmentId?: string;
+  // True when the rise is the TLS stack alone (#1389). Absent is not.
+  tlsOnly?: boolean;
 }
 
 // What a decision answers.
@@ -752,6 +754,11 @@ class XacmlRolePep {
         ? heldFactors(username) : []);
     if (typeof risk.score === 'number' && isFinite(risk.score)) {
       req.environment(RISK.SCORE, [risk.score], model.TYPE.DOUBLE);
+    }
+    // Sent only when true (#1389). Absent, the built-in rules' `not` of it
+    // holds, and a stored policy that does not mention it is unchanged.
+    if (risk.tlsOnly === true) {
+      req.environment(RISK.TLS_ONLY, ['true']);
     }
     // What the realm's risk settings switch on (ASVS 5.0.0 8.4.2), as the
     // device requirement bag is: the rule says what it means.

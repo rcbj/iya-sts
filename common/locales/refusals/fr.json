@@ -108,6 +108,8 @@
   "authn.passwordReserved": "Ce mot de passe est réservé et refusé à chaque connexion : il ne peut donc pas être le vôtre.",
   "authn.passwordWrong": "Ce mot de passe est incorrect.",
   "authn.passwordsDiffer": "Les deux mots de passe ne sont pas identiques.",
+  "authn.policyRefused": "La connexion de {username} a été vérifiée, puis refusée par la politique. Un administrateur doit modifier cette politique.",
+  "authn.policyRefusedPassword": "Le mot de passe de {username} a été accepté, et la connexion a été refusée par la politique. Un administrateur doit modifier cette politique.",
   "authn.policyRefusedSession": "La politique d’émission a refusé cette session.",
   "authn.postLoginNotSkippable": "Le délai accordé est écoulé : cette étape ne peut donc plus être ignorée. Enregistrez la clé d’accès pour terminer la connexion.",
   "authn.postLoginOtherActivityPasskey": "Cette étape demande une autre activité après la connexion, pas une clé d’accès.",
