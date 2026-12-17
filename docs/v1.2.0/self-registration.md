@@ -104,7 +104,13 @@ others), and the realm's own bootstrap administrator. A name is compared
 after folding case, dropping dots, hyphens and underscores, and reading the
 digits that pass for letters (`0` as `o`, `1` as `l`, and so on), so
 `Adm1n` and `a.d.m.i.n` are refused as `admin` is, and so is a name that
-starts with `admin`.
+starts with `admin`. Digits at either end are dropped before the reserved
+names are compared, so `0admin`, `root2`, `guest1` and `sts-admin2` are
+refused too.
+
+A name that folds to an existing person's name is taken: with `alice` in
+the realm, `a1ice` and `A.lice` are refused as `alice` is. `alice2` is a
+different name.
 
 ## Security behaviour
 
@@ -115,7 +121,24 @@ same body. Nobody is created. When `mail.securityNotices` is on and mail
 is configured, each person holding the address is sent the
 *Somebody tried to register your address* notice instead. The audit log
 records the attempt under `STS-SREG-0003`. A username that is taken or
-reserved is still refused, with one sentence for every reason.
+reserved is still refused, with one sentence for every reason, and the
+username is checked before the address.
+
+The likeness goes past the first answer. The password is hashed as a
+create would hash it, so the two take about the same time. The username is
+reserved as a create would take it, so registering it again with another
+address is refused as a taken name: for the registration expiration when
+the account would have needed verification, otherwise for thirty days.
+When verification is required and no link can be mailed in the realm (no
+mail transport, or no public base URL), both are refused alike. When a link
+for one person cannot be queued, the registration still answers 201; the
+person stays pending verification until the expiry job removes them, and
+the audit log records the mail code.
+
+**Each field is one value.** `mail` is exactly one address. A list, an
+empty or null entry, a value that is not text, `attributes` that is not an
+object, and an attribute nobody may set (top level or under `attributes`,
+including `__proto__`) are refused with 400 rather than dropped.
 
 **One person per name and per address, on every node.** A registration
 claims its username, its address and, for a social registration, its
@@ -151,15 +174,19 @@ daily. Each takes the person's registration lock, reads the person again,
 and deletes only when the reason still holds: still pending, still
 unverified and still old; or still asked for, still due and still disabled.
 Approve and reject take the same lock and write only if the status is
-still the one they read.
+still the one they read. Verifying an address takes it too, so a
+verification that is in flight is never deleted by the expiry job.
 
-**A deletion request can be cancelled.** An administrator who enables an
-account that asked to be deleted cancels the request, and the retention job
-keeps an account that is enabled again.
+**A deletion request can be cancelled.** Enabling an account that asked to
+be deleted cancels the request, whichever door enables it: the console,
+`/admin-api`, SCIM `active: true` or an LDAP modify. An account disabled
+again later is kept by the retention job; the person has to ask again.
 
 ## Not done
 
 * No challenge is mailed to an address that is already held; its holder is
   told instead.
-* The time a refused attempt takes is not made equal to the time a create
-  takes.
+* The time a held-address answer takes is made close to a create's by doing
+  the same password hash, not made equal: the directory write is skipped.
+* A username a held-address answer reserved is free again after thirty days
+  when no expiry applies, while a real account keeps its name.

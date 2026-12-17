@@ -15,8 +15,11 @@ there is no anonymous JSON finish. The new account is not an
 administrator. A matching email does not join an existing account and
 does not prove that the person owns it.
 
-An address already held gets the answer a new one gets, nobody is
-created, and its holder is sent a security notice. Reserved usernames and
+An address already held gets the answer a new one gets, with the same
+password work and the username reserved as a create would, nobody is
+created, and its holder is sent a security notice. A field given as a
+list, an empty value, or an attribute nobody may set is refused rather
+than dropped. Reserved usernames and
 their lookalikes are refused, and a person can set only the attributes
 they assert about themselves, never a claim source such as `title` or
 `employeeType`. Registrations claim their name and address on every node
@@ -30,7 +33,8 @@ gate is on, the account cannot sign in at any door, and a status that
 cannot be read refuses. The block is the registration status. It is not
 the disabled-account flag. The jobs that delete an expired registration
 or an account that asked to be deleted read the person again under a
-lock first, and enabling such an account cancels its deletion.
+lock first, verifying an address takes the same lock, and enabling such
+an account by any door, SCIM and LDAP included, cancels its deletion.
 
 An administrator lists pending people, approves or rejects them, and
 revokes a linked provider subject at Directory → Registration, including
