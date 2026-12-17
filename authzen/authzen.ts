@@ -1919,16 +1919,25 @@ class AuthzenSurface {
       log.debug('Leaving GET ' + REQUESTS + '/:id.');
     });
     // POST, AND DELETE AS ITS EQUIVALENT (the profile's cancellation).
-    const cancelled = function (req: Req, res: Res): void {
+    const cancelled = function (req: Req, res: Res, next: any):
+      Promise<void> | undefined {
       log.debug('Entering ' + req.method + ' ' + REQUESTS + '/:id/cancel.');
       const caller = requestsOpen(req, res, 'cancel');
       if (!caller) {
         log.debug('Leaving the cancellation. Refused.');
-        return;
+        return undefined;
       }
-      ar.cancel(res, caller, String(req.params.id || ''),
-                AuthzenSurface.bodyOf(req));
+      // ASYNCHRONOUS since #1590 (the decision claim): a throw goes down
+      // Express's error path rather than leaving the request unanswered.
+      const answered = ar.cancel(res, caller, String(req.params.id || ''),
+                                 AuthzenSurface.bodyOf(req))
+        .catch(function (e: any) {
+          log.debug('Caught in the cancellation: ' +
+                    ((e && e.message) || e));
+          next(e);
+        });
       log.debug('Leaving the cancellation.');
+      return answered;
     };
     app.post(REQUESTS + '/:id/cancel', cancelled);
     app.delete(REQUESTS + '/:id/cancel', cancelled);

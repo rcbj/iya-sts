@@ -771,7 +771,9 @@ class AuthzenAdmin {
                          action.slice(0, 60) + '". The ' + ACTIONS.length +
                          ' are: ' + ACTIONS.join(', ') + '.');
     }
-    log.debug("Leaving AuthzenAdmin.act(). " + (out.ok ? 'ok' : 'refused'));
+    log.debug("Leaving AuthzenAdmin.act(). " +
+              (out && typeof out.then === 'function' ? 'a promise'
+                : out.ok ? 'ok' : 'refused'));
     return out;
   }
 
@@ -1180,15 +1182,16 @@ class AuthzenAdmin {
       out = this.refused('STS-AUTHZEN-0090', 'An access request act names ' +
                          'the request, and is made by a signed-in caller.');
     } else if (action === 'cancel-access-request') {
-      out = requests.cancelByAdministrator(id, String(who.actor));
+      // Through the task's one decision claim (#1590): a promise.
+      out = requests.cancelByAdministratorOnce(id, String(who.actor));
     } else {
-      out = requests.decide(id, action.replace(/-access-request$/, ''),
+      out = requests.decideOnce(id, action.replace(/-access-request$/, ''),
                             { username: String(who.actor),
                               door: 'admin-api',
                               roles: Array.isArray(who.roles)
                                 ? who.roles.map(String) : [] });
     }
-    log.debug("Leaving AuthzenAdmin.accessRequestAct(). " + !!out.ok);
+    log.debug("Leaving AuthzenAdmin.accessRequestAct().");
     return out;
   }
 }
