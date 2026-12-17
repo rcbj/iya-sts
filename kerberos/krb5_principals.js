@@ -2933,7 +2933,10 @@ async function decideSignIn(nameComponents, realm, detail) {
 // would create the principal on the spot still refuses a person an
 // administrator disabled. One component, this KDC's own realm; the source is
 // `krb5_person_keys.ts`, which reads `pwdAccountLockedTime` off the entry.
-// A source without the function (an older one, or none) disables nobody.
+// A source without the function (an older one, or none) disables nobody; a
+// source that THROWS is a person nobody could tell about, and is refused
+// (#2865) — it answered false until then, which let a disabled person in
+// while the directory could not be read.
 // ---------------------------------------------------------------------------
 /**
  * Says whether a person's account is disabled, asked before an AS-REQ or an
@@ -2941,7 +2944,8 @@ async function decideSignIn(nameComponents, realm, detail) {
  *
  * @param nameComponents - the principal's name components
  * @param realm - the Kerberos realm; the ambient KDC's own by default
- * @returns whether it is disabled; false without a key source
+ * @returns whether it is disabled; false without a key source, true when
+ *   the source threw
  */
 function personDisabled(nameComponents, realm) {
   log.debug('Entering personDisabled().');
@@ -2957,7 +2961,11 @@ function personDisabled(nameComponents, realm) {
     disabled = !!keySource.personDisabled(String(nameComponents[0]));
   } catch (e) {
     log.debug('Caught in personDisabled(): ' + ((e && e.message) || e));
-    disabled = false;
+    log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' +
+              String(nameComponents[0]) + '\'s account is disabled could ' +
+              'not be asked (' + ((e && e.message) || e) + '); refused as a ' +
+              'revoked client.');
+    disabled = true;
   }
   log.debug('Leaving personDisabled(). ' + disabled);
   return disabled;

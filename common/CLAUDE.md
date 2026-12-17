@@ -2950,6 +2950,26 @@ handed nine modules it did not ask for.
 `tests/account_disable.js` drives every door above that a single process can
 reach, with a control before each.
 
+**A DIRECTORY THAT CANNOT SAY ANSWERS DISABLED (#2865, 2026-12-17).** Until
+then `credentials.accountDisabled()` caught a throw from the directory's read
+and answered false, and `krb5_principals.personDisabled()` did the same with
+the KDC's `readPerson()`: while the read failed, every disabled person was
+let in at every door above. Both answer TRUE on a throw now, and log it
+(`STS-AUTHN-0642`, `STS-KRB-0272`); the door gives its own disabled refusal.
+**The cost is the point and is stated: while the directory cannot be read,
+everybody it is asked about is refused, until it answers.** "Could not tell"
+is kept apart for the callers to whom "disabled" is a reason to ACT rather
+than to refuse — `credentials.accountDisabledState()` and
+`accountState.disabledState()` answer `unknown` — and three use it: a session
+whose state is unknown is not honoured for that request and is NOT ended
+(ending it is a sign-out with CAEP and Logout Tokens behind it, and a blip
+must not sign out everybody it touched); a sign-out (`sessionOf(req, false,
+true)`) is still handed the session, so it can end it; and `setDisabled()`
+and SSF's disable reaction attempt a disable rather than answering "already
+disabled". A new caller that acts on "disabled" asks the state, never
+`isDisabled()`. `tests/account_disabled_read_failure.js` makes the
+directory's own reads throw and drives each door.
+
 **A DELETED PERSON ENDS THE SAME WAY (#241, 2026-09-26).** SCIM's `DELETE`
 and an LDAP delete reach the directory's `noteAccountChange()` with a
 `deleted:` kind, which hands the delete to `directoryDeleted()` here: every

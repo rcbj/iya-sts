@@ -476,8 +476,8 @@
     "text": "Wirksam werdende RISC-Opt-outs"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Sendet RISC opt-out-effective für jedes Konto, dessen Inhaber vor mindestens risc.optOutDelayHours auf /portal/signals das Opt-out erklärt hat und es nicht zurückgenommen hat (RISC 1.0 section 2.8), wodurch das Konto in den Opt-out-Zustand versetzt wird."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Sendet RISC opt-out-effective für jedes Konto, dessen Inhaber vor mindestens risc.optOutDelayHours auf /portal/signals das Opt-out erklärt hat und es nicht zurückgenommen hat (RISC 1.0 section 2.8), wodurch das Konto in den Opt-out-Zustand versetzt wird. Zuvor löscht er die einen Tag alten Markierungen des Registers."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -644,8 +644,8 @@
     "text": "Shared Signals-Poll der Föderationspartner"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Ruft jede Föderationsbeziehung ab, deren Shared Signals-Stream des Partners ein Poll-Stream ist (RFC 8936): die Security Event Tokens, die er hält, werden verifiziert, behandelt und bestätigt."
+    "en": "82fb8976a2ca5609",
+    "text": "Ruft jede Föderationsbeziehung ab, deren Shared Signals-Stream des Partners ein Poll-Stream ist (RFC 8936): die Security Event Tokens, die er hält, werden verifiziert, behandelt und bestätigt. Zuvor löscht er die Stream-Markierungen von Beziehungen, die vor einem Tag vergessen wurden."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",

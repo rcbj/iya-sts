@@ -476,8 +476,8 @@
     "text": "إلغاءات اشتراك RISC التي تصبح سارية"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "يرسل RISC opt-out-effective لكل حساب ألغى حامله الاشتراك على /portal/signals منذ risc.optOutDelayHours على الأقل ولم يتراجع (RISC 1.0 section 2.8)، وهو ما ينقل الحساب إلى حالة إلغاء الاشتراك."
+    "en": "ce7e6c2ec269fec6",
+    "text": "يرسل RISC opt-out-effective لكل حساب ألغى حامله الاشتراك على /portal/signals منذ risc.optOutDelayHours على الأقل ولم يتراجع (RISC 1.0 section 2.8)، وهو ما ينقل الحساب إلى حالة إلغاء الاشتراك. ويحذف أولًا علامات السجل التي مضى عليها يوم."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
@@ -644,8 +644,8 @@
     "text": "استطلاع Shared Signals لشركاء الاتحاد"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "يستطلع كل علاقة اتحاد يكون تدفق Shared Signals لدى شريكها تدفق استطلاع (RFC 8936): يُتحقَّق من Security Event Tokens التي يحملها، ويُتصرَّف بناءً عليها، ويُقرّ بها."
+    "en": "82fb8976a2ca5609",
+    "text": "يستطلع كل علاقة اتحاد يكون تدفق Shared Signals لدى شريكها تدفق استطلاع (RFC 8936): يُتحقَّق من Security Event Tokens التي يحملها، ويُتصرَّف بناءً عليها، ويُقرّ بها. ويحذف أولًا علامات التدفقات لعلاقات نُسيت قبل يوم."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
