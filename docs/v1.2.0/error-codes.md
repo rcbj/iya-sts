@@ -6146,7 +6146,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0158` | A bulk access request carried a top-level denial, or an item without its own: this service issues no bundle denial (#1204). | the BULK companion's section 3.3; invalid_denial_binding |
 | `STS-AUTHZEN-0159` | A bulk access request's items named denials about different applications (#1204). | none — 400 problem+json |
 | `STS-AUTHZEN-0160` | A bulk access request carried a callback, which this service does not take on a bulk request (#1204). | none — 400 problem+json |
-| `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api; 503 problem+json on a PEP's cancellation; the code is recorded, not sent |
+| `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation, a bundle's included; the code is recorded, not sent |
 
 ## STS-FGA
 
