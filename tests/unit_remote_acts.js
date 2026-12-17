@@ -304,7 +304,7 @@ async function signalStreams(t) {
   const tx = { streams: new Map(), posts: 0, status: 'enabled', open: [],
                // The store fails from the partner's act until the first
                // request that undoes it.
-               breaks: false, lost: false };
+               breaks: false, lost: false, during: null };
   let failing = false;
   writeScope.setCommitter(function () {
     return Promise.resolve({ failed: failing ? ['the store is away'] : [],
@@ -352,6 +352,9 @@ async function signalStreams(t) {
         aud: 'rx', delivery: { method: 'urn:ietf:rfc:8936',
                                endpoint_url: TX + '/poll' } });
       tx.streams.set(made.stream_id, made);
+      if (tx.during) {
+        await tx.during();
+      }
       return tx.lost ? { ok: false, status: 0, kind: 'timeout',
                          body: Buffer.alloc(0), why: 'no answer' }
         : answer(201, made);
@@ -438,6 +441,30 @@ async function signalStreams(t) {
           'B. and so is one whose answer never came, found by the ' +
           'reference in its description',
           JSON.stringify([lost.errors, Array.from(tx.streams.values())]));
+
+  // THE RELATIONSHIP FORGOTTEN while the partner makes the stream (#2879's
+  // marker, met by the checkpoint): nothing is kept here, and since the
+  // forget took the credential, the intent gives the stream up on the audit
+  // log for a person, which the answer says.
+  make('rs-gone');
+  tx.during = function () {
+    tx.during = null;
+    return transmitters.forget(federation.get('rs-gone'),
+                               { actor: 'tester' });
+  };
+  const streamsBefore = tx.streams.size;
+  const gone = await act('signals-create-stream', 'rs-gone');
+  const givenUp = compensations()[0] || {};
+  t.check(!gone.ok && !held('rs-gone') && !intents.list().length &&
+          tx.streams.size === streamsBefore + 1 &&
+          givenUp.errorCode === 'STS-STORE-0213' &&
+          /remove it at the partner/.test(String(gone.errors)),
+          'B. a relationship forgotten while the partner made its stream ' +
+          'keeps nothing here, and the stream it could not delete is given ' +
+          'up on the audit log, as the answer says',
+          JSON.stringify([gone.errors, Array.from(tx.streams.keys()),
+                          intents.list(), givenUp.errorCode]));
+  tx.streams.clear();
 
   await act('signals-create-stream', 'rs-one');
   const status = tx.status = 'enabled';

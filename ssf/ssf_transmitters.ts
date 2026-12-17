@@ -1098,6 +1098,10 @@ class SsfTransmitters {
     let answer: Json = null;
     let ref = '';
     let done: Json;
+    // THE EPOCH THE ACT BEGAN IN (the merge of #2879): the settle reads the
+    // state afresh, so `save()`'s stale-read check cannot see a forget made
+    // while the partner answered. A new epoch is one.
+    const began = String(this.stateOf(record.fedId).epoch || '');
     try {
       done = await remoteIntents.perform({
         kind: act.kind, target: String(record.fedId), data: act.data,
@@ -1111,6 +1115,11 @@ class SsfTransmitters {
         },
         settle: (outcome: Json) => {
           const now = this.stateOf(record.fedId);
+          if (String(now.epoch || '') !== began || now.deleted) {
+            throw Object.assign(new Error('the relationship ' +
+              record.fedId + ' was removed while the partner answered'),
+            { errorCode: 'STS-SSF-0113', forgotten: true });
+          }
           act.settle(now, answer || { ok: false, why: outcome.why });
           if (outcome.outcome === 'done') {
             // WHAT RECOVERY ASKS FIRST: this change is recorded.
@@ -1118,18 +1127,28 @@ class SsfTransmitters {
           }
           if (!this.save(now)) {
             // THE RELATIONSHIP WAS FORGOTTEN while the partner acted
-            // (#1590): its marker is not written over. A settle that
-            // throws is a change not recorded, so what the partner made is
-            // undone there (`remote_intents.js`), not left for a person.
+            // (#1590): its marker is not written over.
             throw Object.assign(new Error('the relationship ' +
               record.fedId + ' was removed while the partner answered'),
-            { errorCode: 'STS-SSF-0113' });
+            { errorCode: 'STS-SSF-0113', forgotten: true });
           }
         }
       });
     } catch (e) {
       log.debug("Caught in SsfTransmitters.changeStream(): " +
                 ((e && e.message) || e));
+      if (e && e.forgotten) {
+        // FORGOTTEN WHILE THE PARTNER ANSWERED: the forget took the
+        // relationship's credential, so the intent cannot ask the partner
+        // to undo it and gives it up on the audit log (STS-STORE-0213) for
+        // a person, which is what this answer says.
+        log.debug("Leaving SsfTransmitters.changeStream(). Forgotten.");
+        return { ok: false, refused: this.refusal('STS-SSF-0113',
+          'The relationship ' + record.fedId + ' was removed while the ' +
+          'partner answered, so nothing was kept here. What the partner ' +
+          'made could not be undone without the relationship\'s ' +
+          'credential: remove it at the partner (the audit log names it).') };
+      }
       log.debug("Leaving SsfTransmitters.changeStream(). Not recorded.");
       return { ok: false, refused: this.refusal(
         String((e && e.errorCode) || 'STS-SSF-0167'),
