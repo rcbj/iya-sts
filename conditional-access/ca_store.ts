@@ -10,44 +10,185 @@
 //
 // Four stores, each `realms.map({ persist })` at load, which is the
 // declaration `tests/realm_isolation.js` requires of per-realm state. A
-// `new Map()` here would be one map for every realm. The compiled XACML
-// is not stored: it is rebuilt from the document on read, so a save is
-// in force on the next decision without a restart and without a timer.
+// `new Map()` here would be one map for every realm. A get returns a
+// clone, so a caller that mutates what it was given does not mutate the
+// row. Nothing here is a token or a password.
 //
-// A get returns a clone. A caller that mutates what it was given does
-// not mutate the row. Keys are policy ids and lowercased subject names.
-// Nothing here is a token or a password.
+// THE POLICIES carry a `revision`: a SHA-256 of the document's canonical
+// JSON. Two nodes that save the same document agree on it, and a stored
+// restriction names the revisions it came from, so a policy changed or
+// removed takes its restrictions with it (`CaService.restrictionValid()`).
+//
+// THE HISTORY is one row per decision under a random key stamped with the
+// cell, never one array two nodes rewrite. Bounded at the insert
+// (`makeRoom()`), and the sweep job drops what is past its retention and
+// the oldest past the cap, which another node's inserts can overrun here.
+//
+// THE SIGNALS are keyed by the person's entryUUID, never by a name: a
+// person deleted and made again under the name inherits nothing (#1612's
+// rule). A row is `{ types: { type: at }, clearedAt, gen }` and two
+// nodes' copies MERGE: a type seen at either is kept with its latest
+// instant, a clear wipes every type seen before it, and `gen` counts the
+// changes. A signal past `conditionalAccess.signalTtlMinutes` is not
+// answered, whatever the sweep last did.
+//
+// THE RESTRICTIONS are the session-age caps an enforcing allow stored,
+// keyed by `entryUUID|kind|scope` where the scope is the application the
+// decision was for (or the session, when none was named): a cap applies
+// to that application and nowhere else. Token caps are not stored at all;
+// they are recomputed on every issuance and carried on the gate's answer
+// (`common/issuance_gate.js`). A row carries `gen`, and a lift is a row of
+// its own (`cleared`) at the next generation, so a node writing the cap
+// it held before the lift loses the merge rather than undoing it.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
 import realms = require('../common/realms');
-import ConditionalAccessProperties = require('./properties');
+import cacheRegistry = require('../common/cache_registry');
+import P = require('./properties');
 
 const log = helpers.log;
 
-// Policies, by id. The document an administrator saved.
+type Json = any;
+
+// A number, or 0. A hot path — every merge and every read of a row calls
+// it per member — so no Entering/Leaving pair, which would drown the log.
+/**
+ * A number, or 0.
+ *
+ * @param value - anything
+ * @returns the finite number, or 0
+ */
+function num(value: unknown): number {
+  const n = Number(value);
+  return isFinite(n) ? n : 0;
+}
+
+/**
+ * JSON with every object's keys sorted, so equal documents are equal text.
+ *
+ * @param value - the value
+ * @returns the canonical text
+ */
+function canonical(value: Json): string {
+  log.debug('Entering canonical().');
+  const walk = function (one: Json): Json {
+    if (Array.isArray(one)) {
+      return one.map(walk);
+    }
+    if (one && typeof one === 'object') {
+      const out: Json = {};
+      Object.keys(one).sort().forEach(function (key) {
+        out[key] = walk(one[key]);
+      });
+      return out;
+    }
+    return one;
+  };
+  const text = JSON.stringify(walk(value));
+  log.debug('Leaving canonical().');
+  return text;
+}
+
+/**
+ * Two nodes' copies of one person's signals, merged. Pure, and it
+ * converges: merging the answer with either side again gives the answer.
+ *
+ * @param mine - this node's row
+ * @param theirs - the other node's row
+ * @returns the merged row, a new object
+ */
+function mergeSignals(mine: Json, theirs: Json): Json {
+  log.debug('Entering mergeSignals().');
+  const rows = [mine || {}, theirs || {}];
+  const cleared = Math.max(num(rows[0].clearedAt), num(rows[1].clearedAt));
+  const seen: { [type: string]: number } = {};
+  rows.forEach(function (row) {
+    const types = row.types && typeof row.types === 'object' &&
+      !Array.isArray(row.types) ? row.types : {};
+    Object.keys(types).forEach(function (type) {
+      const at = num(types[type]);
+      if (at > cleared && (!(type in seen) || at > seen[type])) {
+        seen[type] = at;
+      }
+    });
+  });
+  // The newest SIGNAL_CAP, ties by name, so both sides keep the same.
+  const kept = Object.keys(seen).sort(function (a, b) {
+    return seen[b] - seen[a] || (a < b ? -1 : (a > b ? 1 : 0));
+  }).slice(0, P.SIGNAL_CAP).sort();
+  const types: { [type: string]: number } = {};
+  kept.forEach(function (type) {
+    types[type] = seen[type];
+  });
+  log.debug('Leaving mergeSignals().');
+  return {
+    types: types,
+    clearedAt: cleared,
+    gen: Math.max(num(rows[0].gen), num(rows[1].gen))
+  };
+}
+
+/**
+ * Two nodes' copies of one restriction, merged: the later generation;
+ * at the same generation a lift; then the smaller canonical text. Pure,
+ * and it converges.
+ *
+ * @param mine - this node's row
+ * @param theirs - the other node's row
+ * @returns the winning row, copied
+ */
+function mergeRestrictions(mine: Json, theirs: Json): Json {
+  log.debug('Entering mergeRestrictions().');
+  const a = mine || {};
+  const b = theirs || {};
+  let win = a;
+  if (num(b.gen) !== num(a.gen)) {
+    win = num(b.gen) > num(a.gen) ? b : a;
+  } else if (!!b.cleared !== !!a.cleared) {
+    win = b.cleared ? b : a;
+  } else {
+    win = canonical(b) < canonical(a) ? b : a;
+  }
+  log.debug('Leaving mergeRestrictions().');
+  return JSON.parse(JSON.stringify(win));
+}
+
+// Policies, by id. The document an administrator saved, with its revision.
 const policies = realms.map({ persist: 'conditionalAccess.policies' });
 
-// One array under `events`, capped at the insert.
-const history = realms.map({ persist: 'conditionalAccess.history' });
+// One row per decision, under a random key. Never written twice, so a
+// deleted key is ended (`tombstone`), and the row's `expiresAtMs` is its
+// own retention.
+const history = realms.map({
+  persist: 'conditionalAccess.history', tombstone: true,
+  expiresAt: realms.expiryField('expiresAtMs', 1)
+});
 
-// Lowercased subject to `{ types, at }`. The CAEP and RISC types seen
-// for that person since the cap last dropped one.
-const signals = realms.map({ persist: 'conditionalAccess.signals' });
+// entryUUID to `{ types, clearedAt, gen }`.
+const signals = realms.map({
+  persist: 'conditionalAccess.signals',
+  mergeRow: mergeSignals, mergeOnApply: true
+});
 
-// Lowercased subject to the restrictions the last enforcing allow
-// stored: token lifetime, scopes, session age.
-const restrictions = realms.map({ persist: 'conditionalAccess.restrictions' });
+// `entryUUID|kind|scope` to `{ maxAgeSeconds, policies, gen, at }`, or a
+// lift `{ cleared: true, gen, at }`.
+const restrictions = realms.map({
+  persist: 'conditionalAccess.restrictions',
+  mergeRow: mergeRestrictions, mergeOnApply: true
+});
 
-const HISTORY_KEY = 'events';
-
-type Json = any;
+const historyCount = cacheRegistry.counter('conditional-access.history');
 
 /**
  * The four per-realm stores. Static: the maps are the module's, and the
  * realm is ambient, the way every other `realms.map` is read.
  */
 class CaStore {
+  static readonly mergeSignals = mergeSignals;
+
+  static readonly mergeRestrictions = mergeRestrictions;
+
   /**
    * A clone, so a caller cannot write the row through the object it
    * was given.
@@ -63,6 +204,23 @@ class CaStore {
     }
     log.debug('Leaving CaStore.clone().');
     return JSON.parse(JSON.stringify(value));
+  }
+
+  /**
+   * The revision of a document: SHA-256 of its canonical JSON, without
+   * the revision itself.
+   *
+   * @param doc - the normalized document
+   * @returns the lower-case hex digest
+   */
+  static revisionOf(doc: Json): string {
+    log.debug('Entering CaStore.revisionOf().');
+    const body = Object.assign({}, doc || {});
+    delete body.revision;
+    const digest = require('../common/crypto').sha256Hex(
+      Buffer.from(canonical(body), 'utf8'));
+    log.debug('Leaving CaStore.revisionOf().');
+    return String(digest);
   }
 
   /**
@@ -93,6 +251,18 @@ class CaStore {
   }
 
   /**
+   * How many documents the ambient realm holds.
+   *
+   * @returns the count
+   */
+  static policyCount(): number {
+    log.debug('Entering CaStore.policyCount().');
+    const count = Number(policies.size) || 0;
+    log.debug('Leaving CaStore.policyCount(). ' + count);
+    return count;
+  }
+
+  /**
    * One document, cloned.
    *
    * @param id - the policy id
@@ -106,14 +276,18 @@ class CaStore {
   }
 
   /**
-   * Replaces the document stored under its id.
+   * Stores a document under its id, with its revision.
    *
    * @param doc - the normalized document
+   * @returns the stored document, cloned
    */
-  static save(doc: Json): void {
+  static save(doc: Json): Json {
     log.debug('Entering CaStore.save().');
-    policies.set(doc.id, CaStore.clone(doc));
+    const stored = CaStore.clone(doc);
+    stored.revision = CaStore.revisionOf(stored);
+    policies.set(stored.id, stored);
     log.debug('Leaving CaStore.save().');
+    return CaStore.clone(stored);
   }
 
   /**
@@ -134,69 +308,87 @@ class CaStore {
    */
   static clearPolicies(): void {
     log.debug('Entering CaStore.clearPolicies().');
-    policies.clear();
-    log.debug('Leaving CaStore.clearPolicies().');
+    const ids: string[] = [];
+    policies.forEach(function (_value: Json, key: string) {
+      ids.push(key);
+    });
+    ids.forEach(function (id) {
+      policies.delete(id);
+    });
+    log.debug('Leaving CaStore.clearPolicies(). ' + ids.length);
   }
 
   /**
-   * Appends one decision row and drops the oldest past the cap.
-   *
-   * The cap is applied here, at the insert. Nothing sweeps the list.
+   * Records one decision as a row of its own, making room first.
    *
    * @param row - the decision, already free of secrets and of codes
+   * @param now - the instant, in milliseconds
    */
-  static remember(row: Json): void {
+  static remember(row: Json, now?: number): void {
     log.debug('Entering CaStore.remember().');
-    const list = CaStore.history(ConditionalAccessProperties.HISTORY_CAP);
-    list.reverse();
-    list.push(CaStore.clone(row));
-    while (list.length > ConditionalAccessProperties.HISTORY_CAP) {
-      list.shift();
-    }
-    history.set(HISTORY_KEY, list);
-    log.debug('Leaving CaStore.remember(). ' + list.length);
+    const at = typeof now === 'number' ? now : Date.now();
+    const expiresAtMs = at + P.HISTORY_RETENTION_DAYS * 24 * 60 *
+      P.SECONDS_IN_MINUTE * P.MS_IN_SECOND;
+    cacheRegistry.makeRoom(history, P.HISTORY_CAP, {
+      name: 'conditional-access.history', counter: historyCount,
+      expired: function (value: Json): boolean {
+        return !value || num(value.expiresAtMs) <= at;
+      }
+    });
+    history.set(CaStore.historyKey(), Object.assign(
+      CaStore.clone(row) || {}, { atMs: at, expiresAtMs: expiresAtMs }));
+    log.debug('Leaving CaStore.remember().');
   }
 
   /**
    * The newest decision rows, cloned. Newest first.
    *
    * @param limit - how many to return
-   * @returns the rows
+   * @returns the rows, without their bookkeeping members
    */
   static history(limit: number): Json[] {
     log.debug('Entering CaStore.history().');
-    const stored = history.get(HISTORY_KEY);
-    const list = Array.isArray(stored) ? stored.slice() : [];
-    const cap = limit > 0 ? limit : list.length;
-    const newest = list.slice().reverse().slice(0, cap);
-    log.debug('Leaving CaStore.history(). ' + newest.length);
-    return newest.map(function (one) {
-      return CaStore.clone(one);
+    const now = Date.now();
+    const rows: Json[] = [];
+    history.forEach(function (value: Json) {
+      if (value && num(value.expiresAtMs) > now) {
+        rows.push(value);
+      }
     });
+    rows.sort(function (a, b) {
+      return num(b.atMs) - num(a.atMs);
+    });
+    const cap = limit > 0 ? limit : rows.length;
+    const out = rows.slice(0, cap).map(function (one) {
+      const copy = CaStore.clone(one);
+      delete copy.atMs;
+      delete copy.expiresAtMs;
+      return copy;
+    });
+    log.debug('Leaving CaStore.history(). ' + out.length);
+    return out;
   }
 
   /**
-   * The signal types remembered for a subject.
+   * The signal types recorded for a person and still in force.
    *
-   * @param subject - the person's name
-   * @returns `{ types, at }`, an empty list when nothing is stored, or
-   *   null when the store cannot be read
+   * @param uuid - the person's entryUUID
+   * @param now - the instant, in milliseconds
+   * @param ttlMs - how long a signal is in force
+   * @returns `{ types }`, an empty list when nothing is stored, or null
+   *   when the store cannot be read
    */
-  static signals(subject: string): Json {
+  static signals(uuid: string, now: number, ttlMs: number): Json {
     log.debug('Entering CaStore.signals().');
-    const key = String(subject || '').trim().toLowerCase();
+    const key = String(uuid || '').trim();
     if (!key) {
       log.debug('Leaving CaStore.signals(). No subject.');
-      return { types: [], at: 0 };
+      return { types: [] };
     }
     try {
-      const row = signals.get(key);
-      if (!row) {
-        log.debug('Leaving CaStore.signals(). None stored.');
-        return { types: [], at: 0 };
-      }
-      log.debug('Leaving CaStore.signals().');
-      return CaStore.clone(row);
+      const live = CaStore.liveTypes(signals.get(key), now, ttlMs);
+      log.debug('Leaving CaStore.signals(). ' + live.length);
+      return { types: live };
     } catch (e) {
       // Null, not an empty list. An empty list is "no signal", and a
       // deny-on-this-signal would miss. The caller fail-closes.
@@ -208,69 +400,209 @@ class CaStore {
   }
 
   /**
-   * Merges one signal type for a subject, capped at the insert.
+   * Records one signal type for a person, as a change of the row.
    *
-   * @param subject - the person's name
+   * @param uuid - the person's entryUUID
    * @param type - the CAEP or RISC type, already a short name
+   * @param now - the instant, in milliseconds
    */
-  static noteSignal(subject: string, type: string): void {
+  static noteSignal(uuid: string, type: string, now: number): void {
     log.debug('Entering CaStore.noteSignal().');
-    const key = String(subject || '').trim().toLowerCase();
+    const key = String(uuid || '').trim();
     const name = String(type || '').trim();
     if (!key || !name) {
       log.debug('Leaving CaStore.noteSignal(). Nothing to store.');
       return;
     }
-    const current = CaStore.signals(key) || { types: [], at: 0 };
-    const types = Array.isArray(current.types) ? current.types.slice() : [];
-    if (types.indexOf(name) < 0) {
-      types.push(name);
-    }
-    while (types.length > ConditionalAccessProperties.SIGNAL_CAP) {
-      types.shift();
-    }
-    signals.set(key, { types: types, at: Date.now() });
-    log.debug('Leaving CaStore.noteSignal(). ' + types.length);
+    const held = signals.get(key) || {};
+    const types: Json = {};
+    types[name] = now;
+    const next = mergeSignals(held, { types: types,
+                                      clearedAt: num(held.clearedAt) });
+    next.gen = num(held.gen) + 1;
+    signals.set(key, next);
+    log.debug('Leaving CaStore.noteSignal().');
   }
 
   /**
-   * The restrictions stored for a subject, cloned.
+   * Lifts every signal recorded for a person before now.
    *
-   * @param subject - the person's name
-   * @returns the row, or null when none is stored
+   * @param uuid - the person's entryUUID
+   * @param now - the instant, in milliseconds
+   * @returns whether a row was there
    */
-  static restrictions(subject: string): Json {
-    log.debug('Entering CaStore.restrictions().');
-    const key = String(subject || '').trim().toLowerCase();
-    if (!key) {
-      log.debug('Leaving CaStore.restrictions(). No subject.');
+  static clearSignals(uuid: string, now: number): boolean {
+    log.debug('Entering CaStore.clearSignals().');
+    const key = String(uuid || '').trim();
+    const held = key ? signals.get(key) : null;
+    if (!held) {
+      log.debug('Leaving CaStore.clearSignals(). None.');
+      return false;
+    }
+    signals.set(key, { types: {}, clearedAt: Math.max(now,
+      num(held.clearedAt)), gen: num(held.gen) + 1 });
+    log.debug('Leaving CaStore.clearSignals().');
+    return true;
+  }
+
+  /**
+   * The key of one stored restriction.
+   *
+   * @param uuid - the subject's entryUUID
+   * @param kind - the subject's kind
+   * @param scope - `app:<id>` or `sid:<session>`
+   * @returns the key
+   */
+  static restrictionKey(uuid: string, kind: string, scope: string): string {
+    log.debug('Entering CaStore.restrictionKey().');
+    log.debug('Leaving CaStore.restrictionKey().');
+    return String(uuid) + '|' + String(kind) + '|' + String(scope);
+  }
+
+  /**
+   * The restriction stored under a key, cloned, or null for none or a
+   * lift.
+   *
+   * @param key - from `restrictionKey()`
+   * @returns the row, or null
+   */
+  static restriction(key: string): Json {
+    log.debug('Entering CaStore.restriction().');
+    const row = key ? restrictions.get(key) : null;
+    if (!row || row.cleared) {
+      log.debug('Leaving CaStore.restriction(). None.');
       return null;
     }
-    log.debug('Leaving CaStore.restrictions().');
-    return CaStore.clone(restrictions.get(key));
+    log.debug('Leaving CaStore.restriction().');
+    return CaStore.clone(row);
   }
 
   /**
-   * Replaces the restrictions for a subject. A null row deletes them,
-   * which is how an enforcing allow with no cap clears the previous one.
+   * Stores a restriction under a key, at the next generation.
    *
-   * @param subject - the person's name
-   * @param row - the new restrictions, or null
+   * @param key - from `restrictionKey()`
+   * @param row - `{ maxAgeSeconds, policies }`
+   * @param now - the instant, in milliseconds
    */
-  static setRestrictions(subject: string, row: Json): void {
-    log.debug('Entering CaStore.setRestrictions().');
-    const key = String(subject || '').trim().toLowerCase();
-    if (!key) {
-      log.debug('Leaving CaStore.setRestrictions(). No subject.');
-      return;
+  static setRestriction(key: string, row: Json, now: number): void {
+    log.debug('Entering CaStore.setRestriction().');
+    const held = restrictions.get(key) || {};
+    restrictions.set(key, Object.assign(CaStore.clone(row) || {}, {
+      gen: num(held.gen) + 1, at: now
+    }));
+    log.debug('Leaving CaStore.setRestriction().');
+  }
+
+  /**
+   * Lifts the restriction under a key: a row of its own at the next
+   * generation, which a stale copy of the cap cannot outrank.
+   *
+   * @param key - from `restrictionKey()`
+   * @param now - the instant, in milliseconds
+   * @returns whether a live restriction was there
+   */
+  static liftRestriction(key: string, now: number): boolean {
+    log.debug('Entering CaStore.liftRestriction().');
+    const held = restrictions.get(key);
+    if (!held || held.cleared) {
+      log.debug('Leaving CaStore.liftRestriction(). None.');
+      return false;
     }
-    if (!row) {
+    restrictions.set(key, { cleared: true, gen: num(held.gen) + 1, at: now });
+    log.debug('Leaving CaStore.liftRestriction().');
+    return true;
+  }
+
+  /**
+   * Lifts every live restriction a test accepts.
+   *
+   * @param which - `(key, row) => boolean`
+   * @param now - the instant, in milliseconds
+   * @returns how many were lifted
+   */
+  static liftWhere(which: (key: string, row: Json) => boolean,
+                   now: number): number {
+    log.debug('Entering CaStore.liftWhere().');
+    const keys: string[] = [];
+    restrictions.forEach(function (value: Json, key: string) {
+      if (value && !value.cleared && which(key, value)) {
+        keys.push(key);
+      }
+    });
+    keys.forEach(function (key) {
+      CaStore.liftRestriction(key, now);
+    });
+    log.debug('Leaving CaStore.liftWhere(). ' + keys.length);
+    return keys.length;
+  }
+
+  /**
+   * The sweep: drops signal rows with nothing in force, lifted
+   * restrictions kept long enough, history past its retention or past
+   * the cap, and lifts restrictions whose policies changed.
+   *
+   * @param now - the instant, in milliseconds
+   * @param ttlMs - how long a signal is in force
+   * @param valid - `(row) => boolean`, whether a restriction still stands
+   * @returns what was dropped, by store
+   */
+  static sweep(now: number, ttlMs: number,
+               valid: (row: Json) => boolean): Json {
+    log.debug('Entering CaStore.sweep().');
+    const dropSignals: string[] = [];
+    signals.forEach(function (value: Json, key: string) {
+      if (!CaStore.liveTypes(value, now, ttlMs).length &&
+          now - num(value && value.clearedAt) > ttlMs) {
+        dropSignals.push(key);
+      }
+    });
+    dropSignals.forEach(function (key) {
+      signals.delete(key);
+    });
+    const dropRestrictions: string[] = [];
+    const liftRestrictions: string[] = [];
+    restrictions.forEach(function (value: Json, key: string) {
+      if (!value) {
+        return;
+      }
+      if (value.cleared) {
+        if (now - num(value.at) > P.CLEARED_KEPT_MS) {
+          dropRestrictions.push(key);
+        }
+      } else if (!valid(value)) {
+        liftRestrictions.push(key);
+      }
+    });
+    dropRestrictions.forEach(function (key) {
       restrictions.delete(key);
-      log.debug('Leaving CaStore.setRestrictions(). Cleared.');
-      return;
-    }
-    restrictions.set(key, CaStore.clone(row));
-    log.debug('Leaving CaStore.setRestrictions().');
+    });
+    liftRestrictions.forEach(function (key) {
+      CaStore.liftRestriction(key, now);
+    });
+    const rows: Json[] = [];
+    const dropHistory: string[] = [];
+    history.forEach(function (value: Json, key: string) {
+      if (!value || num(value.expiresAtMs) <= now) {
+        dropHistory.push(key);
+      } else {
+        rows.push({ key: key, at: num(value.atMs) });
+      }
+    });
+    rows.sort(function (a, b) {
+      return b.at - a.at;
+    }).slice(P.HISTORY_CAP).forEach(function (one) {
+      dropHistory.push(one.key);
+    });
+    dropHistory.forEach(function (key) {
+      history.delete(key);
+    });
+    const out = {
+      signals: dropSignals.length,
+      restrictions: dropRestrictions.length + liftRestrictions.length,
+      history: dropHistory.length
+    };
+    log.debug('Leaving CaStore.sweep(). ' + JSON.stringify(out));
+    return out;
   }
 
   /**
@@ -284,6 +616,36 @@ class CaStore {
     signals.clear();
     restrictions.clear();
     log.debug('Leaving CaStore.reset().');
+  }
+
+  private static liveTypes(row: Json, now: number, ttlMs: number): string[] {
+    log.debug('Entering CaStore.liveTypes().');
+    const types = row && row.types && typeof row.types === 'object' &&
+      !Array.isArray(row.types) ? row.types : {};
+    const cleared = num(row && row.clearedAt);
+    const live = Object.keys(types).filter(function (type) {
+      const at = num(types[type]);
+      return at > cleared && now - at < ttlMs;
+    }).sort();
+    log.debug('Leaving CaStore.liveTypes(). ' + live.length);
+    return live;
+  }
+
+  private static historyKey(): string {
+    log.debug('Entering CaStore.historyKey().');
+    const raw = helpers.randomId(P.HISTORY_KEY_BYTES);
+    let key = raw;
+    try {
+      key = require('../common/cell_locator').stamp(raw);
+    } catch (e) {
+      // A process without the locator is a single cell: the random part
+      // alone is the key.
+      log.debug('Caught in CaStore.historyKey(): ' +
+                ((e && (e as Error).message) || e));
+      key = raw;
+    }
+    log.debug('Leaving CaStore.historyKey().');
+    return key;
   }
 }
 

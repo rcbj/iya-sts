@@ -767,6 +767,11 @@ class RiskEngine {
       // tls-only. The level and the signal stay; the fact only tells the
       // issuance rules not to step up on the stack alone.
       tlsOnly: assessment.tlsOnly === true,
+      // THE COUNTRY THE SIGN-IN CAME FROM (#1396), the one dataset answer a
+      // session carries: conditional access's `network.country` condition
+      // reads it for every later issuance on the session, and a country is
+      // not an address. Empty where the address mapped to none.
+      country: String(assessment.country || ''),
       // THE DEVICE, AS A FAMILY (#62 P4): the browser and the operating
       // system without their versions, which is what continuous evaluation
       // compares a later request with. A browser updating itself mid-session
@@ -1004,7 +1009,10 @@ class RiskEngine {
       assessmentId: String(risk.assessmentId || ''),
       // Copied, never recomputed: a caller that built the risk by hand and
       // left the flag off is not tls-only, which is the old step-up.
-      tlsOnly: risk.tlsOnly === true
+      tlsOnly: risk.tlsOnly === true,
+      // The sign-in's country (#1396), for conditional access; empty when
+      // none was mapped.
+      country: String(risk.country || '')
     };
   }
 

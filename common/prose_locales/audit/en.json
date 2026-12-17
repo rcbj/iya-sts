@@ -293,6 +293,7 @@
   "audit.actions.conditional-access.remove.label": "An administrator removed a conditional access policy",
   "audit.actions.conditional-access.import.label": "An administrator imported conditional access policies",
   "audit.actions.conditional-access.simulate.label": "An administrator simulated a conditional access decision",
+  "audit.actions.conditional-access.clear.label": "An administrator cleared a person's conditional access restrictions and signals",
   "audit.actions.xacml.decision.label": "The PDP reached a decision",
   "audit.actions.xacml.enforcement.label": "The embedded PEP enforced a decision",
   "audit.actions.authzen.decision.label": "An AuthZEN access evaluation was decided",

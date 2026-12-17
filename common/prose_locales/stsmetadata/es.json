@@ -2533,11 +2533,11 @@
   },
   "stsmetadata.endpoints./admin-api/conditional-access.what": {
     "en": "4f9d2ae46f822f4e",
-    "text": "NON-SPEC (#1396). This realm's conditional access documents and whether conditionalAccess.enabled is on. The switch is a setting of the XACML group, drawn on /admin/xacml. There is no conditional-access page."
+    "text": "NO ESTÁNDAR (#1396). Los documentos de acceso condicional de este dominio y si conditionalAccess.enabled está activado. El interruptor es un ajuste del grupo XACML, mostrado en /admin/xacml. No hay una página de acceso condicional."
   },
   "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
-    "en": "242505345f8cb6de",
-    "text": "NON-SPEC (#1396). save, remove, import, export, simulate and history. A simulation explains a hypothetical context and changes nothing. A refusal's sentences do not carry an error code. No token, secret or password is accepted or returned."
+    "en": "c2ac0c68147287a7",
+    "text": "NO ESTÁNDAR (#1396). save, remove, import, export, simulate, history y clear. Export, simulate y history solo leen y requieren admin:read. Una simulación explica un contexto hipotético y no cambia nada. clear levanta los límites y las señales guardados de una persona. Las frases de un rechazo no llevan código de error. No se acepta ni se devuelve ningún token, secreto ni contraseña."
   },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",

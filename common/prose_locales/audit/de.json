@@ -1157,23 +1157,27 @@
   },
   "audit.actions.conditional-access.decide.label": {
     "en": "4465bff55448089f",
-    "text": "Conditional access decided an issuance"
+    "text": "Bedingter Zugriff hat über eine Ausstellung entschieden"
   },
   "audit.actions.conditional-access.save.label": {
     "en": "e2906d3158b62e10",
-    "text": "An administrator saved a conditional access policy"
+    "text": "Ein Administrator hat eine Richtlinie für bedingten Zugriff gespeichert"
   },
   "audit.actions.conditional-access.remove.label": {
     "en": "167bf4af47210675",
-    "text": "An administrator removed a conditional access policy"
+    "text": "Ein Administrator hat eine Richtlinie für bedingten Zugriff entfernt"
   },
   "audit.actions.conditional-access.import.label": {
     "en": "d3bd691b392654cf",
-    "text": "An administrator imported conditional access policies"
+    "text": "Ein Administrator hat Richtlinien für bedingten Zugriff importiert"
   },
   "audit.actions.conditional-access.simulate.label": {
     "en": "4dd162d1f3ffe671",
-    "text": "An administrator simulated a conditional access decision"
+    "text": "Ein Administrator hat eine Entscheidung des bedingten Zugriffs simuliert"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "Ein Administrator hat die Beschränkungen und Signale des bedingten Zugriffs einer Person aufgehoben"
   },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",

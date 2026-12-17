@@ -9489,11 +9489,27 @@
   },
   "conditionalAccess.enabled|label": {
     "en": "b6238a5142a90b55",
-    "text": "Conditional access"
+    "text": "Accès conditionnel"
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "DÉSACTIVÉ PAR DÉFAUT. Activé, ce domaine applique ses stratégies d’accès conditionnel en mode développement comme en mode produit. Il n’existe pas de commutateur d’observation pour le développement. Une stratégie report-only ou audit-only n’applique toujours rien. Désactivé, une émission que la stratégie de rôles a autorisée reste inchangée."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "Stratégies d’accès conditionnel qu’un domaine peut détenir"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "Combien de stratégies d’accès conditionnel un domaine peut détenir, comme xacml.maxPolicies borne le référentiel XACML et pour la même raison : chaque stratégie est compilée et interrogée à chaque émission, et un appelant qui peut enregistrer sans limite peut ralentir chaque connexion. L’atteindre refuse l’enregistrement ou l’import entier et ne change rien ; rien n’est jamais évincé."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "Durée pendant laquelle un signal partagé compte"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "Combien de temps, en minutes, un événement Shared Signals enregistré pour une personne est un fait que lit une stratégie d’accès conditionnel (signal.type). Vérifié lorsqu’une décision le lit, de sorte qu’un signal plus ancien n’est jamais pris en compte ; la tâche de nettoyage le supprime ensuite. Un administrateur lève plus tôt les signaux d’une personne avec POST /admin-api/conditional-access/clear."
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

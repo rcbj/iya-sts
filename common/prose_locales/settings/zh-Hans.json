@@ -9489,11 +9489,27 @@
   },
   "conditionalAccess.enabled|label": {
     "en": "b6238a5142a90b55",
-    "text": "Conditional access"
+    "text": "条件访问"
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "默认关闭。开启后，此领域在开发模式和产品模式下都会执行其条件访问策略。开发模式没有仅观察的开关。report-only 或 audit-only 策略仍然不执行。关闭时，角色策略已允许的签发保持不变。"
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "一个领域可持有的条件访问策略数"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "一个领域可持有多少条条件访问策略，正如 xacml.maxPolicies 限制 XACML 存储库，理由相同：每条策略都会被编译并在每次签发时询问，能够无限保存的调用方可以让每次登录变慢。达到上限时，保存或整个导入会被拒绝且不做任何更改；它从不淘汰任何内容。"
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "共享信号的有效时长"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "为某人记录的 Shared Signals 事件在多少分钟内是条件访问策略读取的事实（signal.type）。在决定读取时检查，因此较旧的信号永远不会被采用；清理作业随后将其删除。管理员可以通过 POST /admin-api/conditional-access/clear 提前解除某人的信号。"
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

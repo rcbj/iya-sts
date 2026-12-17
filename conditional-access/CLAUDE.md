@@ -1,12 +1,16 @@
 # conditional-access/
 
 Realm-scoped conditional access over the existing XACML PDP (#1396).
-`tests/conditional_access.js` exercises it in process.
+`tests/conditional_access.js` exercises it in process,
+`tests/conditional_access_doors.js` at the real sign-in and token doors over
+HTTP, and `tests/conditional_access_nodes.js` the two-node merges.
+`docs/v1.2.0/conditional-access.md` is the user-facing half.
 
 The policies are documents an administrator writes. Evaluation compiles
-each one into XACML and asks `xacml/xacml_pdp.js`. This directory does
-not start a timer, does not cache a decision, and does not add a console
-page. The switch is `conditionalAccess.enabled`, a setting of the XACML
+each one into XACML and asks `xacml/xacml_pdp.js`. This directory starts
+no timer of its own (its clean-up is the `conditional-access.sweep`
+scheduler job), caches no decision (only a document's compiled form, keyed
+by its revision, bounded at `COMPILED_CAP`), and adds no console page. The switch is `conditionalAccess.enabled`, a setting of the XACML
 group, drawn on `/admin/xacml` by the page that group already has.
 
 ## What is off, and what an empty slot means
@@ -29,6 +33,41 @@ inside the evaluation follows `mode.failsOpenOnPolicyFault()`: development
 leaves the role answer and records `STS-CA-0002`; product refuses with
 that code. A policy that should be recorded and not applied is
 `report-only` or `audit-only` on the document.
+
+## Where the facts come from (the review of 2026-12-17)
+
+**The context is built AT THE GATE, from what the service holds**
+(`ca_facts.ts`), never from what a door chose to pass. The PR first had
+each door hand over a context of its own, and most doors handed over
+nothing: a policy on the network, the groups or the MFA used could never
+match, and one on a missing fact refused everything. Now `applyCa(asked,
+result, known)` in `common/issuance_gate.js` passes the risk and device
+the gate itself decided on (`known`; a deferred device is `undefined`,
+missing), and `CaFacts.build()` adds the rest: the address from
+`audit.currentRequest()` (else the event's context), the country from
+the risk assessment, the directory's groups and roles for the subject,
+`amr`/`acr`/freshness from the authentication event or the session, the
+event's authority for federation, the actor a door names (`asked.actor`:
+WS-Trust ActAs/OnBehalfOf, Kerberos S4U, OAuth token exchange) for
+delegation, and the session's age. A door adds only what only it knows.
+The table of which doors supply which fact is the docs page's.
+
+**`canStepUp` is honest per door.** A step-up is offered only when the
+door said it can carry a person through one (`asked.caStepUp`): the
+WS-Federation identity-provider-initiated link when the entry's
+`riskStepUp` is on and this is not already the return trip, and
+`federation_sp.ts` when the sign-in is not a just-in-time creation and
+has not already stepped up. The local sign-in screen, OAuth authorize and
+SAML do not: real step-up at the local `authn` screen is NOT wired, so a
+`step-up` action there is `unsupported-step-up` (`STS-CA-0005`), a
+refusal, rather than a screen that cannot finish.
+
+**The gate marks a finding `enforced` only when conditional access itself
+refused** (`enforced && allowed === false`). A permit with caps is
+attached with `enforced: false`, and a role refusal is never reported as
+conditional access's. In `authn.ts` the session gate's mechanism branch is
+checked before the conditional-access branch, so a missing mechanism is
+answered as that.
 
 ## Why this is a second PEP
 
@@ -90,34 +129,77 @@ Network membership is IPv4, computed in `ca_network.ts` before the
 request is built. The PDP sees the matched names. An address that does
 not parse is missing, not "matches nothing".
 
-## Issuance, restrictions, and what happens later
+## Issuance, restrictions, and what happens later (rewritten 2026-12-17)
 
 `decide()` returns null when nothing matched. A finding is attached by
 the gate. On an enforced denial, `why` is the catalog sentence
 `refusals.authn.failed`. The explanation and the history row do not
 carry an error code.
 
-Restrictions are stored only for an enforcing allow that the role answer
-also allowed. A new session-age cap that the session already exceeds is
-`STS-CA-0015`, and the previous cap is left in place. A later miss still
-applies the stored cap when the age is known and over it. Simulation
-does not update a cap, does not write history, and does not end a
-session. It does audit the administrator's act.
+**A token cap is never stored.** It is the decision's: the token
+endpoint takes each gate answer's `conditionalAccess.restrictions`, merges
+them with `tighter()` into `opts.caRestrictions`, and caps the access
+token, the refresh token's expiry AND the ID Token's `exp` with
+`capLifetime(base, restrictions)` / `constrainScopes(scopes,
+restrictions)` (both return what they were given, by identity, for no
+restrictions). The ID Token is capped because it states the
+authentication for its lifetime. The implicit flow's token takes the
+authorize answer's caps. **In product a throw while capping refuses the
+issuance** (`STS-CA-0002`, `oauth2.ts`'s `caFault()`); development logs
+and issues what was computed.
 
-`reevaluate()` builds a non-browser issuance, so a step-up cannot be
-performed and is `unsupported-step-up`. Sessions end only for an
-enforcing deny, revoke, or that failure. The directory's groups are not
-re-read: the synthetic subject carries an empty group list, so a policy
-assigned to a group does not match a reevaluation. An unreadable signal
-store is `STS-CA-0014` and fails closed.
+**A session cap is stored, keyed `entryUUID|kind|app:<id>` or
+`…|sid:<sid>`** (`restrictionKeyOf()`), with the ids and revisions of the
+policies that decided it. By entryUUID, so a person deleted and made again
+under the name inherits nothing, and only for a `user` subject — an
+application is never resolved to an entry, so a client `Alice` and a
+person `alice` cannot share one. It is read only for the same
+application or session, and only while every policy it names still
+exists at the same revision, enabled and enforcing
+(`restrictionValid()`); saving, removing or importing a policy lifts the
+caps it stored (`liftNaming()`). A new cap the session already exceeds is
+`STS-CA-0015` and the previous cap stays. Simulation stores nothing.
 
-`capLifetime()` and `constrainScopes()` return the value they were given,
-by identity, when the feature is off or nothing is stored. The token
-endpoint calls them. A throw there is recorded as `STS-CA-0002` and the
-lifetime or the scopes already computed are what get issued.
+**`reevaluate()` ends sessions only on an explicit deny or revoke on
+facts actually present** (`endsOnFacts()`): never on `STS-CA-0002`,
+`0007`, `0011`, `0014` or `0015`, and never when a condition of the
+denying policy is UNKNOWN or its fact missing. It knows the person's
+risk, groups, roles and stored signals and nothing about a network,
+device or sign-in, so a network policy in force must not end every
+session the first time the risk changes, which the PR did. It calls
+`assess()`, not `enforce()`: it writes no history and stores no cap.
+
+**A shared signal records a type; it does not end sessions.**
+`noteSignal()` stores the type under the person's entryUUID, in the
+person's HOME cell (`cell_routing.homeOf()`, then the
+`conditional-access-signal` channel operation; `STS-CA-0019` when the
+home cannot be found). It is read only while younger than
+`conditionalAccess.signalTtlMinutes`, checked at the read.
+
+The clear action (`POST /admin-api/conditional-access/clear`) lifts one
+person's caps and signals, by their entryUUID (`STS-CA-0017` for nobody).
+Export, simulate and history are `readsOnly` (`admin:read`). Every
+administrator's act is an audit row in category `admin` with the token's
+caller as the actor.
 
 The four stores are `realms.map({ persist })` at declaration in
 `ca_store.ts`. A policy saved in one realm is invisible to another.
 The documents are global (`persistence/tiers.js`): every cell enforces
 the same ones. The decision log, the signal types and the stored caps
 are cell-tier, because each names a person.
+
+* **History is one row per decision**, under a random cell-stamped key,
+  bounded at the insert (`HISTORY_CAP`, `makeRoom()`), with its own
+  `expiresAtMs` (`HISTORY_RETENTION_DAYS`). It was one array rewritten per
+  decision, which two nodes overwrote.
+* **Signals and restrictions are merged across nodes** (`mergeRow`,
+  `mergeOnApply`) on a generation counter, never a clock: signals union
+  per type (latest instant), a clear wipes everything before it; a
+  restriction's higher generation wins, a lift wins a tie.
+* **An import with `replace` is one unit** (`write_scope.unit()`, with a
+  snapshot put back on a throw), and `conditionalAccess.maxPolicies`
+  bounds the set (`STS-CA-0018`).
+* **The sweep is a scheduler job**, `conditional-access.sweep` (cluster,
+  realm, every five minutes): signals past their lifetime, caps whose
+  policy changed, lifts older than a day, history past its retention or
+  cap. The read-time checks stay; the job is housekeeping.

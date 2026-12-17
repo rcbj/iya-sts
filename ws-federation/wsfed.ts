@@ -1882,7 +1882,15 @@ class WsFederation {
       claims: null,
       // The session the assertion rests on, whose risk the issuance policy
       // reads (#62 P3).
-      session: session
+      session: session,
+      // THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396): one trip
+      // to re-authenticate, below, where the relying party allows a step-up
+      // at its link and the trip has not been taken. After it — or with no
+      // person behind the session — a step-up policy is answered
+      // `unsupported-step-up` (STS-CA-0005).
+      caStepUp: !!(entry && entry.riskStepUp) &&
+        session.authenticated !== false &&
+        String(params[CA_MARKER] || '') !== '1'
     });
     // A SESSION ON A SIGN-IN MECHANISM THE RELYING PARTY DOES NOT ALLOW
     // (#457) is sent to sign in again, ONCE — the screen offers only the

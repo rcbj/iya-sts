@@ -18688,6 +18688,28 @@ const SETTINGS = [
                  'A report-only or audit-only policy still does not ' +
                  'enforce. Off, an issuance the role policy allowed is ' +
                  'unchanged.' },
+  { key: 'conditionalAccess.maxPolicies', group: 'XACML',
+    label: 'Conditional access policies a realm may hold',
+    env: 'STS_CONDITIONAL_ACCESS_MAX_POLICIES', type: 'int', dflt: 200,
+    min: 0, max: 10000, runtime: true,
+    description: 'How many conditional access policies one realm may ' +
+                 'hold, as xacml.maxPolicies bounds the XACML repository ' +
+                 'and for its reason: every policy is compiled and asked ' +
+                 'on every issuance, and a caller that can save without ' +
+                 'bound can make every sign-in slow. Reaching it refuses ' +
+                 'the save or the whole import and changes nothing; it ' +
+                 'never evicts.' },
+  { key: 'conditionalAccess.signalTtlMinutes', group: 'XACML',
+    label: 'How long a shared signal counts',
+    env: 'STS_CONDITIONAL_ACCESS_SIGNAL_TTL_MINUTES', type: 'int',
+    dflt: 1440, min: 1, max: 525600, runtime: true,
+    description: 'How long, in minutes, a Shared Signals event recorded ' +
+                 'for a person is a fact a conditional access policy ' +
+                 'reads (signal.type). Checked when a decision reads it, ' +
+                 'so an older signal is never answered; the sweep job ' +
+                 'drops it afterwards. An administrator clears one ' +
+                 'person\'s signals sooner with ' +
+                 'POST /admin-api/conditional-access/clear.' },
 
   { key: 'xacml.maxPolicies', group: 'XACML',
     label: 'Policies the repository may hold',

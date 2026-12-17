@@ -9489,11 +9489,27 @@
   },
   "conditionalAccess.enabled|label": {
     "en": "b6238a5142a90b55",
-    "text": "Conditional access"
+    "text": "Villkorsstyrd åtkomst"
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "AV SOM STANDARD. När den är på tillämpar denna realm sina principer för villkorsstyrd åtkomst i både utvecklings- och produktläge. Det finns ingen brytare för att bara observera under utveckling. En princip i report-only eller audit-only tillämpar fortfarande ingenting. Av lämnas en utfärdande som rollprincipen tillät oförändrad."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "Principer för villkorsstyrd åtkomst som en realm får ha"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "Hur många principer för villkorsstyrd åtkomst en realm får ha, så som xacml.maxPolicies begränsar XACML-arkivet och av samma skäl: varje princip kompileras och tillfrågas vid varje utfärdande, och en anropare som kan spara utan gräns kan göra varje inloggning långsam. När gränsen nås avvisas sparandet eller hela importen och ingenting ändras; ingenting trängs någonsin undan."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "Hur länge en delad signal räknas"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "Hur länge, i minuter, en Shared Signals-händelse som registrerats för en person är ett faktum som en princip för villkorsstyrd åtkomst läser (signal.type). Kontrolleras när ett beslut läser den, så en äldre signal besvaras aldrig; rensningsjobbet tar bort den efteråt. En administratör häver en persons signaler tidigare med POST /admin-api/conditional-access/clear."
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

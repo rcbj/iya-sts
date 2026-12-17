@@ -9489,11 +9489,27 @@
   },
   "conditionalAccess.enabled|label": {
     "en": "b6238a5142a90b55",
-    "text": "Conditional access"
+    "text": "條件式存取"
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "預設關閉。開啟後，此領域在開發模式與產品模式下都會執行其條件式存取原則。開發模式沒有僅觀察的開關。report-only 或 audit-only 原則仍然不執行。關閉時，角色原則已允許的簽發維持不變。"
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "一個領域可持有的條件式存取原則數"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "一個領域可持有多少條條件式存取原則，正如 xacml.maxPolicies 限制 XACML 儲存庫，理由相同：每條原則都會被編譯並在每次簽發時詢問，能夠無限儲存的呼叫端可以讓每次登入變慢。達到上限時，儲存或整個匯入會被拒絕且不做任何變更；它從不淘汰任何內容。"
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "共享訊號的有效時長"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "為某人記錄的 Shared Signals 事件在多少分鐘內是條件式存取原則讀取的事實（signal.type）。在決定讀取時檢查，因此較舊的訊號永遠不會被採用；清理作業隨後將其刪除。管理員可以透過 POST /admin-api/conditional-access/clear 提前解除某人的訊號。"
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

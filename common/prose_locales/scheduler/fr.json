@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "Effectue la rotation de chaque secret partagé qui est une clé (les clés CSRF, de nonce ACME, du récepteur Shared Signals, de page OpenID Federation, du résultat de déconnexion et DBSC) tous les cluster.secretRotationDays : une valeur suivante est publiée, devient courante dix minutes plus tard, et l’ancienne reste acceptée pendant cluster.secretOverlapS. Les secrets de sujet pairwise et de nom d’amorçage sont des identifiants et ne changent jamais."
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Nettoyage de l’accès conditionnel"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Supprime les signaux d’accès conditionnel plus anciens que conditionalAccess.signalTtlMinutes, lève les plafonds de session dont la stratégie a été modifiée ou supprimée, et supprime les lignes de décision au-delà de leur conservation ou du plafond, dans chaque domaine."
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Nouvelle vérification de l’attestation Android"

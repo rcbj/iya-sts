@@ -25,9 +25,31 @@
  * codes.
  */
 class ConditionalAccessProperties {
-  // How many decision rows one realm keeps. The cap is applied at the
-  // insert. Nothing sweeps them.
+  // How many decision rows one realm keeps. One row per event, so two
+  // nodes never write the same row. The cap is applied at the insert,
+  // and the sweep job drops a row past its retention and the oldest past
+  // the cap (another node's rows arrive after this node's insert).
   static readonly HISTORY_CAP = 200;
+
+  // How long a decision row is kept, in days. The row's `expiresAt`, so
+  // a restore never reads one older and the minted purge deletes it.
+  static readonly HISTORY_RETENTION_DAYS = 30;
+
+  // How often the sweep job runs, in milliseconds: five minutes. The
+  // expiry of a signal is checked at the read, so the sweep is tidiness,
+  // never correctness.
+  static readonly SWEEP_EVERY_MS = 300000;
+
+  // How long a lifted restriction's row is kept, in milliseconds: a day.
+  // The row is the lift's generation, which outranks a stale write of the
+  // cap it lifted; past this a node still holding that stale copy has
+  // long since applied the lift.
+  static readonly CLEARED_KEPT_MS = 86400000;
+
+  // The compiled documents one process keeps, by revision. A revision is
+  // a digest of the document, so an entry never goes stale; the bound is
+  // applied at the insert.
+  static readonly COMPILED_CAP = 512;
 
   // The export document's version. A later one is refused rather than
   // guessed.
@@ -41,10 +63,24 @@ class ConditionalAccessProperties {
   // a sweep.
   static readonly SIGNAL_CAP = 32;
 
-  // Issuance kinds a browser can be sent back through for a step-up.
-  // The same four `common/issuance_gate.js` calls browser kinds. Copied
-  // rather than required: this file stays a leaf, and the gate is a leaf
-  // the Kerberos modules load.
+  // Seconds in a minute and milliseconds in a second, for the signal
+  // lifetime setting and the session age.
+  static readonly SECONDS_IN_MINUTE = 60;
+
+  static readonly MS_IN_SECOND = 1000;
+
+  // Random bytes in a history row's key, before the cell's tag.
+  static readonly HISTORY_KEY_BYTES = 12;
+
+  // The inter-cell operation that records a signal in the person's home
+  // cell (#98): the signal store is cell tier, and a signal received in
+  // another cell would otherwise never reach the decisions made at home.
+  static readonly SIGNAL_OP = 'conditional-access-signal';
+
+  // Issuance kinds a browser is behind. They are interactive. Whether a
+  // STEP-UP can be asked is not this list: it is the door's own fact
+  // (`caStepUp` on the question), because only a door that sends the
+  // browser back for a factor and then asks again can honour one.
   static readonly BROWSER_KINDS = [
     'start-session', 'issue-authorization-code',
     'issue-saml-assertion', 'issue-wsfed-token'

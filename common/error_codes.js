@@ -34823,7 +34823,21 @@ const CODES = [
   { code: 'STS-CA-0016',
     summary: 'An audit-only conditional access policy would have ' +
       'denied. The issuance is allowed and the decision is recorded.',
-    spec: 'Audit row on an allow.' }
+    spec: 'Audit row on an allow.' },
+  { code: 'STS-CA-0017',
+    summary: 'A management request to clear conditional access ' +
+      'restrictions and signals named nobody this realm holds.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0018',
+    summary: 'Saving or importing conditional access policies would put ' +
+      'the realm past conditionalAccess.maxPolicies, so nothing changed.',
+    spec: 'HTTP 400 { ok: false, errors }. The sentences do not carry ' +
+      'the code.' },
+  { code: 'STS-CA-0019',
+    summary: 'The home cell of the person a shared signal names could ' +
+      'not be found, so the conditional access signal was not recorded.',
+    spec: 'Log line. Nothing is sent to anybody.' }
   // ===== END ===============================================================
 ];
 

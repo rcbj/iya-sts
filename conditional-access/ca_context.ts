@@ -123,12 +123,22 @@ class CaContext {
     return slot ? slot.state : 'missing';
   }
 
+  // A STEP-UP IS THE DOOR'S OWN FACT (#1396 review). A browser being
+  // behind the issuance is not enough: the local sign-in screen, the
+  // authorization endpoint and SAML have no road back for a factor that
+  // asks conditional access again, so choosing step-up there only turned
+  // into a refusal under the wrong code. A door that has that road says
+  // so (`caStepUp`), and every other one is answered `unsupported-step-up`
+  // (STS-CA-0005). A simulation may say `canStepUp` for the door it
+  // imagines.
   private static canStepUp(asked: Json, issuance: string): boolean {
     log.debug('Entering CaContext.canStepUp().');
-    const browser = asked.browser !== false &&
+    const door = asked.caStepUp === true ||
+      (asked.hypothetical === true && asked.canStepUp === true);
+    const can = door && asked.browser !== false &&
       P.BROWSER_KINDS.indexOf(issuance) >= 0;
-    log.debug('Leaving CaContext.canStepUp(). ' + browser);
-    return browser;
+    log.debug('Leaving CaContext.canStepUp(). ' + can);
+    return can;
   }
 
   private static instant(value: unknown): Date {

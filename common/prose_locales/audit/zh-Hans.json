@@ -1157,23 +1157,27 @@
   },
   "audit.actions.conditional-access.decide.label": {
     "en": "4465bff55448089f",
-    "text": "Conditional access decided an issuance"
+    "text": "条件访问对一次签发作出了决定"
   },
   "audit.actions.conditional-access.save.label": {
     "en": "e2906d3158b62e10",
-    "text": "An administrator saved a conditional access policy"
+    "text": "管理员保存了一条条件访问策略"
   },
   "audit.actions.conditional-access.remove.label": {
     "en": "167bf4af47210675",
-    "text": "An administrator removed a conditional access policy"
+    "text": "管理员删除了一条条件访问策略"
   },
   "audit.actions.conditional-access.import.label": {
     "en": "d3bd691b392654cf",
-    "text": "An administrator imported conditional access policies"
+    "text": "管理员导入了条件访问策略"
   },
   "audit.actions.conditional-access.simulate.label": {
     "en": "4dd162d1f3ffe671",
-    "text": "An administrator simulated a conditional access decision"
+    "text": "管理员模拟了一次条件访问决定"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "管理员解除了某人的条件访问限制和信号"
   },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",

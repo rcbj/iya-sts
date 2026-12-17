@@ -9164,7 +9164,11 @@ class Authn {
               kinds: extra.credential && extra.credential.kind
                 ? [String(extra.credential.kind)] : [] },
         // The authentication as an event (#457), built above.
-        authenticationEvent: mechanismEvent
+        authenticationEvent: mechanismEvent,
+        // WHETHER THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396):
+        // only one that sends the browser back for the factor and asks
+        // again says so. Every other door is answered `unsupported-step-up`.
+        caStepUp: extra.conditionalAccessCanStepUp === true
       }, extra.key
         // A KEYED API CALLER (SCIM, SPIRE, the management API) is asked no
         // device question here (#164 phase 6): its credential is presented
@@ -9220,18 +9224,23 @@ class Authn {
         log.debug("Leaving Authn.startSessionHere(). Refused on risk.");
         return null;
       }
+      if (!sessionAnswer.allowed && sessionAnswer.mechanism) {
+        log.debug("Leaving Authn.startSessionHere(). The application does " +
+                  "not allow that mechanism.");
+        return this.refuseOnMechanism(extra, username, via, sessionAnswer,
+                                      attemptMethod);
+      }
+      // AFTER THE MECHANISM BRANCH (#1396 review): a mechanism the
+      // application does not allow is a sign-in again with one it does, and
+      // must not be reported as a conditional access refusal because a
+      // policy also matched. The finding is `enforced` only when
+      // conditional access itself refused (`issuance_gate.js`).
       if (!sessionAnswer.allowed && sessionAnswer.conditionalAccess &&
           sessionAnswer.conditionalAccess.enforced) {
         log.debug("Leaving Authn.startSessionHere(). Refused by " +
                   "conditional access.");
         return this.refuseOnConditionalAccess(extra, username, via,
           sessionAnswer, attemptMethod);
-      }
-      if (!sessionAnswer.allowed && sessionAnswer.mechanism) {
-        log.debug("Leaving Authn.startSessionHere(). The application does " +
-                  "not allow that mechanism.");
-        return this.refuseOnMechanism(extra, username, via, sessionAnswer,
-                                      attemptMethod);
       }
       if (!sessionAnswer.allowed) {
         log.info('authn: a session for "' + username + '" was REFUSED by the ' +

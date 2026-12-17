@@ -2533,11 +2533,11 @@
   },
   "stsmetadata.endpoints./admin-api/conditional-access.what": {
     "en": "4f9d2ae46f822f4e",
-    "text": "NON-SPEC (#1396). This realm's conditional access documents and whether conditionalAccess.enabled is on. The switch is a setting of the XACML group, drawn on /admin/xacml. There is no conditional-access page."
+    "text": "HINDI MULA SA SPEC (#1396). Ang mga dokumento ng conditional access ng realm na ito at kung naka-on ang conditionalAccess.enabled. Ang switch ay setting ng grupong XACML, ipinapakita sa /admin/xacml. Walang pahina para sa conditional access."
   },
   "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
-    "en": "242505345f8cb6de",
-    "text": "NON-SPEC (#1396). save, remove, import, export, simulate and history. A simulation explains a hypothetical context and changes nothing. A refusal's sentences do not carry an error code. No token, secret or password is accepted or returned."
+    "en": "c2ac0c68147287a7",
+    "text": "HINDI MULA SA SPEC (#1396). save, remove, import, export, simulate, history at clear. Ang export, simulate at history ay nagbabasa lamang at nangangailangan ng admin:read. Ipinapaliwanag ng simulation ang isang hypothetical na konteksto at walang binabago. Inaalis ng clear ang mga nakaimbak na limitasyon at signal ng isang tao. Walang error code ang mga pangungusap ng isang pagtanggi. Walang token, lihim o password na tinatanggap o ibinabalik."
   },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",

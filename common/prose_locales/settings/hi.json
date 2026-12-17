@@ -9489,11 +9489,27 @@
   },
   "conditionalAccess.enabled|label": {
     "en": "b6238a5142a90b55",
-    "text": "Conditional access"
+    "text": "सशर्त पहुँच"
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "डिफ़ॉल्ट रूप से बंद। चालू होने पर यह realm अपनी सशर्त पहुँच नीतियाँ development और product दोनों मोड में लागू करता है। development में केवल देखने का कोई स्विच नहीं है। report-only या audit-only नीति अब भी कुछ लागू नहीं करती। बंद होने पर, भूमिका नीति द्वारा अनुमत जारी करना अपरिवर्तित रहता है।"
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "एक realm कितनी सशर्त पहुँच नीतियाँ रख सकता है"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "एक realm कितनी सशर्त पहुँच नीतियाँ रख सकता है, जैसे xacml.maxPolicies XACML भंडार को सीमित करता है और उसी कारण से: हर नीति हर जारी करने पर संकलित की जाती है और पूछी जाती है, और जो कॉलर बिना सीमा के सहेज सकता है वह हर साइन-इन को धीमा कर सकता है। सीमा पर पहुँचने पर सहेजना या पूरा आयात अस्वीकार होता है और कुछ नहीं बदलता; यह कभी कुछ नहीं निकालता।"
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "साझा संकेत कितनी देर गिना जाता है"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "किसी व्यक्ति के लिए दर्ज Shared Signals घटना कितने मिनट तक वह तथ्य है जिसे सशर्त पहुँच नीति पढ़ती है (signal.type)। निर्णय द्वारा पढ़े जाते समय जाँचा जाता है, इसलिए पुराना संकेत कभी उत्तर नहीं दिया जाता; सफ़ाई जॉब उसे बाद में हटाता है। व्यवस्थापक POST /admin-api/conditional-access/clear से किसी व्यक्ति के संकेत पहले हटा सकता है।"
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

@@ -9493,7 +9493,23 @@
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "NAKA-OFF BILANG DEFAULT. Kapag naka-on, ipinapatupad ng realm na ito ang mga patakaran nito sa conditional access sa development at sa product mode. Walang switch para sa pagmamasid lamang sa development. Ang patakarang report-only o audit-only ay hindi pa rin nagpapatupad. Kapag naka-off, hindi nagbabago ang pag-isyung pinahintulutan ng patakaran sa mga role."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "Mga patakaran sa conditional access na maaaring hawakan ng isang realm"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "Ilang patakaran sa conditional access ang maaaring hawakan ng isang realm, gaya ng paglilimita ng xacml.maxPolicies sa XACML repository at sa parehong dahilan: bawat patakaran ay kino-compile at tinatanong sa bawat pag-isyu, at ang tumatawag na makakapag-save nang walang hangganan ay makapagpapabagal sa bawat pag-sign in. Kapag naabot ito, tinatanggihan ang pag-save o ang buong import at walang nababago; hindi ito kailanman nag-aalis ng iba."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "Gaano katagal binibilang ang isang shared signal"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "Gaano katagal, sa minuto, ang isang Shared Signals event na naitala para sa isang tao ay katotohanang binabasa ng patakaran sa conditional access (signal.type). Sinusuri kapag binasa ito ng isang pasya, kaya hindi kailanman sinasagot ang mas lumang signal; inaalis ito ng sweep job pagkatapos. Mas maagang inaalis ng isang administrator ang mga signal ng isang tao gamit ang POST /admin-api/conditional-access/clear."
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

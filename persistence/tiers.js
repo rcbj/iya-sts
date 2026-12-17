@@ -448,8 +448,9 @@ const CELL_MINTED = [
   'audit.export.cursors',
   // Conditional access (#1396) remembered about a person, in the cell
   // that decided it. History is this cell's decision log, as the audit
-  // ring is. Signals are the CAEP and RISC types seen for a person.
-  // Restrictions are the caps the last enforcing allow stored for them.
+  // ring is. Signals are the CAEP and RISC types seen for a person, kept
+  // in the person's HOME cell, where their sign-ins are decided.
+  // Restrictions are the session caps an enforcing allow stored for them.
   // The policy documents are global, above: every cell enforces those.
   'conditionalAccess.history', 'conditionalAccess.signals',
   'conditionalAccess.restrictions',

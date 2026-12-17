@@ -8010,11 +8010,13 @@ const ENDPOINTS: EndpointEntry[] = [
           'no conditional-access page.' },
   { path: '/admin-api/conditional-access/:action', group: 'Management API',
     name: 'Change conditional access', specs: ['openapi'],
-    what: 'NON-SPEC (#1396). save, remove, import, export, simulate and ' +
-          'history. A simulation explains a hypothetical context and ' +
-          'changes nothing. A refusal\'s sentences do not carry an ' +
-          'error code. No token, secret or password is accepted or ' +
-          'returned.' },
+    what: 'NON-SPEC (#1396). save, remove, import, export, simulate, ' +
+          'history and clear. Export, simulate and history only read, ' +
+          'and take admin:read. A simulation explains a hypothetical ' +
+          'context and changes nothing. clear lifts one person\'s ' +
+          'stored caps and signals. A refusal\'s sentences do not ' +
+          'carry an error code. No token, secret or password is ' +
+          'accepted or returned.' },
   { path: '/admin-api/audit/integrity', group: 'Management API',
     name: 'Check the audit log\'s integrity',
     specs: ['openapi'],

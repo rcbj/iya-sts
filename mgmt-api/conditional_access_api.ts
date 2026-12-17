@@ -14,6 +14,12 @@
 //   POST /admin-api/conditional-access/export
 //   POST /admin-api/conditional-access/simulate
 //   POST /admin-api/conditional-access/history
+//   POST /admin-api/conditional-access/clear     one person's restrictions
+//                                                and signals
+//
+// EXPORT, SIMULATE AND HISTORY ONLY READ (`readsOnly`): the gate asks
+// admin:read of them, as of a GET. They are POSTs because a simulation's
+// context and a history's limit are bodies.
 //
 // POST, NOT PUT AND DELETE, for the same reason the branding operations
 // are POST: this API's table, its document and its gate know GET and POST,
@@ -45,7 +51,6 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 
-type Req = any;
 type Res = any;
 type Json = any;
 
@@ -237,10 +242,13 @@ class ConditionalAccessApi {
           { action: 'save', operationId: 'saveConditionalAccess' },
           { action: 'remove', operationId: 'removeConditionalAccess' },
           { action: 'import', operationId: 'importConditionalAccess' },
-          { action: 'export', operationId: 'exportConditionalAccess' },
+          { action: 'export', operationId: 'exportConditionalAccess',
+            readsOnly: true },
           { action: 'simulate',
-            operationId: 'simulateConditionalAccess' },
-          { action: 'history', operationId: 'historyConditionalAccess' }
+            operationId: 'simulateConditionalAccess', readsOnly: true },
+          { action: 'history', operationId: 'historyConditionalAccess',
+            readsOnly: true },
+          { action: 'clear', operationId: 'clearConditionalAccess' }
         ] })
     ];
     log.debug("Leaving ConditionalAccessApi.buildRoutes().");

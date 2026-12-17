@@ -4519,7 +4519,13 @@ class FederationSp {
       credential: { kind: 'federation', id: record.fedId,
                     relationship: record.fedId },
       application: record.fedApplication || '',
-      risk: assessed || undefined
+      risk: assessed || undefined,
+      // THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396) — the
+      // one trip `beginStepUp()` takes, below — for a person who exists
+      // and has not just taken it. A newcomer is created by this sign-in
+      // and has no factor here to step up with.
+      conditionalAccessCanStepUp: decision.create !== true &&
+        !result.steppedUp
     }, detail);
     // THE ACCOUNT THIS SIGN-IN WOULD CREATE IS ITS OWN QUESTION (#565), asked
     // before the session whose funnel creates it, so a refusal creates

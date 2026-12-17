@@ -7376,6 +7376,9 @@ Raised from: conditional-access/, common/issuance_gate.js.
 | `STS-CA-0014` | The conditional access signal store could not be read, and a policy that asks about a signal fails closed. | Audit row. The client sees the catalog sentence, never the code. |
 | `STS-CA-0015` | The session is older than the cap conditional access stored for it, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
 | `STS-CA-0016` | An audit-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0017` | A management request to clear conditional access restrictions and signals named nobody this realm holds. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0018` | Saving or importing conditional access policies would put the realm past conditionalAccess.maxPolicies, so nothing changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0019` | The home cell of the person a shared signal names could not be found, so the conditional access signal was not recorded. | Log line. Nothing is sent to anybody. |
 
 ## Adding a code
 

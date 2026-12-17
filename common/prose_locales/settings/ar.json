@@ -9489,11 +9489,27 @@
   },
   "conditionalAccess.enabled|label": {
     "en": "b6238a5142a90b55",
-    "text": "Conditional access"
+    "text": "الوصول المشروط"
   },
   "conditionalAccess.enabled|description": {
     "en": "495aacca92aac072",
-    "text": "OFF BY DEFAULT. When on, this realm enforces its conditional access policies in both development and product mode. There is no development-observe switch. A report-only or audit-only policy still does not enforce. Off, an issuance the role policy allowed is unchanged."
+    "text": "متوقف افتراضيًا. عند تشغيله يطبّق هذا النطاق سياسات الوصول المشروط في وضع التطوير ووضع المنتج كليهما. لا يوجد مفتاح للمراقبة فقط في التطوير. السياسة بوضع report-only أو audit-only لا تطبّق شيئًا. عند إيقافه يبقى الإصدار الذي سمحت به سياسة الأدوار كما هو."
+  },
+  "conditionalAccess.maxPolicies|label": {
+    "en": "402c744e580decbf",
+    "text": "سياسات الوصول المشروط التي يجوز للنطاق الاحتفاظ بها"
+  },
+  "conditionalAccess.maxPolicies|description": {
+    "en": "0ce1864ba548159e",
+    "text": "عدد سياسات الوصول المشروط التي يجوز لنطاق واحد الاحتفاظ بها، كما يحدّ xacml.maxPolicies مستودع XACML وللسبب نفسه: كل سياسة تُترجم وتُسأل في كل إصدار، والمستدعي الذي يستطيع الحفظ بلا حد يستطيع إبطاء كل تسجيل دخول. بلوغه يرفض الحفظ أو الاستيراد كله ولا يغيّر شيئًا؛ ولا يُخرج شيئًا أبدًا."
+  },
+  "conditionalAccess.signalTtlMinutes|label": {
+    "en": "cecaf0148dafd8a8",
+    "text": "مدة احتساب الإشارة المشتركة"
+  },
+  "conditionalAccess.signalTtlMinutes|description": {
+    "en": "998ce472f838a479",
+    "text": "المدة، بالدقائق، التي يكون فيها حدث Shared Signals المسجّل لشخص حقيقةً تقرؤها سياسة الوصول المشروط (signal.type). يُفحص عند قراءة القرار له، فلا يُجاب بإشارة أقدم أبدًا؛ وتحذفها مهمة التنظيف بعد ذلك. يرفع المسؤول إشارات شخص قبل ذلك عبر POST /admin-api/conditional-access/clear."
   },
   "xacml.maxPolicies|label": {
     "en": "5c141839ac0a0c94",

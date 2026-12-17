@@ -42,6 +42,15 @@ const log = helpers.log;
 
 type Json = any;
 
+// THE COMPILED DOCUMENTS, BY REVISION (#1396 review). Compiling a document
+// is a walk of every condition into XACML, and every issuance asked it of
+// every document. A revision is the SHA-256 of the document
+// (`CaStore.revisionOf()`) and covers the id, so an entry can never
+// describe a different document, in any realm, and needs no expiry.
+// Bounded at the insert: past the cap the oldest entry goes. A document with no revision (a simulation's,
+// a test's) is compiled every time.
+const compiled = new Map<string, Json>();
+
 /**
  * Evaluates the realm's documents against one prepared context.
  */
@@ -68,19 +77,19 @@ class CaEvaluate {
       if (doc.enabled === false) {
         return;
       }
-      const compiled = CaCompile.prepare(doc);
-      const answer = CaEvaluate.ask(compiled.policy, request, now);
-      const atoms = (compiled.atoms || []).map(function (atom: Json) {
+      const held = CaEvaluate.compiledOf(doc);
+      const answer = CaEvaluate.ask(held.policy, request, now);
+      const atoms = (held.atoms || []).map(function (atom: Json) {
         return CaEvaluate.atomState(atom, request, now);
       });
       rows.push(CaEvaluate.row(doc, answer, atoms));
       if (doc.mode === 'report-only' || doc.mode === 'audit-only') {
-        if (compiled.report) {
-          reporting.push(compiled.report);
+        if (held.report) {
+          reporting.push(held.report);
         }
         return;
       }
-      enforcing.push(compiled.policy);
+      enforcing.push(held.policy);
     });
     const enforced = enforcing.length ?
       CaEvaluate.ask(CaCompile.policySet('enforce', enforcing),
@@ -93,6 +102,48 @@ class CaEvaluate {
     const out = CaEvaluate.assemble(rows, enforced, reported);
     log.debug('Leaving CaEvaluate.assess(). ' + out.decision);
     return out;
+  }
+
+  /**
+   * A document compiled, from the cache when its revision is held.
+   *
+   * @param doc - the normalized document
+   * @returns `CaCompile.prepare()`'s answer
+   */
+  static compiledOf(doc: Json): Json {
+    log.debug('Entering CaEvaluate.compiledOf().');
+    const revision = doc && typeof doc.revision === 'string' ?
+      doc.revision : '';
+    if (!revision) {
+      log.debug('Leaving CaEvaluate.compiledOf(). No revision.');
+      return CaCompile.prepare(doc);
+    }
+    const held = compiled.get(revision);
+    if (held) {
+      log.debug('Leaving CaEvaluate.compiledOf(). Held.');
+      return held;
+    }
+    const made = CaCompile.prepare(doc);
+    if (compiled.size >= P.COMPILED_CAP) {
+      const oldest = compiled.keys().next();
+      if (!oldest.done) {
+        compiled.delete(oldest.value);
+      }
+    }
+    compiled.set(revision, made);
+    log.debug('Leaving CaEvaluate.compiledOf(). Compiled.');
+    return made;
+  }
+
+  /**
+   * How many compiled documents this process holds. Tests read it.
+   *
+   * @returns the count
+   */
+  static compiledCount(): number {
+    log.debug('Entering CaEvaluate.compiledCount().');
+    log.debug('Leaving CaEvaluate.compiledCount().');
+    return compiled.size;
   }
 
   private static ordered(docs: Json[]): Json[] {

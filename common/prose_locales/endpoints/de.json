@@ -1481,11 +1481,11 @@
   },
   "endpoints.route./admin-api/conditional-access.name": {
     "en": "d26e194aa9e2d5fd",
-    "text": "Conditional access policies"
+    "text": "Richtlinien für bedingten Zugriff"
   },
   "endpoints.route./admin-api/conditional-access/:action.name": {
     "en": "97164a96345762e0",
-    "text": "Change conditional access"
+    "text": "Bedingten Zugriff ändern"
   },
   "endpoints.route./admin-api/audit/integrity.name": {
     "en": "79de5da36fba17bd",

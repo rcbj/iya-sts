@@ -15,6 +15,20 @@
 // it follows `mode.failsOpenOnPolicyFault()` — observed in development,
 // refused in product — because a throw is a defect, not a decision.
 //
+// THE FACTS ARE THIS SERVICE'S. `decide()` is what the issuance gate
+// calls, and it builds the context from what the service holds
+// (`ca_facts.ts`): the directory's groups and roles, the request's
+// address, the session's age and authentication, the risk and device the
+// gate computed. A caller's own idea of a person's groups is never read.
+// `decideContext()` decides a context already built — a test's — through
+// the same evaluation.
+//
+// TOKEN CAPS ARE NOT STORED. A permit's lifetime and scope caps are on
+// the finding, and the gate hands them to the door that issues
+// (`restrictions`), on every issuance. Only a session-age cap outlives the
+// decision, keyed by the subject's entryUUID and the application
+// (`ca_store.ts`), and it names the policy revisions it came from.
+//
 // The issuance gate calls `decide` and never the other way round at load.
 // `wire` is the one place this module requires the gate, which keeps the
 // gate a leaf the Kerberos modules can load.
@@ -27,12 +41,23 @@ import CaStore = require('./ca_store');
 import CaDocument = require('./ca_document');
 import CaContext = require('./ca_context');
 import CaEvaluate = require('./ca_evaluate');
+import CaFacts = require('./ca_facts');
 
 const log = helpers.log;
 
 type Json = any;
 
-const ACTIONS = ['save', 'remove', 'import', 'export', 'simulate', 'history'];
+const ACTIONS = ['save', 'remove', 'import', 'export', 'simulate', 'history',
+                 'clear'];
+
+// The codes of a fail-closed answer about a fact NOT known: a fault, a
+// missing signal, an indeterminate condition, an unreadable signal store,
+// a stored cap. A reevaluation never ends a session on one of them.
+const NOT_ON_FACTS = ['STS-CA-0002', 'STS-CA-0007', 'STS-CA-0011',
+                      'STS-CA-0014', 'STS-CA-0015'];
+
+// The sweep job's id: `cluster/CLAUDE.md`'s job table.
+const SWEEP_JOB = 'conditional-access.sweep';
 
 /**
  * Realm-scoped conditional access: documents, decisions, restrictions
@@ -54,7 +79,10 @@ class CaService {
       mode: require('../common/mode'),
       audit: require('../common/audit'),
       accountState: require('../common/account_state'),
-      realms: require('../common/realms')
+      realms: require('../common/realms'),
+      now: function (): number {
+        return Date.now();
+      }
     };
   }
 
@@ -66,10 +94,98 @@ class CaService {
   static wire(instance: CaService): void {
     log.debug('Entering CaService.wire().');
     const gate = require('../common/issuance_gate');
-    gate.setConditionalAccess(function (asked: Json, prior: Json) {
-      return instance.decide(asked, prior);
+    gate.setConditionalAccess(function (asked: Json, prior: Json,
+                                        known: Json) {
+      return instance.decide(asked, prior, known);
     });
     log.debug('Leaving CaService.wire().');
+  }
+
+  /**
+   * A finding's lifetime cap applied: the smaller of the two, or `base`
+   * itself when there is no cap.
+   *
+   * @param base - the lifetime the application computed, in seconds
+   * @param restrictions - the finding's restrictions, or null
+   * @returns the lifetime to use
+   */
+  static capLifetime(base: unknown, restrictions: Json): unknown {
+    log.debug('Entering CaService.capLifetime().');
+    const cap = restrictions && restrictions.maxLifetimeSeconds;
+    if (typeof cap !== 'number' || !(cap > 0) || !isFinite(cap) ||
+        typeof base !== 'number' || !isFinite(base)) {
+      log.debug('Leaving CaService.capLifetime(). Unchanged.');
+      return base;
+    }
+    log.debug('Leaving CaService.capLifetime(). Capped.');
+    return Math.min(base, cap);
+  }
+
+  /**
+   * A finding's scope list applied: the scopes it allows, or `scopes`
+   * itself when it names no list.
+   *
+   * @param scopes - a list, or a space-separated string
+   * @param restrictions - the finding's restrictions, or null
+   * @returns the scopes to issue
+   */
+  static constrainScopes(scopes: unknown, restrictions: Json): unknown {
+    log.debug('Entering CaService.constrainScopes().');
+    const allowed = restrictions && restrictions.scopes;
+    if (!Array.isArray(allowed)) {
+      log.debug('Leaving CaService.constrainScopes(). No list.');
+      return scopes;
+    }
+    if (Array.isArray(scopes)) {
+      log.debug('Leaving CaService.constrainScopes(). A list.');
+      return scopes.filter(function (one) {
+        return allowed.indexOf(one) >= 0;
+      });
+    }
+    if (typeof scopes === 'string') {
+      log.debug('Leaving CaService.constrainScopes(). A string.');
+      return scopes.split(/\s+/).filter(function (one) {
+        return !!one && allowed.indexOf(one) >= 0;
+      }).join(' ');
+    }
+    log.debug('Leaving CaService.constrainScopes(). Untouched.');
+    return scopes;
+  }
+
+  /**
+   * Two findings' caps as one: the smaller lifetime and age, and the
+   * intersection of the scope lists. Null and null are null.
+   *
+   * @param a - restrictions, or null
+   * @param b - restrictions, or null
+   * @returns the tighter of both
+   */
+  static tighter(a: Json, b: Json): Json {
+    log.debug('Entering CaService.tighter().');
+    if (!a || !b) {
+      log.debug('Leaving CaService.tighter(). One side.');
+      return a || b || null;
+    }
+    const least = function (x: unknown, y: unknown): number | null {
+      const both = [x, y].filter(function (one) {
+        return typeof one === 'number' && one > 0;
+      }) as number[];
+      return both.length ? Math.min.apply(null, both) : null;
+    };
+    let scopes: string[] | null = null;
+    if (Array.isArray(a.scopes) && Array.isArray(b.scopes)) {
+      scopes = a.scopes.filter(function (one: string) {
+        return b.scopes.indexOf(one) >= 0;
+      });
+    } else if (Array.isArray(a.scopes) || Array.isArray(b.scopes)) {
+      scopes = (Array.isArray(a.scopes) ? a.scopes : b.scopes).slice();
+    }
+    log.debug('Leaving CaService.tighter().');
+    return {
+      maxLifetimeSeconds: least(a.maxLifetimeSeconds, b.maxLifetimeSeconds),
+      maxAgeSeconds: least(a.maxAgeSeconds, b.maxAgeSeconds),
+      scopes: scopes
+    };
   }
 
   constructor(private readonly deps: Json) {
@@ -90,42 +206,70 @@ class CaService {
   }
 
   /**
-   * The issuance decision.
+   * The issuance decision, on the facts this service holds.
    *
    * Null leaves the role answer untouched: the feature is off, the call
    * is a preview, nothing matched, or (in development) the evaluation
    * threw. A finding is attached by the gate and never widens an allow.
    *
-   * @param asked - the issuance question
+   * @param asked - the issuance gate's question
    * @param prior - the role answer, when the gate has one
+   * @param known - what the gate computed: `risk`, `device`
    * @returns the finding, or null
    */
-  decide(asked: Json, prior: Json): Json {
+  decide(asked: Json, prior: Json, known?: Json): Json {
     log.debug('Entering CaService.decide().');
     if (!this.enabled() || (asked && asked.preview === true)) {
       log.debug('Leaving CaService.decide(). Not enforced.');
       return null;
     }
     try {
-      const finding = this.enforce(asked || {}, prior || null, false);
+      const context = CaFacts.build(asked || {}, known || {},
+                                    new Date(this.deps.now()));
+      const finding = this.enforce(context, prior || null);
       log.debug('Leaving CaService.decide().');
       return finding;
     } catch (e) {
       log.debug('Caught in CaService.decide(): ' +
                 ((e && (e as Error).message) || e));
-      const open = this.deps.mode.failsOpenOnPolicyFault() === true;
-      this.deps.log.error(this.deps.errorCodes.tag('STS-CA-0002') +
-        'conditional access failed and the issuance was ' +
-        (open ? 'left as the role decision had it' : 'refused') + ': ' +
-        ((e && (e as Error).message) || e));
-      this.audit('STS-CA-0002', asked, 'deny', []);
-      if (open) {
-        log.debug('Leaving CaService.decide(). Observed.');
-        return null;
+      log.debug('Leaving CaService.decide(). A fault.');
+      return this.fault(asked, e);
+    }
+  }
+
+  /**
+   * The issuance decision on a context already built: the facts are the
+   * context's, as given. The tests' entry; no door calls it.
+   *
+   * @param context - the context
+   * @param prior - the role answer, when there is one
+   * @returns the finding, or null
+   */
+  decideContext(context: Json, prior: Json): Json {
+    log.debug('Entering CaService.decideContext().');
+    if (!this.enabled() || (context && context.preview === true)) {
+      log.debug('Leaving CaService.decideContext(). Not enforced.');
+      return null;
+    }
+    try {
+      const given = Object.assign({}, context || {});
+      const subject = given.subject && typeof given.subject === 'object' ?
+        Object.assign({}, given.subject) : null;
+      // The entry a person's restrictions and signals are kept under, from
+      // the directory, as `decide()` has it.
+      if (subject && String(subject.kind || 'user') === 'user' &&
+          !subject.uuid) {
+        subject.uuid = CaService.uuidOf(String(subject.name || ''));
+        given.subject = subject;
       }
-      log.debug('Leaving CaService.decide(). Refused.');
-      return this.failure('STS-CA-0002',
-        'Conditional access could not be evaluated.');
+      const finding = this.enforce(given, prior || null);
+      log.debug('Leaving CaService.decideContext().');
+      return finding;
+    } catch (e) {
+      log.debug('Caught in CaService.decideContext(): ' +
+                ((e && (e as Error).message) || e));
+      log.debug('Leaving CaService.decideContext(). A fault.');
+      return this.fault(context, e);
     }
   }
 
@@ -143,14 +287,22 @@ class CaService {
       log.debug('Leaving CaService.save(). Refused.');
       return this.refused('STS-CA-0001', checked.errors);
     }
-    CaStore.save(checked.policy);
-    this.auditAdmin(actor, 'save', checked.policy.id);
+    if (!CaStore.policy(checked.policy.id) &&
+        CaStore.policyCount() >= this.maxPolicies()) {
+      log.debug('Leaving CaService.save(). At the limit.');
+      return this.refused('STS-CA-0018', [this.limitSentence()]);
+    }
+    const stored = CaStore.save(checked.policy);
+    // A CHANGED POLICY TAKES ITS STORED CAPS WITH IT: the next decision
+    // under the new revision stores what that revision says.
+    this.liftNaming(stored.id);
+    this.auditAdmin(actor, 'save', stored.id);
     log.debug('Leaving CaService.save().');
-    return this.ok({ policy: checked.policy });
+    return this.ok({ policy: stored });
   }
 
   /**
-   * Removes one document.
+   * Removes one document, and every cap it stored.
    *
    * @param id - the policy id
    * @param actor - the administrator
@@ -164,13 +316,16 @@ class CaService {
       return this.refused('STS-CA-0012', ['No policy has that id.']);
     }
     CaStore.remove(key);
+    this.liftNaming(key);
     this.auditAdmin(actor, 'remove', key);
     log.debug('Leaving CaService.remove().');
     return this.ok({ id: key });
   }
 
   /**
-   * Imports a set. `replace` clears only after every document checks.
+   * Imports a set, as one unit of work: every document is checked and
+   * the limit asked before anything changes, and a failure part of the
+   * way through puts back what was there.
    *
    * @param body - `{ policies, replace, version }`
    * @param actor - the administrator
@@ -206,19 +361,25 @@ class CaService {
       log.debug('Leaving CaService.importSet(). Refused.');
       return this.refused('STS-CA-0009', errors);
     }
-    if (source.replace === true) {
-      CaStore.clearPolicies();
+    const before = CaStore.policies();
+    const ids: { [id: string]: boolean } = {};
+    (source.replace === true ? [] : before).concat(docs).forEach(
+      function (doc: Json) {
+        ids[doc.id] = true;
+      });
+    if (Object.keys(ids).length > this.maxPolicies()) {
+      log.debug('Leaving CaService.importSet(). Past the limit.');
+      return this.refused('STS-CA-0018', [this.limitSentence()]);
     }
-    docs.forEach(function (doc) {
-      CaStore.save(doc);
-    });
+    this.replaceAtomically(before, docs, source.replace === true);
     this.auditAdmin(actor, 'import', String(docs.length));
     log.debug('Leaving CaService.importSet(). ' + docs.length);
     return this.ok({ policies: CaStore.policies() });
   }
 
   /**
-   * The documents, as version 1 of the export.
+   * The documents, as version 1 of the export. A revision is this
+   * service's, not the document's, and is not exported.
    *
    * @returns the export
    */
@@ -226,7 +387,7 @@ class CaService {
     log.debug('Entering CaService.exportSet().');
     const out = this.ok({
       version: P.EXPORT_VERSION,
-      policies: CaStore.policies()
+      policies: CaStore.policies().map(CaService.withoutRevision)
     });
     log.debug('Leaving CaService.exportSet().');
     return out;
@@ -297,14 +458,48 @@ class CaService {
   }
 
   /**
-   * Re-decides one person after a risk change or a shared signal.
+   * Lifts every restriction and every signal stored for one person: the
+   * administrator's way out of a cap or a signal that should not stand.
+   * By entryUUID, so it reaches the person now under the name and nobody
+   * who held it before.
    *
-   * The synthetic issuance is not a browser, so a step-up cannot be
-   * asked and is an explicit failure. Sessions end only for an enforcing
-   * deny, revoke or that failure. Report-only changes nothing.
+   * @param body - `{ username }`
+   * @param actor - the administrator
+   * @returns the management result
+   */
+  clearPerson(body: Json, actor: string): Json {
+    log.debug('Entering CaService.clearPerson().');
+    const name = String((body && body.username) || '').trim();
+    const uuid = CaService.uuidOf(name);
+    if (!uuid) {
+      log.debug('Leaving CaService.clearPerson(). Nobody.');
+      return this.refused('STS-CA-0017',
+        ['No person in this realm has that username.']);
+    }
+    const now = this.deps.now();
+    const lifted = CaStore.liftWhere(function (key: string) {
+      return key.indexOf(uuid + '|') === 0;
+    }, now);
+    const cleared = CaStore.clearSignals(uuid, now);
+    this.auditAdmin(actor, 'clear', name);
+    log.debug('Leaving CaService.clearPerson(). ' + lifted);
+    return this.ok({ username: name, restrictions: lifted,
+                     signals: cleared });
+  }
+
+  /**
+   * Re-decides one person after a risk change.
+   *
+   * ONLY AN EXPLICIT DENY OR REVOKE ON FACTS THAT ARE PRESENT ENDS
+   * SESSIONS. A reevaluation knows the person, the directory, the
+   * standing risk and the stored signals — not the address, the session
+   * or the authentication of any one session — so a policy on those is
+   * indeterminate here, and an indeterminate answer is the fail-closed
+   * code of an issuance, never a reason to end every session the person
+   * holds. Nothing is recorded: no restriction, no history row.
    *
    * @param username - the person
-   * @param reason - the signal type, when there is one
+   * @param reason - why it was asked, for the log
    * @returns `{ endedSessions }`
    */
   reevaluate(username: string, reason: string): Json {
@@ -314,31 +509,35 @@ class CaService {
       return { endedSessions: false };
     }
     const name = String(username || '').trim();
-    if (!name) {
+    if (!name || !CaService.uuidOf(name)) {
       log.debug('Leaving CaService.reevaluate(). No subject.');
       return { endedSessions: false };
     }
     try {
-      const finding = this.decide({
-        kind: 'start-session',
-        browser: false,
-        subject: { kind: 'user', name: name, groups: [] },
-        application: '',
-        signal: { type: reason || '' }
-      }, { allowed: true });
-      const stop = !!(finding && finding.enforced &&
-        finding.allowed === false &&
-        (finding.action === 'deny' || finding.action === 'revoke' ||
-         finding.action === 'unsupported-step-up'));
-      if (!stop) {
+      const context = CaFacts.build({
+        kind: 'start-session', browser: false, application: '',
+        subject: { kind: 'user', name: name, authenticated: true }
+      }, { risk: this.standingOf(name) }, new Date(this.deps.now()));
+      // What a reevaluation does not know is missing, never invented.
+      context.session = null;
+      context.authentication = null;
+      context.mfa = null;
+      context.network = {};
+      context.federation = undefined;
+      context.delegation = undefined;
+      const decision = this.assess(context, null);
+      if (!CaService.endsOnFacts(decision)) {
         log.debug('Leaving CaService.reevaluate(). No ending.');
         return { endedSessions: false };
       }
       const ended = this.endSessions(name);
       if (ended) {
-        this.audit('STS-CA-0010', { subject: { name: name } }, 'revoke',
-                   finding.policies || []);
+        this.audit('STS-CA-0010', name, 'revoke',
+                   CaService.matchedRows(decision));
       }
+      log.info('conditional access: reevaluated ' + name + ' (' +
+               String(reason || 'no reason given') + '); sessions ' +
+               (ended ? 'ended.' : 'not ended.'));
       log.debug('Leaving CaService.reevaluate(). ' + ended);
       return { endedSessions: ended };
     } catch (e) {
@@ -353,95 +552,70 @@ class CaService {
   }
 
   /**
-   * Remembers one shared-signal type for a person.
+   * Records one shared-signal type for a person, in their HOME cell. It
+   * ends nothing: the signal is a fact the next decision reads, and the
+   * Shared Signals reactions are what act on the event itself.
    *
    * @param username - the person
    * @param type - the short type
+   * @returns whether it was recorded here
    */
-  noteSignal(username: string, type: string): void {
+  noteSignal(username: string, type: string): boolean {
     log.debug('Entering CaService.noteSignal().');
-    CaStore.noteSignal(username, type);
-    log.debug('Leaving CaService.noteSignal().');
+    const name = String(username || '').trim();
+    const uuid = CaService.uuidOf(name);
+    if (uuid) {
+      CaStore.noteSignal(uuid, type, this.deps.now());
+      log.debug('Leaving CaService.noteSignal(). Here.');
+      return true;
+    }
+    this.sendHome(name, type);
+    log.debug('Leaving CaService.noteSignal(). Not resident here.');
+    return false;
   }
 
   /**
-   * The access-token lifetime, capped when this realm stored one.
+   * The inter-cell operation's handler: a signal another cell sent for a
+   * person resident here. A realm this cell does not hold records
+   * nothing, rather than landing in the default realm.
    *
-   * The feature off, or no cap, returns `base` itself so a caller can
-   * tell the two apart by identity.
-   *
-   * @param base - the lifetime the application already computed
-   * @param subject - the person the token is for
-   * @returns the lifetime to use
+   * @param body - `{ realm, username, type }`
+   * @returns `{ ok, recorded }`
    */
-  capLifetime(base: unknown, subject: string): unknown {
-    log.debug('Entering CaService.capLifetime().');
-    const cap = this.tokenLifetimeCap(subject);
-    if (cap === null || typeof base !== 'number' || !isFinite(base)) {
-      log.debug('Leaving CaService.capLifetime(). Unchanged.');
-      return base;
-    }
-    log.debug('Leaving CaService.capLifetime(). Capped.');
-    return Math.min(base, cap);
-  }
-
-  /**
-   * The stored lifetime cap, in seconds.
-   *
-   * @param subject - the person
-   * @returns the cap, or null
-   */
-  tokenLifetimeCap(subject: string): number | null {
-    log.debug('Entering CaService.tokenLifetimeCap().');
-    if (!this.enabled()) {
-      log.debug('Leaving CaService.tokenLifetimeCap(). Off.');
-      return null;
-    }
-    const row = CaStore.restrictions(subject);
-    const cap = row && row.maxLifetimeSeconds;
-    if (typeof cap !== 'number' || !(cap > 0) || !isFinite(cap)) {
-      log.debug('Leaving CaService.tokenLifetimeCap(). None.');
-      return null;
-    }
-    log.debug('Leaving CaService.tokenLifetimeCap().');
-    return cap;
-  }
-
-  /**
-   * Drops scopes a stored restriction does not allow.
-   *
-   * The feature off, or no scope list stored, returns `scopes` itself.
-   *
-   * @param subject - the person
-   * @param scopes - a list, or a space-separated string
-   * @returns the scopes to issue
-   */
-  constrainScopes(subject: string, scopes: unknown): unknown {
-    log.debug('Entering CaService.constrainScopes().');
-    if (!this.enabled()) {
-      log.debug('Leaving CaService.constrainScopes(). Off.');
-      return scopes;
-    }
-    const row = CaStore.restrictions(subject);
-    if (!row || !Array.isArray(row.scopes)) {
-      log.debug('Leaving CaService.constrainScopes(). No list.');
-      return scopes;
-    }
-    const allowed = row.scopes;
-    if (Array.isArray(scopes)) {
-      log.debug('Leaving CaService.constrainScopes(). A list.');
-      return scopes.filter(function (one) {
-        return allowed.indexOf(one) >= 0;
+  receiveSignal(body: Json): Json {
+    log.debug('Entering CaService.receiveSignal().');
+    const b = body || {};
+    const realms = this.deps.realms;
+    const realm = realms.get(String(b.realm || ''));
+    let recorded = false;
+    const self = this;
+    if (realm) {
+      realms.run(realm, function () {
+        const uuid = CaService.uuidOf(String(b.username || ''));
+        if (uuid) {
+          CaStore.noteSignal(uuid, String(b.type || ''), self.deps.now());
+          recorded = true;
+        }
       });
     }
-    if (typeof scopes === 'string') {
-      log.debug('Leaving CaService.constrainScopes(). A string.');
-      return scopes.split(/\s+/).filter(function (one) {
-        return !!one && allowed.indexOf(one) >= 0;
-      }).join(' ');
-    }
-    log.debug('Leaving CaService.constrainScopes(). Untouched.');
-    return scopes;
+    log.debug('Leaving CaService.receiveSignal(). ' + recorded);
+    return { ok: true, recorded: recorded };
+  }
+
+  /**
+   * The sweep job's body for the ambient realm.
+   *
+   * @returns what was dropped
+   */
+  sweep(): Json {
+    log.debug('Entering CaService.sweep().');
+    const self = this;
+    const out = CaStore.sweep(this.deps.now(), this.signalTtlMs(),
+      function (row: Json) {
+        return self.restrictionValid(row);
+      });
+    log.debug('Leaving CaService.sweep().');
+    return out;
   }
 
   /**
@@ -480,6 +654,8 @@ class CaService {
       result = this.simulate(body && body.context, actor);
     } else if (name === 'history') {
       result = this.history(body && body.limit);
+    } else if (name === 'clear') {
+      result = this.clearPerson(body, actor);
     } else {
       result = this.refused('STS-CA-0013', [
         'The action is not one of ' + ACTIONS.join(', ') + '.'
@@ -499,27 +675,240 @@ class CaService {
     log.debug('Leaving CaService.reset().');
   }
 
-  private enforce(asked: Json, prior: Json, simulate: boolean): Json {
+  /**
+   * Whether a stored restriction still stands: every policy it came from
+   * is in force at the revision it was stored under.
+   *
+   * @param row - the stored restriction
+   * @returns true when it stands
+   */
+  restrictionValid(row: Json): boolean {
+    log.debug('Entering CaService.restrictionValid().');
+    const named = row && Array.isArray(row.policies) ? row.policies : [];
+    const valid = named.length > 0 && named.every(function (one: Json) {
+      const doc = CaStore.policy(String(one && one.id));
+      return !!doc && doc.revision === one.revision &&
+        doc.enabled !== false && doc.mode !== 'report-only' &&
+        doc.mode !== 'audit-only';
+    });
+    log.debug('Leaving CaService.restrictionValid(). ' + valid);
+    return valid;
+  }
+
+  /**
+   * Whether a decision is an explicit deny or revoke decided on facts
+   * that were there: an enforcing deny, not one of the fail-closed
+   * codes, and no condition of a denying policy unknown.
+   *
+   * @param decision - `assess()`'s answer
+   * @returns true when it may end sessions
+   */
+  static endsOnFacts(decision: Json): boolean {
+    log.debug('Entering CaService.endsOnFacts().');
+    if (!decision || !decision.matched || decision.enforced !== true ||
+        decision.allowed !== false ||
+        (decision.action !== 'deny' && decision.action !== 'revoke') ||
+        NOT_ON_FACTS.indexOf(String(decision.code || '')) >= 0) {
+      log.debug('Leaving CaService.endsOnFacts(). Not an explicit deny.');
+      return false;
+    }
+    const denying = (decision.policies || []).filter(function (row: Json) {
+      return row.matched && row.decision === 'deny' &&
+        row.mode !== 'report-only' && row.mode !== 'audit-only';
+    });
+    const known = denying.length > 0 && denying.every(function (row: Json) {
+      return (row.conditions || []).every(function (cond: Json) {
+        if (cond.state === 'UNKNOWN') {
+          return false;
+        }
+        // A window's clock is always known; any other signal must be.
+        return cond.type === 'time.window' ||
+          CaContext.availability(decision.facts || {}, cond) !== 'missing';
+      });
+    });
+    log.debug('Leaving CaService.endsOnFacts(). ' + known);
+    return known;
+  }
+
+  private static uuidOf(name: string): string {
+    log.debug('Entering CaService.uuidOf().');
+    const sub = name ? String(helpers.subjectForName(name) || '') : '';
+    log.debug('Leaving CaService.uuidOf().');
+    return sub.indexOf('urn:uuid:') === 0 ? sub.slice('urn:uuid:'.length) :
+      '';
+  }
+
+  private static withoutRevision(doc: Json): Json {
+    log.debug('Entering CaService.withoutRevision().');
+    const copy = Object.assign({}, doc);
+    delete copy.revision;
+    log.debug('Leaving CaService.withoutRevision().');
+    return copy;
+  }
+
+  private static matchedRows(decision: Json): Json[] {
+    log.debug('Entering CaService.matchedRows().');
+    log.debug('Leaving CaService.matchedRows().');
+    return (decision.policies || []).filter(function (row: Json) {
+      return row.matched;
+    });
+  }
+
+  private maxPolicies(): number {
+    log.debug('Entering CaService.maxPolicies().');
+    const n = Number(this.deps.config.value('conditionalAccess.maxPolicies'));
+    log.debug('Leaving CaService.maxPolicies().');
+    return isFinite(n) && n >= 0 ? n : 0;
+  }
+
+  private limitSentence(): string {
+    log.debug('Entering CaService.limitSentence().');
+    log.debug('Leaving CaService.limitSentence().');
+    return 'This realm may hold at most ' + this.maxPolicies() +
+      ' conditional access policies (conditionalAccess.maxPolicies).';
+  }
+
+  private signalTtlMs(): number {
+    log.debug('Entering CaService.signalTtlMs().');
+    const minutes = Number(this.deps.config.value(
+      'conditionalAccess.signalTtlMinutes'));
+    log.debug('Leaving CaService.signalTtlMs().');
+    return (isFinite(minutes) && minutes > 0 ? minutes : 0) *
+      P.SECONDS_IN_MINUTE * P.MS_IN_SECOND;
+  }
+
+  // The import's writes, as one unit: a savepoint of the request's unit
+  // when there is one (#1590), a unit of its own otherwise; and, whatever
+  // the store tracks, the documents that were there put back by hand
+  // when a write throws part of the way through, so an import is never
+  // half applied in this process either.
+  private replaceAtomically(before: Json[], docs: Json[],
+                            replace: boolean): void {
+    log.debug('Entering CaService.replaceAtomically().');
+    const self = this;
+    const apply = function (): void {
+      if (replace) {
+        CaStore.clearPolicies();
+      }
+      docs.forEach(function (doc) {
+        const stored = CaStore.save(doc);
+        self.liftNaming(stored.id);
+      });
+    };
+    try {
+      const done = require('../persistence/write_scope')
+        .unit('conditional access import', apply);
+      if (done && typeof done.then === 'function') {
+        done.then(null, function (e: Json) {
+          log.debug('Caught in CaService.replaceAtomically(): ' +
+                    ((e && e.message) || e));
+          self.deps.log.error(self.deps.errorCodes.tag('STS-CA-0002') +
+            'conditional access: an import\'s unit could not commit: ' +
+            ((e && e.message) || e));
+        });
+      }
+    } catch (e) {
+      log.debug('Caught in CaService.replaceAtomically(): ' +
+                ((e && (e as Error).message) || e));
+      CaStore.clearPolicies();
+      before.forEach(function (doc: Json) {
+        CaStore.save(doc);
+      });
+      log.debug('Leaving CaService.replaceAtomically(). Put back.');
+      throw e;
+    }
+    log.debug('Leaving CaService.replaceAtomically().');
+  }
+
+  private liftNaming(id: string): void {
+    log.debug('Entering CaService.liftNaming().');
+    CaStore.liftWhere(function (_key: string, row: Json) {
+      return (row.policies || []).some(function (one: Json) {
+        return one && one.id === id;
+      });
+    }, this.deps.now());
+    log.debug('Leaving CaService.liftNaming().');
+  }
+
+  // A signal for somebody this cell does not hold: sent to their home
+  // cell over the durable delivery queue (#98), or, in one cell, logged
+  // and dropped — a signal about nobody this realm holds is about nobody.
+  private sendHome(name: string, type: string): void {
+    log.debug('Entering CaService.sendHome().');
+    const self = this;
+    let cells: Json = null;
+    try {
+      cells = require('../common/cells');
+    } catch (e) {
+      log.debug('Caught in CaService.sendHome(): ' +
+                ((e && (e as Error).message) || e));
+      cells = null;
+    }
+    if (!name || !cells || !cells.isMulti()) {
+      log.info('conditional access: a ' + type + ' signal names nobody ' +
+               'this realm holds, and was not recorded.');
+      log.debug('Leaving CaService.sendHome(). Nowhere to send it.');
+      return;
+    }
+    const realm = this.deps.realms.currentId();
+    require('../common/cell_routing').homeOf(realm, 'name', name).then(
+      function (home: string) {
+        if (!home || cells.isHere(home)) {
+          log.info('conditional access: no cell is home to the person a ' +
+                   type + ' signal names; it was not recorded.');
+          return;
+        }
+        require('../common/cell_deliveries').deliver(home, P.SIGNAL_OP,
+          { realm: realm, username: name, type: String(type) });
+      }, function (e: Json) {
+        log.debug('Caught in CaService.sendHome(): ' +
+                  ((e && e.message) || e));
+        self.deps.log.error(self.deps.errorCodes.tag('STS-CA-0019') +
+          'conditional access: the home cell of a signal\'s person could ' +
+          'not be found: ' + ((e && e.message) || e));
+      });
+    log.debug('Leaving CaService.sendHome().');
+  }
+
+  private standingOf(name: string): Json {
+    log.debug('Entering CaService.standingOf().');
+    let facts: Json = null;
+    try {
+      facts = require('../risk/risk_engine').factsForIssuance({
+        subject: { kind: 'user', name: name, authenticated: true }
+      });
+    } catch (e) {
+      // No risk engine in this process: no risk facts.
+      log.debug('Caught in CaService.standingOf(): ' +
+                ((e && (e as Error).message) || e));
+      facts = null;
+    }
+    log.debug('Leaving CaService.standingOf().');
+    return facts;
+  }
+
+  private enforce(context: Json, prior: Json): Json {
     log.debug('Entering CaService.enforce().');
-    const decision = this.assess(asked, prior);
-    const name = this.subject(asked);
+    const decision = this.assess(context, prior);
+    const name = this.subject(context);
     const age = this.age(decision.facts);
+    const key = this.restrictionKeyOf(context);
     const roleAllows = !prior || prior.allowed !== false;
     const allow = decision.matched && decision.enforced &&
       decision.allowed === true;
-    if (!simulate && allow && roleAllows) {
-      const capped = this.tooOld(age, decision.restrictions);
-      if (capped) {
+    if (allow && roleAllows) {
+      if (this.tooOld(age, decision.restrictions)) {
         log.debug('Leaving CaService.enforce(). The new cap refuses.');
-        return this.remember(name, this.aged(decision), true);
+        return this.remember(name, this.aged(decision));
       }
-      CaStore.setRestrictions(name, decision.restrictions);
-    } else if (!simulate && roleAllows &&
-               (!decision.matched || decision.allowed === true)) {
-      const stored = CaStore.restrictions(name);
-      if (this.tooOld(age, stored)) {
+      if (key) {
+        this.storeCap(key, decision);
+      }
+    } else if (roleAllows && (!decision.matched ||
+                              decision.allowed === true)) {
+      if (this.tooOld(age, this.storedCap(key))) {
         log.debug('Leaving CaService.enforce(). The stored cap refuses.');
-        return this.remember(name, this.aged(decision), true);
+        return this.remember(name, this.aged(decision));
       }
     }
     if (!decision.matched) {
@@ -527,21 +916,100 @@ class CaService {
       return null;
     }
     const finding = this.asFinding(decision);
-    this.remember(name, finding, !simulate);
+    this.remember(name, finding);
     log.debug('Leaving CaService.enforce().');
     return finding;
   }
 
-  private assess(asked: Json, prior: Json): Json {
+  // The session cap an enforcing allow carries, stored for this subject
+  // and this application with the revisions it came from; an allow with
+  // no session cap lifts the one stored before.
+  private storeCap(key: string, decision: Json): void {
+    log.debug('Entering CaService.storeCap().');
+    const now = this.deps.now();
+    const cap = decision.restrictions && decision.restrictions.maxAgeSeconds;
+    if (typeof cap !== 'number' || !(cap > 0)) {
+      CaStore.liftRestriction(key, now);
+      log.debug('Leaving CaService.storeCap(). No cap; lifted.');
+      return;
+    }
+    const policies = (decision.policies || []).filter(function (row: Json) {
+      return row.matched && row.decision === 'permit' &&
+        row.mode !== 'report-only' && row.mode !== 'audit-only';
+    }).map(function (row: Json) {
+      const doc = CaStore.policy(row.id);
+      return { id: row.id, revision: doc ? doc.revision : '' };
+    });
+    CaStore.setRestriction(key, { maxAgeSeconds: cap, policies: policies },
+                           now);
+    log.debug('Leaving CaService.storeCap().');
+  }
+
+  private storedCap(key: string): Json {
+    log.debug('Entering CaService.storedCap().');
+    const row = key ? CaStore.restriction(key) : null;
+    const valid = !!row && this.restrictionValid(row);
+    log.debug('Leaving CaService.storedCap(). ' + valid);
+    return valid ? row : null;
+  }
+
+  // `entryUUID|kind|app:<application>`, or `sid:<session>` when no
+  // application was named. Empty, and nothing is stored, for a subject
+  // with no entry or a decision about nothing.
+  private restrictionKeyOf(context: Json): string {
+    log.debug('Entering CaService.restrictionKeyOf().');
+    const subject = context && context.subject;
+    const uuid = subject && typeof subject === 'object' ?
+      String(subject.uuid || '') : '';
+    const kind = subject && typeof subject === 'object' ?
+      String(subject.kind || 'user') : 'user';
+    const app = typeof context.application === 'string' ?
+      context.application : String((context.application &&
+                                    context.application.id) || '');
+    const sid = String(context.sessionId || '');
+    const scope = app ? 'app:' + app : (sid ? 'sid:' + sid : '');
+    log.debug('Leaving CaService.restrictionKeyOf().');
+    return uuid && scope ? CaStore.restrictionKey(uuid, kind, scope) : '';
+  }
+
+  private assess(context: Json, prior: Json): Json {
     log.debug('Entering CaService.assess().');
     const docs = CaStore.policies();
-    const signals = CaStore.signals(this.subject(asked));
-    const prepared = CaContext.prepare(asked, docs, signals);
+    const subject = context && context.subject;
+    const kind = subject && typeof subject === 'object' ?
+      String(subject.kind || 'user') : 'user';
+    let uuid = subject && typeof subject === 'object' && subject.uuid ?
+      String(subject.uuid) : '';
+    if (!uuid && kind === 'user' && context.hypothetical !== true) {
+      uuid = CaService.uuidOf(this.subject(context));
+    }
+    // Signals are a person's: an application named like one has none.
+    const signals = kind === 'user' && uuid ?
+      CaStore.signals(uuid, this.deps.now(), this.signalTtlMs()) :
+      { types: [] };
+    const prepared = CaContext.prepare(context, docs, signals);
     const decision = CaEvaluate.assess(prepared, docs);
     decision.facts = prepared.facts;
     decision.priorAllowed = !prior || prior.allowed !== false;
     log.debug('Leaving CaService.assess().');
     return decision;
+  }
+
+  private fault(asked: Json, e: Json): Json {
+    log.debug('Entering CaService.fault().');
+    const open = this.deps.mode.failsOpenOnPolicyFault() === true;
+    this.deps.log.error(this.deps.errorCodes.tag('STS-CA-0002') +
+      'conditional access failed and the issuance was ' +
+      (open ? 'left as the role decision had it' : 'refused') + ': ' +
+      ((e && e.message) || e));
+    this.audit('STS-CA-0002', this.subject(asked), 'deny', []);
+    if (open) {
+      log.debug('Leaving CaService.fault(). Observed.');
+      return null;
+    }
+    log.debug('Leaving CaService.fault(). Refused.');
+    return this.failure('STS-CA-0002',
+      'Conditional access could not be evaluated.');
   }
 
   private asFinding(decision: Json): Json {
@@ -558,9 +1026,7 @@ class CaService {
       acr: decision.acr,
       code: decision.code,
       why: denied ? this.sentence() : decision.explanation,
-      policies: (decision.policies || []).filter(function (row: Json) {
-        return row.matched;
-      }),
+      policies: CaService.matchedRows(decision),
       restrictions: decision.restrictions || null,
       explanation: decision.explanation
     };
@@ -583,20 +1049,20 @@ class CaService {
     return finding;
   }
 
-  private remember(name: string, finding: Json, record: boolean): Json {
+  private remember(name: string, finding: Json): Json {
     log.debug('Entering CaService.remember().');
-    if (record && finding) {
+    if (finding) {
       CaStore.remember({
-        at: new Date().toISOString(),
+        at: new Date(this.deps.now()).toISOString(),
         subject: name,
         decision: finding.action === 'deny' ? 'deny' : finding.action,
         action: finding.action,
         policies: (finding.policies || []).map(function (row: Json) {
           return row.id;
         })
-      });
+      }, this.deps.now());
       if (finding.code) {
-        this.audit(finding.code, { subject: { name: name } }, finding.action,
+        this.audit(finding.code, name, finding.action,
                    finding.policies || []);
       }
     }
@@ -689,7 +1155,7 @@ class CaService {
     return result;
   }
 
-  private audit(code: string, asked: Json, action: string,
+  private audit(code: string, subject: string, action: string,
                 policies: Json[]): void {
     log.debug('Entering CaService.audit().');
     const ids = (policies || []).map(function (row) {
@@ -700,7 +1166,7 @@ class CaService {
         action: 'conditional-access.decide',
         category: 'protocol',
         channel: 'internal',
-        subject: this.subject(asked),
+        subject: String(subject || ''),
         errorCode: code,
         detail: { decision: action, policies: ids }
       });
@@ -712,17 +1178,22 @@ class CaService {
     log.debug('Leaving CaService.audit().');
   }
 
+  // An administrator's act: category admin, the token's caller as the
+  // actor, and what it was done to as the target.
   private auditAdmin(actor: string, action: string, what: string): void {
     log.debug('Entering CaService.auditAdmin().');
     try {
       this.deps.audit.audit({
         action: 'conditional-access.' + action,
-        category: 'protocol',
-        channel: 'internal',
-        subject: String(actor || ''),
+        category: 'admin',
+        actor: String(actor || ''),
+        channel: 'http',
+        target: String(what || ''),
+        summary: 'Conditional access ' + action + ': ' + String(what || ''),
         detail: { target: what }
       });
     } catch (e) {
+      // audit() already swallows. This is a throw before it got there.
       log.debug('Caught in CaService.auditAdmin(): ' +
                 ((e && (e as Error).message) || e));
     }
@@ -742,23 +1213,70 @@ const slot = new InstanceSlot<CaService>(
 
 slot.buildNowUnlessDeferred();
 
+// THE SWEEP, AS A SCHEDULER JOB (rcbj's directive of 2026-09-21): a
+// cluster job per realm, run once on the leader. A signal past its
+// lifetime and a cap whose policy changed are already not answered at the
+// read; this keeps the stores small.
+try {
+  require('../cluster/scheduler').register({
+    id: SWEEP_JOB,
+    title: 'Conditional access sweep',
+    describe: 'Drops the conditional access signals past ' +
+              'conditionalAccess.signalTtlMinutes, lifts the session caps ' +
+              'whose policy was changed or removed, and drops the ' +
+              'decision rows past their retention or the cap, in each ' +
+              'realm.',
+    owner: 'conditional-access/ca_service.ts',
+    scope: 'realm',
+    everyMs: function (): number {
+      return P.SWEEP_EVERY_MS;
+    },
+    run: function (): Json {
+      return slot.get().sweep();
+    }
+  });
+} catch (e) {
+  // A process without the scheduler (a tool) has no periodic work.
+  log.debug('Caught registering the conditional access sweep: ' +
+            ((e && (e as Error).message) || e));
+}
+
+// A signal one cell sends the person's home (#98).
+try {
+  require('../common/cell_channel').registerOp(P.SIGNAL_OP,
+    function (body: Json): Promise<Json> {
+      return Promise.resolve(slot.get().receiveSignal(body));
+    });
+} catch (e) {
+  // A process without the channel is a single cell.
+  log.debug('Caught registering the conditional access signal op: ' +
+            ((e && (e as Error).message) || e));
+}
+
 export = {
   CaService: CaService,
+  SWEEP_JOB: SWEEP_JOB,
   installInstance: (instance: CaService): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
+  capLifetime: CaService.capLifetime,
+  constrainScopes: CaService.constrainScopes,
+  tighter: CaService.tighter,
+  endsOnFacts: CaService.endsOnFacts,
   enabled: slot.forward('enabled'),
   decide: slot.forward('decide'),
+  decideContext: slot.forward('decideContext'),
   save: slot.forward('save'),
   remove: slot.forward('remove'),
   importSet: slot.forward('importSet'),
   exportSet: slot.forward('exportSet'),
   simulate: slot.forward('simulate'),
   history: slot.forward('history'),
+  clearPerson: slot.forward('clearPerson'),
   reevaluate: slot.forward('reevaluate'),
   noteSignal: slot.forward('noteSignal'),
-  capLifetime: slot.forward('capLifetime'),
-  constrainScopes: slot.forward('constrainScopes'),
-  tokenLifetimeCap: slot.forward('tokenLifetimeCap'),
+  receiveSignal: slot.forward('receiveSignal'),
+  sweep: slot.forward('sweep'),
+  restrictionValid: slot.forward('restrictionValid'),
   view: slot.forward('view'),
   act: slot.forward('act'),
   reset: slot.forward('reset')

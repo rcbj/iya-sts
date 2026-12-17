@@ -423,7 +423,8 @@ function check(request) {
   if (!enforceRoles && !risk && !deviceMatters && !protocolMatters &&
       !mechanisms && !mfa && !deviceBoundMatters) {
     const waived = applyCa(asked, allow(
-      'roles.enforceIssuance is off, so the decision was not asked for.'));
+      'roles.enforceIssuance is off, so the decision was not asked for.'),
+      { risk: risk, device: deferred ? undefined : device });
     log.debug('Leaving check(). ' + (waived.allowed
       ? 'Enforcement is switched off.'
       : 'REFUSED: ' + waived.why));
@@ -432,7 +433,8 @@ function check(request) {
   if (!asked.application && !risk && !deviceMatters &&
       !deviceBoundMatters) {
     const unnamed = applyCa(asked, allow(
-      'Nothing named an application, so there is no requirement to check.'));
+      'Nothing named an application, so there is no requirement to check.'),
+      { risk: risk, device: deferred ? undefined : device });
     log.debug('Leaving check(). ' + (unnamed.allowed
       ? 'No application to decide about.'
       : 'REFUSED: ' + unnamed.why));
@@ -481,13 +483,14 @@ function check(request) {
               error.message);
     const fault = applyCa(asked, noDecision(allow(
       'The embedded PEP threw, which is a defect rather than a decision: ' +
-      error.message)));
+      error.message)), { risk: risk, device: deferred ? undefined : device });
     log.debug('Leaving check(). ' + (fault.allowed ? 'Allowed.' :
               'REFUSED: ' + fault.why));
     return fault;
   }
   const result = applyCa(asked, answer || noDecision(allow(
-    'The embedded PEP answered nothing.')));
+    'The embedded PEP answered nothing.')),
+    { risk: risk, device: deferred ? undefined : device });
   // ARMED ON FIRST PROOF (#2179): an administrative credential ALLOWED from
   // a compliant device of a console administrator's own arms the realm's
   // requirement, which until then is in force and not in the bag. The
@@ -518,7 +521,22 @@ function dryRunRequested(asked) {
 // this then returns the same object with nothing attached. It only ever
 // narrows an allow. It never throws: a throw here is the same fault the
 // role PEP's throw is, observed in development and refused in product.
-function applyCa(asked, result) {
+//
+// IT IS HANDED WHAT THIS GATE ALREADY KNOWS (#1396 review): the risk facts
+// and the registered device computed for the role PEP, as `known`, so the
+// two decisions are about the same facts and conditional access builds the
+// rest from the directory and the request (`conditional-access/ca_facts.ts`)
+// rather than from the caller's question. A path that returned before they
+// were computed has them computed here. A deferred device is `undefined`:
+// not known, which a device condition reads as missing.
+//
+// THE FINDING IS ATTACHED MARKED `enforced` ONLY WHEN CONDITIONAL ACCESS
+// ITSELF REFUSED. A permit with caps, or a report-only match, is attached
+// with `enforced: false`, so a door that asks "did conditional access
+// refuse this?" is not told yes about a refusal the role PEP made. Its
+// `restrictions` — a permit's lifetime and scope caps — ride on it for the
+// door that issues.
+function applyCa(asked, result, known) {
   log.debug('Entering applyCa().');
   if (!caDecider || dryRunRequested(asked) || !result) {
     log.debug('Leaving applyCa(). Not asked.');
@@ -526,7 +544,13 @@ function applyCa(asked, result) {
   }
   let ca = null;
   try {
-    ca = caDecider(asked, result);
+    let facts = known;
+    if (!facts) {
+      const deferred = asked.deviceDeferred === true;
+      facts = { risk: riskFactsOf(asked),
+                device: deferred ? undefined : deviceFactsOf(asked) };
+    }
+    ca = caDecider(asked, result, facts);
   } catch (e) {
     log.debug('Caught in applyCa(): ' + ((e && e.message) || e));
     const open = require('./mode').failsOpenOnPolicyFault() === true;
@@ -552,8 +576,9 @@ function applyCa(asked, result) {
     return result;
   }
   if (ca && ca.applied) {
-    result.conditionalAccess = ca;
-    if (ca.enforced && ca.allowed === false) {
+    const refused = ca.enforced === true && ca.allowed === false;
+    result.conditionalAccess = Object.assign({}, ca, { enforced: refused });
+    if (refused) {
       result.allowed = false;
       result.decision = 'Deny';
       result.why = ca.why ||

@@ -47,7 +47,7 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `actions` | list | yes | The acts this resource accepts: save, remove, import, export, simulate and history. |
+| `actions` | list | yes | The acts this resource accepts: save, remove, import, export, simulate, history and clear. |
 | `actions[]` | string |  |  |
 | `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
 | `ok` | boolean | yes | True. A refusal is a different model. |
@@ -115,10 +115,56 @@ Scope: `admin:read`.
 | `policies[].notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
 | `policies[].onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
 | `policies[].priority` | integer | yes | Lower numbers are decided first. |
+| `policies[].revision` | string |  | This service's SHA-256 of the stored document, in lower-case hex. A session cap names the revision it came from, and a changed or removed policy takes its caps with it. An export leaves it out, and an import ignores it. |
 | `policies[].zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
 | `realm` | string | yes | The realm the documents belong to. |
 
 **400**: The operation was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/conditional-access/clear
+
+`clearConditionalAccess`
+
+**Clear one person's conditional access restrictions and signals**
+
+Lifts every session cap conditional access stored for the person this realm now holds under username, and clears every shared signal recorded for them. By the person's directory entry, so somebody who held the name before is not reached. A name this realm does not hold is refused. A refusal's sentences do not carry an error code.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body** (optional)
+
+An empty object.
+
+**200**: What was lifted.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes | Whether conditionalAccess.enabled is on in this realm. |
+| `ok` | boolean | yes | True. |
+| `realm` | string | yes | The realm the person belongs to. |
+| `restrictions` | integer | yes | How many stored session caps were lifted. |
+| `signals` | boolean | yes | Whether any recorded shared signal was cleared. |
+| `username` | string | yes | The username asked about. |
+
+**400**: No person in this realm has that username.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -137,9 +183,9 @@ Scope: `admin:read`.
 
 **Export conditional access policies**
 
-Version 1 of this realm's documents. The body is ignored. Nothing is changed.
+Version 1 of this realm's documents, without this service's revisions. The body is ignored. Nothing is changed, so admin:read is enough.
 
-Scope: `admin:write`.
+Scope: `admin:read`.
 
 **Parameters**
 
@@ -222,6 +268,7 @@ An empty object.
 | `policies[].notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
 | `policies[].onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
 | `policies[].priority` | integer | yes | Lower numbers are decided first. |
+| `policies[].revision` | string |  | This service's SHA-256 of the stored document, in lower-case hex. A session cap names the revision it came from, and a changed or removed policy takes its caps with it. An export leaves it out, and an import ignores it. |
 | `policies[].zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
 | `realm` | string | yes | The realm the documents belong to. |
 | `version` | integer | yes | The export version. This service writes 1. |
@@ -245,9 +292,9 @@ An empty object.
 
 **Recent conditional access decisions**
 
-Newest first. A row names the subject, the decision and the policies. It does not carry an error code.
+Newest first, at most the cap and none older than the retention. A row names the subject, the decision and the policies. It does not carry an error code. Nothing is changed, so admin:read is enough.
 
-Scope: `admin:write`.
+Scope: `admin:read`.
 
 **Parameters**
 
@@ -295,7 +342,7 @@ An empty object.
 
 **Import conditional access policies**
 
-Every document is checked before replace clears anything. An unknown export version is refused and does not clear. A refusal's sentences do not carry an error code.
+Every document is checked, and conditionalAccess.maxPolicies asked, before replace clears anything; the writes are one unit, so a failure part of the way through leaves the documents that were there. An unknown export version is refused and does not clear. A refusal's sentences do not carry an error code.
 
 Scope: `admin:write`.
 
@@ -380,6 +427,7 @@ An empty object.
 | `policies[].notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
 | `policies[].onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
 | `policies[].priority` | integer | yes | Lower numbers are decided first. |
+| `policies[].revision` | string |  | This service's SHA-256 of the stored document, in lower-case hex. A session cap names the revision it came from, and a changed or removed policy takes its caps with it. An export leaves it out, and an import ignores it. |
 | `policies[].zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
 | `realm` | string | yes | The realm the documents were stored in. |
 
@@ -402,7 +450,7 @@ An empty object.
 
 **Remove one conditional access policy**
 
-Removes the document with that id. An unknown id is refused and nothing else is removed. A refusal's sentences do not carry an error code.
+Removes the document with that id, and lifts every session cap it stored. An unknown id is refused and nothing else is removed. A refusal's sentences do not carry an error code.
 
 Scope: `admin:write`.
 
@@ -445,7 +493,7 @@ An empty object.
 
 **Save one conditional access policy**
 
-Checks the document and stores it in this realm. The actor is the access token's caller. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.
+Checks the document and stores it in this realm, refused past conditionalAccess.maxPolicies. A changed document lifts the session caps its earlier revision stored. The actor is the access token's caller. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.
 
 Scope: `admin:write`.
 
@@ -529,6 +577,7 @@ An empty object.
 | `policy.notBefore` | string | yes | The first UTC day the policy is in force, YYYY-MM-DD, or empty. |
 | `policy.onIndeterminate` | one of `deny`, `continue`, `permit` | yes | What an indeterminate condition does. deny refuses. continue skips the policy. permit does not refuse. |
 | `policy.priority` | integer | yes | Lower numbers are decided first. |
+| `policy.revision` | string |  | This service's SHA-256 of the stored document, in lower-case hex. A session cap names the revision it came from, and a changed or removed policy takes its caps with it. An export leaves it out, and an import ignores it. |
 | `policy.zone` | string | yes | The policy's IANA time zone, used only for its own dates. A window names its own zone. |
 | `realm` | string | yes | The realm the document was stored in. |
 
@@ -551,9 +600,9 @@ An empty object.
 
 **Simulate a conditional access decision**
 
-Explains a hypothetical context. It does not record a decision, end a session, challenge, issue a token, or change a stored restriction. It runs while the feature is off. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.
+Explains a hypothetical context. It does not record a decision, end a session, challenge, issue a token, or change a stored restriction. It runs while the feature is off, and needs only admin:read. A password, a token, a secret or an authorization, and a context that claims to be trusted, are refused. A refusal's sentences do not carry an error code.
 
-Scope: `admin:write`.
+Scope: `admin:read`.
 
 **Parameters**
 

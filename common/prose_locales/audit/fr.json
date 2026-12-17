@@ -1157,23 +1157,27 @@
   },
   "audit.actions.conditional-access.decide.label": {
     "en": "4465bff55448089f",
-    "text": "Conditional access decided an issuance"
+    "text": "L’accès conditionnel a statué sur une émission"
   },
   "audit.actions.conditional-access.save.label": {
     "en": "e2906d3158b62e10",
-    "text": "An administrator saved a conditional access policy"
+    "text": "Un administrateur a enregistré une stratégie d’accès conditionnel"
   },
   "audit.actions.conditional-access.remove.label": {
     "en": "167bf4af47210675",
-    "text": "An administrator removed a conditional access policy"
+    "text": "Un administrateur a supprimé une stratégie d’accès conditionnel"
   },
   "audit.actions.conditional-access.import.label": {
     "en": "d3bd691b392654cf",
-    "text": "An administrator imported conditional access policies"
+    "text": "Un administrateur a importé des stratégies d’accès conditionnel"
   },
   "audit.actions.conditional-access.simulate.label": {
     "en": "4dd162d1f3ffe671",
-    "text": "An administrator simulated a conditional access decision"
+    "text": "Un administrateur a simulé une décision d’accès conditionnel"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "Un administrateur a levé les restrictions et les signaux d’accès conditionnel d’une personne"
   },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",

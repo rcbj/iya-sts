@@ -1418,7 +1418,9 @@ var config = {
 
   // --- XACML -----------------------------------------------------------
   conditionalAccess: {
-    enabled: false  // Conditional access
+    enabled: false,          // Conditional access
+    maxPolicies: 200,        // Conditional access policies a realm may hold
+    signalTtlMinutes: 1440   // How long a shared signal counts
   },
 
   // --- AuthZEN ---------------------------------------------------------
