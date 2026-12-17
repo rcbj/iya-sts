@@ -93,6 +93,15 @@ const STUBS = {
     'answer="$(awk -v r="${repo}" -v t="${tag}" ' +
       '\'$1 == r && $2 == t { print $3 }\' "${STUB_DIR}/state")"',
     'answer="${answer:-404}"',
+    // `a|b|…`: the first read answers a, the next b, the last one after.
+    'if [[ "${answer}" == *"|"* ]]; then',
+    '  key="$(printf %s "${repo}:${tag}" | tr "/:" "__")"',
+    '  n="$(cat "${STUB_DIR}/n_${key}" 2>/dev/null || echo 0)"',
+    '  echo $((n + 1)) > "${STUB_DIR}/n_${key}"',
+    '  IFS="|" read -ra parts <<<"${answer}"',
+    '  i="${n}"; [ "${i}" -ge "${#parts[@]}" ] && i=$((${#parts[@]} - 1))',
+    '  answer="${parts[${i}]}"',
+    'fi',
     'case "${answer}" in',
     '  404|401|503) : > "${out}"; : > "${hdr}"; ' +
       'printf %s "${answer}"; exit 0 ;;',
@@ -154,17 +163,24 @@ function stubbed(args, state, env) {
       GITHUB_REPOSITORY: 'rcbj/iya-sts',
       GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
       GITHUB_ENV: path.join(dir, 'env'),
+      GITHUB_OUTPUT: path.join(dir, 'output'),
       RUNNER_TEMP: dir
     }, env || {})
   });
   const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8');
+  function maybe(f) {
+    return fs.existsSync(path.join(dir, f)) ?
+      fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  }
+  const output = maybe('output');
+  const published = maybe('published-images.md');
   const summaryFile = path.join(dir, 'summary');
   const summary = fs.existsSync(summaryFile) ?
     fs.readFileSync(summaryFile, 'utf8') : '';
   fs.rmSync(dir, { recursive: true, force: true });
   log.debug("Leaving stubbed().");
   return { status: r.status, calls: calls, stderr: r.stderr,
-    summary: summary };
+    summary: summary, output: output, published: published };
 }
 
 /**
@@ -225,6 +241,31 @@ function stubSections(t) {
           }),
   'the stub registry works: 1.1.1 moves `1.1` (four copies) and leaves ' +
   '`latest` on the 1.2.0 candidate', base.stderr + baseMoves.join('\n'));
+  t.check(/^latest_moved=$/m.test(base.output),
+          'floats says `latest` did not move (latest_moved empty)',
+          base.output);
+  const moved = stubbed(['floats', 'v1.1.1'],
+    floatsState('1.1.0.5:' + cfg('b')), releases);
+  t.check(moved.status === 0 && imagetoolsCalls(moved.calls).filter(
+    function (l) {
+      return /:latest /.test(l);
+    }).length === 4 && /^latest_moved=v1\.1\.1$/m.test(moved.output),
+  'with `latest` on 1.1.0, 1.1.1 moves it in both registries and says so ' +
+  '(latest_moved=v1.1.1, for the release job to mark the GitHub release)',
+  moved.stderr.slice(-300) + moved.output);
+  // Another line's release job moves `latest` to 1.2.0 between this run's
+  // read and its copy: the re-read leaves it.
+  const raced = stubbed(['floats', 'v1.1.1'],
+    floatsState('1.1.0.5:' + cfg('b') + '|1.2.0.7:' + cfg('e')), releases);
+  const racedMoves = imagetoolsCalls(raced.calls);
+  t.check(raced.status === 0 && racedMoves.length === 4 &&
+          racedMoves.every(function (l) {
+            return /:1\.1 /.test(l);
+          }) && /^latest_moved=$/m.test(raced.output) &&
+          /holds 1\.2\.0\.7 now/.test(raced.stderr),
+  'two lines at once: `latest` moved to 1.2.0 by another run after it was ' +
+  'read is re-read before the copy and left; `1.1` still moves',
+  raced.stderr.slice(-400) + racedMoves.join('\n'));
   const absent = stubbed(['floats', 'v1.1.1'], floatsState(null), releases);
   t.check(absent.status === 0 && imagetoolsCalls(absent.calls).some(
     function (l) {
@@ -291,7 +332,25 @@ function stubSections(t) {
             'check-held, ' + c[0] + ': ' +
             (c[2] === 0 ? 'passes' : 'refuses'),
             'status ' + r.status + '; ' + r.stderr.slice(-300));
+    if (c[2] === 0) {
+      const all = /re-run/.test(c[0]);
+      t.check(r.output === 'pushed=' + all + '\n',
+              'check-held, ' + c[0] + ': pushed=' + all, r.output);
+      t.check(all ? (r.published.match(/^\| `[^`]+:1\.1\.1\.0` \| `sha256:/gm)
+        || []).length === 4 : r.published === '',
+      'check-held, ' + c[0] + ': ' + (all ? 'the digest table of the four ' +
+        'full-version tags, for the release notes, since nothing is ' +
+        'pushed again' : 'no digest table (push writes it)'), r.published);
+    }
   });
+  const partly = stubbed(['check-held'], registry({
+    '1.1.1': mine('1.1.1.0'), '1.1.1.0': function (reg, name) {
+      return reg === 'docker.io/iyasec' ? null : mine('1.1.1.0')(reg, name);
+    } }), held);
+  t.check(partly.status === 0 && partly.output === 'pushed=false\n',
+          'check-held, this build in ghcr.io only (a push that failed ' +
+          'half way): passes, and pushes again', partly.output +
+          partly.stderr.slice(-300));
   const tokenless = stubbed(['check-held'], registry({}),
     Object.assign({ TOKEN_FAIL: 'auth.docker.io' }, held));
   t.check(tokenless.status !== 0,
@@ -426,11 +485,19 @@ function pointSections(t) {
   });
   [['latest', 'SOURCE `latest` itself'], ['', 'no SOURCE'],
    ['a b', 'a SOURCE that is not a tag'],
-   ['-x', 'a SOURCE that starts with a dash']].forEach(function (c) {
+   ['-x', 'a SOURCE that starts with a dash'],
+   ['a/b', 'a SOURCE with a slash'], ['a:b', 'a SOURCE with a colon'],
+   ['x'.repeat(129), 'a SOURCE longer than a tag may be']
+  ].forEach(function (c) {
     const r = stubbed(['point-latest', c[0]],
       registry({ '1.2.0-candidate': cand, latest: today }));
     t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
             'point-latest, ' + c[1] + ': refused', r.stderr.slice(-300));
+    // Refused BEFORE any registry is asked (the coordinator, #2806): no
+    // token, manifest or pull, so a bad SOURCE reaches nothing.
+    t.check(!/^(curl|docker) /m.test(r.calls),
+            'point-latest, ' + c[1] + ': makes no registry read at all',
+            r.calls);
   });
   log.debug("Leaving pointSections().");
 }

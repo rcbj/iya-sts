@@ -120,8 +120,7 @@ const PUBLISH_SCRIPT = 'tests/tools/publish-images.sh';
 const RELEASE_IF = "${{ needs.build.outputs.kind == 'main' || " +
   "needs.build.outputs.kind == 'maintenance' }}";
 const CANDIDATE_IF = "${{ needs.build.outputs.kind == 'candidate' }}";
-const FLOATS_IF = "${{ github.event_name == 'workflow_dispatch' || " +
-  "github.event.release.prerelease == false }}";
+const FLOATS_IF = "${{ github.event_name == 'workflow_dispatch' }}";
 const POINT_IF = "${{ github.event_name == 'workflow_dispatch' }}";
 const POINT_FILE = 'point-latest.yml';
 
@@ -188,7 +187,8 @@ const ALLOWED = {
 
 // Node programs that read and print and publish nothing, in any job.
 const QUIET_NODE = new Set(['tests/tools/release-number.js',
-  'tests/tools/release-floats.js', 'tests/tools/release-changelog.js']);
+  'tests/tools/release-floats.js', 'tests/tools/release-changelog.js',
+  'tests/tools/release-prepare-notes.js']);
 
 // Commands that publish nothing by themselves.
 // Commands that publish nothing, WHATEVER THEIR ARGUMENTS (#2806, third
@@ -218,6 +218,16 @@ const PUBLISH_ACTIONS = new Set(['softprops/action-gh-release',
   'akhilerm/tag-push-action', 'actions/upload-release-asset',
   'svenstaro/upload-release-action', 'stefanzweifel/git-auto-commit-action',
   'ad-m/github-push-action', 'docker/bake-action']);
+// Rule 2a's exceptions: jobs that could publish and check out another ref,
+// and why. None is on the release path; each publishes only the PRIVATE
+// mirror, and an entry nothing uses is reported.
+const CHECKOUT_ELSEWHERE = {
+  'apt-images.yml/publish': 'builds the PRIVATE apt stage images of ' +
+    'develop and main on a schedule (its matrix ref)',
+  'tests.yml/mirror': 'refreshes the PRIVATE base-image mirror from ' +
+    'develop on a schedule'
+};
+
 // Secrets that reach no registry, repository or release of these.
 const NOT_RELEASE_CREDENTIALS = new Set(['GITHUB_TOKEN',
   'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']);
@@ -261,7 +271,7 @@ function emptyJudgement() {
   log.debug("Entering emptyJudgement().");
   log.debug("Leaving emptyJudgement().");
   return { publish: [], unjudged: [], unknown: [], scripts: [],
-    hubLogins: [], entries: [] };
+    hubLogins: [], entries: [], checkouts: [] };
 }
 
 /**
@@ -828,6 +838,26 @@ function judgeAction(step, r) {
 }
 
 /**
+ * Rule 2a: an actions/checkout step that names another `repository` or a
+ * `ref`, into `r.checkouts`. A job that could publish runs the scripts of
+ * what it checked out, so it must be this commit's: another ref (a tag, a
+ * branch an expression picks) is code the change being reviewed is not.
+ */
+function checkoutElsewhere(step, r) {
+  log.debug("Entering checkoutElsewhere().");
+  const action = String(step.uses).split('@')[0].toLowerCase();
+  const w = step.with || {};
+  if (action === 'actions/checkout') {
+    ['repository', 'ref'].forEach(function (k) {
+      if (w[k] !== undefined) {
+        r.checkouts.push('`' + k + ': ' + norm(w[k]) + '`');
+      }
+    });
+  }
+  log.debug("Leaving checkoutElsewhere().");
+}
+
+/**
  * Rules 1-3 for one job; returns its findings and its judgement.
  */
 function judgeJob(file, name, doc, job, texts, used) {
@@ -859,6 +889,7 @@ function judgeJob(file, name, doc, job, texts, used) {
     }
     if (step.uses !== undefined) {
       judgeAction(step, r);
+      checkoutElsewhere(step, r);
     }
     if (step.run !== undefined) {
       const sh = String(step.shell || jobShell || wfShell || 'bash');
@@ -886,6 +917,14 @@ function judgeJob(file, name, doc, job, texts, used) {
   if (capable) {
     r.unjudged.forEach(function (u) {
       out.push(at + ' could publish, and runs ' + u);
+    });
+    // Rule 2a: what it runs is this commit's (the coordinator, #2806).
+    r.checkouts.forEach(function (c) {
+      if (CHECKOUT_ELSEWHERE[key] === undefined) {
+        out.push(at + ' could publish, and checks out ' + c);
+      } else {
+        used.checkouts.add(c);
+      }
     });
   }
   if (capable && !gated) {
@@ -933,7 +972,8 @@ function findings(texts, collect) {
     docs[file] = doc;
     Object.keys(doc.jobs).forEach(function (name) {
       const key = file + '/' + name;
-      used[key] = { publish: new Set(), scripts: new Set() };
+      used[key] = { publish: new Set(), scripts: new Set(),
+        checkouts: new Set() };
       const one = judgeJob(file, name, doc, doc.jobs[name] || {}, texts,
         used[key]);
       out.push.apply(out, one.findings);
@@ -965,7 +1005,15 @@ function findings(texts, collect) {
       }
     });
   });
+  Object.keys(CHECKOUT_ELSEWHERE).forEach(function (key) {
+    if (texts[key.split('/')[0]] !== undefined &&
+        !(used[key] && used[key].checkouts.size)) {
+      out.push(key + ': CHECKOUT_ELSEWHERE names it, and it checks out ' +
+               'no other ref');
+    }
+  });
   out.push.apply(out, releasePath(docs, judged));
+  out.push.apply(out, oneApproval(docs, judged));
   log.debug("Leaving findings().");
   return out;
 }
@@ -1040,6 +1088,172 @@ function releasePath(docs, judged) {
     }
   }
   log.debug("Leaving releasePath().");
+  return out;
+}
+
+// Rule 7: ONE APPROVAL PER RELEASE (#2806, rcbj 2026-12-17: the only human
+// act per release is approving `release`). The jobs in the environment, and
+// their tokens, exactly.
+const GATED = {
+  'build-container.yml/release': { contents: 'write', packages: 'write' },
+  'release-published.yml/floats': { contents: 'read', packages: 'write' },
+  'point-latest.yml/point': { contents: 'read', packages: 'write' }
+};
+// What only a release may publish, wherever an allow-list says otherwise.
+const RELEASE_PATH = [/^image M\.N and latest/, /^image artifacthub\.io/,
+  /^GitHub release /, /^git tag v\$\{RELEASE_TAG\} /,
+  /^image \$\{RELEASE_TAG\}$/, /^image latest/];
+// The start rule, word for word (whitespace aside): the paths filter on
+// exactly VERSION, the tag-absent check, and the kinds it decides.
+const START_STEP = 'Does this push start a release?';
+const START_RULE = [
+  'changed="$(git diff --name-only "${BEFORE}" "${SHA}" -- VERSION)"',
+  'if [ "${EVENT}" = workflow_dispatch ] || [ "${changed}" = VERSION ]; then',
+  'tagged="$(git ls-remote --tags origin "refs/tags/v${written}" ' +
+    '"refs/tags/v${written}^{}")"',
+  'if [ -z "${tagged}" ]; then starts=true',
+  'echo "starts=${starts}" >> "$GITHUB_OUTPUT"'
+];
+const KIND_RULE = 'if [ "${STARTS}" = true ] && [ "${REF}" = ' +
+  'refs/heads/main ]; then kind=main elif [ "${STARTS}" = true ]; then ' +
+  'kind=maintenance';
+const KIND_STARTS = '${{ steps.starts.outputs.starts }}';
+const PUSH_BRANCHES = JSON.stringify(['main', 'develop', '[0-9]+.[0-9]+.x']);
+const RELEASE_GROUP = "${{ (github.ref == 'refs/heads/main' || " +
+  "(startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x') " +
+  "&& !(github.event_name == 'workflow_dispatch' && inputs.candidate))) " +
+  "&& format('release-{0}', github.ref_name) || " +
+  "format('build-container-{0}', github.run_id) }}";
+
+/**
+ * Rule 7 over every workflow.
+ */
+function oneApproval(docs, judged) {
+  log.debug("Entering oneApproval().");
+  const out = [];
+  // 7a: exactly the three gated jobs, with exactly their tokens.
+  Object.keys(docs).forEach(function (file) {
+    Object.keys(docs[file].jobs).forEach(function (name) {
+      const key = file + '/' + name;
+      const job = docs[file].jobs[name] || {};
+      if (envName(job) === 'release' && GATED[key] === undefined) {
+        out.push(key + ' is in environment `release`, which holds only ' +
+                 Object.keys(GATED).join(', ') + ': each such job asks for ' +
+                 'an approval of its own');
+      }
+      if (GATED[key] !== undefined &&
+          JSON.stringify(job.permissions) !== JSON.stringify(GATED[key])) {
+        out.push(key + '\'s permissions are ' +
+                 JSON.stringify(job.permissions) + ', not exactly ' +
+                 JSON.stringify(GATED[key]));
+      }
+      // 7e: nothing only a release publishes, outside `release`.
+      if (envName(job) !== 'release') {
+        ((judged[key] || emptyJudgement()).publish).forEach(function (p) {
+          if (RELEASE_PATH.some(function (re) {
+            return re.test(p);
+          })) {
+            out.push(key + ' publishes ' + p + ', which only the release ' +
+                     'job in environment `release` may');
+          }
+        });
+      }
+    });
+  });
+  const doc = docs['build-container.yml'];
+  if (!doc) {
+    out.push('build-container.yml is not there');
+    log.debug("Leaving oneApproval(). No workflow.");
+    return out;
+  }
+  // 7b: the release job's order: floats only after the push and the tags
+  // (and the published release), each before it unconditional on failure.
+  const steps = ((doc.jobs.release || {}).steps || []);
+  function at(re) {
+    log.debug("Entering at().");
+    log.debug("Leaving at().");
+    return steps.findIndex(function (st) {
+      return st && re.test(String(st.run || ''));
+    });
+  }
+  const floats = at(/publish-images\.sh floats /);
+  const push = at(/publish-images\.sh push /);
+  const tags = at(/publish-images\.sh git-tag "v\$\{RELEASE_TAG\}"/);
+  const published = at(/gh release create /);
+  if (floats < 0 || push < 0 || tags < 0 || published < 0 ||
+      !(floats > push && floats > tags && floats > published &&
+        tags > push && published > tags)) {
+    out.push('build-container.yml: `release` must push, then tag, then ' +
+             'publish the GitHub release, then run floats (push ' + push +
+             ', tags ' + tags + ', release ' + published + ', floats ' +
+             floats + ')');
+  }
+  steps.slice(0, floats + 1).forEach(function (st, k) {
+    if (!st) {
+      return;
+    }
+    if (st['continue-on-error'] !== undefined) {
+      out.push('build-container.yml: `release` step ' + k + ' (' +
+               (st.name || st.uses) + ') carries continue-on-error, so ' +
+               'floats could run after it failed');
+    }
+    if (/always\(\)|failure\(\)|cancelled\(\)/.test(norm(st.if))) {
+      out.push('build-container.yml: `release` step ' + k + ' (' +
+               (st.name || st.uses) + ') runs whatever came before it: ' +
+               norm(st.if));
+    }
+  });
+  if (floats >= 0 && steps[floats].if !== undefined) {
+    out.push('build-container.yml: `release`\'s floats step has an `if` (' +
+             norm(steps[floats].if) + ')');
+  }
+  if ((doc.jobs.release || {}).concurrency !== undefined) {
+    out.push('build-container.yml: `release` has a concurrency group of ' +
+             'its own, which it would hold while it waits for approval');
+  }
+  // 7c: the start rule.
+  const on = doc.on || doc[true] || {};
+  const pushOn = on.push || {};
+  if (JSON.stringify(pushOn.branches) !== PUSH_BRANCHES ||
+      Object.keys(pushOn).length !== 1) {
+    out.push('build-container.yml: its push trigger is ' +
+             JSON.stringify(pushOn) + ', not exactly the branches ' +
+             PUSH_BRANCHES + ' (the VERSION filter is the start step\'s)');
+  }
+  const inputs = ((on.workflow_dispatch || {}).inputs) || {};
+  if (JSON.stringify(Object.keys(inputs)) !== '["candidate"]') {
+    out.push('build-container.yml: its dispatch takes ' +
+             JSON.stringify(Object.keys(inputs)) + ', not `candidate` ' +
+             'alone (a release is started by the ref only)');
+  }
+  const buildSteps = ((doc.jobs.build || {}).steps || []);
+  const start = buildSteps.find(function (st) {
+    return st && st.name === START_STEP;
+  });
+  const startText = norm(start && start.run);
+  START_RULE.forEach(function (want) {
+    if (startText.indexOf(norm(want)) < 0) {
+      out.push('build-container.yml: *' + START_STEP + '* no longer has: ' +
+               want);
+    }
+  });
+  const kindStep = buildSteps.find(function (st) {
+    return st && st.id === 'release';
+  });
+  if (norm(kindStep && kindStep.run).indexOf(norm(KIND_RULE)) < 0 ||
+      norm(kindStep && kindStep.env && kindStep.env.STARTS) !== KIND_STARTS) {
+    out.push('build-container.yml: *Work out the release* no longer ' +
+             'decides a release only from the start step (' + KIND_RULE +
+             ', STARTS ' + KIND_STARTS + ')');
+  }
+  // 7d: one run per line, never cancelled in progress.
+  const c = doc.concurrency || {};
+  if (norm(c.group) !== RELEASE_GROUP || c['cancel-in-progress'] !== false) {
+    out.push('build-container.yml: its concurrency is ' +
+             JSON.stringify(c) + ', not the per-line group with ' +
+             'cancel-in-progress false');
+  }
+  log.debug("Leaving oneApproval().");
   return out;
 }
 
@@ -1275,6 +1489,9 @@ function mutants(texts) {
   const l = texts[L];
   const candidatePush = 'run: bash tests/tools/publish-images.sh push ' +
     '"${RELEASE_TAG}-candidate"';
+  const FLOATS_STEP = '      - name: Move M.N and latest\n' +
+    '        id: floats\n        run: bash tests/tools/publish-images.sh ' +
+    'floats "v${RELEASE_TAG}"\n';
   const list = [
     ['the release job without its environment', B,
       replaceOnce(b, '\n    environment: release\n', '\n'),
@@ -1425,6 +1642,84 @@ function mutants(texts) {
       replaceOnce(l, 'point-latest "${SOURCE}"',
         'point-latest "${{ inputs.source }}"'),
       /`point` could publish, and runs|`point` publishes .*beyond/],
+    // Rule 7: one approval per release (#2806).
+    ['a fourth job in environment `release`', B,
+      b + '\n  sneak:\n    needs: build\n    runs-on: ubuntu-latest\n' +
+        '    environment: release\n    permissions:\n      contents: read\n' +
+        '    steps:\n      - run: echo approve me too\n',
+      /build-container\.yml\/sneak is in environment `release`/],
+    ['the repair job with contents: write', P,
+      replaceOnce(texts[P], '\n      contents: read\n',
+        '\n      contents: write\n'),
+      /release-published\.yml\/floats's permissions are/],
+    ['the release job\'s floats before its push', B,
+      replaceOnce(replaceOnce(b, FLOATS_STEP, ''),
+        '      - name: Publish the images\n',
+        FLOATS_STEP + '      - name: Publish the images\n'),
+      /must push, then tag, then publish the GitHub release, then run floats/],
+    ['the release job\'s floats before its git tags', B,
+      replaceOnce(replaceOnce(b, FLOATS_STEP, ''),
+        '      - name: Tag the release in git\n',
+        FLOATS_STEP + '      - name: Tag the release in git\n'),
+      /must push, then tag, then publish the GitHub release, then run floats/],
+    ['the release job\'s floats with if: always()', B,
+      replaceOnce(b, FLOATS_STEP, FLOATS_STEP.replace('        id: floats\n',
+        '        id: floats\n        if: ${{ always() }}\n')),
+      /floats step has an `if`|runs whatever came before it/],
+    ['the release job\'s push with continue-on-error', B,
+      replaceOnce(b, '      - name: Publish the images\n',
+        '      - name: Publish the images\n        continue-on-error: true\n'),
+      /carries continue-on-error/],
+    ['the start rule filtering package.json', B,
+      replaceOnce(b, '"${SHA}" -- VERSION)"', '"${SHA}" -- package.json)"'),
+      /no longer has: changed=/],
+    ['the start rule without its tag check', B,
+      replaceOnce(b, 'if [ -z "${tagged}" ]; then', 'if true; then'),
+      /no longer has: if \[ -z "\$\{tagged\}" \]/],
+    ['a paths filter on the push trigger', B,
+      replaceOnce(b, "    branches: [main, develop, '[0-9]+.[0-9]+.x']\n",
+        "    branches: [main, develop, '[0-9]+.[0-9]+.x']\n" +
+        '    paths: [VERSION]\n'), /its push trigger is/],
+    ['the build_number input back', B,
+      replaceOnce(b, '    inputs:\n      # A RELEASE CANDIDATE',
+        '    inputs:\n      build_number:\n        type: string\n' +
+        '      # A RELEASE CANDIDATE'), /its dispatch takes/],
+    ['a release decided without the start step', B,
+      replaceOnce(b, 'elif [ "${STARTS}" = true ]; then', 'elif true; then'),
+      /\*Work out the release\* no longer decides/],
+    ['the line group cancelled in progress', B,
+      replaceOnce(b, '  cancel-in-progress: false\n',
+        '  cancel-in-progress: true\n'), /its concurrency is/],
+    ['one repository-wide release group', B,
+      replaceOnce(b, "format('release-{0}', github.ref_name)", "'release'"),
+      /its concurrency is/],
+    ['the release job in a group of its own', B,
+      replaceOnce(b, '\n    environment: release\n',
+        '\n    environment: release\n    concurrency: release\n'),
+      /concurrency group of its own/],
+    ['the candidate running floats', B,
+      addStep(b, 'candidate', ['- run: bash tests/tools/publish-images.sh ' +
+        'floats "v${RELEASE_TAG}"']),
+      /candidate publishes image M\.N and latest .*only the release job/],
+    ['the candidate creating the GitHub release', B,
+      addStep(b, 'candidate', ['- run: gh release create "v${RELEASE_TAG}"']),
+      /candidate publishes GitHub release create .*only the release job/],
+    // Rule 2a: a job that could publish runs this commit's code only.
+    ['the release job checking out another ref', B,
+      replaceOnce(b, '    steps:\n      - name: Check out\n' +
+        '        uses: actions/checkout@v7\n\n      # AND THE RELEASE IS STILL',
+        '    steps:\n      - name: Check out\n' +
+        '        uses: actions/checkout@v7\n        with:\n' +
+        '          ref: develop\n\n      # AND THE RELEASE IS STILL'),
+      /`release` could publish, and checks out `ref: develop`/],
+    ['the candidate checking out another repository', B,
+      addStep(b, 'candidate', ['- uses: actions/checkout@v7', '  with:',
+        '    repository: someone/else']),
+      /`candidate` could publish, and checks out `repository: someone\/else`/],
+    ['the repair job checking out a tag', P,
+      replaceOnce(texts[P], '          sparse-checkout: |\n',
+        '          ref: v1.1.0\n          sparse-checkout: |\n'),
+      /`floats` could publish, and checks out `ref: v1\.1\.0`/],
     ['a job written as a flow mapping', B,
       b + '\n  sneak: { runs-on: ubuntu-latest, steps: [ { run: ' +
         '"docker push ghcr.io/rcbj/iya-sts:latest" } ] }\n',
