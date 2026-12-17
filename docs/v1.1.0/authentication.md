@@ -106,6 +106,11 @@ out:
 * **A growing wait.** Each refused password makes the next attempt for that
   person wait longer, doubling from 0.25 s to at most 4 s. A successful sign-in
   or 15 quiet minutes clears it.
+  On several nodes over PostgreSQL every node counts every refusal, so
+  guessing at several nodes at once does not keep the wait short. While
+  that shared count cannot be read, each attempt waits the longest wait,
+  4 s. During a rolling upgrade, a node on an older build neither counts nor
+  reads the shared count, so this holds once every node runs this build.
 * **Risk scoring.** A refused password raises the account's
   [risk score](risk-scoring.md).
 
