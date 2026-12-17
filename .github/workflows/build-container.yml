@@ -84,7 +84,7 @@
 # anything is built when VERSION is not M.N.O, when a maintenance branch's
 # VERSION is not of its line or the line is not below main's (1.2.x beside a
 # main at 1.2, 3.0.x beside a main at 2.0), or when the `## M.N.O` section
-# of docs/vM.N.0/release-notes.md is missing, empty or still a Liquid loop.
+# of docs/vM.N.x/release-notes.md is missing, empty or still a Liquid loop.
 #
 # THE FLOATING IMAGE TAGS `M.N` AND `latest` MOVE IN THE RELEASE'S OWN RUN
 # (#2806), after its images, tags and published GitHub release, by
@@ -295,7 +295,7 @@ jobs:
       #     again here, after the `starts` job, from the tags as they are);
       #   * on a maintenance branch, VERSION's M.N is not the branch's, or
       #     the line is not below the line of main's VERSION;
-      #   * the `## M.N.O` section of docs/vM.N.0/release-notes.md on the
+      #   * the `## M.N.O` section of docs/vM.N.x/release-notes.md on the
       #     branch (the page of the line's first release) is missing, empty
       #     or still a Liquid loop (prepare-release.sh folds it: docs/
       #     CLAUDE.md, *Release notes*). It is kept in the artifact for the
@@ -361,14 +361,18 @@ jobs:
                 exit 1
               }
             fi
-            page="docs/v${line}.0/release-notes.md"
+            # docs/vM.N.x/ since #2897, docs/vM.N.0/ on a branch cut before
+            # it: release-prepare-notes.js `page` decides, for this, the
+            # `release` job and prepare-release.sh alike.
+            page="$(node tests/tools/release-prepare-notes.js page \
+              "${release}")" || {
+              echo "::error::${REF_NAME} has no release-notes.md for" \
+                   "${line} under docs/."
+              exit 1
+            }
             # Into the artifact the `release` job publishes from.
             mkdir -p "${RUNNER_TEMP}/publish"
             notes="${RUNNER_TEMP}/publish/release-notes.md"
-            test -f "${page}" || {
-              echo "::error::${page} does not exist on ${REF_NAME}."
-              exit 1
-            }
             node tests/tools/release-prepare-notes.js section "${page}" \
               "${release}" > "${notes}" || {
               echo "::error::${page} has no \`## ${release}\` section, or" \
@@ -1021,7 +1025,7 @@ jobs:
       # then). On the release tag `v<M.N.O>` (`--verify-tag`: never a tag
       # `gh` would invent), titled with the full version the service image
       # reports. Its notes are the image table and the `## M.N.O` section of
-      # the line's docs/vM.N.0/release-notes.md, which `build` read: rcbj's
+      # the line's docs/vM.N.x/release-notes.md, which `build` read: rcbj's
       # wish to review "exactly what gets printed in the change log" is met
       # BEFORE the release, in the prepare pull request that wrote them.
       #
@@ -1048,6 +1052,8 @@ jobs:
             echo "Release ${release} is published already; left as it is."
             exit 0
           fi
+          page="$(node tests/tools/release-prepare-notes.js page \
+            "${RELEASE_TAG}")"
           notes="${RUNNER_TEMP}/release-body.md"
           {
             echo "## Images"
@@ -1063,8 +1069,8 @@ jobs:
             echo ""
             echo "## Release notes"
             echo ""
-            node tests/tools/release-prepare-notes.js section \
-              "docs/v${RELEASE_TAG%.*}.0/release-notes.md" "${RELEASE_TAG}"
+            node tests/tools/release-prepare-notes.js section "${page}" \
+              "${RELEASE_TAG}"
           } > "${notes}"
           gh release create "${release}" --repo "${repo}" --verify-tag \
             --latest=false --title "${release} (${VERSION})" \

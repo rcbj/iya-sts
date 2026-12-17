@@ -1459,13 +1459,13 @@ const FIXED_JOBS = {
 };
 const FIXED_STEPS = {
   'build-container.yml/build': {
-    'Work out the release': 'b5c9e64fd865f139'
+    'Work out the release': '11da911f829c5374'
   },
   'build-container.yml/release': {
     'Check the release is still this run\'s': '052de81c5ccaf2c0',
     'Log in to GitHub Container Registry': '4c70401e4c1517bc',
     'Tag the release in git': '8d6019ef90607456',
-    'Publish the GitHub release': '3d40793cbe26ee57',
+    'Publish the GitHub release': '41e9c6fc4cea5067',
     'Mark the GitHub release the latest': 'eb4455d251fd9fb2'
   },
   'release-published.yml/floats': {

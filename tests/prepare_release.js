@@ -150,7 +150,7 @@ function makeRepo(withOwed) {
   git(seed, ['branch', '1.1.x']);
   git(seed, ['switch', '-q', '-c', 'develop']);
   write(seed, 'VERSION', '1.2.0\n');
-  write(seed, 'docs/v1.2.0/release-notes.md', '---\ntitle: Release notes\n' +
+  write(seed, 'docs/v1.2.x/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.2.0\n\n' + LOOP + '\n\n## 1.1.0\n\n' +
     'The first.\n');
   write(seed, 'docs/_release_notes/v1.2.0/2799-approval-shown.md',
@@ -271,6 +271,24 @@ function notesSections(t) {
   'the fold leaves no Liquid or comment, and the next section as it was',
   folded.ok ? folded.text : folded.problem);
   fs.rmSync(dir, { recursive: true, force: true });
+  // The line's page (#2897): docs/vM.N.x/ when the tree has it, the
+  // docs/vM.N.0/ a maintenance branch cut before the rename keeps otherwise.
+  const pages = fs.mkdtempSync(path.join(os.tmpdir(), 'page-'));
+  const cwd = process.cwd();
+  try {
+    process.chdir(pages);
+    write(pages, 'docs/v1.1.0/release-notes.md', '# R\n');
+    t.equal(notes.pageOf('1.1.1'), 'docs/v1.1.0/release-notes.md',
+            'a branch with only docs/v1.1.0/ is given that page');
+    write(pages, 'docs/v1.1.x/release-notes.md', '# R\n');
+    t.equal(notes.pageOf('1.1.1'), 'docs/v1.1.x/release-notes.md',
+            'docs/v1.1.x/ is taken over docs/v1.1.0/ when both are there');
+    t.equal(notes.pageOf('1.3.0'), '', 'a line with no page is refused');
+    t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is refused');
+  } finally {
+    process.chdir(cwd);
+    fs.rmSync(pages, { recursive: true, force: true });
+  }
   log.debug("Leaving notesSections().");
 }
 
@@ -305,6 +323,8 @@ function run(t) {
   t.check(r.status === 0, 'a dry run of 1.1.x succeeds', r.err);
   t.check(/^-1\.1\.0\n\+1\.1\.1$/m.test(r.out),
           'VERSION goes from 1.1.0 to 1.1.1');
+  t.check(/^\+\+\+ b\/docs\/v1\.1\.0\/release-notes\.md$/m.test(r.out),
+          '1.1.x, cut before #2897, keeps its docs/v1.1.0/ page', r.out);
   t.check(/^\+ {2}"version": "1\.1\.1",$/m.test(r.out),
           'package.json follows (--sync-manifests)');
   t.check(/^\+ {2}t\.equal\(raw\.trim\(\), '1\.1\.1',$/m.test(r.out),
@@ -367,6 +387,8 @@ function run(t) {
           '+### Security: An approval covers what was shown | ' +
           '+### New: A new thing',
   'the loop is folded into the notes, by kind', m.out);
+  t.check(/^\+\+\+ b\/docs\/v1\.2\.x\/release-notes\.md$/m.test(m.out),
+          'develop\'s page is its docs/v1.2.x/ (#2897)', m.out);
   t.check(/^deleted file mode/m.test(m.out) &&
           /_release_notes\/v1\.2\.0\/2700-new-thing\.md/.test(m.out),
   'the fragments folder is removed with the fold');

@@ -11,7 +11,7 @@
 // THE RELEASE NOTES OF A RELEASE BEING PREPARED (#2806, rcbj 2026-12-17).
 //
 // `tests/tools/prepare-release.sh` calls this to write the `## M.N.O`
-// section of a line's docs/vM.N.0/release-notes.md before the pull request
+// section of a line's release-notes.md (`page`, below) before the pull request
 // that releases it is opened. The build refuses to publish a release whose
 // section is missing, empty or still a Liquid loop
 // (`.github/workflows/build-container.yml`, *Work out the release*), so this
@@ -50,6 +50,17 @@
 //
 //     Prints the `## RELEASE` section, and exits 1 when it is missing, empty
 //     or still holds Liquid.
+//
+//   node release-prepare-notes.js page RELEASE
+//
+//     Prints the path of RELEASE's line's release-notes.md in the current
+//     directory's tree, and exits 1 when there is none. THE DOCS FOLDERS
+//     ARE NAMED BY LINE SINCE #2897 (rcbj 2026-12-17: "refer to it as
+//     1.1.x, 1.2.x"): docs/vM.N.x/ on develop and main, while a maintenance
+//     branch cut before the rename keeps docs/vM.N.0/ (1.1.x: the site is
+//     never built from it). So the .x folder is taken when it is there and
+//     the .0 folder otherwise, and the one place that decides it is here,
+//     for prepare-release.sh and both of build-container.yml's readers.
 //
 // A LEAF that requires only node's own modules, because it runs on the
 // workstation that prepares the release, where tests/node_modules may not
@@ -545,6 +556,30 @@ function allFragments(root) {
 }
 
 /**
+ * The release-notes page of a release's line, relative to the current
+ * directory: docs/vM.N.x/release-notes.md when it exists, else
+ * docs/vM.N.0/release-notes.md (a maintenance branch cut before #2897).
+ * @param {string} release - M.N.O
+ * @returns {string} the path, or '' when it is not a release or neither
+ *   page exists
+ */
+function pageOf(release) {
+  log.debug('Entering pageOf().');
+  if (!RELEASE.test(release)) {
+    log.debug('Leaving pageOf(). Not a release.');
+    return '';
+  }
+  const mn = release.replace(/\.[0-9]+$/, '');
+  const found = ['x', '0'].map(function (last) {
+    return 'docs/v' + mn + '.' + last + '/release-notes.md';
+  }).find(function (p) {
+    return fs.existsSync(p);
+  }) || '';
+  log.debug('Leaving pageOf().');
+  return found;
+}
+
+/**
  * The command line.
  * @param {string[]} args - the arguments after the script's name
  * @returns {number} the exit status
@@ -552,11 +587,23 @@ function allFragments(root) {
 function main(args) {
   log.debug('Entering main().');
   const cmd = args[0];
+  if (cmd === 'page') {
+    const found = pageOf(String(args[1] || ''));
+    if (!found) {
+      log.info('no release-notes.md for ' + args[1] + ' under docs/');
+      log.debug('Leaving main(). No page.');
+      return RELEASE.test(String(args[1] || '')) ? 1 : 2;
+    }
+    process.stdout.write(found + '\n');
+    log.debug('Leaving main(). Page.');
+    return 0;
+  }
   const page = args[1];
   const release = args[2];
   if (!page || !RELEASE.test(String(release || ''))) {
     log.info('usage: fold PAGE M.N.O ROOT | gather PAGE M.N.O LINE ' +
-             'PRS_JSON ROOT [--allow-owed] | section PAGE M.N.O');
+             'PRS_JSON ROOT [--allow-owed] | section PAGE M.N.O | ' +
+             'page M.N.O');
     log.debug('Leaving main(). Usage.');
     return 2;
   }
@@ -612,7 +659,7 @@ function main(args) {
 }
 
 module.exports = { KINDS, parseFragment, headingOf, fragmentsIn, render,
-  sectionOf, fold, bodyNote, gather, section, allFragments, main };
+  sectionOf, fold, bodyNote, gather, section, allFragments, pageOf, main };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
