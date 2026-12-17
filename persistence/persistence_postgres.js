@@ -5852,13 +5852,20 @@ function create(options) {
   function realmsOn(client, upserts, removed) {
     log.debug('Entering realmsOn(). ' + upserts.length + ' upsert(s).');
     log.debug('Leaving realmsOn().');
+    // IN ID ORDER (#1590 P4a review): these rows stay locked for the whole
+    // directory write now, so two nodes taking them in opposite orders
+    // could deadlock.
     let chain = Promise.resolve();
-    removed.forEach(function (id) {
+    removed.slice().sort().forEach(function (id) {
       chain = chain.then(function () {
         return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
       });
     });
-    upserts.forEach(function (one) {
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
       const row = one.row;
       chain = chain.then(function () {
         return client.query(
@@ -5909,10 +5916,11 @@ function create(options) {
       chain = chain.then(function () {
         return client.query(
           'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
-          [cleared.map(String)]);
+          [cleared.map(String).sort()]);
       });
     }
-    Object.keys(set).forEach(function (key) {
+    // In key order, for `realmsOn()`'s reason.
+    Object.keys(set).sort().forEach(function (key) {
       chain = chain.then(function () {
         return client.query(
           'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
