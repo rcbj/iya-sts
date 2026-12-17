@@ -2824,6 +2824,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   `oauth2.deviceCodes` (the last two since 2026-12-16,
   `oauth-oidc/polled_request.ts`), `authzen.accessRequests` (2026-12-17,
   `AccessRequests.mergeTasks()`, a decision kept by its claim),
+  `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
+  `ssf/ssf_transmitters.ts`),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. The row is merged into an

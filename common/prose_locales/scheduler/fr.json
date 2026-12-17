@@ -836,8 +836,8 @@
     "text": "Interrogation des Shared Signals des partenaires de fédération"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Interroge chaque relation de fédération dont le flux Shared Signals du partenaire est un flux par interrogation (RFC 8936) : les Security Event Tokens qu’il contient sont vérifiés, traités et acquittés."
+    "en": "82fb8976a2ca5609",
+    "text": "Interroge chaque relation de fédération dont le flux Shared Signals du partenaire est un flux par interrogation (RFC 8936) : les Security Event Tokens qu’il contient sont vérifiés, traités et acquittés. Il supprime d’abord les marqueurs de flux des relations oubliées il y a un jour."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
