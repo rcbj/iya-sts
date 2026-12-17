@@ -11438,8 +11438,10 @@ held M.N and the third component was the build instant or `BUILD_NUMBER`.
 `STS_RELEASE=true BUILD_NUMBER=0 docker compose build` passes both through
 `docker-compose.yml`; and `.github/workflows/build-container.yml`'s manual
 run takes `release` and `build_number`. Every build of main publishes
-`:<M.N.O.build>`, `:<M.N.O>` and `:latest`, the release being the patch
-worked out below.
+`:<M.N.O.build>` and `:<M.N.O>`, the release being the patch worked out
+below, once the release is approved (*The approval gate*, below).
+`:latest` and the line's `:<M.N>` are not moved by a build at all since
+#2806 (*Several release lines*, below).
 
 **A RELEASE CANDIDATE (rcbj, 2026-11-19)**, the parent project's arrangement
 (its `dockerimage.yml`, ad5d2f03): `gh workflow run build-container.yml --ref
@@ -11464,9 +11466,47 @@ page is created as a draft, with the image table, the commit and GitHub's
 generated notes since the previous `vM.N.P`, rewritten by
 `tests/tools/release-changelog.js` (each entry starting with its pull request as a
 linked `#NNNN`, naming one ticket). rcbj edits it on the Releases
-page and publishes it with `gh release edit v<M.N.O> --draft=false --latest`.
+page and publishes it with `gh release edit v<M.N.O> --draft=false
+--latest=false`; publishing it is what moves `:<M.N>` and `:latest`
+(#2806, below), and that run's summary says whether to mark the release the
+latest (`gh release edit v<M.N.O> --latest`): only when it moved `:latest`.
 Nobody else publishes a release draft. The candidate's run summary shows
 the same notes before the release is built.
+
+**THE APPROVAL GATE (#2806, rcbj 2026-12-17: "since we can't undo a release
+on several platforms, let's have control gates").** The repository
+environment `release` has one required reviewer, **rcbjLevvel**, with
+`prevent_self_review` on (the person who started the run cannot approve
+it), and admits the branches `main` and `*.x` only. `build-container.yml`
+is three jobs: `build` builds, smoke-tests and saves the two images as an
+artifact, pushing and tagging nothing; `release` (main's release and a
+maintenance release) runs in that environment, loads the saved images by
+the image IDs `build` checked, and only then pushes `:<M.N.O.build>` and
+`:<M.N.O>`, makes `v<M.N.O>.<build>` and `v<M.N.O>` and the draft release;
+`candidate` has no environment and never waits. `release-published.yml`,
+which moves the floating tags, runs in the same environment. A develop
+build never reaches a publishing job. `tests/release_gate.js` fails if a
+step that pushes, tags or creates a release is in a job without
+`environment: release`, the candidate job (held to candidates by its `if`)
+excepted.
+
+**SEVERAL RELEASE LINES (#2806, rcbj 2026-12-17).** An older line is patched
+on a maintenance branch `M.N.x`. A run there started with `release` (and a
+build number) publishes the release its `VERSION` names, as written: the
+same images, registries and tags as main's, the git tag `v<M.N.O>` (used when
+it was pushed by hand on the built commit, refused when it names another),
+and a draft release whose notes are the `## M.N.O` section of the branch's
+`docs/vM.N.0/release-notes.md`. It is refused before the build when
+`VERSION`'s M.N is not the branch's or is not below the line of main's
+`VERSION`. A push there builds and checks only. **The floating tags move
+when a release is PUBLISHED** (`release-published.yml`, on `release:
+published` or dispatched with `tag`), one release at a time across every
+line: `:<M.N>` is the line's newest published release and `:latest` the
+newest of all, and NEITHER EVER MOVES TO A LOWER M.N.O THAN THE IMAGE IT
+NAMES NOW, released or not, a build number ignored
+(`tests/tools/release-floats.js`, `tests/release_floats.js`). So with
+`:latest` on the 1.2.0 candidate, publishing 1.1.1 moves `:1.1` only, and
+publishing 1.2.0 then moves `:1.2` and `:latest`.
 
 **EVERY BUILD OF `main` IS THE NEXT PATCH (rcbj, 2026-11-11).** 1.0.0 is
 followed by 1.0.1, 1.0.2 and so on, one per merge, worked out WHEN THE IMAGES

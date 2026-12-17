@@ -10,9 +10,9 @@
 # before building.
 #
 # FROM main, AND FROM A MAINTENANCE BRANCH STARTED BY HAND AS A RELEASE, IT
-# PUBLISHES THE IMAGES IT HAS JUST
-# SMOKE-TESTED (2026-10-02), as PUBLIC images, to two registries with the same tags from the same build —
-# the parent project's arrangement for its api and client (its
+# PUBLISHES THE IMAGES IT HAS JUST SMOKE-TESTED (2026-10-02), as PUBLIC
+# images, to two registries with the same tags from the same build — the
+# parent project's arrangement for its api and client (its
 # .github/workflows/dockerimage.yml, issue #154 there):
 #
 #   ghcr.io/rcbj/iya-sts              docker.io/iyasec/iya-sts
@@ -23,7 +23,30 @@
 # publishes nothing (rcbj, 2026-10-02): what goes out is what reached main.
 # The one exception is a RELEASE CANDIDATE (rcbj, 2026-11-19), started by
 # hand with `candidate` on another branch: M.N.O.<build> and M.N.O-candidate,
-# never the bare release or `latest` (the `candidate` input, below).
+# never the bare release or a floating tag (the `candidate` input, below).
+#
+# THREE JOBS, AND A RELEASE WAITS FOR A PERSON BETWEEN THEM (#2806, rcbj
+# 2026-12-17: "since we can't undo a release on several platforms, let's
+# have control gates"):
+#
+#   `build`      builds both images and smoke-tests them, decides what this
+#                run publishes, and saves the two images as an ARTIFACT. It
+#                pushes nothing and tags nothing, whatever the branch.
+#   `release`    main's release and a maintenance release only. It runs in
+#                the `release` ENVIRONMENT, whose required reviewer
+#                (rcbjLevvel, not the person who started the run) approves
+#                it before its first step; it loads the very images `build`
+#                saved (their image IDs are checked), and only then pushes
+#                M.N.O.<build> and M.N.O, makes the git tags and the draft
+#                GitHub release. The environment admits `main` and `*.x`
+#                only.
+#   `candidate`  a candidate only, with NO environment, so it never waits:
+#                M.N.O.<build>, M.N.O-candidate, and its git tags.
+#
+# tests/release_gate.js fails if a step that pushes, tags or creates a
+# release sits in a job without `environment: release`, `candidate` being
+# the one named exception and held to candidates by its `if`. A develop
+# build makes no publish job at all, so nothing there waits either.
 #
 # SEVERAL RELEASE LINES ARE MAINTAINED AT ONCE (#2806, rcbj 2026-12-17).
 # main publishes the newest line, and each older line that is still patched
@@ -37,7 +60,9 @@
 #     publishes the REAL release VERSION names — no patch is worked out from
 #     the tags, because the branch's VERSION is authoritative — and is
 #     refused before anything is built when VERSION's M.N is not the
-#     branch's, or when the release notes have no `## M.N.O` section;
+#     branch's, when the line is not below main's (1.2.x beside a main at
+#     1.2, 3.0.x beside a main at 2.0), when v<M.N.O> names another commit,
+#     or when the release notes have no `## M.N.O` section;
 #   * its git tag v<M.N.O> may be pushed by hand on the agreed commit before
 #     the run: it is used when it names the commit being built, and the run
 #     FAILS when it names any other. Absent, it is made as main makes it;
@@ -45,25 +70,17 @@
 #     `## M.N.O` section of docs/vM.N.0/release-notes.md on that branch;
 #   * one release run per branch at a time (`concurrency`, below).
 #
-# THE FLOATING IMAGE TAGS, for N lines at once. Every release, from main or
-# from a maintenance branch, is tagged M.N.O.<build> and M.N.O, and may
-# move two floating tags, each ONLY FORWARD (tests/tools/release-floats.js):
+# THE FLOATING IMAGE TAGS, `M.N` AND `latest`, ARE NOT MOVED HERE. A
+# release is built as a DRAFT, and `latest` is the newest REAL release
+# (rcbj, 2026-12-17), so both move when the release is PUBLISHED:
+# .github/workflows/release-published.yml, on `release: published`, one
+# release at a time across every line, behind the same environment. Its
+# header has the rule; tests/tools/release-floats.js is it. Neither ever
+# moves to a lower version than it holds. No bare major `M` tag is
+# published. Before #2806 every build of main moved `latest` here and no
+# `M.N` existed.
 #
-#   `M.N`     its own line's newest patch: moved by the release's own run,
-#             which is alone in its line, when no published GitHub release
-#             of the line is higher.
-#   `latest`  the highest release overall: moved by the *Move latest* job,
-#             which runs one release at a time across every line and main,
-#             only when the release is at least the M.N.O the registries'
-#             current `latest` reports AND at least every published GitHub
-#             release, both read just before the move. 1.1.2 after 1.2.0,
-#             or 1.2.1 after 2.0.0, does not move it, nor does whichever of
-#             1.1.2 and 1.2.1 is lower when the two release at once.
-#
-# No bare major `M` tag is published, from main or anywhere else; main
-# moved only `latest` before #2806, and moves its line's `M.N` as well now.
-#
-# See *Publish the image* below.
+# See *Publish the image* below, at the `release` job.
 #
 # The build alone is worth running. This service is a shell — server.js requires
 # the other modules and listens — so a module that never reaches the image is not
@@ -144,24 +161,27 @@ concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'build-container-main' || (github.event_name == 'workflow_dispatch' && inputs.release && startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x')) && format('build-container-maintenance-{0}', github.ref_name) || format('build-container-{0}', github.run_id) }}
   cancel-in-progress: false
 
-permissions:
-  # Written, for the release's git tags on a build of main or a
-  # maintenance release (2026-11-11, #2806).
-  contents: write
-  # The private image mirror on ghcr.io, read for the base images, and the
-  # public ghcr.io/rcbj/iya-sts package, written.
-  packages: write
+# Each job asks for what it needs (#2806): `build` reads, and only the two
+# publishing jobs write.
+permissions: {}
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    # For *Move latest*, the job after this one (#2806).
+    permissions:
+      # The tags (`git ls-remote`) and main's VERSION, read.
+      contents: read
+      # The private image mirror on ghcr.io, read for the base images.
+      packages: read
+    # For the publishing jobs after this one (#2806).
     outputs:
       kind: ${{ steps.release.outputs.kind }}
       publish: ${{ steps.publish-plan.outputs.publish }}
       release: ${{ steps.publish-plan.outputs.release_tag }}
       version: ${{ steps.publish-plan.outputs.version }}
       pep_version: ${{ steps.publish-plan.outputs.pep_version }}
+      sts_id: ${{ steps.save.outputs.sts_id }}
+      pep_id: ${{ steps.save.outputs.pep_id }}
     env:
       # 'true' only for a dispatched candidate on a branch other than main.
       CANDIDATE: >-
@@ -227,11 +247,12 @@ jobs:
       # next release), `maintenance` (#2806: VERSION's release, from a
       # branch named M.N.x, started by hand with `release`), `candidate`,
       # or `none`. A MAINTENANCE RELEASE IS REFUSED HERE, before anything is
-      # built, when VERSION's M.N is not the branch's, when v<M.N.O> already
+      # built, when VERSION's M.N is not the branch's, when the line is not
+      # below the line of main's VERSION, when v<M.N.O> already
       # names another commit, or when its notes are missing: the `## M.N.O`
       # section of docs/vM.N.0/release-notes.md on that branch (the page of
-      # the line's first release, where its patches are written), kept for
-      # *Create the GitHub release*. A section that is still a Liquid loop
+      # the line's first release, where its patches are written), kept in
+      # the artifact for the `release` job's GitHub release. A section that is still a Liquid loop
       # (a page that gathers _release_notes/ fragments) is refused: it is
       # folded into text first (docs/CLAUDE.md, *Release notes*).
       - name: Work out the release
@@ -274,6 +295,19 @@ jobs:
                    "${line}.* only."
               exit 1
             }
+            # The line must be below main's (release-floats.js, rule 6):
+            # 1.2.x beside a main still at 1.2 would race main for the same
+            # patches, and 3.0.x beside a main at 2.0 would claim a line
+            # main has not reached. main's VERSION, fetched alone.
+            git fetch -q --depth=1 origin refs/heads/main
+            main_version="$(git show FETCH_HEAD:VERSION | tr -d '[:space:]')"
+            node tests/tools/release-floats.js --line "${line}" \
+              --main-version "${main_version}" >/dev/null || {
+              echo "::error::Line ${line} is not below main's line" \
+                   "(main's VERSION is ${main_version}): a maintenance" \
+                   "branch releases an OLDER line only."
+              exit 1
+            }
             # The release tag, if pushed by hand before the run, must name
             # this commit; an annotated tag's peeled ^{} line names it.
             tagged="$(git ls-remote --tags origin "refs/tags/v${release}" \
@@ -289,7 +323,9 @@ jobs:
               exit 1
             fi
             page="docs/v${line}.0/release-notes.md"
-            notes="${RUNNER_TEMP}/maintenance-notes.md"
+            # Into the artifact the `release` job publishes from.
+            mkdir -p "${RUNNER_TEMP}/publish"
+            notes="${RUNNER_TEMP}/publish/maintenance-notes.md"
             test -f "${page}" || {
               echo "::error::${page} does not exist on ${REF_NAME}."
               exit 1
@@ -592,76 +628,22 @@ jobs:
           exit 1
 
       # ---------------------------------------------------------------------
-      # PUBLISH THE IMAGE (2026-10-02), only after every check above passed,
-      # so nothing published failed to start, register its routes or report
-      # its stamp.
-      #
-      # Tagged with the FULL version the image itself reports, M.N.O.<build>
-      # (read out of its version.json, so the tag and the stamp cannot
-      # disagree), the bare release `M.N.O`, and the floating tags (below). THE
-      # BARE TAG IS ON EVERY BUILD OF main SINCE 2026-11-10 (rcbj): from
-      # #1317 until then only a RELEASE build carried it, and the first main
-      # publish of 1.0.0 went out with no `:1.0.0` at all. SINCE 2026-11-11
-      # EACH BUILD OF main IS A RELEASE OF ITS OWN, the next patch (*Work out
-      # the release*, above), so `:1.0.1` names one merge into main rather
-      # than moving with every one; `M.N.O.<build>` is still the one name for
-      # one build (a release build's being `1.0.1.0`). From main ONLY
-      # (rcbj, 2026-10-02): develop
-      # published a `develop` tag for a day, and too much went out that was
-      # not ready. A develop build, and a run started by hand from any branch
-      # but main, publishes nothing, unless it is started as a candidate
-      # (rcbj, 2026-11-19): then `:<M.N.O.build>` and `:<M.N.O>-candidate`,
-      # with no bare `:<M.N.O>` and no `latest`. The image's
-      # org.opencontainers.image.revision label names the commit.
-      #
-      # A MAINTENANCE RELEASE (#2806) publishes as main does, in full: the
-      # same two images to the same two registries, `M.N.O.<build>` and the
-      # bare `M.N.O`. THE FLOATING TAGS ONLY MOVE FORWARD, for main and a
-      # maintenance branch alike (the header): `M.N` here, when no
-      # published release of the line is higher, and `latest` in the
-      # *Move latest* job at the end, one release at a time across every
-      # line (tests/tools/release-floats.js). Before #2806 main moved
-      # `latest` here on every build and published no `M.N`. Main's
-      # VERSION can name an older line than an existing release only if
-      # someone edits it back (release-number.js never refuses that), so
-      # the job is what keeps `latest` from going backwards then too. A
-      # candidate moves neither.
-      #
-      # NOT ghcr.io/rcbj/iya-sts/<name>. That namespace is the test stack's
-      # (run-tests.sh names ghcr.io/rcbj/iya-sts/sts and its siblings; tests.yml
-      # pushed them under the commit and the branch until 2026-11-14 and now
-      # hands them between its jobs as an artifact, pushing nothing) and the
-      # mirror's; sharing a name would let one workflow overwrite the other's
-      # tag.
-      #
-      # A NEW ghcr.io PACKAGE STARTS PRIVATE. The image's
-      # org.opencontainers.image.source label links it to this repository,
-      # but the first push still creates it private, and no API can change
-      # that: make it public ONCE, under Package settings -> Danger Zone ->
-      # Change visibility. Every later push keeps the setting.
-      #
-      # DOCKER HUB, the iyasec organization, logs in with a personal access
-      # token held in two repository secrets, the parent project's:
-      # DOCKERHUB_USERNAME (an account that may push to iyasec) and
-      # DOCKERHUB_TOKEN (Read & Write). A build that should publish and has
-      # neither FAILS rather than publishing to one registry of two, which
-      # would leave the tags disagreeing. A repository a first push creates
-      # takes the organization's default visibility: create iyasec/iya-sts
-      # public before the first push, or make iyasec's default public.
+      # WHAT THIS RUN PUBLISHES (#2806), decided here once every check above
+      # has passed, so nothing published failed to start, register its
+      # routes or report its stamp. NOTHING IS PUSHED OR TAGGED IN THIS JOB:
+      # a release publishes from the `release` job, after its approval, and
+      # a candidate from the `candidate` job. Both load the two images this
+      # job saves below, and refuse any image ID but the one checked here,
+      # so what is approved is what ships. *Publish the image*, at the
+      # `release` job, says which tags each makes.
       # ---------------------------------------------------------------------
       - name: Decide what to publish
         id: publish-plan
         env:
           KIND: ${{ steps.release.outputs.kind }}
           RELEASE_TAG: ${{ steps.release.outputs.release }}
-          SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # PUBLISH is whether anything is published. FLOATS are the moving
-          # tags, space-separated: a candidate's M.N.O-candidate, or the
-          # line's `M.N` a release may move (below). BARE is the bare
-          # M.N.O, a release's (main or maintenance), never a candidate's.
           case "${KIND}" in
             main|maintenance|candidate) PUBLISH=true ;;
             *)                          PUBLISH=false ;;
@@ -673,9 +655,8 @@ jobs:
           for v in "${VERSION}" "${PEP_VERSION}"; do
             test -n "${v}" && test "${v}" != null
           done
-          # The bare M.N.O tag, on every build of main (2026-11-10): the
-          # release worked out before the build (2026-11-11). Both images
-          # must be builds of that release, or the tag would name two
+          # Both images must be builds of the release worked out before the
+          # build (2026-11-11), or its bare M.N.O tag would name two
           # releases; a release build (#1317) must number them alike as well.
           for v in "${VERSION}" "${PEP_VERSION}"; do
             case "${v}" in
@@ -691,440 +672,53 @@ jobs:
               exit 1
             }
           fi
-          # AND THE NUMBER IS STILL THIS BUILD'S TO TAKE. Builds of main run
-          # one at a time (`concurrency`, above), so this cannot fail in the
-          # ordinary course; it is what stops a publish if a tag was made by
-          # hand, or by a run outside that group, while this one built —
-          # before an image is pushed under a release somebody else has.
-          # A candidate claims no release number.
-          if [ "${KIND}" = main ]; then
-            again="$(git ls-remote --tags origin 'refs/tags/v*' |
-              node tests/tools/release-number.js \
-                --commit "${SHA}" --version-file VERSION)"
-            test "${again}" = "${RELEASE_TAG}" || {
-              echo "::error::Release ${RELEASE_TAG} was taken while this" \
-                   "build ran; the next is now ${again}. Run it again."
-              exit 1
-            }
-          fi
-          # A maintenance release takes VERSION's number as written, so the
-          # question is only whether v<M.N.O> was put on ANOTHER commit
-          # while this one built (*Work out the release* asked before).
-          if [ "${KIND}" = maintenance ]; then
-            tagged="$(git ls-remote --tags origin "refs/tags/v${RELEASE_TAG}" \
-                      "refs/tags/v${RELEASE_TAG}^{}")"
-            at="$(printf '%s\n' "${tagged}" | awk '$2 ~ /\^\{\}$/ { print $1 }')"
-            if [ -z "${at}" ]; then
-              at="$(printf '%s\n' "${tagged}" | awk 'NF { print $1 }')"
-            fi
-            if [ -n "${at}" ] && [ "${at}" != "${SHA}" ]; then
-              echo "::error::v${RELEASE_TAG} was put on ${at} while this" \
-                   "build ran, not on ${SHA}; nothing was published."
-              exit 1
-            fi
-          fi
-          # THE LINE'S FLOATING TAG `M.N` (#2806), only forward: asked of
-          # the PUBLISHED GitHub releases, drafts and pre-releases left
-          # out. Read whole before the rule sees it, so a failed listing
-          # fails here rather than reading as "nothing released". One
-          # release of a line runs at a time (`concurrency`), so this job
-          # may move it. `latest` is NOT moved here: two lines release at
-          # once, so the *Move latest* job below decides it, one release at
-          # a time across every line and main.
-          FLOATS=""
-          if [ "${KIND}" = candidate ]; then
-            FLOATS="${RELEASE_TAG}-candidate"
-          elif [ "${PUBLISH}" = true ]; then
-            released="$(gh api --paginate \
-              "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              --jq '.[] | select(.draft == false and .prerelease == false)
-                    | .tag_name')"
-            floats="$(printf '%s\n' "${released}" |
-              node tests/tools/release-floats.js --release "${RELEASE_TAG}")"
-            if printf '%s\n' "${floats}" | grep -qx 'line=true'; then
-              FLOATS="${RELEASE_TAG%.*}"
-            fi
-          fi
-          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
-          echo "floats=${FLOATS}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "pep_version=${PEP_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          if [ "${KIND}" = candidate ]; then
-            echo "bare=" >> "$GITHUB_OUTPUT"
-          else
-            echo "bare=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          fi
+          {
+            echo "publish=${PUBLISH}"
+            echo "version=${VERSION}"
+            echo "pep_version=${PEP_VERSION}"
+            echo "release_tag=${RELEASE_TAG}"
+          } >> "$GITHUB_OUTPUT"
           if [ "${PUBLISH}" != true ]; then
             echo "Not main, not a maintenance release and not a candidate:" \
                  "nothing is published."
           elif [ "${KIND}" = candidate ]; then
-            echo "Publishing candidate ${VERSION} (PEP ${PEP_VERSION})" \
-                 "as ${FLOATS}; no bare ${RELEASE_TAG}, no latest."
+            echo "The \`candidate\` job publishes ${VERSION} (PEP" \
+                 "${PEP_VERSION}) as ${RELEASE_TAG}-candidate."
           else
-            echo "Publishing ${KIND} release ${VERSION} (PEP" \
-                 "${PEP_VERSION}) and ${RELEASE_TAG};" \
-                 "line tag moved: ${FLOATS:-none}; \`latest\` is the" \
-                 "next job's."
+            echo "The \`release\` job publishes ${KIND} release ${VERSION}" \
+                 "(PEP ${PEP_VERSION}) as ${RELEASE_TAG}, once approved."
           fi
 
-      - name: Log in to Docker Hub
+      # The two images, exactly as checked, for the publishing job, with
+      # their image IDs (the `load` there refuses any other). gzip -1: the
+      # layers are compressed already, so more costs time for nothing.
+      - name: Save the images for the publishing job
+        id: save
         if: ${{ steps.publish-plan.outputs.publish == 'true' }}
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
-            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must both be" \
-                 "set as repository secrets to publish to docker.io/iyasec."
-            exit 1
-          fi
-          echo "${DOCKERHUB_TOKEN}" |
-            docker login docker.io -u "${DOCKERHUB_USERNAME}" --password-stdin
-
-      - name: Publish the images
-        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
-        env:
-          VERSION: ${{ steps.publish-plan.outputs.version }}
-          PEP_VERSION: ${{ steps.publish-plan.outputs.pep_version }}
-          FLOATS: ${{ steps.publish-plan.outputs.floats }}
-          RELEASE_TAG: ${{ steps.publish-plan.outputs.bare }}
-        run: |
-          set -euo pipefail
-          rows=""
-          # source image, published name, its version
-          while read -r src name version; do
-            for registry in ghcr.io/rcbj docker.io/iyasec; do
-              dst="${registry}/${name}"
-              # FLOATS unquoted: zero, one or two tags (`M.N`, `latest`).
-              # shellcheck disable=SC2086
-              for tag in "${version}" "${RELEASE_TAG}" ${FLOATS}; do
-                # A candidate has no bare release tag.
-                if [ -z "${tag}" ]; then
-                  continue
-                fi
-                docker tag "${src}" "${dst}:${tag}"
-                docker push "${dst}:${tag}"
-              done
-              # One RepoDigests entry per registry; Docker records docker.io
-              # repositories without the host.
-              repo="${dst#docker.io/}"
-              digest="$(docker image inspect --format \
-                  '{{range .RepoDigests}}{{println .}}{{end}}' "${src}" |
-                  grep -m1 "^${repo}@" || true)"
-              rows="${rows}| \`${dst}:${version}\` | \`${digest#*@}\` |"$'\n'
-            done
-          done <<EOF
-          rcbj/sts:ci iya-sts ${VERSION}
-          rcbj/xacml-pep:ci iya-sts-xacml-pep ${PEP_VERSION}
-          EOF
+          mkdir -p "${RUNNER_TEMP}/publish"
+          sts_id="$(docker image inspect --format '{{.Id}}' rcbj/sts:ci)"
+          pep_id="$(docker image inspect --format '{{.Id}}' rcbj/xacml-pep:ci)"
+          docker save rcbj/sts:ci rcbj/xacml-pep:ci |
+            gzip -1 > "${RUNNER_TEMP}/publish/images.tar.gz"
           {
-            also=""
-            # shellcheck disable=SC2086
-            for t in ${RELEASE_TAG} ${FLOATS}; do
-              also="${also:+${also}, }\`${t}\`"
-            done
-            echo "### Published images (also ${also:-no other tag})"
-            echo ""
-            echo "| Image | Digest |"
-            echo "|---|---|"
-            printf '%s' "${rows}"
-          } >> "$GITHUB_STEP_SUMMARY"
-          # The same table, kept for the GitHub release's notes (below).
-          printf '%s' "${rows}" > "${RUNNER_TEMP}/published-images.md"
+            echo "sts_id=${sts_id}"
+            echo "pep_id=${pep_id}"
+          } >> "$GITHUB_OUTPUT"
+          ls -l "${RUNNER_TEMP}/publish"
 
-      # ARTIFACT HUB'S VERIFIED PUBLISHER BADGE (2026-10-02), the parent
-      # project's arrangement (its dockerimage.yml, d95d48f there). For a
-      # container-image repository Artifact Hub does not read git: it looks
-      # for its repository metadata in the IMAGE repository, under the tag
-      # `artifacthub.io`, and a repositoryID matching the one it assigned is
-      # the proof of ownership. ghcr.io only, where the Artifact Hub
-      # repositories point. An image whose
-      # .github/artifacthub/<name>/artifacthub-repo.yml has not been committed
-      # yet (the ID exists only once the repository is added in Artifact
-      # Hub's control panel) is skipped. Pushing again changes nothing, so
-      # every publishing build does it. The per-package metadata is the
-      # io.artifacthub.* LABELs in each Dockerfile, not this file.
-      - name: Install oras
+      # Kept a week: a release may wait that long for its approval.
+      - name: Upload the images
         if: ${{ steps.publish-plan.outputs.publish == 'true' }}
-        uses: oras-project/setup-oras@v2
-
-      - name: Publish Artifact Hub repository metadata
-        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
-        run: |
-          set -euo pipefail
-          for name in iya-sts iya-sts-xacml-pep; do
-            dir=".github/artifacthub/${name}"
-            if [ ! -f "${dir}/artifacthub-repo.yml" ]; then
-              echo "No ${dir}/artifacthub-repo.yml yet: ${name} is skipped."
-              continue
-            fi
-            # oras takes the path as given into the layer's title, so push
-            # from the file's own directory and it is named
-            # artifacthub-repo.yml, as Artifact Hub expects.
-            (
-              cd "${dir}"
-              oras push "ghcr.io/rcbj/${name}:artifacthub.io" \
-                --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
-                artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
-            )
-          done
-
-      # ---------------------------------------------------------------------
-      # THE GIT TAGS OF A PUBLISHED BUILD (rcbj, 2026-11-11), on main, on a
-      # maintenance release (#2806) and on a candidate (below), and only
-      # once the images are out, so a tag never names a build that did
-      # not publish. Two, named as the images are with a `v` in front:
-      #
-      #   v<M.N.O>.<build>  the full version the service image reports
-      #                     (`v1.0.1.20261112090000`): one build, never moved.
-      #   v<M.N.O>          the release (`v1.0.1`), worked out before the
-      #                     build: made on this commit and NEVER MOVED since
-      #                     2026-11-11 — it is how the next build of main
-      #                     finds the patch to follow. A re-run of the same
-      #                     commit finds it already there and reuses it; one
-      #                     on another commit is refused, as the full tag's
-      #                     is. (From 2026-11-11's first tags until then it
-      #                     moved to the newest build of VERSION's release.)
-      #                     A MAINTENANCE RELEASE's v<M.N.O> is often pushed
-      #                     by hand before the run (#2806): it is used when
-      #                     it names this commit, and refused otherwise,
-      #                     exactly as main's re-run is.
-      #
-      # A tag is compared by the COMMIT it names: an annotated tag (one
-      # pushed by hand may be) is a tag object, and its ref names that
-      # object, so it is peeled first (`tag_commit`). The workflow's own
-      # tags are lightweight, where the two are the same.
-      #
-      # Through the REST API with the job's token rather than a `git push`, so
-      # the checkout's depth and credentials do not matter. A tag the token
-      # pushes starts no other workflow, which is what is wanted here.
-      # ---------------------------------------------------------------------
-      - name: Tag the release in git
-        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.publish-plan.outputs.version }}
-          RELEASE_TAG: ${{ steps.publish-plan.outputs.release_tag }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          repo="${GITHUB_REPOSITORY}"
-          full="v${VERSION}"
-          release="v${RELEASE_TAG}"
-          # The commit a tag names, peeled; empty when there is no such tag.
-          tag_commit() {
-            local ref type sha
-            ref="$(gh api "repos/${repo}/git/ref/tags/$1" 2>/dev/null)" ||
-              return 0
-            type="$(jq -r .object.type <<<"${ref}")"
-            sha="$(jq -r .object.sha <<<"${ref}")"
-            if [ "${type}" = tag ]; then
-              sha="$(gh api "repos/${repo}/git/tags/${sha}" --jq .object.sha)"
-            fi
-            echo "${sha}"
-          }
-          # The full version names one build: made once, refused if it
-          # already names another commit.
-          at="$(tag_commit "${full}")"
-          if [ -n "${at}" ]; then
-            test "${at}" = "${SHA}" || {
-              echo "::error::${full} already names ${at}, not ${SHA}."
-              exit 1
-            }
-          else
-            gh api -X POST "repos/${repo}/git/refs" \
-              -f ref="refs/tags/${full}" -f sha="${SHA}" >/dev/null
-          fi
-          # A CANDIDATE's tag is v<M.N.O>-candidate, MOVED to this commit
-          # by each candidate build, and the release tag v<M.N.O> is not
-          # touched: it is made once, by the real release on main or on
-          # a maintenance branch.
-          if [ "${CANDIDATE}" = true ]; then
-            release="v${RELEASE_TAG}-candidate"
-            if gh api "repos/${repo}/git/ref/tags/${release}" >/dev/null 2>&1; then
-              gh api -X PATCH "repos/${repo}/git/refs/tags/${release}" \
-                -f sha="${SHA}" -F force=true >/dev/null
-            else
-              gh api -X POST "repos/${repo}/git/refs" \
-                -f ref="refs/tags/${release}" -f sha="${SHA}" >/dev/null
-            fi
-            echo "Tagged ${SHA} as ${full} and ${release} (moved)."
-            {
-              echo ""
-              echo "Git tags: \`${full}\` and \`${release}\` (moved) on \`${SHA}\`."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # The release names this commit: made once, kept on a re-run of
-          # the same commit (or a maintenance tag pushed by hand on it),
-          # refused if it already names another.
-          at="$(tag_commit "${release}")"
-          if [ -n "${at}" ]; then
-            test "${at}" = "${SHA}" || {
-              echo "::error::${release} already names ${at}, not ${SHA}."
-              exit 1
-            }
-          else
-            gh api -X POST "repos/${repo}/git/refs" \
-              -f ref="refs/tags/${release}" -f sha="${SHA}" >/dev/null
-          fi
-          echo "Tagged ${SHA} as ${full} and ${release}."
-          {
-            echo ""
-            echo "Git tags: \`${full}\` and \`${release}\` on \`${SHA}\`."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # ---------------------------------------------------------------------
-      # THE GITHUB RELEASE OF A PUBLISHED BUILD (rcbj, 2026-11-12): every
-      # build of main that published its images is also a release on the
-      # repository's Releases page, so each merge into main can be found
-      # there with the images and the version it produced. It is made
-      # after the git tags, on the release tag `v<M.N.O>` (`--verify-tag`:
-      # never a tag `gh` would invent), and is titled with the full version
-      # the service image reports, so the page, the image tags and
-      # `/admin-api` name one build alike. Its notes are:
-      #
-      #   * the two images' full versions, the release and the line's `M.N`, each
-      #     in both registries, with their digests (the publish step's
-      #     table);
-      #   * the commit, and whether it is a release build (#1317);
-      #   * GitHub's generated notes from the previous `vM.N.P` release tag,
-      #     which list the pull requests merged since it, rewritten by
-      #     tests/tools/release-changelog.js (rcbj, 2026-11-20): each entry
-      #     starts with its pull request as a linked `#NNNN`, and names one
-      #     ticket. A MAINTENANCE RELEASE (#2806) carries instead the
-      #     `## M.N.O` section of its branch's docs/vM.N.0/release-notes.md,
-      #     which *Work out the release* read and checked before the build:
-      #     the line's notes are written there, by hand, for its users.
-      #
-      # IT IS MADE AS A DRAFT (rcbj, 2026-11-20): "for each new release I
-      # want to review exactly what gets printed in the change log." Nothing
-      # public is written here. rcbj reads and edits the draft's notes on
-      # the Releases page, then publishes it — marked the latest only when
-      # its images moved `latest` (`gh release edit v<M.N.O> --draft=false
-      # --latest`, or `--latest=false`; *Move latest*'s summary says which).
-      # The images and
-      # the git tags are already out by then; only the page waits. The
-      # notes can be read before any of this, in the run summary of a
-      # release candidate (the `candidate` input).
-      # A re-run of the same commit finds the release there and leaves it:
-      # its tag cannot have moved (*Tag the release in git* refuses that),
-      # so it already describes this commit. The job's token creates it, so
-      # it starts no other workflow. Nothing here changes what is built,
-      # tagged or published; a failure here leaves the images and tags out
-      # and the run red, and a re-run makes the release.
-      # ---------------------------------------------------------------------
-      - name: Create the GitHub release
-        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.publish-plan.outputs.version }}
-          PEP_VERSION: ${{ steps.publish-plan.outputs.pep_version }}
-          RELEASE_TAG: ${{ steps.publish-plan.outputs.release_tag }}
-          IS_RELEASE_BUILD: ${{ inputs.release && 'true' || 'false' }}
-          SHA: ${{ github.sha }}
-          KIND: ${{ steps.release.outputs.kind }}
-          FLOATS: ${{ steps.publish-plan.outputs.floats }}
-        run: |
-          set -euo pipefail
-          repo="${GITHUB_REPOSITORY}"
-          release="v${RELEASE_TAG}"
-          also="\`${RELEASE_TAG}\`"
-          # shellcheck disable=SC2086
-          for t in ${FLOATS}; do
-            also="${also}, \`${t}\`"
-          done
-          if [ "${CANDIDATE}" = true ]; then
-            # The notes are worked out against the release this candidate
-            # rehearses, from the previous real vM.N.P, and published to the
-            # run summary only.
-            also="\`${RELEASE_TAG}-candidate\`"
-          elif gh release view "${release}" --repo "${repo}" >/dev/null 2>&1; then
-            echo "Release ${release} already exists; it is left as it is."
-            exit 0
-          fi
-          # The previous release: the highest three-component vM.N.P tag
-          # below this one. Four-component build tags never count, as in
-          # tests/tools/release-number.js.
-          previous="$(git ls-remote --tags origin 'refs/tags/v*' |
-            sed -n 's#^[0-9a-f]*[[:space:]]*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' |
-            { cat; echo "${release}"; } | sort -uV |
-            awk -v r="${release}" '$0 == r { print p; exit } { p = $0 }')"
-          notes="${RUNNER_TEMP}/release-notes.md"
-          {
-            echo "## Images"
-            echo ""
-            echo "Service \`${VERSION}\`, remote XACML PEP \`${PEP_VERSION}\`," \
-                 "also tagged ${also}."
-            echo ""
-            echo "| Image | Digest |"
-            echo "|---|---|"
-            cat "${RUNNER_TEMP}/published-images.md"
-            echo ""
-            if [ "${CANDIDATE}" = true ]; then
-              echo "Commit \`${SHA}\`; git tags \`v${VERSION}\` and" \
-                   "\`${release}-candidate\`."
-            else
-              echo "Commit \`${SHA}\`; git tags \`v${VERSION}\` and \`${release}\`."
-            fi
-            if [ "${IS_RELEASE_BUILD}" = true ]; then
-              echo "A release build (build number named by hand)."
-            fi
-            echo ""
-          } > "${notes}"
-          # THE CHANGELOG (rcbj, 2026-11-20): GitHub's generated notes since
-          # the previous vM.N.P, asked for without making a release (the
-          # endpoint `--generate-notes` uses), then rewritten by
-          # tests/tools/release-changelog.js: each entry starts with its pull
-          # request as a linked `#NNNN`, and names one ticket. A
-          # maintenance release's are its line's own notes (#2806).
-          if [ "${KIND}" = maintenance ]; then
-            {
-              echo "## Release notes"
-              echo ""
-              cat "${RUNNER_TEMP}/maintenance-notes.md"
-            } >> "${notes}"
-          else
-            tag_for_notes="${release}"
-            if [ "${CANDIDATE}" = true ]; then
-              tag_for_notes="${release}-candidate"
-            fi
-            gen=(-f tag_name="${tag_for_notes}" -f target_commitish="${SHA}")
-            if [ -n "${previous}" ]; then
-              gen+=(-f previous_tag_name="${previous}")
-            fi
-            gh api -X POST "repos/${repo}/releases/generate-notes" \
-              "${gen[@]}" --jq .body |
-              node tests/tools/release-changelog.js --repo "${repo}" \
-              >> "${notes}"
-          fi
-          if [ "${CANDIDATE}" = true ]; then
-            {
-              echo ""
-              echo "### Release notes (candidate; no GitHub release made)"
-              echo ""
-              cat "${notes}"
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "Candidate ${release}-candidate: its notes are in the summary."
-            exit 0
-          fi
-          # --draft, for rcbj's review (above); --latest is set when the
-          # draft is published, not here, and only when `latest` moved.
-          args=(--repo "${repo}" --verify-tag --draft
-                --title "${release} (${VERSION})" --notes-file "${notes}")
-          gh release create "${release}" "${args[@]}"
-          echo "Created the DRAFT release ${release}" \
-               "${previous:+(since ${previous}) }for review."
-          {
-            echo ""
-            echo "GitHub release: \`${release}\`${previous:+, since \`${previous}\`}," \
-                 "a DRAFT: review its notes, then publish it with" \
-                 "\`gh release edit ${release} --draft=false --latest\`" \
-                 "if *Move latest* moved \`latest\`, and with" \
-                 "\`--latest=false\` if it did not (its summary says)."
-          } >> "$GITHUB_STEP_SUMMARY"
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-images
+          path: ${{ runner.temp }}/publish
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
 
       # if: always() — when a step above fails, the container's log is the only
       # place the reason exists (a MODULE_NOT_FOUND, a context file that was not
@@ -1137,59 +731,131 @@ jobs:
         if: always()
         run: docker rm -f sts-ci pep-ci || true
 
-  # -------------------------------------------------------------------------
-  # MOVE `latest` (#2806), A JOB OF ITS OWN, ONE AT A TIME ACROSS EVERY LINE.
-  # A release's own concurrency group is its line's (main's, or one per
-  # maintenance branch), so 1.1.2 and 1.2.1 can publish at the same moment;
-  # if each decided `latest` inside its own run, the slower one could move
-  # it back. So `latest` is decided and moved here, after the release has
-  # published everything else, in ONE group for the whole repository,
-  # queued and never cancelled in progress, and from what the registries
-  # say NOW:
+  # ---------------------------------------------------------------------------
+  # PUBLISH THE IMAGE (2026-10-02; #2806): THE RELEASE, BEHIND ITS APPROVAL.
   #
-  #   * the version the current `latest` image reports (its version.json),
-  #     in both registries, the higher of the two: a release below it
-  #     (M.N.O, the build number never counts) does not move it;
-  #   * the PUBLISHED GitHub releases, read again immediately before the
-  #     push: a release below any of them does not move it.
+  # main's release and a maintenance release publish here, and only here,
+  # in the `release` ENVIRONMENT (rcbj, 2026-12-17: "since we can't undo a
+  # release on several platforms, let's have control gates"). GitHub holds
+  # the job until the environment's required reviewer (rcbjLevvel; the
+  # person who started the run may not approve it) approves it, so nothing
+  # below runs, and nothing is pushed or tagged, before that. The
+  # environment admits `main` and `*.x` only. tests/release_gate.js fails if
+  # a step that pushes, tags or creates a release is in a job without it,
+  # `candidate` below excepted.
   #
-  # tests/tools/release-floats.js is the rule and tests/release_floats.js
-  # its cases, two lines at once in either order among them. Both images,
-  # in both registries, are moved alike, by the service image's answer:
-  # `latest` of the PEP names the same release as `latest` of the service.
-  # The move retags what the release already pushed (`imagetools create
-  # --prefer-index=false`, so `latest` has the very digest of M.N.O.<build>);
-  # nothing is rebuilt.
+  # Tagged with the FULL version the image itself reports, M.N.O.<build>
+  # (read out of its version.json, so the tag and the stamp cannot
+  # disagree), and the bare release `M.N.O`. THE BARE TAG IS ON EVERY BUILD
+  # OF main SINCE 2026-11-10 (rcbj): from #1317 until then only a RELEASE
+  # build carried it, and the first main publish of 1.0.0 went out with no
+  # `:1.0.0` at all. SINCE 2026-11-11 EACH BUILD OF main IS A RELEASE OF ITS
+  # OWN, the next patch (*Work out the release*), so `:1.0.1` names one merge
+  # into main rather than moving with every one; `M.N.O.<build>` is still
+  # the one name for one build (a release build's being `1.0.1.0`). A
+  # MAINTENANCE RELEASE publishes in exactly the same way. From main and a
+  # maintenance release ONLY (rcbj, 2026-10-02): develop published a
+  # `develop` tag for a day, and too much went out that was not ready. The
+  # image's org.opencontainers.image.revision label names the commit.
   #
-  # A candidate never moves `latest`, and neither does a run that published
-  # nothing. GitHub keeps ONE waiting job per group: if a third release
-  # reaches this job while one runs and one waits, the waiting one is
-  # cancelled — it shows as cancelled, and re-running it is safe, because
-  # the decision is read afresh. The job's summary says whether `latest`
-  # moved, which is what the draft release is then published with
-  # (`--latest` or `--latest=false`).
-  # -------------------------------------------------------------------------
-  latest:
-    name: Move latest
+  # NO FLOATING TAG IS MOVED HERE, since #2806. `latest` is the newest REAL
+  # release (rcbj, 2026-12-17), and this job makes the GitHub release a
+  # DRAFT, so `M.N` and `latest` move when the draft is PUBLISHED
+  # (.github/workflows/release-published.yml). Until #2806 this moved
+  # `latest` on every build of main.
+  #
+  # One release per line at a time, as the workflow's `concurrency` says;
+  # a release waiting for approval holds its group, so a later build of the
+  # same line waits behind it (and a third cancels the second while it
+  # waits, as before).
+  #
+  # NOT ghcr.io/rcbj/iya-sts/<name>. That namespace is the test stack's
+  # (run-tests.sh names ghcr.io/rcbj/iya-sts/sts and its siblings; tests.yml
+  # pushed them under the commit and the branch until 2026-11-14 and now
+  # hands them between its jobs as an artifact, pushing nothing) and the
+  # mirror's; sharing a name would let one workflow overwrite the other's
+  # tag.
+  #
+  # A NEW ghcr.io PACKAGE STARTS PRIVATE. The image's
+  # org.opencontainers.image.source label links it to this repository, but
+  # the first push still creates it private, and no API can change that:
+  # make it public ONCE, under Package settings -> Danger Zone -> Change
+  # visibility. Every later push keeps the setting.
+  #
+  # DOCKER HUB, the iyasec organization, logs in with a personal access
+  # token held in two repository secrets, the parent project's:
+  # DOCKERHUB_USERNAME (an account that may push to iyasec) and
+  # DOCKERHUB_TOKEN (Read & Write). A publish that has neither FAILS rather
+  # than publishing to one registry of two, which would leave the tags
+  # disagreeing. A repository a first push creates takes the organization's
+  # default visibility: create iyasec/iya-sts public before the first push,
+  # or make iyasec's default public.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Publish the release
     needs: build
     if: >-
-      ${{ needs.build.outputs.publish == 'true' &&
-      needs.build.outputs.kind != 'candidate' }}
+      ${{ needs.build.outputs.kind == 'main' ||
+      needs.build.outputs.kind == 'maintenance' }}
     runs-on: ubuntu-latest
-    concurrency:
-      group: build-container-latest
-      cancel-in-progress: false
+    environment: release
+    permissions:
+      # The git tags and the draft GitHub release.
+      contents: write
+      # The public ghcr.io/rcbj/iya-sts packages.
+      packages: write
+    env:
+      KIND: ${{ needs.build.outputs.kind }}
+      VERSION: ${{ needs.build.outputs.version }}
+      PEP_VERSION: ${{ needs.build.outputs.pep_version }}
+      RELEASE_TAG: ${{ needs.build.outputs.release }}
+      STS_ID: ${{ needs.build.outputs.sts_id }}
+      PEP_ID: ${{ needs.build.outputs.pep_id }}
+      SHA: ${{ github.sha }}
+      GH_TOKEN: ${{ github.token }}
     steps:
-      # The rule alone; nothing is built here.
-      - name: Check out the rule
+      - name: Check out
         uses: actions/checkout@v7
-        with:
-          sparse-checkout: tests/tools/release-floats.js
-          sparse-checkout-cone-mode: false
 
-      # For `imagetools`, which reads and retags in the registry.
-      - name: Set up Buildx
-        uses: docker/setup-buildx-action@v4
+      # AND THE NUMBER IS STILL THIS RUN'S TO TAKE, asked AFTER the approval,
+      # which may have taken hours. Builds of main run one at a time
+      # (`concurrency`), so this cannot fail in the ordinary course; it is
+      # what stops a publish if a tag was made by hand, or by a run outside
+      # that group, meanwhile — before an image is pushed under a release
+      # somebody else has. A maintenance release takes VERSION's number as
+      # written, so its question is only whether v<M.N.O> now names
+      # ANOTHER commit.
+      - name: Check the release is still this run's
+        run: |
+          set -euo pipefail
+          if [ "${KIND}" = main ]; then
+            again="$(git ls-remote --tags origin 'refs/tags/v*' |
+              node tests/tools/release-number.js \
+                --commit "${SHA}" --version-file VERSION)"
+            test "${again}" = "${RELEASE_TAG}" || {
+              echo "::error::Release ${RELEASE_TAG} was taken while this" \
+                   "run waited; the next is now ${again}. Run it again."
+              exit 1
+            }
+          else
+            at="$(bash tests/tools/publish-images.sh tag-commit \
+                  "v${RELEASE_TAG}")"
+            if [ -n "${at}" ] && [ "${at}" != "${SHA}" ]; then
+              echo "::error::v${RELEASE_TAG} now names ${at}, not ${SHA};" \
+                   "nothing was published."
+              exit 1
+            fi
+          fi
+          echo "Release ${RELEASE_TAG} is still this run's."
+
+      - name: Download the images that were built
+        uses: actions/download-artifact@v8
+        with:
+          name: release-images
+          path: ${{ runner.temp }}/publish
+
+      - name: Load them, by the image IDs that were checked
+        run: bash tests/tools/publish-images.sh load
 
       - name: Log in to GitHub Container Registry
         run: echo "${{ secrets.GITHUB_TOKEN }}" |
@@ -1199,85 +865,235 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
-            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must both be" \
-                 "set as repository secrets to publish to docker.io/iyasec."
-            exit 1
-          fi
-          echo "${DOCKERHUB_TOKEN}" |
-            docker login docker.io -u "${DOCKERHUB_USERNAME}" --password-stdin
+        run: bash tests/tools/publish-images.sh docker-hub-login
 
-      - name: Decide and move latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE: ${{ needs.build.outputs.release }}
-          VERSION: ${{ needs.build.outputs.version }}
-          PEP_VERSION: ${{ needs.build.outputs.pep_version }}
+      - name: Publish the images
+        run: bash tests/tools/publish-images.sh push "${RELEASE_TAG}"
+
+      # ARTIFACT HUB'S VERIFIED PUBLISHER BADGE (2026-10-02), the parent
+      # project's arrangement (its dockerimage.yml, d95d48f there). For a
+      # container-image repository Artifact Hub does not read git: it looks
+      # for its repository metadata in the IMAGE repository, under the tag
+      # `artifacthub.io`, and a repositoryID matching the one it assigned is
+      # the proof of ownership. ghcr.io only, where the Artifact Hub
+      # repositories point. An image whose
+      # .github/artifacthub/<name>/artifacthub-repo.yml has not been
+      # committed yet is skipped. Pushing again changes nothing, so every
+      # publishing run does it. The per-package metadata is the
+      # io.artifacthub.* LABELs in each Dockerfile, not this file.
+      - name: Install oras
+        uses: oras-project/setup-oras@v2
+
+      - name: Publish Artifact Hub repository metadata
+        run: bash tests/tools/publish-images.sh artifacthub
+
+      # -------------------------------------------------------------------
+      # THE GIT TAGS OF A PUBLISHED BUILD (rcbj, 2026-11-11), only once the
+      # images are out, so a tag never names a build that did not publish.
+      # Two, named as the images are with a `v` in front:
+      #
+      #   v<M.N.O>.<build>  the full version the service image reports
+      #                     (`v1.0.1.20261112090000`): one build, never moved.
+      #   v<M.N.O>          the release (`v1.0.1`), worked out before the
+      #                     build: made on this commit and NEVER MOVED since
+      #                     2026-11-11 — it is how the next build of main
+      #                     finds the patch to follow. A re-run of the same
+      #                     commit finds it already there and reuses it; one
+      #                     on another commit is refused, as the full tag's
+      #                     is. A MAINTENANCE RELEASE's v<M.N.O> is often
+      #                     pushed by hand before the run (#2806): used when
+      #                     it names this commit, refused otherwise.
+      #
+      # A tag is compared by the COMMIT it names, peeled when it is an
+      # annotated tag (one pushed by hand may be); the workflow's own tags
+      # are lightweight. Through the REST API with the job's token rather
+      # than a `git push`, so the checkout's depth and credentials do not
+      # matter. A tag the token pushes starts no other workflow, which is
+      # what is wanted here.
+      # -------------------------------------------------------------------
+      - name: Tag the release in git
         run: |
           set -euo pipefail
-          # What `latest` names now, in each registry: the higher of the
-          # two. A registry with no `latest` yet holds nothing back; any
-          # other failure to ask fails the job, moving nothing.
-          current=""
-          for registry in ghcr.io/rcbj docker.io/iyasec; do
-            img="${registry}/iya-sts:latest"
-            if ! docker buildx imagetools inspect "${img}" >/dev/null \
-                 2>"${RUNNER_TEMP}/inspect.err"; then
-              if grep -qi 'not found' "${RUNNER_TEMP}/inspect.err"; then
-                echo "${img} does not exist yet."
-                continue
-              fi
-              cat "${RUNNER_TEMP}/inspect.err" >&2
-              exit 1
-            fi
-            docker pull -q "${img}" >/dev/null
-            v="$(docker run --rm --entrypoint cat "${img}" version.json |
-                 jq -r .version)"
-            echo "${img} reports ${v}."
-            if [ -z "${current}" ] ||
-               [ "$(printf '%s\n%s\n' "${current}" "${v}" |
-                    sort -V | tail -n 1)" = "${v}" ]; then
-              current="${v}"
-            fi
-          done
-          # The published releases, read now, immediately before the push.
-          released="$(gh api --paginate \
-            "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .prerelease == false)
-                  | .tag_name')"
-          args=(--release "${RELEASE}")
-          if [ -n "${current}" ]; then
-            args+=(--current "${current}")
-          fi
-          decided="$(printf '%s\n' "${released}" |
-            node tests/tools/release-floats.js "${args[@]}")"
-          if ! printf '%s\n' "${decided}" | grep -qx 'latest=true'; then
-            echo "\`latest\` stays at ${current:-nothing}: ${RELEASE} is" \
-                 "below it or below a published release."
-            {
-              echo ""
-              echo "\`latest\` NOT moved: it names ${current:-nothing}," \
-                   "and ${RELEASE} is not the highest release. Publish the" \
-                   "draft release v${RELEASE} with \`--latest=false\`."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          for registry in ghcr.io/rcbj docker.io/iyasec; do
-            while read -r name version; do
-              dst="${registry}/${name}"
-              docker buildx imagetools create --prefer-index=false \
-                --tag "${dst}:latest" "${dst}:${version}"
-            done <<EOF
-          iya-sts ${VERSION}
-          iya-sts-xacml-pep ${PEP_VERSION}
-          EOF
-          done
-          echo "\`latest\` moved from ${current:-nothing} to ${VERSION}."
+          bash tests/tools/publish-images.sh git-tag "v${VERSION}" "${SHA}" once
+          bash tests/tools/publish-images.sh git-tag "v${RELEASE_TAG}" "${SHA}" once
           {
             echo ""
-            echo "\`latest\` moved from ${current:-nothing} to \`${VERSION}\`" \
-                 "(PEP \`${PEP_VERSION}\`) in both registries. Publish the" \
-                 "draft release v${RELEASE} with \`--latest\`."
+            echo "Git tags: \`v${VERSION}\` and \`v${RELEASE_TAG}\` on \`${SHA}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # -------------------------------------------------------------------
+      # THE GITHUB RELEASE OF A PUBLISHED BUILD (rcbj, 2026-11-12), made
+      # after the git tags, on the release tag `v<M.N.O>` (`--verify-tag`:
+      # never a tag `gh` would invent), and titled with the full version the
+      # service image reports, so the page, the image tags and `/admin-api`
+      # name one build alike. Its notes are:
+      #
+      #   * the two images' full versions and the release, each in both
+      #     registries, with their digests (the publish step's table);
+      #   * the commit, and whether it is a release build (#1317);
+      #   * on main, GitHub's generated notes from the previous `vM.N.P`
+      #     release tag, rewritten by tests/tools/release-changelog.js
+      #     (rcbj, 2026-11-20): each entry starts with its pull request as a
+      #     linked `#NNNN`, and names one ticket. A MAINTENANCE RELEASE
+      #     (#2806) carries instead the `## M.N.O` section of its branch's
+      #     docs/vM.N.0/release-notes.md, which *Work out the release* read
+      #     and checked before the build: the line's notes are written
+      #     there, by hand, for its users.
+      #
+      # IT IS MADE AS A DRAFT (rcbj, 2026-11-20): "for each new release I
+      # want to review exactly what gets printed in the change log." rcbj
+      # reads and edits the draft on the Releases page, then PUBLISHES it
+      # (`gh release edit v<M.N.O> --draft=false --latest=false`), and
+      # publishing it is what moves the image's `M.N` and `latest`
+      # (release-published.yml, #2806); that run's summary says whether to
+      # mark the GitHub release the latest too (`gh release edit v<M.N.O>
+      # --latest`), as it does when it moved `latest`. A re-run of the same
+      # commit finds
+      # the release there and leaves it: its tag cannot have moved (*Tag the
+      # release in git* refuses that), so it already describes this commit.
+      # The job's token creates it, so it starts no other workflow.
+      # -------------------------------------------------------------------
+      - name: Create the GitHub release
+        env:
+          IS_RELEASE_BUILD: ${{ inputs.release && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          release="v${RELEASE_TAG}"
+          if gh release view "${release}" --repo "${repo}" >/dev/null 2>&1; then
+            echo "Release ${release} already exists; it is left as it is."
+            exit 0
+          fi
+          notes="${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "## Images"
+            echo ""
+            echo "Service \`${VERSION}\`, remote XACML PEP \`${PEP_VERSION}\`," \
+                 "also tagged \`${RELEASE_TAG}\`."
+            echo ""
+            echo "| Image | Digest |"
+            echo "|---|---|"
+            cat "${RUNNER_TEMP}/published-images.md"
+            echo ""
+            echo "Commit \`${SHA}\`; git tags \`v${VERSION}\` and \`${release}\`."
+            if [ "${IS_RELEASE_BUILD}" = true ]; then
+              echo "A release build (build number named by hand)."
+            fi
+            echo ""
+          } > "${notes}"
+          if [ "${KIND}" = maintenance ]; then
+            {
+              echo "## Release notes"
+              echo ""
+              cat "${RUNNER_TEMP}/publish/maintenance-notes.md"
+            } >> "${notes}"
+          else
+            bash tests/tools/publish-images.sh changelog "${release}" \
+              "${RELEASE_TAG}" "${SHA}" >> "${notes}"
+          fi
+          gh release create "${release}" --repo "${repo}" --verify-tag \
+            --draft --title "${release} (${VERSION})" --notes-file "${notes}"
+          echo "Created the DRAFT release ${release} for review."
+          {
+            echo ""
+            echo "GitHub release: \`${release}\`, a DRAFT. Review its notes," \
+                 "then publish it (\`gh release edit ${release}" \
+                 "--draft=false --latest=false\`): publishing moves the" \
+                 "image's \`${RELEASE_TAG%.*}\` and, when it is the highest," \
+                 "\`latest\` (release-published.yml), behind the same" \
+                 "approval."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # A RELEASE CANDIDATE (rcbj, 2026-11-19; the `candidate` input). It never
+  # waits for an approval, on purpose: it publishes no release, moves no
+  # release tag and no floating tag, and exists so the live-site suites have
+  # an image before a release does. So it has NO environment, and its `if`
+  # admits a candidate and nothing else; tests/release_gate.js holds both.
+  # It publishes `:<M.N.O.build>` and `:<M.N.O>-candidate` (never the bare
+  # `:<M.N.O>`), tags git `v<M.N.O>.<build>` once and `v<M.N.O>-candidate`
+  # MOVED to this commit, and puts the notes the release would carry in the
+  # run summary: no GitHub release, because a release is permanent.
+  # ---------------------------------------------------------------------------
+  candidate:
+    name: Publish the candidate
+    needs: build
+    if: ${{ needs.build.outputs.kind == 'candidate' }}
+    runs-on: ubuntu-latest
+    permissions:
+      # The candidate's git tags.
+      contents: write
+      # The public ghcr.io/rcbj/iya-sts packages.
+      packages: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      PEP_VERSION: ${{ needs.build.outputs.pep_version }}
+      RELEASE_TAG: ${{ needs.build.outputs.release }}
+      STS_ID: ${{ needs.build.outputs.sts_id }}
+      PEP_ID: ${{ needs.build.outputs.pep_id }}
+      SHA: ${{ github.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Download the images that were built
+        uses: actions/download-artifact@v8
+        with:
+          name: release-images
+          path: ${{ runner.temp }}/publish
+
+      - name: Load them, by the image IDs that were checked
+        run: bash tests/tools/publish-images.sh load
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash tests/tools/publish-images.sh docker-hub-login
+
+      - name: Publish the candidate images
+        run: bash tests/tools/publish-images.sh push "${RELEASE_TAG}-candidate"
+
+      - name: Install oras
+        uses: oras-project/setup-oras@v2
+
+      - name: Publish Artifact Hub repository metadata
+        run: bash tests/tools/publish-images.sh artifacthub
+
+      - name: Tag the candidate in git
+        run: |
+          set -euo pipefail
+          bash tests/tools/publish-images.sh git-tag "v${VERSION}" "${SHA}" once
+          bash tests/tools/publish-images.sh git-tag \
+            "v${RELEASE_TAG}-candidate" "${SHA}" move
+          {
+            echo ""
+            echo "Git tags: \`v${VERSION}\` and \`v${RELEASE_TAG}-candidate\`" \
+                 "(moved) on \`${SHA}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The notes the release would carry, against the release this
+      # candidate rehearses, from the previous real vM.N.P, to the run
+      # summary only.
+      - name: Show the release notes the release would carry
+        run: |
+          set -euo pipefail
+          {
+            echo ""
+            echo "### Release notes (candidate; no GitHub release made)"
+            echo ""
+            echo "Service \`${VERSION}\`, remote XACML PEP \`${PEP_VERSION}\`," \
+                 "also tagged \`${RELEASE_TAG}-candidate\`."
+            echo ""
+            echo "| Image | Digest |"
+            echo "|---|---|"
+            cat "${RUNNER_TEMP}/published-images.md"
+            echo ""
+            bash tests/tools/publish-images.sh changelog \
+              "v${RELEASE_TAG}-candidate" "${RELEASE_TAG}" "${SHA}"
           } >> "$GITHUB_STEP_SUMMARY"
