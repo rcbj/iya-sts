@@ -5734,6 +5734,11 @@ const CODES = [
       'sent as it was built; the type is to be declared, with the document ' +
       'that defines it.',
     spec: 'none (recorded only; the problem is unchanged)' },
+  { code: 'STS-ACME-0103',
+    summary: 'An ACME newAccount was refused because its External Account ' +
+      'Binding key, or its account key, opened an account that has ' +
+      'another key now or was deactivated.',
+    spec: 'HTTP 403, ACME unauthorized problem' },
   // ===== EST ===============================================================
   { code: 'STS-EST-0001',
     summary: 'An EST request reached a realm whose est.enabled is off.',
