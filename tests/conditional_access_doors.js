@@ -27,6 +27,13 @@
 //   D  the token endpoint: a client-credentials grant refused by a policy
 //      assigned to the client, and a token cap shortening `expires_in`
 //   E  the refusal's code is RECORDED (the audit row) and never SENT
+//   F  THE NETWORK IS THE PERSON'S, NOT THE CALLER'S (#1396 re-review):
+//      under "deny outside office=10.0.0.0/8", a person who signed in from
+//      10.x has the code redeemed and the token refreshed by a relying
+//      party calling from elsewhere, and both are issued; a person signing
+//      in from outside is refused. The two browsers' addresses stand in
+//      for what a trusted proxy would say, by `client_address`'s answer
+//      for their User-Agents; the relying party's is its real socket.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -124,8 +131,8 @@ function childMain() {
       protocols: ['oauth2'],
       fields: { oauthClientId: CLIENT, oauthClientSecret: SECRET,
                 oauthRedirectUri: [REDIRECT],
-                oauthGrantType: ['authorization_code'],
-                oauthAllowedScope: ['openid'],
+                oauthGrantType: ['authorization_code', 'refresh_token'],
+                oauthAllowedScope: ['openid', 'offline_access'],
                 oauthTokenEndpointAuthMethod: 'client_secret_basic' } });
     applications.createApplication({ identifier: MACHINE,
       protocols: ['oauth2'],
@@ -156,15 +163,16 @@ function childMain() {
 
     // One sign-in from a fresh browser: authorize, the sign-in screen,
     // then the hops back. Answers whether a code reached the client.
-    const signIn = async function (username) {
-      const b = browser(port, UA);
+    const signIn = async function (username, agent, scope) {
+      const ua = agent || UA;
+      const b = browser(port, ua);
       const start = await b.go('GET', '/oauth2/authorize?' +
         new URLSearchParams({ client_id: CLIENT, response_type: 'code',
-          redirect_uri: REDIRECT, scope: 'openid', state: 's',
+          redirect_uri: REDIRECT, scope: scope || 'openid', state: 's',
           nonce: 'n-' + Date.now() }).toString());
       const screenAt = String(start.headers.location || '');
       const after = await authnScreen.submit({ port: port, jar: b.jar,
-        userAgent: UA, at: screenAt,
+        userAgent: ua, at: screenAt,
         fields: { action: 'login', username: username,
                   password: 'anything' } });
       let finished = after;
@@ -182,6 +190,7 @@ function childMain() {
       const back = String((finished.headers &&
                            finished.headers.location) || '');
       return { code: urls.isAt(back, REDIRECT) && /[?&]code=/.test(back),
+               location: back,
                body: String(after.text || '') + String(finished.text || ''),
                hops: hops.join(' -> ') };
     };
@@ -285,6 +294,65 @@ function childMain() {
          'D2. a token cap shortens the issued token\'s lifetime',
          plainLifetime + ' -> ' + (token.json && token.json.expires_in));
 
+    // F.
+    const OFFICE_UA = 'ca-doors-office/1.0';
+    const AWAY_UA = 'ca-doors-away/1.0';
+    const RP_UA = 'ca-doors-relying-party/1.0';
+    const clientAddress = require(ROOT + '/common/client_address');
+    const realAddress = clientAddress.clientAddressOf;
+    clientAddress.clientAddressOf = function (req) {
+      const agent = String((req && req.headers &&
+                            req.headers['user-agent']) || '');
+      if (agent === OFFICE_UA) {
+        return '10.1.2.3';
+      }
+      if (agent === AWAY_UA) {
+        return '192.0.2.7';
+      }
+      return realAddress.apply(this, arguments);
+    };
+    const rpCall = function (form) {
+      return browser(port, RP_UA).go('POST', '/oauth2/token', {
+        noCookies: true,
+        headers: { authorization: 'Basic ' +
+          Buffer.from(CLIENT + ':' + SECRET).toString('base64') },
+        form: form });
+    };
+    policy({ id: 'office', name: 'office',
+             conditions: [{ type: 'network.cidr', op: 'in',
+                            values: ['office=10.0.0.0/8'], negate: true }],
+             actions: [{ type: 'deny' }] });
+    const office = await signIn(EVE, OFFICE_UA, 'openid offline_access');
+    note(office.code, 'F1. a sign-in from the office network is let ' +
+         'through', office.hops);
+    let redeemed = null;
+    if (office.code) {
+      redeemed = await rpCall({ grant_type: 'authorization_code',
+        code: new URL(office.location).searchParams.get('code'),
+        redirect_uri: REDIRECT });
+    }
+    note(redeemed && redeemed.status === HttpStatus.OK &&
+         redeemed.json.access_token,
+         'F2. the relying party, calling from outside the office network, ' +
+         'redeems the code: the network is the person\'s sign-in, not ' +
+         'the caller', redeemed && (redeemed.status + ' ' +
+                                    redeemed.text.slice(0, 200)));
+    let refreshed = null;
+    if (redeemed && redeemed.json && redeemed.json.refresh_token) {
+      refreshed = await rpCall({ grant_type: 'refresh_token',
+                                 refresh_token: redeemed.json.refresh_token });
+    }
+    note(refreshed && refreshed.status === HttpStatus.OK &&
+         refreshed.json.access_token,
+         'F3. and refreshes the token from there too',
+         refreshed ? refreshed.status + ' ' + refreshed.text.slice(0, 200) :
+           'no refresh token: ' + (redeemed ? redeemed.text.slice(0, 200) :
+                                   ''));
+    const away = await signIn(EVE, AWAY_UA, 'openid offline_access');
+    note(!away.code, 'F4. a sign-in from outside the office network is ' +
+         'refused', away.hops);
+    clientAddress.clientAddressOf = realAddress;
+
     ca.reset();
     audit.audit = realAudit;
     server.close();
@@ -342,7 +410,7 @@ function inAChild(t) {
   findings.forEach(function (one) {
     t.check(one.ok, one.what, one.detail);
   });
-  t.check(findings.length >= 12, 'every finding of the child was reported',
+  t.check(findings.length >= 16, 'every finding of the child was reported',
           String(findings.length));
   log.debug("Leaving inAChild().");
 }

@@ -26,11 +26,17 @@
 //
 // THE SIGNALS are keyed by the person's entryUUID, never by a name: a
 // person deleted and made again under the name inherits nothing (#1612's
-// rule). A row is `{ types: { type: at }, clearedAt, gen }` and two
-// nodes' copies MERGE: a type seen at either is kept with its latest
-// instant, a clear wipes every type seen before it, and `gen` counts the
-// changes. A signal past `conditionalAccess.signalTtlMinutes` is not
-// answered, whatever the sweep last did.
+// rule). A row is `{ types: { type: { at, epoch } }, epoch, gen,
+// changedAt }` and two nodes' copies MERGE WITHOUT A CLOCK: a clear is a
+// generation (`epoch` + 1), each type carries the epoch it was recorded
+// under, and a type survives only at the latest epoch either side has
+// seen. So a signal recorded after a node had seen a clear is kept, and
+// one recorded concurrently with a clear it had not seen is dropped,
+// whatever the two nodes' clocks say (#1396 re-review: comparing
+// `clearedAt` with each type's time dropped a real signal under 5 ms of
+// skew, and a deny on it then failed open). `at` is used only for the
+// lifetime: a signal past `conditionalAccess.signalTtlMinutes` is not
+// answered, whatever the sweep last did. `gen` counts the changes.
 //
 // THE RESTRICTIONS are the session-age caps an enforcing allow stored,
 // keyed by `entryUUID|kind|scope` where the scope is the application the
@@ -100,16 +106,16 @@ function canonical(value: Json): string {
  */
 function mergeSignals(mine: Json, theirs: Json): Json {
   log.debug('Entering mergeSignals().');
-  const rows = [mine || {}, theirs || {}];
-  const cleared = Math.max(num(rows[0].clearedAt), num(rows[1].clearedAt));
+  const rows = [signalRow(mine), signalRow(theirs)];
+  const epoch = Math.max(rows[0].epoch, rows[1].epoch);
   const seen: { [type: string]: number } = {};
   rows.forEach(function (row) {
-    const types = row.types && typeof row.types === 'object' &&
-      !Array.isArray(row.types) ? row.types : {};
-    Object.keys(types).forEach(function (type) {
-      const at = num(types[type]);
-      if (at > cleared && (!(type in seen) || at > seen[type])) {
-        seen[type] = at;
+    Object.keys(row.types).forEach(function (type) {
+      const one = row.types[type];
+      // Recorded under an older epoch: a clear this side had not seen
+      // when it recorded it wipes it.
+      if (one.epoch >= epoch && (!(type in seen) || one.at > seen[type])) {
+        seen[type] = one.at;
       }
     });
   });
@@ -117,15 +123,50 @@ function mergeSignals(mine: Json, theirs: Json): Json {
   const kept = Object.keys(seen).sort(function (a, b) {
     return seen[b] - seen[a] || (a < b ? -1 : (a > b ? 1 : 0));
   }).slice(0, P.SIGNAL_CAP).sort();
-  const types: { [type: string]: number } = {};
+  const types: Json = {};
   kept.forEach(function (type) {
-    types[type] = seen[type];
+    types[type] = { at: seen[type], epoch: epoch };
   });
   log.debug('Leaving mergeSignals().');
   return {
     types: types,
-    clearedAt: cleared,
-    gen: Math.max(num(rows[0].gen), num(rows[1].gen))
+    epoch: epoch,
+    gen: Math.max(rows[0].gen, rows[1].gen),
+    changedAt: Math.max(rows[0].changedAt, rows[1].changedAt)
+  };
+}
+
+/**
+ * A signal row in its current shape. A row written before epochs (a type
+ * mapped to its instant, and `clearedAt`) is read as epoch 1 when it was
+ * ever cleared, its types recorded before that clear as epoch 0 — which
+ * is what that row meant on the clock of the node that wrote it.
+ *
+ * @param row - a stored row, or nothing
+ * @returns `{ types: { type: { at, epoch } }, epoch, gen, changedAt }`
+ */
+function signalRow(row: Json): Json {
+  log.debug('Entering signalRow().');
+  const given = row && typeof row === 'object' ? row : {};
+  const legacyClear = num(given.clearedAt);
+  const epoch = given.epoch !== undefined ? num(given.epoch) :
+    (legacyClear > 0 ? 1 : 0);
+  const raw = given.types && typeof given.types === 'object' &&
+    !Array.isArray(given.types) ? given.types : {};
+  const types: Json = {};
+  Object.keys(raw).forEach(function (type) {
+    const value = raw[type];
+    if (value && typeof value === 'object') {
+      types[type] = { at: num(value.at), epoch: num(value.epoch) };
+      return;
+    }
+    const at = num(value);
+    types[type] = { at: at, epoch: at > legacyClear ? epoch : epoch - 1 };
+  });
+  log.debug('Leaving signalRow().');
+  return {
+    types: types, epoch: epoch, gen: num(given.gen),
+    changedAt: Math.max(num(given.changedAt), legacyClear)
   };
 }
 
@@ -165,7 +206,7 @@ const history = realms.map({
   expiresAt: realms.expiryField('expiresAtMs', 1)
 });
 
-// entryUUID to `{ types, clearedAt, gen }`.
+// entryUUID to `{ types, epoch, gen, changedAt }`.
 const signals = realms.map({
   persist: 'conditionalAccess.signals',
   mergeRow: mergeSignals, mergeOnApply: true
@@ -414,12 +455,14 @@ class CaStore {
       log.debug('Leaving CaStore.noteSignal(). Nothing to store.');
       return;
     }
-    const held = signals.get(key) || {};
+    const held = signalRow(signals.get(key));
     const types: Json = {};
-    types[name] = now;
-    const next = mergeSignals(held, { types: types,
-                                      clearedAt: num(held.clearedAt) });
-    next.gen = num(held.gen) + 1;
+    // Recorded under the epoch this node has seen: a clear it has seen
+    // does not wipe it, one it has not does.
+    types[name] = { at: now, epoch: held.epoch };
+    const next = mergeSignals(held, { types: types, epoch: held.epoch,
+                                      gen: held.gen, changedAt: now });
+    next.gen = held.gen + 1;
     signals.set(key, next);
     log.debug('Leaving CaStore.noteSignal().');
   }
@@ -439,8 +482,10 @@ class CaStore {
       log.debug('Leaving CaStore.clearSignals(). None.');
       return false;
     }
-    signals.set(key, { types: {}, clearedAt: Math.max(now,
-      num(held.clearedAt)), gen: num(held.gen) + 1 });
+    const row = signalRow(held);
+    // A clear is a generation, not an instant.
+    signals.set(key, { types: {}, epoch: row.epoch + 1, gen: row.gen + 1,
+                       changedAt: Math.max(now, row.changedAt) });
     log.debug('Leaving CaStore.clearSignals().');
     return true;
   }
@@ -552,7 +597,7 @@ class CaStore {
     const dropSignals: string[] = [];
     signals.forEach(function (value: Json, key: string) {
       if (!CaStore.liveTypes(value, now, ttlMs).length &&
-          now - num(value && value.clearedAt) > ttlMs) {
+          now - signalRow(value).changedAt > ttlMs) {
         dropSignals.push(key);
       }
     });
@@ -620,12 +665,10 @@ class CaStore {
 
   private static liveTypes(row: Json, now: number, ttlMs: number): string[] {
     log.debug('Entering CaStore.liveTypes().');
-    const types = row && row.types && typeof row.types === 'object' &&
-      !Array.isArray(row.types) ? row.types : {};
-    const cleared = num(row && row.clearedAt);
-    const live = Object.keys(types).filter(function (type) {
-      const at = num(types[type]);
-      return at > cleared && now - at < ttlMs;
+    const held = signalRow(row);
+    const live = Object.keys(held.types).filter(function (type) {
+      const one = held.types[type];
+      return one.epoch >= held.epoch && now - one.at < ttlMs;
     }).sort();
     log.debug('Leaving CaStore.liveTypes(). ' + live.length);
     return live;

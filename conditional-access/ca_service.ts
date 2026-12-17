@@ -94,10 +94,16 @@ class CaService {
   static wire(instance: CaService): void {
     log.debug('Entering CaService.wire().');
     const gate = require('../common/issuance_gate');
-    gate.setConditionalAccess(function (asked: Json, prior: Json,
-                                        known: Json) {
+    const decider: Json = function (asked: Json, prior: Json,
+                                    known: Json) {
       return instance.decide(asked, prior, known);
-    });
+    };
+    // Asked by the gate before it gathers any fact, so a realm with this
+    // off pays for nothing (`applyCa()`).
+    decider.enabled = function (): boolean {
+      return instance.enabled();
+    };
+    gate.setConditionalAccess(decider);
     log.debug('Leaving CaService.wire().');
   }
 

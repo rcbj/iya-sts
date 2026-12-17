@@ -47,8 +47,8 @@ type Json = any;
 // every document. A revision is the SHA-256 of the document
 // (`CaStore.revisionOf()`) and covers the id, so an entry can never
 // describe a different document, in any realm, and needs no expiry.
-// Bounded at the insert: past the cap the oldest entry goes. A document with no revision (a simulation's,
-// a test's) is compiled every time.
+// Bounded at the insert: past the cap the oldest entry goes. A document
+// with no revision (a simulation's, a test's) is compiled every time.
 const compiled = new Map<string, Json>();
 
 /**

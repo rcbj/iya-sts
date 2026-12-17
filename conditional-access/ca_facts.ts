@@ -23,10 +23,12 @@
 //                  `roles.rolesOf()`), never from the question: a person
 //                  the directory knows with no group is a known empty
 //                  list, which a group assignment reads as "not a member"
-//   address        the request's client address (`common/client_address`,
-//                  the ambient request), or the address the session's
-//                  latest authentication event recorded
-//   country        the risk assessment's (`riskOf()`'s `country`)
+//   address,       WHERE THE PERSON IS: at a browser door the request's
+//   country        client address and this sign-in's assessed country; at
+//                  a back-channel door (token, refresh, WS-Trust) the
+//                  session's latest authentication event's address and its
+//                  sign-in's country, never the relying party's server
+//                  (`network()` below)
 //   risk, device   what the gate already computed for the role PEP
 //   session age    from the session's first authentication event; a
 //                  session being started is 0 seconds old
@@ -94,10 +96,7 @@ class CaFacts {
         CaFacts.risk(facts.risk),
       authentication: CaFacts.authentication(q, event, session, now),
       mfa: CaFacts.mfa(q, event, session),
-      network: {
-        address: CaFacts.address(event),
-        country: CaFacts.country(facts.risk, session)
-      },
+      network: CaFacts.network(q, subject, event, session, facts.risk),
       federation: CaFacts.federation(q, event, session),
       delegation: CaFacts.delegation(q),
       session: CaFacts.session(q, session, now)
@@ -223,8 +222,54 @@ class CaFacts {
     };
   }
 
-  private static address(event: Json): string {
-    log.debug('Entering CaFacts.address().');
+  // WHERE THE PERSON IS, NOT WHO IS CALLING (#1396 re-review). At a
+  // browser door (`BROWSER_KINDS`) the request being answered IS the
+  // person's browser, so its address and this sign-in's assessed country
+  // are the network. At a back-channel door — a code redeemed or a token
+  // refreshed at /oauth2/token, a WS-Trust request — the caller is the
+  // relying party's server, and its address says nothing about the
+  // person: an "office network only" policy would refuse every
+  // redemption from a relying party hosted elsewhere. There the network
+  // is the session's: the address of its latest authentication event and
+  // the country its sign-in was assessed in, the same place
+  // `network.country` always came from. A back-channel issuance with no
+  // session behind it is the caller's own when the subject IS the caller
+  // (an application's client-credentials grant), and unknown otherwise —
+  // a person's WS-Trust token with no sign-in here has no network this
+  // service knows, which a network condition reads as missing.
+  private static network(q: Json, subject: Json, event: Json,
+                         session: Json, risk: Json): Json {
+    log.debug('Entering CaFacts.network().');
+    const browser = P.BROWSER_KINDS.indexOf(String(q.kind || '')) >= 0;
+    const held = (event && event.context && event.context.address) || '';
+    const sessionCountry =
+      (session && session.risk && session.risk.country) || '';
+    let address = '';
+    let country = '';
+    if (browser) {
+      address = CaFacts.requestAddress() || String(held || '');
+      country = String((risk && risk.country) || sessionCountry || '');
+    } else if (event || session) {
+      address = String(held || '');
+      country = String(sessionCountry ||
+                       (event && event.context && event.context.country) ||
+                       '');
+    } else if (subject.kind !== 'user') {
+      address = CaFacts.requestAddress();
+      country = String((risk && risk.country) || '');
+    }
+    log.debug('Leaving CaFacts.network(). ' +
+              (browser ? 'The browser\'s.' : 'The session\'s.'));
+    return {
+      address: address.replace(/^::ffff:/, ''),
+      country: country
+    };
+  }
+
+  // The address of the request being answered, or empty where there is
+  // none (a process with no ambient request, the KDC's own sockets).
+  private static requestAddress(): string {
+    log.debug('Entering CaFacts.requestAddress().');
     let address = '';
     try {
       const req = require('../common/audit').currentRequest();
@@ -233,25 +278,17 @@ class CaFacts {
           .clientAddressOf(req) || '');
       }
     } catch (e) {
-      // No ambient request in this process: the event's address, below.
-      log.debug('Caught in CaFacts.address(): ' +
+      // No ambient request in this process: unknown.
+      log.debug('Caught in CaFacts.requestAddress(): ' +
                 ((e && (e as Error).message) || e));
       address = '';
     }
-    if (!address && event && event.context && event.context.address) {
-      address = String(event.context.address);
+    if (address === 'unknown') {
+      address = '';
     }
-    log.debug('Leaving CaFacts.address(). ' + (address ? 'Known.' :
-                                                'Unknown.'));
-    return address.replace(/^::ffff:/, '');
-  }
-
-  private static country(risk: Json, session: Json): string {
-    log.debug('Entering CaFacts.country().');
-    const held = (risk && risk.country) ||
-      (session && session.risk && session.risk.country) || '';
-    log.debug('Leaving CaFacts.country().');
-    return String(held || '');
+    log.debug('Leaving CaFacts.requestAddress(). ' +
+              (address ? 'Known.' : 'Unknown.'));
+    return address;
   }
 
   private static federation(q: Json, event: Json, session: Json): Json {

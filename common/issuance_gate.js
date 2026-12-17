@@ -542,6 +542,22 @@ function applyCa(asked, result, known) {
     log.debug('Leaving applyCa(). Not asked.');
     return result;
   }
+  // OFF IS CHECKED BEFORE ANY FACT IS GATHERED (#1396 re-review): the
+  // risk and device facts below cost a risk-engine read and a device
+  // lookup, and a realm with conditional access off must pay neither. The
+  // decider says whether it would decide (`enabled`, set by its `wire()`);
+  // one installed without it is asked as before.
+  try {
+    if (typeof caDecider.enabled === 'function' &&
+        caDecider.enabled() !== true) {
+      log.debug('Leaving applyCa(). Conditional access is off.');
+      return result;
+    }
+  } catch (e) {
+    // The switch could not be read: ask the decider, whose own fault
+    // handling is the rule below.
+    log.debug('Caught in applyCa(): ' + ((e && e.message) || e));
+  }
   let ca = null;
   try {
     let facts = known;

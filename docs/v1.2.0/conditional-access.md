@@ -108,8 +108,8 @@ S4U, GNAP, and federation as a service provider — goes through it.
 |---|---|---|
 | `identity.kind`, `identity.group`, `identity.role`, `identity.attribute` | The directory entry of the person or application the issuance names | Never for a person this realm holds; a person from another realm has no groups here |
 | `risk.score`, `risk.level`, `risk.user`, `risk.indicator`, `risk.indicator.critical` | The risk assessment the gate made for this issuance ([Risk scoring](risk-scoring.md)) | Risk scoring is off, or the subject is an application |
-| `network.cidr` | The address of the request being answered | A door with no HTTP request (the KDC) and no session to recall it from |
-| `network.country` | The risk assessment's country for that address | No assessment, or an address with no country (a private or loopback one) |
+| `network.cidr` | Where the PERSON is. At a browser door (a sign-in, an authorization code, a SAML or WS-Federation response) the address of the browser's request; at a back-channel door (a code redeemed or a token refreshed at `/oauth2/token`, WS-Trust) the address the session's latest sign-in came from, never the relying party's server | A back-channel issuance with no sign-in behind it for a person (a WS-Trust token); the KDC's own sockets |
+| `network.country` | The country that same sign-in was assessed in | No assessment, or an address with no country (a private or loopback one) |
 | `device.registered`, `device.compliant`, `device.platform` | The registered device the gate matched ([Devices](devices.md)) | The device decision is deferred to a later step |
 | `amr`, `acr`, `freshness`, `mfa.performed`, `mfa.origin` | The authentication event of the sign-in, or the session's latest | A door with no sign-in behind it (WS-Trust) |
 | `federation.federated`, `federation.idp` | The authority of the authentication event; a door with neither an event nor a session is not federated | A session whose events do not record their authority |
@@ -121,7 +121,8 @@ S4U, GNAP, and federation as a service provider — goes through it.
 **A missing fact fails closed.** A condition on a fact the door does not
 hold is Indeterminate, and with the default `onIndeterminate` of `deny`
 the issuance is refused (`STS-CA-0007`). So a policy on the country
-refuses a sign-in from an address that has none, and a policy asking for
+refuses a sign-in from an address that has none, a policy on the
+network refuses a person's WS-Trust token with no sign-in here behind it, and a policy asking for
 multi-factor authentication refuses a WS-Trust issuance, which has no
 sign-in to have used one. Say `onMissing` on the condition when that is
 not what is wanted. The same holds for the whole set: if the enforcing

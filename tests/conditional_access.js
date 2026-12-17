@@ -786,6 +786,47 @@ function caps(t) {
   log.debug('Leaving caps().');
 }
 
+// A CAP FROM BEFORE AN EDIT, ARRIVING LATE (#1396 re-review): another node
+// stored a cap under the policy's old revision, and its row reaches this
+// node after the edit here lifted the caps — with a later generation, so
+// the merge keeps it. It is never applied: a stored cap stands only while
+// every policy it names is at the revision that decided it.
+function staleCap(t) {
+  log.debug('Entering staleCap().');
+  ca.reset();
+  on();
+  const doc = {
+    id: 'session', name: 'session', effect: 'deny',
+    conditions: [{ type: 'risk.level', op: 'eq', values: ['low'] }],
+    actions: [{ type: 'restrict-session', maxAgeSeconds: 50 }]
+  };
+  ca.save(doc, 'ada');
+  const before = CaStore.policy('session').revision;
+  ca.save(Object.assign({}, doc, { name: 'session, edited' }), 'ada');
+  const after = CaStore.policy('session').revision;
+  t.check(before && after && before !== after,
+          'an edit gives the policy a new revision', before + ' ' + after);
+  const key = CaStore.restrictionKey(adaUuid(), 'user', 'app:wiki');
+  const stale = { maxAgeSeconds: 50,
+                  policies: [{ id: 'session', revision: before }],
+                  gen: 9, at: 1 };
+  const merged = CaStore.mergeRestrictions(
+    { cleared: true, gen: 2, at: 2 }, stale);
+  t.equal(merged.maxAgeSeconds, 50,
+          'the late cap wins the merge on its generation');
+  CaStore.setRestriction(key, merged, Date.now());
+  t.equal((CaStore.restriction(key) || {}).maxAgeSeconds, 50,
+          'and is held here');
+  const missed = aged(80);
+  missed.risk = { score: 1, level: 'medium' };
+  const finding = ca.decideContext(missed, prior());
+  t.check(!finding || finding.code !== 'STS-CA-0015',
+          'a cap stored under the old revision is not applied after the ' +
+          'edit', JSON.stringify(finding && finding.code));
+  ca.reset();
+  log.debug('Leaving staleCap().');
+}
+
 function simulation(t) {
   log.debug('Entering simulation().');
   ca.reset();
@@ -1221,6 +1262,27 @@ function gate(t) {
             'the gate hands conditional access the risk and device it ' +
             'decided on', JSON.stringify(seen));
     issuance.setConditionalAccess(installed);
+    // OFF COSTS NOTHING: with no role decider the gate gathers the risk
+    // facts for conditional access itself, and only when it is on.
+    const riskEngine = require('../risk/risk_engine');
+    const realFacts = riskEngine.factsForIssuance;
+    let gathered = 0;
+    riskEngine.factsForIssuance = function () {
+      gathered += 1;
+      return realFacts.apply(this, arguments);
+    };
+    try {
+      issuance.setDecider(null);
+      config.clearOverride('conditionalAccess.enabled');
+      issuance.check({ kind: 'issue-access-token', application: 'wiki' });
+      t.equal(gathered, 0, 'off, the gate gathers no fact for conditional ' +
+              'access');
+      on();
+      issuance.check({ kind: 'issue-access-token', application: 'wiki' });
+      t.check(gathered > 0, 'on, it does', String(gathered));
+    } finally {
+      riskEngine.factsForIssuance = realFacts;
+    }
     ca.reset();
     deny('vacuous', []);
     issuance.setDecider(function () {
@@ -1289,17 +1351,26 @@ function isolation(t) {
 // a lift outranks a stale cap (#1396 review item 9).
 function merges(t) {
   log.debug('Entering merges().');
-  const a = { types: { x: 10, y: 5 }, clearedAt: 0, gen: 2 };
-  const b = { types: { x: 7, z: 30 }, clearedAt: 6, gen: 3 };
+  const a = { types: { x: { at: 10, epoch: 0 }, y: { at: 5, epoch: 0 } },
+              epoch: 0, gen: 2 };
+  // b saw a clear (epoch 1) and then recorded x and z under it.
+  const b = { types: { x: { at: 7, epoch: 1 }, z: { at: 30, epoch: 1 } },
+              epoch: 1, gen: 3 };
   const ab = CaStore.mergeSignals(a, b);
   const ba = CaStore.mergeSignals(b, a);
   t.equal(JSON.stringify(ab), JSON.stringify(ba),
           'merging signals converges in either order');
-  t.check(ab.types.x === 10 && ab.types.z === 30 && !('y' in ab.types),
-          'the latest instant per type, and a clear wipes what came before',
+  t.check(ab.types.x.at === 7 && ab.types.z.at === 30 && !('y' in ab.types),
+          'a clear wipes what was recorded before it, by generation, and ' +
+          'keeps what was recorded under it whatever its instant',
           JSON.stringify(ab));
   t.equal(JSON.stringify(CaStore.mergeSignals(ab, a)), JSON.stringify(ab),
           'merging again changes nothing');
+  const legacy = CaStore.mergeSignals({ types: { x: 10, y: 5 },
+                                        clearedAt: 6, gen: 1 }, null);
+  t.check(Object.keys(legacy.types).join() === 'x' && legacy.epoch === 1,
+          'a row written before epochs is read on its own clock once',
+          JSON.stringify(legacy));
   const cap = { maxAgeSeconds: 50, policies: [], gen: 4, at: 1 };
   const lift = { cleared: true, gen: 5, at: 2 };
   t.equal(CaStore.mergeRestrictions(cap, lift).cleared, true,
@@ -1484,6 +1555,29 @@ function setIndeterminate(t) {
   log.debug('Leaving setIndeterminate().');
 }
 
+// THE SWEEP REACHES EVERY CELL (#1396 re-review). The history, the
+// signals and the caps are cell tier: each cell's database holds its own.
+// A cluster job is claimed in its own cell's database unless it is one of
+// `persistence/tiers.js`'s GLOBAL_JOBS, so the sweep runs once per cell,
+// on that cell's leader, over that cell's rows — and must stay off that
+// list, which would leave every cell but one unswept.
+function sweepJob(t) {
+  log.debug('Entering sweepJob().');
+  const tiers = require('../persistence/tiers');
+  const scheduler = require('../cluster/scheduler');
+  const job = scheduler.job(ca.SWEEP_JOB);
+  t.check(job && job.scope === 'realm' && job.kind !== 'process',
+          'the sweep is a cluster job over every realm',
+          JSON.stringify(job && { scope: job.scope, kind: job.kind }));
+  t.equal(tiers.isGlobalJob(ca.SWEEP_JOB), false,
+          'it is not a global job, so every cell runs it over its own rows');
+  t.check(['conditionalAccess.history', 'conditionalAccess.signals',
+           'conditionalAccess.restrictions'].every(function (handle) {
+    return tiers.mintedTierOf(handle) === 'cell';
+  }), 'the stores it sweeps are cell tier');
+  log.debug('Leaving sweepJob().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   clocks(t);
@@ -1509,6 +1603,7 @@ function run(t) {
         windows(t);
         faults(t);
         caps(t);
+        staleCap(t);
         simulation(t);
         transfer(t);
         historyOf(t);
@@ -1517,6 +1612,7 @@ function run(t) {
         names(t);
         limits(t);
         setIndeterminate(t);
+        sweepJob(t);
         reevaluate(t);
         handlers(t);
         gate(t);

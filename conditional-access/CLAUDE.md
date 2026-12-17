@@ -69,6 +69,16 @@ conditional access's. In `authn.ts` the session gate's mechanism branch is
 checked before the conditional-access branch, so a missing mechanism is
 answered as that.
 
+**The network is the PERSON'S** (`CaFacts.network()`, re-review): the
+request's address only at a browser door (`BROWSER_KINDS`); at a
+back-channel door — `/oauth2/token`'s redemption and refresh, WS-Trust —
+the session's latest authentication event's address and its sign-in's
+country, because the caller there is the relying party's server and an
+"office only" policy would otherwise refuse every redemption from a
+relying party hosted elsewhere. An application's client-credentials grant
+is its own caller; a person's back-channel token with no session has no
+network (missing).
+
 ## Why this is a second PEP
 
 Enforcing documents are one deny-overrides PolicySet, children in
@@ -193,13 +203,20 @@ are cell-tier, because each names a person.
   `expiresAtMs` (`HISTORY_RETENTION_DAYS`). It was one array rewritten per
   decision, which two nodes overwrote.
 * **Signals and restrictions are merged across nodes** (`mergeRow`,
-  `mergeOnApply`) on a generation counter, never a clock: signals union
-  per type (latest instant), a clear wipes everything before it; a
-  restriction's higher generation wins, a lift wins a tie.
+  `mergeOnApply`) on generations, never a clock. A clear is an `epoch`;
+  each signal type carries the epoch it was recorded under and survives
+  only at the latest epoch, so a signal recorded after a node saw a clear
+  is kept whatever the clocks say (ordering them by instant dropped one
+  under 5 ms of skew, and a signal deny failed open). A restriction's
+  higher generation wins, a lift wins a tie, and a cap that wins the merge
+  under an old policy revision is still not applied (`restrictionValid`).
+* **Off costs nothing**: the gate asks the decider's `enabled()` before it
+  gathers any risk or device fact (`applyCa()`).
 * **An import with `replace` is one unit** (`write_scope.unit()`, with a
   snapshot put back on a throw), and `conditionalAccess.maxPolicies`
   bounds the set (`STS-CA-0018`).
 * **The sweep is a scheduler job**, `conditional-access.sweep` (cluster,
-  realm, every five minutes): signals past their lifetime, caps whose
+  realm, every five minutes, and NOT one of `tiers.js`'s GLOBAL_JOBS, so
+  every cell's leader runs it over that cell's own cell-tier rows): signals past their lifetime, caps whose
   policy changed, lifts older than a day, history past its retention or
   cap. The read-time checks stay; the job is housekeeping.
