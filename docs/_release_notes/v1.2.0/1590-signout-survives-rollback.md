@@ -2,6 +2,7 @@
 title: "a rolled-back operation no longer brings back a session signed out at another node"
 kind: security
 issue: 1590
+backport: "none — the rollback of units of work (#1590) is new in 1.2.0"
 ---
 
 In a cluster, or with several request workers, a session could be signed out

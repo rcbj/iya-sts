@@ -2,6 +2,7 @@
 title: "GNAP biscuit tokens run on this service's own Biscuit v3 engine"
 kind: security
 issue: 2413
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 The GNAP `biscuit` access token format (RFC 9767 section 5.3.2) now runs on

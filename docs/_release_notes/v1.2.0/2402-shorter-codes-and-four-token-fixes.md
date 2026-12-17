@@ -2,6 +2,7 @@
 title: "Authorization codes live 60 seconds in product mode, and four token and cookie fixes"
 kind: security
 issue: 2402
+backport: "1.1.x"
 ---
 * **Authorization codes expire after 60 seconds in product mode** (ASVS
   5.0.0 10.4.3). `oauth2.authorizationCodeTtlS` still defaults to 300

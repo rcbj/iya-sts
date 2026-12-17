@@ -2,6 +2,7 @@
 title: "A realm's own applications cannot be removed"
 kind: security
 issue: 1393
+backport: "none — guards an administrator against their own mistake; a 1.1.0 start seeds the entries again"
 ---
 
 Forgetting one of this service's own applications took the surface it names
