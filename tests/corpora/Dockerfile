@@ -32,13 +32,30 @@
 #
 # Build context: the repository root (only the fetch scripts, their lists and
 # tests/xml-schemas are copied).
+#
+# THE FETCH TOOLS' apt STAGE (#2854, phase 4): `fetch-apt`, in-line by
+# default, or its published result (apt/corpora-fetch on the ghcr.io mirror)
+# when build-corpora-image.sh has seen it (tests/tools/dependency-images.sh,
+# .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*). It is retried
+# as every other `-apt` stage is: five tries per file inside apt, four whole
+# attempts outside it. Only the fetch stage runs on it, and nothing of it
+# reaches the `scratch` image.
 # ===========================================================================
 
-FROM debian:bookworm-slim AS fetch
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-        ca-certificates curl unzip gzip tar coreutils \
+ARG STS_APT_CORPORA_FETCH=fetch-apt
+FROM debian:bookworm-slim AS fetch-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           ca-certificates curl unzip gzip tar coreutils \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
     && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_CORPORA_FETCH} AS fetch
 WORKDIR /build
 
 # The layout the scripts expect: fetch-xml-schemas.sh reads its local schema
