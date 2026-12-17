@@ -2445,11 +2445,10 @@ class AdminApi {
               ".");
     // A FAILED act answers 409 as a refused one does, never 5xx: the
     // approval and its record stand, and only the act was undone.
-    const failed = Number(result.status) >= HttpStatus.INTERNAL_SERVER_ERROR;
+    const failed = result.recorded === 'STS-ADMIN-0988';
     return { ok: result.ok,
              status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
-             errorCode: result.ok ? ''
-               : (failed ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980'),
+             errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
                ? 'Approved: ' + result.approval.what + ' ran as ' +
                  result.approval.requester + '\'s act.'

@@ -1272,7 +1272,7 @@ class DualControl {
     const outcome = self.recordOutcome(row, answer, caller, '');
     log.debug("Leaving DualControl.approve(). " + outcome.status);
     return { ok: outcome.ok, status: outcome.status, body: answer.body || {},
-             approval: self.viewOf(outcome.ended) };
+             recorded: outcome.code, approval: self.viewOf(outcome.ended) };
   }
 
   // What an approved act answered, recorded on the request and in the audit
@@ -1288,12 +1288,15 @@ class DualControl {
     const failed = status >= HttpStatus.INTERNAL_SERVER_ERROR;
     const ok = status < HttpStatus.BAD_REQUEST &&
       !!(answer.body && answer.body.ok !== false);
-    const code = ok ? '' : (failed ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
+    // Undone only when it failed inside the time limit AND units are on
+    // (`persistence.atomicUnits`): with them off nothing is rolled back.
+    const undone = failed && !late && writeScope.atomicUnits();
+    const code = ok ? '' : (undone ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
     const said = ok ? 'ran' + late
-      : (failed ? (late ? 'failed' + late + '; what it changed before then ' +
-                          'was not undone'
-                        : 'failed when it ran, and what it changed was ' +
-                          'undone')
+      : (failed ? (undone ? 'failed when it ran, and what it changed was ' +
+                            'undone'
+                          : 'failed' + (late || ' when it ran') + '; what ' +
+                            'it changed was not undone')
                 : 'was refused when it ran' + late);
     row.outcome = { status: status, ok: ok,
                     errors: ok ? [] : [].concat((answer.body &&
@@ -1313,7 +1316,7 @@ class DualControl {
       audit.audit(entry);
     });
     log.debug("Leaving DualControl.recordOutcome().");
-    return { ok: ok, status: status, ended: ended };
+    return { ok: ok, status: status, ended: ended, code: code };
   }
 
   /**
