@@ -209,6 +209,17 @@ const ALLOWED = {
     scripts: [".github/scripts/mirror-images.sh ${{ inputs.mode || " +
       "'refresh' }}"]
   },
+  // #2908: a pull request into develop taking the prerelease marker off a
+  // published maintenance release's notes. One branch, named for the
+  // release, and its pull request; GITHUB_TOKEN alone, no registry, no
+  // tag, no release. The script decides and writes the page only.
+  'release-notes-published.yml/unmark': {
+    why: 'a branch release/notes-published-M.N.O and its pull request ' +
+      'into develop, removing a published release\'s prerelease marker',
+    publish: ['git push origin HEAD:refs/heads/${branch}',
+      'gh pr create develop ${branch} Release notes: ${release} is pub'],
+    scripts: ['node tests/tools/release-notes-published.js']
+  },
   'tests.yml/mirror': {
     why: 'the PRIVATE base-image mirror, ghcr.io/rcbj/iya-sts/mirror',
     publish: [],
@@ -1174,7 +1185,9 @@ function releasePath(docs, judged) {
 // act per release is approving `release`). The jobs in the environment, and
 // their tokens, exactly.
 const GATED = {
-  'build-container.yml/release': { contents: 'write', packages: 'write' },
+  // `pull-requests: read` for the stale-run check (#2908), never write.
+  'build-container.yml/release': { contents: 'write', packages: 'write',
+    'pull-requests': 'read' },
   'release-published.yml/floats': { contents: 'read', packages: 'write' },
   'point-latest.yml/point': { contents: 'read', packages: 'write' }
 };
@@ -1462,7 +1475,7 @@ const FIXED_STEPS = {
     'Work out the release': '11da911f829c5374'
   },
   'build-container.yml/release': {
-    'Check the release is still this run\'s': '052de81c5ccaf2c0',
+    'Check the release is still this run\'s': 'ebf6a4cbbe13b1d5',
     'Log in to GitHub Container Registry': '4c70401e4c1517bc',
     'Tag the release in git': '8d6019ef90607456',
     'Publish the GitHub release': '41e9c6fc4cea5067',
@@ -1957,6 +1970,7 @@ function mutants(texts) {
   log.debug("Entering mutants().");
   const B = 'build-container.yml';
   const P = 'release-published.yml';
+  const N = 'release-notes-published.yml';
   const b = texts[B];
   const L = POINT_FILE;
   const l = texts[L];
@@ -2222,8 +2236,23 @@ function mutants(texts) {
     // The review's pins: each a change to a FIXED step or a new step in a
     // gated job, caught by rule 8.
     ['the check-held call removed', B,
-      replaceOnce(b, '          bash tests/tools/publish-images.sh ' +
-        'check-held\n', ''), /\(Check the release is still this run's\) changed/],
+      replaceOnce(b, '          held="$(bash tests/tools/publish-images.sh ' +
+        'check-held)"\n', ''),
+      /\(Check the release is still this run's\) changed/],
+    // #2908: the stale-run check, each half, is part of the pinned step.
+    ['the stale-run check\'s VERSION half removed', B,
+      replaceOnce(b, '               ! git merge-base --is-ancestor ' +
+        '"${newest}" "${SHA}"; then\n', '               false; then\n'),
+      /\(Check the release is still this run's\) changed/],
+    ['the stale-run check\'s notes half removed', B,
+      replaceOnce(b, '            if ! node tests/tools/release-prepare-' +
+        'notes.js stale \\\n', '            if false && node tests/tools/' +
+        'release-prepare-notes.js stale \\\n'),
+      /\(Check the release is still this run's\) changed/],
+    ['the release job given pull-requests: write for it', B,
+      replaceOnce(b, '      pull-requests: read\n',
+        '      pull-requests: write\n'),
+      /build-container\.yml\/release's permissions are/],
     ['the tag-names-another-commit guard removed', B,
       replaceOnce(b, '            if [ -n "${at}" ] && ' +
         '[ "${at}" != "${SHA}" ]; then\n', '            if false; then\n'),
@@ -2424,6 +2453,23 @@ function mutants(texts) {
       replaceOnce(b, '\npermissions: {}\n', '\nenv:\n  ALL: ${{ ' +
         'toJSON(secrets) }}\n\npermissions: {}\n'),
       /build-container\.yml: the workflow env reads the secrets as a whole/],
+    // #2908: the marker's workflow opens its one branch and pull request,
+    // and nothing else.
+    ['the unmark job pushing develop itself', N,
+      addStep(texts[N], 'unmark',
+        ['- run: git push origin HEAD:refs/heads/develop']),
+      /`unmark` publishes git push origin HEAD:refs\/heads\/develop/],
+    ['the unmark job tagging the release', N,
+      addStep(texts[N], 'unmark', ['- run: git tag v1.1.2']),
+      /`unmark` publishes git tag v1\.1\.2/],
+    ['the unmark job publishing the GitHub release', N,
+      addStep(texts[N], 'unmark', ['- run: gh release edit v1.1.2 ' +
+        '--draft=false']),
+      /`unmark` publishes GitHub release edit/],
+    ['the unmark job given a secret', N,
+      addStep(texts[N], 'unmark', ['- env:',
+        '    T: ${{ secrets.DOCKERHUB_TOKEN }}', '  run: ./push.sh']),
+      /`unmark` could publish, and runs push\.sh/],
     ['a job written as a flow mapping', B,
       b + '\n  sneak: { runs-on: ubuntu-latest, steps: [ { run: ' +
         '"docker push ghcr.io/rcbj/iya-sts:latest" } ] }\n',

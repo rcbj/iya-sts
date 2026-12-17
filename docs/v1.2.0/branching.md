@@ -100,8 +100,37 @@ release is being put together.
   release notes. When the fault is in the old code but the fix cannot be
   carried over, the reason goes in the issue, and the note says
   `none —` and that reason.
+* **A port names the `develop` pull request it ports**, on a line of its
+  own, and writes its release note for the branch, not for a patch. The
+  template `.github/PULL_REQUEST_TEMPLATE/port.md` has both (add
+  `?template=port.md` to the compare URL; GitHub reads templates from the
+  default branch, `main`, so until 1.2.0 is released copy it from
+  `develop`):
+
+  ```markdown
+  ports: #2801
+
+  ## 1.1.x release note
+
+  ### Security: an approval covers only what was shown
+
+  When a client changes a GNAP request ...
+  ```
+
+  `ports:` names the pull request that added the note to `develop`, not
+  the issue: one issue can have many ports. Write `## 1.1.x release note`
+  rather than `## 1.1.1 release note`, because nobody knows which patch a
+  port will ship in when it is written. Write `None` and the reason when
+  there is nothing for the notes.
 * **Before a patch release is tagged**, every security note on `develop`
-  that names the branch is matched to a merged pull request into it.
+  that names the branch is matched to a merged pull request into it: one
+  that names, as `#N`, the `develop` pull request that added the note.
+  Mentioning the issue is not enough. A note whose `develop` pull request
+  cannot be found counts as not ported. Preparing the release stops while
+  a backport is owed, and stops when a pull request merged since the last
+  release carries a note for an older patch (`## 1.1.1 release note` while
+  preparing 1.1.2): change it to `## 1.1.x release note` and prepare
+  again.
 * **A fix that is not a security fix** is ported only when it is asked for.
 * **Dependencies:** a security advisory for a package that a maintained
   release uses is fixed on that release's branch as well.
@@ -153,17 +182,39 @@ workflow, and nothing is pushed from a workstation.
    the pull request's text and pushes nothing.
 
    The notes of a patch come from the pull requests merged into the line
-   since its last release (each one's `## 1.1.1 release note` section, so
+   since its last release (each one's `## 1.1.x release note` section, so
    write one in every pull request into a maintenance branch; `None` adds
    nothing) and from the `develop` release notes that name the line in
-   `backport`. If a note names the line and no merged pull request carries
-   its fix, the backport is still owed, and the tool stops and says so. The
-   notes of a release from `main` are `develop`'s release notes, written
-   into the page as text.
+   `backport`. If a note names the line and no merged pull request names
+   the `develop` pull request that added it, the backport is still owed,
+   and the tool stops and says so (see
+   [Security fixes and older releases](#security-fixes-and-older-releases)).
+   The notes of a release from `main` are `develop`'s release notes,
+   written into the page as text.
+
+   For a maintenance branch it also opens a second pull request, into
+   `develop`, from a branch `release/notes-1.1.1`. It puts the same section
+   on `develop`'s release notes page for the line, which is the page the
+   website shows, with this line under the heading:
+
+   ```markdown
+   *Prerelease: not yet published.*
+   ```
+
+   Merge it whenever you like; it publishes nothing. Once `v1.1.1` is a
+   published GitHub release, the workflow **Release notes published**
+   (`.github/workflows/release-notes-published.yml`, hourly) opens a pull
+   request from `release/notes-published-1.1.1` that removes that line. It
+   is opened with the workflow's own token, so CI does not start on it by
+   itself: close and reopen it, then merge it. GitHub runs a scheduled
+   workflow from the default branch, `main`, so this one starts running
+   once it reaches `main`, and the repository has to allow GitHub Actions
+   to open pull requests (Settings, Actions, General).
 
    It refuses when the checkout has uncommitted changes, when the release's
-   tag exists, when the line is neither `main` nor `M.N.x`, and when there
-   is nothing to put in the notes.
+   tag exists, when the line is neither `main` nor `M.N.x`, when there
+   is nothing to put in the notes, and when `release/prepare-1.1.1` or
+   `release/notes-1.1.1` is already on GitHub.
 2. **Review and merge the pull request.** The notes in it are exactly what
    the GitHub release will print, so this is where they are corrected.
    Merging it is what starts the release: a push to `main` or a maintenance
@@ -222,6 +273,18 @@ is still its own: neither `v1.1.1` nor the build's own tag
 (`v1.1.1.<build>`) may name another commit, and neither registry may
 already hold a different image as `1.1.1` or `1.1.1.<build>`. If a registry
 cannot be asked, the job fails rather than guessing.
+
+It also refuses a run that has gone stale while it waited: one whose
+branch has had `VERSION` changed again since the run's commit, or has had
+a pull request merged since then with a release note for the release (a
+`## 1.1.1 release note` or `## 1.1.x release note` that is not `None`, or a
+change to the release notes page). Approving such a run would publish
+`1.1.1` without what merged after it. Prepare the release again instead
+(the tool adds the newer notes; merged, its pull request starts a new run,
+or start the workflow on the line after the merge), and cancel the old run.
+A release that is already partly published is finished by a re-run whatever
+merged since. The check is in the workflow, so it covers runs started after
+it was added, not a run that was already waiting then.
 
 Releases of different lines (`1.1.x` and `main`) may run at the same time;
 releases of one line are built one after the other. A push that does not
