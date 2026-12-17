@@ -22,26 +22,39 @@
 // it is green, and it is one more outside service every CI build depends
 // on again. So this asserts:
 //
-//  1. every listed stage is in its Dockerfile once, is called `<x>-fetch`,
+//  1. EVERY `-fetch` STAGE OF A GUARDED DOCKERFILE IS A ROW (so a row
+//     deleted, or a stage added without one, is refused by name), and
+//     every row's stage is in its Dockerfile once, is called `<x>-fetch`,
 //     is the default of its `STS_FETCH_<NAME>` ARG (declared before the
 //     first FROM), is selected by some `FROM ${STS_FETCH_<NAME>}`, and is
 //     FROM a mirrored base or FROM the selector ARG of a row it names
 //     (`apt:<name>`), so its base is in its tag;
-//  2. every fetch in it is retried (a loop of four, or the Go stage's
-//     five, that breaks on success, exits on the last and sleeps between),
-//     and it copies from the build context exactly what its row names;
-//  3. what it downloads is pinned: a curl or wget is checked by
-//     `sha256sum -c` in the same RUN or script, pip runs with
-//     --require-hashes, cargo with --locked, and nothing turns the Go
-//     checksum database off;
-//  4. NO FETCH IN ANY DOCKERFILE OF THE TREE IS OUTSIDE A `-fetch`, `-apt`
-//     OR `-npm` STAGE (#2854, phase 3: it was tests/Dockerfile and the
-//     ones the manifest names) — a fetch being a command that downloads in
-//     a RUN, or a script the stage copies from the context and a RUN runs
-//     that does; the exemptions are named below with their reasons (the
+//  2. EVERY DOWNLOAD IS RETRIED AND NOTHING ELSE IS: each download command
+//     (curl, wget, go install/get/mod download, cargo fetch, pip install)
+//     in a RUN or a script it runs is inside a loop of four (or the Go
+//     stage's five) that breaks on success, exits on the last and sleeps
+//     between, and each build (make, configure, autogen, go build/test,
+//     cargo build) is OUTSIDE every such loop, cargo `--offline` and Go
+//     `GOPROXY=off` — so a compile error costs one build, not four (#2898's
+//     review: four Samba builds were eighty minutes). It copies from the
+//     build context exactly what its row names;
+//  3. EACH DOWNLOAD IS PINNED BY ITSELF: a curl or wget writes a file of
+//     its own (`-o`, `-O`, wget's default name) and an `echo "<sha256>
+//     FILE" | sha256sum -c` names that file — one checked download covers
+//     no other, and a piped one, or one to standard output, cannot be
+//     checked and fails; pip runs with --require-hashes, cargo with
+//     --locked, and nothing turns the Go checksum database off;
+//  4. NO FETCH IN ANY DOCKERFILE OF THE TREE IS OUTSIDE A STAGE A
+//     MANIFEST LISTS (#2854, phase 3: it was tests/Dockerfile and the ones
+//     the manifest names) — a fetch being a command that downloads in a
+//     RUN, or a script the stage copies from the context and a RUN runs
+//     that does. A stage is exempt by being a row of some kind, never by
+//     being NAMED like one (an unlisted `extra-fetch` was, until #2898's
+//     review); the exemptions are named below with their reasons (the
 //     prebuilt images themselves, the cloud deployment images, the Maven
 //     driver stages, #2264, and the schema-validation image's offline
-//     install), and one with nothing left to exempt fails;
+//     install), and one with nothing left to exempt fails. checkMutations
+//     holds 1 to 4 against the changes that once passed them;
 //  5. the compose file carries each `fetch-<name>` context under the
 //     mirror prefix at its tag variable, and passes each arg with its
 //     stage as the default;
@@ -146,8 +159,10 @@ const FETCH = new RegExp([
   '\\bmvn\\b',
   '^ADD\\s+(--\\S+\\s+)*https?://'
 ].join('|'));
-const DOWNLOAD = /(^|[\s;&|(])(curl|wget)\s+(?!--version\b)/;
-const SUFFIX = /-(fetch|apt|npm)$/;
+// The first words of a command that are shell syntax rather than the
+// program: a keyword that opens a clause, and an assignment before it.
+const KEYWORD = /^(if|then|else|elif|do|while|until|!|time)$/;
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 function argName(name) {
   log.debug("Entering argName().");
@@ -160,6 +175,20 @@ function script(args, root) {
   const out = apt.scriptOf('fetch', args, root);
   log.debug("Leaving script().");
   return out;
+}
+
+// The tree the checks read: this checkout, with some files replaced. The
+// mutation checks (checkMutations) hand it a changed Dockerfile or script
+// and nothing is written; everything else reads the checkout through it.
+function reader(overlay) {
+  log.debug("Entering reader().");
+  const changed = overlay || {};
+  const read = function (rel) {
+    return Object.prototype.hasOwnProperty.call(changed, rel) ?
+      changed[rel] : apt.read(rel);
+  };
+  log.debug("Leaving reader().");
+  return read;
 }
 
 // What a stage copies from the build context, relative to the root (a
@@ -190,7 +219,7 @@ function contextSources(stage, context) {
 // copies, or holds in a directory it copies, whose name a RUN mentions, or
 // a script already found mentions (the Maven drivers' build.sh runs the
 // maven-resolve.sh copied beside it).
-function scriptsRun(stage, context) {
+function scriptsRun(stage, context, read) {
   log.debug("Entering scriptsRun().");
   let said = apt.instructions(stage).filter(function (i) {
     return /^RUN\s/.test(i);
@@ -217,7 +246,7 @@ function scriptsRun(stage, context) {
     copied.forEach(function (f) {
       if (out.indexOf(f) < 0 && said.indexOf(path.basename(f)) >= 0) {
         out.push(f);
-        said += '\n' + scriptText(f);
+        said += '\n' + scriptText(f, read);
         found = true;
       }
     });
@@ -227,35 +256,447 @@ function scriptsRun(stage, context) {
 }
 
 // A script's commands: its comment lines dropped, so a comment that names
-// curl is not a fetch.
-function scriptText(rel) {
+// curl is not a fetch, and its continuations joined, so a command is one
+// line as a RUN's is.
+function scriptText(rel, read) {
   log.debug("Entering scriptText(). " + rel);
-  const text = apt.read(rel).split('\n').filter(function (line) {
+  const text = (read || apt.read)(rel).split('\n').filter(function (line) {
     return !/^\s*#/.test(line);
-  }).join('\n');
+  }).join('\n').replace(/\\\n/g, ' ');
   log.debug("Leaving scriptText().");
   return text;
 }
 
-// Does this stage download anything, in a RUN or a script a RUN runs?
-function fetches(stage, context) {
-  log.debug("Entering fetches().");
-  const inRun = apt.instructions(stage).some(function (i) {
-    return /^(RUN|ADD)\s/.test(i) && FETCH.test(i.replace(/^RUN\s+/, ''));
+// The texts a stage's commands are in: each RUN (its `RUN ` dropped) and
+// each script a RUN runs, each named for a problem to say where it is.
+function stageTexts(stage, context, read) {
+  log.debug("Entering stageTexts().");
+  const out = apt.instructions(stage).filter(function (i) {
+    return /^RUN\s/.test(i);
+  }).map(function (i) {
+    return { where: 'a RUN', text: i.replace(/^RUN\s+/, '') };
   });
-  const inScript = scriptsRun(stage, context).some(function (rel) {
-    return FETCH.test(scriptText(rel));
+  scriptsRun(stage, context, read).forEach(function (rel) {
+    out.push({ where: rel, text: scriptText(rel, read) });
   });
-  log.debug("Leaving fetches().");
-  return inRun || inScript;
+  log.debug("Leaving stageTexts(). " + out.length);
+  return out;
 }
 
-function retried(i) {
-  log.debug("Entering retried().");
-  const ok = /for (\w+) in 1 2 3 4( 5)?; do/.test(i) && /&& break;/.test(i) &&
-    /exit 1;/.test(i) && /\bsleep\s/.test(i);
-  log.debug("Leaving retried().");
-  return ok;
+// Does this stage download anything, in a RUN or a script a RUN runs?
+function fetches(stage, context, read) {
+  log.debug("Entering fetches().");
+  const inAdd = apt.instructions(stage).some(function (i) {
+    return /^ADD\s/.test(i) && FETCH.test(i);
+  });
+  const found = inAdd || stageTexts(stage, context, read)
+    .some(function (x) {
+      return FETCH.test(x.text);
+    });
+  log.debug("Leaving fetches().");
+  return found;
+}
+
+// A text cut into simple commands at `&&`, `||`, `;`, `|`, a newline, a
+// parenthesis, a backquote and `$(`, outside quotes; each with the
+// separator that ended it, because a download that ends at `|` is piped.
+// The words of each are split the same way, quotes removed. Not a shell
+// parser: enough for the commands these stages are written in, and a
+// command it cannot read is a problem rather than a pass (a curl whose
+// output it cannot name is unpinned). tests/tools/shell-commands.js names
+// commands far better, but drops the `for`/`done` and the separators,
+// which are exactly what these checks read.
+function commands(text) {
+  log.debug("Entering commands().");
+  const out = [];
+  let cur = '';
+  let quote = '';
+  const push = function (end) {
+    if (cur.trim()) {
+      out.push({ text: cur.trim(), end: end, words: words(cur) });
+    }
+    cur = '';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      cur += c;
+      if (c === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+      continue;
+    }
+    const two = text.substr(i, 2);
+    if (two === '&&' || two === '||' || two === '$(') {
+      push(two);
+      i++;
+      continue;
+    }
+    if (';|\n()`'.indexOf(c) >= 0) {
+      push(c);
+      continue;
+    }
+    cur += c;
+  }
+  push('');
+  log.debug("Leaving commands(). " + out.length);
+  return out;
+}
+
+// A command's words, quotes removed: the program first, with the keywords
+// and assignments before it dropped (kept on `env`, which a Go build's
+// GOPROXY=off is).
+function words(text) {
+  log.debug("Entering words().");
+  const all = (text.trim().match(/("[^"]*"|'[^']*'|\S)+/g) || [])
+    .map(function (w) {
+      return w.replace(/"([^"]*)"|'([^']*)'/g, function (_m, a, b) {
+        return a !== undefined ? a : b;
+      });
+    });
+  const env = [];
+  while (all.length && (KEYWORD.test(all[0]) || ASSIGNMENT.test(all[0]))) {
+    const w = all.shift();
+    if (ASSIGNMENT.test(w)) {
+      env.push(w);
+    }
+  }
+  const out = { env: env, argv: all };
+  log.debug("Leaving words().");
+  return out;
+}
+
+// What a command is to these checks: a download (retried, pinned), a build
+// (run once, offline), or neither. A `curl --version` is neither (the
+// runner checks Heimdal's curl that way). `go install` builds as well as
+// downloads, and is a download: enroll-go-fetch's loop retries it whole.
+function kindOf(cmd) {
+  log.debug("Entering kindOf().");
+  let argv = cmd.words.argv;
+  let kind = '';
+  if (argv.length > 2 && /^python3?$/.test(path.basename(argv[0])) &&
+      argv[1] === '-m') {
+    argv = argv.slice(2);
+  }
+  const prog = argv.length ? path.basename(argv[0]) : '';
+  const sub = argv[1] || '';
+  if ((prog === 'curl' || prog === 'wget') &&
+      argv.indexOf('--version') < 0) {
+    kind = 'download';
+  } else if (prog === 'go' && (/^(install|get)$/.test(sub) ||
+             (sub === 'mod' && argv[2] === 'download'))) {
+    kind = 'download';
+  } else if (prog === 'cargo' && /^(fetch|install|vendor)$/.test(sub)) {
+    kind = 'download';
+  } else if (/^pip3?$/.test(prog) && sub === 'install') {
+    kind = 'download';
+  } else if (prog === 'git' && sub === 'clone') {
+    kind = 'download';
+  } else if (prog === 'make' || prog === 'configure' ||
+             prog === 'autogen.sh' ||
+             (prog === 'go' && /^(build|test)$/.test(sub)) ||
+             (prog === 'cargo' && sub === 'build')) {
+    kind = 'build';
+  }
+  log.debug("Leaving kindOf(). " + kind);
+  return { kind: kind, prog: prog, sub: sub, argv: argv };
+}
+
+// The file a curl or wget writes: curl's `-o FILE` (or `--output`, or a
+// short-option group ending in o), `-O` (the URL's last segment); wget's
+// `-O FILE` (`--output-document`) or, with neither, the URL's last
+// segment. '' when it names none or writes to standard output.
+function outputOf(what) {
+  log.debug("Entering outputOf().");
+  const argv = what.argv;
+  const url = argv.filter(function (w) {
+    return /^(https?|ftp):\/\//.test(w);
+  })[0] || '';
+  const fromUrl = url.replace(/[?#].*$/, '').split('/').pop();
+  let out = what.prog === 'wget' ? fromUrl : '';
+  for (let i = 1; i < argv.length; i++) {
+    const w = argv[i];
+    if (what.prog === 'curl' &&
+        (w === '--output' || /^-[A-Za-z]*o$/.test(w))) {
+      out = argv[i + 1] || '';
+    } else if (what.prog === 'curl' &&
+               (w === '--remote-name' || /^-[A-Za-z]*O$/.test(w))) {
+      out = fromUrl;
+    } else if (what.prog === 'wget' &&
+               (w === '--output-document' || w === '-O')) {
+      out = argv[i + 1] || '';
+    }
+  }
+  out = out === '-' ? '' : out;
+  log.debug("Leaving outputOf(). " + out);
+  return out;
+}
+
+// The files a text holds to a checksum: each `echo "<sha256>  FILE" |
+// sha256sum -c` (FILE as written, variables and all).
+function checkedFiles(cmds) {
+  log.debug("Entering checkedFiles().");
+  const out = new Set();
+  cmds.forEach(function (c, i) {
+    const next = cmds[i + 1];
+    if (c.words.argv[0] === 'echo' && c.end === '|' && next &&
+        next.words.argv[0] === 'sha256sum' &&
+        /^(-c|--check)$/.test(next.words.argv[1] || '')) {
+      const line = c.words.argv.slice(1).join(' ').trim().split(/\s+/);
+      if (line.length === 2) {
+        out.add(line[1]);
+      }
+    }
+  });
+  log.debug("Leaving checkedFiles(). " + out.size);
+  return out;
+}
+
+// Where each command sits: the loops around it. A loop is a RETRY when it
+// is `for <v> in 1 2 3 4` (or the Go stage's five) and its body breaks,
+// exits or returns 1, and sleeps; any other loop (Samba's over its
+// sources) is just a loop.
+function placed(cmds) {
+  log.debug("Entering placed().");
+  const stack = [];
+  const loops = [];
+  cmds.forEach(function (c) {
+    const head = c.text.replace(/^(do|then|else)\s+/, '');
+    c.loops = stack.slice();
+    if (/^(for|while|until)\s/.test(head)) {
+      const loop = { retry: /^for \w+ in 1 2 3 4( 5)?$/.test(head),
+                     body: [] };
+      stack.push(loop);
+      loops.push(loop);
+      return;
+    }
+    if (/^done$/.test(head)) {
+      stack.pop();
+      return;
+    }
+    stack.forEach(function (l) {
+      l.body.push(c);
+    });
+  });
+  loops.forEach(function (l) {
+    const argv = function (c) {
+      return c.words.argv.join(' ');
+    };
+    l.ok = l.retry && l.body.some(function (c) {
+      return argv(c) === 'break';
+    }) && l.body.some(function (c) {
+      return /^(exit|return) 1$/.test(argv(c));
+    }) && l.body.some(function (c) {
+      return /^sleep\b/.test(argv(c));
+    });
+  });
+  log.debug("Leaving placed(). " + loops.length);
+  return cmds;
+}
+
+// Every problem with one text of a -fetch stage: a download not inside a
+// retry loop, or not pinned; a build inside one, or not offline. The pin of
+// a curl or wget is a `sha256sum -c` naming the file IT wrote: one checked
+// download covers no other, and a download with no file of its own (piped,
+// or to standard output) cannot be checked at all.
+function textProblems(where, text) {
+  log.debug("Entering textProblems(). " + where);
+  const cmds = placed(commands(text));
+  const checked = checkedFiles(cmds);
+  const unretried = [];
+  const unpinned = [];
+  cmds.forEach(function (c) {
+    const what = kindOf(c);
+    const inRetry = c.loops.some(function (l) {
+      return l.ok;
+    });
+    const say = where + ': ' + what.argv.slice(0, 3).join(' ');
+    if (what.kind === 'download' && !inRetry) {
+      unretried.push(say + ' is not inside a retry loop');
+    }
+    if (what.kind === 'build' && c.loops.some(function (l) {
+      return l.retry;
+    })) {
+      unretried.push(say + ' is a build inside a retry loop');
+    }
+    if (what.prog === 'curl' || what.prog === 'wget') {
+      if (what.kind !== 'download') {
+        return;
+      }
+      const file = outputOf(what);
+      if (c.end === '|' || !file) {
+        unpinned.push(say + ' writes no file of its own to check');
+      } else if (!checked.has(file)) {
+        unpinned.push(say + ' writes ' + file + ', which no sha256sum -c ' +
+                      'names');
+      }
+    }
+    if (/^pip3?$/.test(what.prog) && what.kind === 'download' &&
+        what.argv.indexOf('--require-hashes') < 0) {
+      unpinned.push(say + ' without --require-hashes');
+    }
+    if (what.prog === 'cargo' && /^(build|fetch|install)$/.test(what.sub) &&
+        what.argv.indexOf('--locked') < 0) {
+      unpinned.push(say + ' without --locked');
+    }
+    if (what.prog === 'git' && what.kind === 'download') {
+      unpinned.push(say + ': a clone is held to no checksum');
+    }
+    // A build runs once, so it may download nothing: the downloads were
+    // the loop's.
+    if (what.kind === 'build' && what.prog === 'cargo' &&
+        what.argv.indexOf('--offline') < 0) {
+      unretried.push(say + ' without --offline');
+    }
+    if (what.kind === 'build' && what.prog === 'go' &&
+        c.words.env.indexOf('GOPROXY=off') < 0) {
+      unretried.push(say + ' without GOPROXY=off');
+    }
+  });
+  log.debug("Leaving textProblems().");
+  return { unretried: unretried, unpinned: unpinned };
+}
+
+// The stages a manifest of any kind names, by Dockerfile: the only stages
+// the coverage check exempts by being a dependency stage. A stage NAMED
+// like one (an unlisted `extra-fetch`) is exempt from nothing.
+function listedStages() {
+  log.debug("Entering listedStages().");
+  const out = {};
+  apt.KINDS.forEach(function (kind) {
+    apt.manifest('.github/' + kind + '-images.txt').forEach(function (e) {
+      out[e.dockerfile] = out[e.dockerfile] || [];
+      out[e.dockerfile].push(e.stage);
+    });
+  });
+  log.debug("Leaving listedStages().");
+  return out;
+}
+
+function exempt(listed, rel, name) {
+  log.debug("Entering exempt().");
+  const out = (listed[rel] || []).indexOf(name) >= 0 ||
+    (EXEMPT[rel] || []).indexOf(name) >= 0;
+  log.debug("Leaving exempt().");
+  return out;
+}
+
+// The guarded Dockerfiles: every one of the tree but EXEMPT_FILES.
+function guardedFiles() {
+  log.debug("Entering guardedFiles().");
+  const out = apt.allDockerfiles().filter(function (rel) {
+    return !EXEMPT_FILES[rel];
+  });
+  log.debug("Leaving guardedFiles(). " + out.length);
+  return out;
+}
+
+// A Dockerfile's build context: the one a manifest row gives it, the one
+// CONTEXTS names, or its own directory (a Dockerfile no row names is
+// built from there).
+function contextOf(rel) {
+  log.debug("Entering contextOf().");
+  let out = CONTEXTS[rel] || path.dirname(rel);
+  apt.KINDS.forEach(function (kind) {
+    apt.manifest('.github/' + kind + '-images.txt').forEach(function (e) {
+      if (e.dockerfile === rel) {
+        out = e.context;
+      }
+    });
+  });
+  log.debug("Leaving contextOf(). " + out);
+  return out;
+}
+
+// Every problem with the listed stages, and with the -fetch stages of the
+// guarded Dockerfiles that are not listed, as lists of strings.
+function stageProblems(entries, list, read) {
+  log.debug("Entering stageProblems().");
+  const parsed = {};
+  const p = { bad: [], unlisted: [], unretried: [], copying: [],
+              unpinned: [] };
+  const parse = function (rel) {
+    if (!parsed[rel]) {
+      parsed[rel] = apt.stages(read(rel));
+    }
+    return parsed[rel];
+  };
+  // 1. every -fetch stage of a guarded Dockerfile is a row: a row deleted,
+  // or a stage added without one, is caught here by name.
+  guardedFiles().forEach(function (rel) {
+    parse(rel).list.forEach(function (s) {
+      if (/-fetch$/.test(s.name) && !entries.some(function (e) {
+        return e.dockerfile === rel && e.stage === s.name;
+      })) {
+        p.unlisted.push(rel + ' ' + s.name);
+      }
+    });
+  });
+  entries.forEach(function (e) {
+    const df = parse(e.dockerfile);
+    const arg = argName(e.name);
+    const named = df.list.filter(function (s) {
+      return s.name === e.stage;
+    });
+    const declared = df.head.some(function (line) {
+      return line.trim() === 'ARG ' + arg + '=' + e.stage;
+    });
+    const used = df.list.some(function (s) {
+      return s.from === '${' + arg + '}';
+    });
+    const from = named.length ? named[0].from : '';
+    const based = list.has(from) || e.deps.some(function (d) {
+      return apt.KINDS.indexOf(d.kind) >= 0 &&
+        from === '${' + apt.kindArg(d.kind, d.value) + '}';
+    });
+    if (e.fields !== 5 || named.length !== 1 || !/-fetch$/.test(e.stage) ||
+        !declared || !used || !based) {
+      p.bad.push(e.name);
+      return;
+    }
+    const stage = named[0];
+    // 2. every download is retried and every build runs once; 3. every
+    // download is pinned.
+    const texts = stageTexts(stage, e.context, read);
+    if (!texts.some(function (x) {
+      return FETCH.test(x.text);
+    })) {
+      p.unretried.push(e.name + ': downloads nothing');
+    }
+    texts.forEach(function (x) {
+      const found = textProblems(x.where, x.text);
+      found.unretried.forEach(function (s) {
+        p.unretried.push(e.name + ': ' + s);
+      });
+      found.unpinned.forEach(function (s) {
+        p.unpinned.push(e.name + ': ' + s);
+      });
+    });
+    if (/GOSUMDB=off|GONOSUMDB|GONOSUMCHECK|GOINSECURE|-insecure/
+      .test(apt.stageText(stage))) {
+      p.unpinned.push(e.name + ': the Go checksum database turned off');
+    }
+    const listed = e.deps.filter(function (d) {
+      return d.kind === 'file' || d.kind === 'dir';
+    }).map(function (d) {
+      return d.value;
+    }).sort();
+    const sources = contextSources(stage, e.context);
+    if (sources.some(function (src) {
+      return /[*?[]/.test(src);
+    }) || JSON.stringify(Array.from(new Set(sources)).sort()) !==
+        JSON.stringify(listed)) {
+      p.copying.push(e.name + ': copies ' + sources.join(' ') +
+                     ', names ' + listed.join(' '));
+    }
+  });
+  log.debug("Leaving stageProblems().");
+  return p;
 }
 
 // Copies what the script reads for every kind into a scratch tree.
@@ -287,160 +728,55 @@ function scratchTree() {
 
 function checkStages(t, entries, list) {
   log.debug("Entering checkStages().");
-  const parsed = {};
-  const bad = [];
-  const unretried = [];
-  const copying = [];
-  const unpinned = [];
-  entries.forEach(function (e) {
-    if (!parsed[e.dockerfile]) {
-      parsed[e.dockerfile] = apt.stages(apt.read(e.dockerfile));
-    }
-    const df = parsed[e.dockerfile];
-    const arg = argName(e.name);
-    const named = df.list.filter(function (s) {
-      return s.name === e.stage;
-    });
-    const declared = df.head.some(function (line) {
-      return line.trim() === 'ARG ' + arg + '=' + e.stage;
-    });
-    const used = df.list.some(function (s) {
-      return s.from === '${' + arg + '}';
-    });
-    const from = named.length ? named[0].from : '';
-    const based = list.has(from) || e.deps.some(function (d) {
-      return apt.KINDS.indexOf(d.kind) >= 0 &&
-        from === '${' + apt.kindArg(d.kind, d.value) + '}';
-    });
-    if (e.fields !== 5 || named.length !== 1 || !/-fetch$/.test(e.stage) ||
-        !declared || !used || !based) {
-      bad.push(e.name);
-      return;
-    }
-    const stage = named[0];
-    // 2. every RUN that fetches is retried.
-    const runs = apt.instructions(stage).filter(function (i) {
-      return /^RUN\s/.test(i);
-    });
-    const scripts = scriptsRun(stage, e.context);
-    const fetching = runs.filter(function (i) {
-      return FETCH.test(i.replace(/^RUN\s+/, '')) ||
-        scripts.some(function (rel) {
-          return i.indexOf(path.basename(rel)) >= 0 &&
-            FETCH.test(scriptText(rel));
-        });
-    });
-    if (!fetching.length || fetching.some(function (i) {
-      return !retried(i);
-    })) {
-      unretried.push(e.name);
-    }
-    const listed = e.deps.filter(function (d) {
-      return d.kind === 'file' || d.kind === 'dir';
-    }).map(function (d) {
-      return d.value;
-    }).sort();
-    const sources = contextSources(stage, e.context);
-    if (sources.some(function (src) {
-      return /[*?[]/.test(src);
-    }) || JSON.stringify(Array.from(new Set(sources)).sort()) !==
-        JSON.stringify(listed)) {
-      copying.push(e.name + ': copies ' + sources.join(' ') +
-                   ', names ' + listed.join(' '));
-    }
-    // 3. pinned.
-    const texts = runs.concat(scripts.map(scriptText));
-    texts.forEach(function (text) {
-      if (DOWNLOAD.test(text) && !/sha256sum -c/.test(text)) {
-        unpinned.push(e.name + ': a download with no sha256sum -c');
-      }
-      if (/\bpip3?\s+install\b/.test(text) &&
-          !/--require-hashes/.test(text)) {
-        unpinned.push(e.name + ': pip without --require-hashes');
-      }
-      if (/\bcargo\s+build\b/.test(text) && !/--locked/.test(text)) {
-        unpinned.push(e.name + ': cargo without --locked');
-      }
-    });
-    if (/GOSUMDB=off|GONOSUMDB|GONOSUMCHECK|GOINSECURE|-insecure/
-      .test(apt.stageText(stage))) {
-      unpinned.push(e.name + ': the Go checksum database turned off');
-    }
-  });
-  t.check(entries.length >= 10 && bad.length === 0,
-          'every listed stage is in its Dockerfile once, is <x>-fetch FROM ' +
-          'a mirrored base or the image of a row it names, is its ARG\'s ' +
+  const p = stageProblems(entries, list, reader());
+  t.check(p.bad.length === 0 && p.unlisted.length === 0,
+          'every -fetch stage of a guarded Dockerfile is a row, and every ' +
+          'row\'s stage is in its Dockerfile once, is <x>-fetch FROM a ' +
+          'mirrored base or the image of a row it names, is its ARG\'s ' +
           'default, and is selected by a FROM',
-          entries.length + ' image(s); off: ' + bad.join(', '));
-  t.check(unretried.length === 0,
-          'every fetch in a -fetch stage is retried whole, with a wait',
-          'off: ' + unretried.join(', '));
-  t.check(copying.length === 0,
+          entries.length + ' image(s); off: ' + p.bad.join(', ') +
+          '; no row: ' + p.unlisted.join(', '));
+  t.check(p.unretried.length === 0,
+          'in a -fetch stage every download is inside a retry loop (four ' +
+          'attempts, a wait, exit on the last), and every build runs once, ' +
+          'outside one, offline',
+          p.unretried.join('; '));
+  t.check(p.copying.length === 0,
           'a -fetch stage copies from the context exactly the files its ' +
-          'row names, each by name', copying.join('; '));
-  t.check(unpinned.length === 0,
-          'what a -fetch stage downloads is pinned: sha256sum -c, ' +
-          '--require-hashes, --locked, the Go checksum database on',
-          unpinned.join('; '));
+          'row names, each by name', p.copying.join('; '));
+  t.check(p.unpinned.length === 0,
+          'what a -fetch stage downloads is pinned: each curl or wget\'s ' +
+          'own file by sha256sum -c, pip by --require-hashes, cargo by ' +
+          '--locked, the Go checksum database on',
+          p.unpinned.join('; '));
   log.debug("Leaving checkStages().");
+}
+
+// The stages of the guarded Dockerfiles that fetch and are no listed
+// dependency stage and no named exception.
+function coverageProblems(_entries, read) {
+  log.debug("Entering coverageProblems().");
+  const guarded = guardedFiles();
+  const listed = listedStages();
+  const out = { guarded: guarded, outside: [], seen: 0 };
+  guarded.forEach(function (rel) {
+    apt.stages(read(rel)).list.forEach(function (s) {
+      if (exempt(listed, rel, s.name)) {
+        return;
+      }
+      out.seen++;
+      if (fetches(s, contextOf(rel), read)) {
+        out.outside.push(rel + ' ' + s.name);
+      }
+    });
+  });
+  log.debug("Leaving coverageProblems().");
+  return out;
 }
 
 function checkCoverage(t, entries, compose) {
   log.debug("Entering checkCoverage().");
-  const every = apt.allDockerfiles();
-  const guarded = every.filter(function (rel) {
-    return !EXEMPT_FILES[rel];
-  });
-  // A Dockerfile's build context: the one a manifest row gives it, or its
-  // own directory (a Dockerfile no row names is built from there).
-  const contexts = {};
-  apt.KINDS.forEach(function (kind) {
-    apt.manifest('.github/' + kind + '-images.txt').forEach(function (e) {
-      contexts[e.dockerfile] = e.context;
-    });
-  });
-  const contextOf = function (rel) {
-    return contexts[rel] || CONTEXTS[rel] || path.dirname(rel);
-  };
-  const outside = [];
-  let seen = 0;
-  guarded.forEach(function (rel) {
-    apt.stages(apt.read(rel)).list.forEach(function (s) {
-      if (SUFFIX.test(s.name) ||
-          (EXEMPT[rel] || []).indexOf(s.name) >= 0) {
-        return;
-      }
-      seen++;
-      if (fetches(s, contextOf(rel))) {
-        outside.push(rel + ' ' + s.name);
-      }
-    });
-  });
-  // Each exemption still exempts something: the file is there and fetches,
-  // the stage is there and fetches.
-  const stale = [];
-  Object.keys(EXEMPT_FILES).forEach(function (rel) {
-    if (every.indexOf(rel) < 0 ||
-        !apt.stages(apt.read(rel)).list.some(function (s) {
-          return fetches(s, contextOf(rel));
-        })) {
-      stale.push(rel);
-    }
-  });
-  Object.keys(EXEMPT).forEach(function (rel) {
-    EXEMPT[rel].forEach(function (name) {
-      const s = every.indexOf(rel) < 0 ? null :
-        apt.stages(apt.read(rel)).list.filter(function (x) {
-          return x.name === name;
-        })[0];
-      if (!s || !fetches(s, contextOf(rel))) {
-        stale.push(rel + ' ' + name);
-      }
-    });
-  });
-  t.check(stale.length === 0,
-          'every exempted Dockerfile and stage is there and still fetches',
-          'nothing left to exempt: ' + stale.join(', '));
+  const found = coverageProblems(entries, reader());
   // The guard must be able to see a fetch: the stages it exempts and the
   // dependency stages do.
   const sees = ['enroll-go-fetch', 'samba-krb5-fetch', 'python-fetch',
@@ -450,13 +786,13 @@ function checkCoverage(t, entries, compose) {
         .filter(function (x) {
           return x.name === name;
         })[0];
-      return s && fetches(s, '.');
+      return s && fetches(s, '.', reader());
     });
   // And a new one of each kind, written into a stage of no kind, is seen;
   // a check of a binary's version is not.
   const synthetic = function (run) {
     return fetches(apt.stages('FROM ubuntu:latest AS tool\nRUN ' + run)
-      .list[0], '.');
+      .list[0], '.', reader());
   };
   const caught = ['curl -fsSL -o a.tgz https://example.org/a.tgz',
     'wget -q https://example.org/a.zip', 'go install example.org/x@v1',
@@ -469,12 +805,39 @@ function checkCoverage(t, entries, compose) {
     !synthetic('ldd /opt/enroll-clients/estclient') &&
     !synthetic('cargo build --release --locked --offline -p x') &&
     !synthetic('git -C pivapplet apply /build/a.patch');
-  t.check(guarded.length >= 10 && seen > 40 && sees && caught &&
-          outside.length === 0,
-          'no download in any of the ' + guarded.length + ' guarded ' +
-          'Dockerfiles is outside a -fetch, -apt or -npm stage (the ' +
+  t.check(found.guarded.length >= 10 && found.seen > 40 && sees && caught &&
+          found.outside.length === 0,
+          'no download in any of the ' + found.guarded.length + ' guarded ' +
+          'Dockerfiles is outside a stage a manifest lists (the ' +
           'exemptions aside, each with its reason)',
-          seen + ' stage(s) looked at; outside: ' + outside.join(', '));
+          found.seen + ' stage(s) looked at; outside: ' +
+          found.outside.join(', '));
+  // Each exemption still exempts something: the file is there and fetches,
+  // the stage is there and fetches.
+  const every = apt.allDockerfiles();
+  const stale = [];
+  Object.keys(EXEMPT_FILES).forEach(function (rel) {
+    if (every.indexOf(rel) < 0 ||
+        !apt.stages(apt.read(rel)).list.some(function (s) {
+          return fetches(s, contextOf(rel), reader());
+        })) {
+      stale.push(rel);
+    }
+  });
+  Object.keys(EXEMPT).forEach(function (rel) {
+    EXEMPT[rel].forEach(function (name) {
+      const s = every.indexOf(rel) < 0 ? null :
+        apt.stages(apt.read(rel)).list.filter(function (x) {
+          return x.name === name;
+        })[0];
+      if (!s || !fetches(s, contextOf(rel), reader())) {
+        stale.push(rel + ' ' + name);
+      }
+    });
+  });
+  t.check(stale.length === 0,
+          'every exempted Dockerfile and stage is there and still fetches',
+          'nothing left to exempt: ' + stale.join(', '));
 
   const built = apt.composeDockerfiles(compose);
   const missing = [];
@@ -623,6 +986,112 @@ function checkScratch(t) {
   log.debug("Leaving checkScratch().");
 }
 
+// One text with one passage replaced; it must be there exactly once, so a
+// mutation whose anchor moved fails rather than testing nothing.
+function replaced(text, from, to) {
+  log.debug("Entering replaced().");
+  const at = text.indexOf(from);
+  if (at < 0 || text.indexOf(from, at + 1) >= 0) {
+    log.debug("Leaving replaced(). Anchor not found once.");
+    return '';
+  }
+  log.debug("Leaving replaced().");
+  return text.slice(0, at) + to + text.slice(at + from.length);
+}
+
+// THE GUARD AGAINST WHAT IT ONCE MISSED (#2898's review): three changes,
+// each made to a copy of one file held in memory (reader()'s overlay; the
+// checkout is not written), each of which passed an earlier version of
+// this file with no failure. An unlisted stage named like a dependency
+// stage was exempt by its suffix; one checked download in a RUN or a
+// script covered every other.
+function checkMutations(t, entries, list) {
+  log.debug("Entering checkMutations().");
+  const df = apt.read('tests/Dockerfile');
+  const heimdal = 'tests/kerberos-interop/build-heimdal.sh';
+  const extra = 'FROM node:24.22.1-bookworm AS extra-fetch\n' +
+    'RUN curl -o /x https://example.org/x\n\n';
+  const anchor = '\nFROM ${STS_APT_TESTS_RUNNER}\n';
+  const withStage = replaced(df, anchor, '\n' + extra + anchor.slice(1));
+  const d1 = replaced(withStage,
+                      'COPY --from=chrome /opt/chrome /opt/chrome\n',
+                      'COPY --from=chrome /opt/chrome /opt/chrome\n' +
+                      'COPY --from=extra-fetch /x /x\n');
+  const chrome = replaced(df, '      && echo "${CHROME_SHA256}  ',
+                          '      && curl -fsSL -o extra.zip ' +
+                          'https://example.org/extra.zip \\\n' +
+                          '      && echo "${CHROME_SHA256}  ');
+  const heimdalText = apt.read(heimdal);
+  const h = replaced(heimdalText,
+                     'echo "$HEIMDAL_COMMIT" > "$OUT/HEIMDAL_COMMIT"\n',
+                     'echo "$HEIMDAL_COMMIT" > "$OUT/HEIMDAL_COMMIT"\n' +
+                     'curl -fsSL -o extra.tgz https://example.org/x.tgz\n');
+  const of = function (overlay) {
+    const read = reader(overlay);
+    const p = stageProblems(entries, list, read);
+    p.outside = coverageProblems(entries, read).outside;
+    return p;
+  };
+  const m1 = d1 ? of({ 'tests/Dockerfile': d1 }) : null;
+  t.check(!!m1 && m1.unlisted.indexOf('tests/Dockerfile extra-fetch') >= 0 &&
+          m1.outside.indexOf('tests/Dockerfile extra-fetch') >= 0,
+          'an unlisted extra-fetch stage with an unchecked curl, copied ' +
+          'into the final stage, is refused: it has no row, and its fetch ' +
+          'is outside a listed stage',
+          m1 ? 'no row: ' + m1.unlisted.join(', ') + '; outside: ' +
+               m1.outside.join(', ') : 'the Dockerfile anchor moved');
+  const m2 = chrome ? of({ 'tests/Dockerfile': chrome }) : null;
+  t.check(!!m2 && m2.unpinned.some(function (s) {
+    return /^tests-chrome: .*extra\.zip/.test(s);
+  }),
+          'a second, unchecked curl in chrome-fetch\'s RUN is unpinned, ' +
+          'though that RUN checks two others',
+          m2 ? m2.unpinned.join('; ') : 'the chrome anchor moved');
+  const overlay = {};
+  overlay[heimdal] = h;
+  const m3 = h ? of(overlay) : null;
+  t.check(!!m3 && m3.unpinned.some(function (s) {
+    return s.indexOf('tests-heimdal: ' + heimdal) === 0 &&
+      /extra\.tgz/.test(s);
+  }) && m3.unretried.some(function (s) {
+    return s.indexOf('tests-heimdal: ' + heimdal) === 0;
+  }),
+          'an unchecked curl added to build-heimdal.sh is unpinned and ' +
+          'unretried, though the script checks and retries two others',
+          m3 ? m3.unpinned.concat(m3.unretried).join('; ') :
+               'the heimdal anchor moved');
+  // A row deleted is a stage with no row, by name (it was caught only by a
+  // count of ten until #2898's review).
+  const fewer = stageProblems(entries.filter(function (e) {
+    return e.name !== 'tests-heimdal';
+  }), list, reader());
+  t.check(fewer.unlisted.indexOf('tests/Dockerfile heimdal-fetch') >= 0,
+          'a deleted row leaves its -fetch stage with no row, and is refused',
+          'no row: ' + fewer.unlisted.join(', '));
+  // A download with no file of its own is unpinned however it is retried:
+  // piped into tar, or to standard output.
+  const loop = function (body) {
+    return 'for i in 1 2 3 4; do ' + body + ' && break; ' +
+      '[ "$i" -lt 4 ] || exit 1; sleep 60; done';
+  };
+  const unnamed = [
+    loop('curl -fsSL https://example.org/a.tgz | tar -xz'),
+    loop('curl -fsSL https://example.org/a.tgz > a.tgz'),
+    loop('wget -qO- https://example.org/a.tgz | tar -xz')
+  ].every(function (text) {
+    return textProblems('x', text).unpinned.length === 1;
+  });
+  const named = textProblems('x', loop(
+    'curl -fsSL -o a.tgz https://example.org/a.tgz && ' +
+    'echo "00  a.tgz" | sha256sum -c -') + ' && make');
+  t.check(unnamed && named.unpinned.length === 0 &&
+          named.unretried.length === 0,
+          'a piped curl or wget, or one to standard output, is unpinned; ' +
+          'one held to its own file\'s sha256 and retried, with the build ' +
+          'once after the loop, is not', JSON.stringify(named));
+  log.debug("Leaving checkMutations().");
+}
+
 function checkWiring(t, entries) {
   log.debug("Entering checkWiring().");
   const scriptBody = apt.read(apt.SCRIPT);
@@ -660,6 +1129,7 @@ function run(t) {
   const compose = apt.read(apt.COMPOSE);
   checkStages(t, entries, apt.mirrored());
   checkCoverage(t, entries, compose);
+  checkMutations(t, entries, apt.mirrored());
   checkHashes(t, entries);
   checkScratch(t);
   checkWiring(t, entries);

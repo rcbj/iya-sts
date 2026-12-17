@@ -1836,7 +1836,7 @@ Three rules that are not optional here:
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
 | `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, 2026-11-30; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here from the files (the layout number, the Maven image of tests/Dockerfile's three Java stages, `maven-resolve.sh`'s dependency-plugin version, each driver's pom.xml and jars.sha256); the three stages name one Maven image and the deps image is built FROM it; every pom pins the plugin at that version; each build.sh resolves through `maven-resolve.sh`, calls `mvn` nowhere and downloads nothing itself; each stage copies the helper and mounts the selected stage at `/maven-deps` read-write; `STS_MAVEN_DEPS` defaults to an EMPTY stage; the compose context is named what the script selects at the tag it computes, and the tests build passes the arg; `run-tests.sh`, `run-coverage.sh`, `docker-npm-test.sh` and `tests/tools/oasdiff-gate.sh` ask the script (the last did not until 2026-12-16); the workflow publishes on a push touching any input and by hand, never on a pull request; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse. Every one of those fails OPEN — a build that quietly goes back to Central — which is why it is a test |
 | `npm_images.js` | **THE npm STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (#2854; *THE npm STAGES*, under the image mirror below). `apt_images.js`'s checks for `.github/npm-images.txt`, on its helpers: each stage is `<x>-npm`, its ARG's default, selected by a FROM, FROM a mirrored base or a stage its row names; each install is retried; it copies from the context exactly what its row names, by name; no npm install in a Dockerfile the stack builds is outside a listed stage; compose carries every `npm-<name>` context and arg, and `sts-sdk`'s list is compose's; the script's inputs (dirs and args included) are recomputed; in a copy of the tree a changed lockfile moves the tag and a changed comment or source file does not, and an unnamed copy is refused; every lockfile's install scripts are the argued list; the schema-validation launcher and the workflow ask for both kinds |
-| `fetch_images.js` | **THE fetch STAGES' IMAGES, AND NO DOWNLOAD OUTSIDE A DEPENDENCY STAGE** (#2854 phase 2; *THE fetch STAGES*, under the image mirror below). `apt_images.js`'s checks for `.github/fetch-images.txt`, on its helpers: each stage is `<x>-fetch`, its ARG's default, selected by a FROM, FROM a mirrored base or the image of the `apt:` row it names; every fetch in it is retried whole with a wait; it copies exactly what its row names; what it downloads is pinned (`sha256sum -c` beside every curl or wget, `--require-hashes`, `--locked`, the Go checksum database on); **no download in any Dockerfile of the tree is outside a `-fetch`, `-apt` or `-npm` stage** (a command in a RUN, or a copied script a RUN runs, followed through the scripts it runs; since phase 3 the whole tree, with the exemptions *THE fetch STAGES* names, a stale one failing), and a synthetic stage of each kind is caught; compose carries every `fetch-<name>` context and arg; the inputs are recomputed, the `apt:` line included; in a copy of the tree a changed checksum moves a tag, a comment does not, a changed package in an apt stage moves the fetch tags built on it and the runner's, and an unnamed copy is refused; the script has the kind and the workflow watches and publishes it |
+| `fetch_images.js` | **THE fetch STAGES' IMAGES, AND NO DOWNLOAD OUTSIDE A DEPENDENCY STAGE** (#2854 phase 2; *THE fetch STAGES*, under the image mirror below). `apt_images.js`'s checks for `.github/fetch-images.txt`, on its helpers: each stage is `<x>-fetch`, its ARG's default, selected by a FROM, FROM a mirrored base or the image of the `apt:` row it names; every `-fetch` stage of a guarded Dockerfile is a row; every download in it is inside a retry loop with a wait and every build outside one, offline; it copies exactly what its row names; each download is pinned by itself (a `sha256sum -c` naming the file that curl or wget wrote, a piped one refused, `--require-hashes`, `--locked`, the Go checksum database on); **no download in any Dockerfile of the tree is outside a stage a manifest lists** (a name ending `-fetch` exempts nothing; a command in a RUN, or a copied script a RUN runs, followed through the scripts it runs; since phase 3 the whole tree, with the exemptions *THE fetch STAGES* names, a stale one failing), and a synthetic stage of each kind is caught; compose carries every `fetch-<name>` context and arg; the inputs are recomputed, the `apt:` line included; in a copy of the tree a changed checksum moves a tag, a comment does not, a changed package in an apt stage moves the fetch tags built on it and the runner's, and an unnamed copy is refused; the changes that once passed it (an unlisted `extra-fetch` stage, a second unchecked curl in a RUN or a script, a deleted row, a piped download) each fail (#2898's review); the script has the kind and the workflow watches and publishes it |
 | `apt_images.js` | **THE apt STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (2026-12-09; *THE apt STAGES*, under the image mirror below). Every stage `.github/apt-images.txt` lists is in its Dockerfile once, is called `<x>-apt`, is FROM a mirrored base, is the default of its `STS_APT_<NAME>` ARG, and is selected by some `FROM ${STS_APT_<NAME>}`; each retries (`Acquire::Retries=5` and the four-attempt loop), copies nothing from the build context and only from the stages the manifest names (or the selector of a row of another kind it names, `fetch:<name>`, #2854), whose context files the manifest names too; no `apt-get install` (or `apt install`) in ANY Dockerfile of the tree is outside a listed stage (#2854 phase 4; the service's opt-in pkcs11js compiler and the schema-validation image's offline install aside, retried; the cloud deployment images `EXEMPT` names, each with its reason, and an exemption with nothing left to exempt fails); compose carries every `apt-<name>` context at its tag variable and passes every arg with its stage as the default where it builds that Dockerfile; the script's `inputs`, `hash` and `ref` are recomputed here with the base digest fixed; in a copy of the tree a changed package moves a tag, a changed comment does not, and a context COPY makes the script refuse; the launchers ask the script; the script builds no label and no attestation into an image others are built FROM; and the workflow publishes on a push touching any input and by hand, never on a pull request. Each of those fails OPEN — a build that quietly goes back to the apt mirror |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
@@ -3861,14 +3861,16 @@ nothing.
 
 **jcardsim's `mvn` runs online, so it retries** (2026-12-17): Maven Central
 answered 429 to one of several builds running at once, and the whole build
-failed. `build-cards.sh` retries the way `tools/maven-resolve.sh` does:
-the resolver's own retries for 429 and 503, and up to `MAVEN_ATTEMPTS` (5)
-whole attempts with backoff. Its dependencies are not in the drivers' deps
-image, which holds only what the driver poms resolve. **Since #2854 the
-whole cards build is the `cards-fetch` stage**, published as
-`mirror/fetch/client-lab-cards` (*THE fetch STAGES*), so a build that takes
-it asks neither GitHub nor Maven Central anything; the retries above are
-the in-line fallback's.
+failed. `build-cards.sh` keeps the resolver's own retries for 429 and 503
+(`tools/maven-resolve.sh`'s), inside its download loop: four attempts a
+minute apart that fetch the repositories, the API jar and jcardsim's
+dependencies (`mvn initialize dependency:go-offline`), after which the
+build runs once, `mvn -o` (#2898's review; `MAVEN_ATTEMPTS` is gone). Its
+dependencies are not in the drivers' deps image, which holds only what the
+driver poms resolve. **Since #2854 the whole cards build is the
+`cards-fetch` stage**, published as `mirror/fetch/client-lab-cards` (*THE
+fetch STAGES*), so a build that takes it asks neither GitHub nor Maven
+Central anything; the retries above are the in-line fallback's.
 
 * **THE CARDS.** There are two jcardsim processes, each holding one applet,
   each plugged into its own vpcd slot (`card-lib.sh`):
@@ -5963,15 +5965,30 @@ apt STAGES* is the mechanism; what differs is said here.
   `tests-python` (the certbot, scim2-tester, schemathesis and tlsfuzzer
   venvs, `--require-hashes`). The packages to make private after the first
   publish are `iya-sts/mirror/fetch/<each of those>`.
-* **Every download is pinned and every fetch retried**: a curl or wget is
-  held to a sha256 in the same RUN or script, pip installs with
-  `--require-hashes`, cargo with `--locked`, Go against sum.golang.org;
-  each fetching RUN is a loop of four attempts a minute apart (the Go
-  stage keeps its five with a growing wait) that starts from a clean
-  destination. Where a stage downloads and then builds for a long time
-  (the C clients), only the download is in the loop. `tests/fetch_images.js`
-  holds all of it, and that no download in the file is outside a `-fetch`,
-  `-apt` or `-npm` stage.
+* **Every download is pinned BY ITSELF**: each curl or wget writes a file
+  of its own and an `echo "<sha256>  FILE" | sha256sum -c` names that
+  file, so one checked download covers no other, and a piped one cannot
+  be checked and is refused; pip installs with `--require-hashes`, cargo
+  with `--locked`, Go against sum.golang.org.
+* **ONLY THE DOWNLOADS ARE RETRIED; EVERY BUILD RUNS ONCE** (#2898's
+  review). Each download is in a loop of four attempts a minute apart from
+  a clean file (enroll-go's `go install` keeps its five with a growing
+  wait), and the build follows the loop, offline: the Go modules come down
+  with `go mod download` and the compile runs `GOPROXY=off`, the crates
+  with `cargo fetch --locked` and the build `--offline`. The Samba,
+  Heimdal, scim2 and tlsfuzzer scripts retry their own downloads, so their
+  RUNs call them once. A loop round the whole build cost four Samba builds,
+  about eighty minutes, before a compile error failed. Each script removes
+  its `mktemp` directory by an EXIT trap, so a failed run leaves nothing
+  in a layer.
+* **`tests/fetch_images.js` holds all of it**, by command rather than by
+  text (a command in a retry loop, or after one), and that no download in
+  the file is outside a stage a manifest LISTS: a stage merely named
+  `-fetch`, `-apt` or `-npm` is exempt from nothing, and every `-fetch`
+  stage must be a row. `checkMutations` keeps the three changes that once
+  passed it (an unlisted `extra-fetch` stage with an unchecked curl, a
+  second curl in `chrome-fetch`'s RUN, one in `build-heimdal.sh`), a
+  deleted row and a piped download, each failing.
 * **Two checksums are new**: Chrome for Testing publishes none beside its
   archives, so `chrome-fetch` pins the sha256 of each, checked when pinned
   against the MD5 the bucket reports; and node's comes from nodejs.org's
@@ -6004,18 +6021,23 @@ apt STAGES* is the mechanism; what differs is said here.
   2026-12-17), six rows in their own Dockerfiles:
   * `xacml-pep-cargo` — `cargo-fetch` runs `cargo fetch --locked` over the
     workspace's manifests and lock file only (an empty `src/lib.rs` per
-    member, so cargo can read the workspace) and builds cargo-cyclonedx;
+    member, so cargo can read the workspace) and fetches cargo-cyclonedx's
+    crate by its crates.io sha256 and that crate's own locked crates, all
+    in one retry loop, and then builds the tool once, `--offline`;
     `build` copies the registry and the tool in and compiles `--offline`
     with CARGO_NET_OFFLINE set, FROM the mirror's Rust image rather than
     the fetch image, so the compiler is the base refresh's. The tag moves
     with a manifest or the lock file, never with the code;
   * `xacml-pep-audit` — cargo-audit for dependency-windows.yml's daily
     `cargo audit` (`--target audit`), which until then was a `cargo
-    install` from crates.io on every run. The advisory database it reads
-    stays live: that is the audit;
-  * `client-lab-cards` — the whole cards build (GitHub, the Java Card API
-    jar, jcardsim's Maven dependencies), on the `client-lab-cards` apt
-    image;
+    install` from crates.io on every run; its crate by sha256 the same
+    way, built once offline. The advisory database it reads stays live:
+    that is the audit;
+  * `client-lab-cards` — the cards, on the `client-lab-cards` apt image.
+    `build-cards.sh` downloads in one retry loop (the three repositories
+    by commit, the Java Card API jar by sha256, and jcardsim's Maven
+    dependencies by `mvn initialize dependency:go-offline`) and then builds
+    once, Maven `-o`;
   * `saml-shibboleth` — the dnf install, on the mirror's Rocky Linux 9,
     from `shibboleth.repo` kept beside the Dockerfile (the Consortium's
     generator's output, which the build fetched until then). A `fetch` row
@@ -6051,7 +6073,8 @@ apt STAGES* is the mechanism; what differs is said here.
 * **A new download** goes in a `-fetch` stage: a row in
   `.github/fetch-images.txt` naming every file it copies and the apt image
   it is built on, its ARG before the first FROM, the selector
-  (`FROM ${STS_FETCH_<NAME>} AS <name>`), the retry loop, a checksum, its
+  (`FROM ${STS_FETCH_<NAME>} AS <name>`), the download's retry loop with
+  the build after it, its own file's checksum, its
   context and arg in `docker-compose-run-tests.yml`, and its inputs in the
   workflow's `paths`. `tests/fetch_images.js` fails on any one missing.
 
