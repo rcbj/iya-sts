@@ -215,6 +215,18 @@
     "en": "b2a73f5e48d6f2c4",
     "text": "Tinatanggihan ito. Ang passkey ay idinadagdag sa /portal/keys sa likod ng session, sa pamamagitan ng activation link, o ng isang operator."
   },
+  "mode.requirements.passkey-holders-hidden.what": {
+    "en": "35fca5e9b924663d",
+    "text": "Hindi sinasabi ng pag-sign in nang walang password kung may passkey ang na-type na pangalan"
+  },
+  "mode.requirements.passkey-holders-hidden.development": {
+    "en": "75020aade9ce8480",
+    "text": "Inaalok ng seremonya ng pagpaparehistro ang pangalang walang passkey, kaya ipinapakita ng screen kung aling mga pangalan ang may passkey, at tinatanggihan ang nabigong passkey nang binabanggit ang pagsusuring nabigo."
+  },
+  "mode.requirements.passkey-holders-hidden.product": {
+    "en": "b105437a74e32de0",
+    "text": "Bawat pangalan ay binibigyan ng seremonya ng assertion: ang mga passkey ng may-hawak, o mga credential id na hinango mula sa pangalan na walang authenticator na may hawak. Tinatanggihan ang nabigong sagot sa iisang pangungusap alinman man ang kaso, at itinatala ang pagsusuring nabigo sa log at sa audit log."
+  },
   "mode.requirements.siop-did-web-pin.what": {
     "en": "a8f5db1a7e30f55d",
     "text": "Nagsa-sign in lang ang isang did:web na self-issued subject gamit ang key na na-pin noong na-enroll ito"

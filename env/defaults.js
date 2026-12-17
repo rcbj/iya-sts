@@ -688,6 +688,7 @@ var config = {
     revocationClockSkewS: 300,                  // Clock skew allowed on CRL and OCSP freshness (seconds)
     revocationCrlIssuersFile: "",               // Certificates that may sign an indirect CRL
     revocationLdap: "ldaps",                    // LDAP revocation addresses
+    revocationInternalHosts: "",                // Internal hosts revocation may be fetched from
     revocationLdapCaFile: "",                   // CA certificates for ldaps revocation directories
     revocationHttpsCaFile: "",                  // CA certificates for https CRL and OCSP servers
     revocationLdapDirectory: "",                // Directory for CRL names relative to their issuer
@@ -974,6 +975,8 @@ var config = {
     workerDirectoryBudgetMs: 5000,                                                                                                 // Worker directory budget per request (ms)
     sizeLimit: 500,                                                                                                                // Search size limit
     timeLimit: 30,                                                                                                                 // Search time limit (s)
+    maxMessageBytes: 5242880,                                                                                                      // Largest message from a bound client (bytes)
+    maxMessageBytesBeforeBind: 131072,                                                                                             // Largest message before a bind (bytes)
     selfWritableAttributes: "telephoneNumber,mobile,homePhone,displayName,preferredLanguage,postalAddress,street,l,st,postalCode", // Attributes a person may change on their own entry
     directoryReadableAttributes: "",                                                                                               // Attributes a person may read of other people
     groupMembersReadable: false                                                                                                    // Members may read their group's member list

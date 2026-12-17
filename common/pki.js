@@ -4365,32 +4365,44 @@ function ipConstraintValid(bytes) {
 
 // Whether a constraint's own base is well formed for its form. A malformed
 // one refuses the path: what it was meant to limit cannot be known.
+// `pathRuleProblem()` asks it of every subtree of every certificate that
+// carries nameConstraints (#2744).
 function constraintBaseProblem(subtree) {
   log.debug("Entering constraintBaseProblem(). " + subtree.form);
   const v = subtree.value;
   let problem = '';
   if (subtree.form === 'dns') {
-    // An empty dNSName constraint is the whole namespace; a leading period
-    // is URI syntax, not dNSName (section 4.2.1.10), and a `*` is never a
-    // constraint.
-    if (v === null || (v !== '' && !hostNameValid(v, false))) {
+    // An empty dNSName constraint is the whole namespace, and a `*` is never
+    // a constraint. ONE leading period (".corp.example") is URI syntax, not
+    // dNSName (section 4.2.1.10), but 1.1.1 reads it as OpenSSL does rather
+    // than refuse it (the maintainer's decision on the 1.1.x port of #2744):
+    // the names strictly below corp.example (`nameWithinSubtree()`). Two
+    // periods, or a period and a wildcard, are still malformed.
+    const dotted = v !== null && v.charAt(0) === '.' && v.charAt(1) !== '.';
+    const host = dotted ? v.slice(1) : v;
+    if (v === null || (v !== '' && !hostNameValid(host, false))) {
       problem = 'the dNSName constraint "' + v + '" is not a host name';
     }
   } else if (subtree.form === 'email') {
     const at = v === null ? -1 : v.indexOf('@');
-    if (v === null || !v) {
-      problem = 'an rfc822Name constraint is empty or not ASCII';
+    // An empty one is every mailbox, as an empty dNSName is every host
+    // (#2800).
+    if (v === null) {
+      problem = 'an rfc822Name constraint is not ASCII';
     } else if (at >= 0) {
       if (at === 0 || v.indexOf('@', at + 1) >= 0 ||
           !hostNameValid(v.slice(at + 1), false)) {
         problem = 'the rfc822Name constraint "' + v + '" is not a mailbox';
       }
-    } else if (!hostNameValid(v.replace(/^\./, ''), false)) {
+    } else if (v !== '' && !hostNameValid(v.replace(/^\./, ''), false)) {
       problem = 'the rfc822Name constraint "' + v + '" is not a host or ' +
                 'domain';
     }
   } else if (subtree.form === 'uri') {
-    if (v === null || !hostNameValid(v.replace(/^\./, ''), false)) {
+    // An empty one is every host (#2800); a URI that names none is still
+    // refused (`constrainedNameProblem()`).
+    if (v === null ||
+        (v !== '' && !hostNameValid(v.replace(/^\./, ''), false))) {
       problem = 'the URI constraint "' + v + '" is not a host or domain';
     }
   } else if (subtree.form === 'ip') {
@@ -4432,11 +4444,20 @@ function nameWithinSubtree(name, subtree) {
   if (name.form === 'dns') {
     const n = String(name.value).toLowerCase().replace(/^\*\./, '');
     const base = String(c).toLowerCase();
-    inside = base === '' || n === base || n.endsWith('.' + base);
+    if (base.charAt(0) === '.') {
+      // A leading period, as OpenSSL's nc_dns() reads it: the name must
+      // end with the base and be longer, so corp.example itself is not
+      // inside ".corp.example", and a wildcard below it is.
+      inside = String(name.value).toLowerCase().endsWith(base);
+    } else {
+      inside = base === '' || n === base || n.endsWith('.' + base);
+    }
   } else if (name.form === 'email') {
     const at = name.value.lastIndexOf('@');
     const host = name.value.slice(at + 1).toLowerCase();
-    if (c.indexOf('@') >= 0) {
+    if (c === '') {
+      inside = true;
+    } else if (c.indexOf('@') >= 0) {
       const cat = c.lastIndexOf('@');
       inside = name.value.slice(0, at) === c.slice(0, cat) &&
                host === c.slice(cat + 1).toLowerCase();
@@ -4448,8 +4469,8 @@ function nameWithinSubtree(name, subtree) {
   } else if (name.form === 'uri') {
     const host = uriHostOf(name.value);
     const base = String(c).toLowerCase();
-    inside = !!host && (base.charAt(0) === '.' ? host.endsWith(base)
-                                                : host === base);
+    inside = !!host && (base === '' || (base.charAt(0) === '.'
+      ? host.endsWith(base) : host === base));
   } else if (name.form === 'ip') {
     const half = c.length / 2;
     if (name.value.length === half) {
@@ -5312,6 +5333,26 @@ function pathRuleProblem(path, opts) {
       log.debug("Leaving pathRuleProblem(). nameConstraints on a non-CA.");
       return refuse('malformed', i, 'carries nameConstraints and is not a ' +
                     'CA (RFC 5280 section 4.2.1.10)');
+    }
+    // A CONSTRAINT WHOSE OWN BASE IS MALFORMED refuses the path, whatever the
+    // names below it are (#2744). What a dNSName of ".example.com" or
+    // "*.example.com", an rfc822Name with two @s or an iPAddress with a
+    // broken mask was meant to limit cannot be known, so no name can be
+    // judged inside or outside it. `constraintBaseProblem()` was written with
+    // #201 and never called: an excluded subtree with a broken base excluded
+    // nothing. An empty email or URI base is not malformed: it is every
+    // name of its form (#2800).
+    if (facts.nameConstraints) {
+      const nc = facts.nameConstraints;
+      const bases = (nc.permitted || []).concat(nc.excluded || []);
+      for (let b = 0; b < bases.length; b++) {
+        const baseProblem = constraintBaseProblem(bases[b]);
+        if (baseProblem) {
+          log.debug("Leaving pathRuleProblem(). A malformed constraint.");
+          return refuse('malformed', i, baseProblem + ' (nameConstraints, ' +
+                        'RFC 5280 section 4.2.1.10)');
+        }
+      }
     }
     if (i === 0) {
       continue;

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5772** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5778** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -58,12 +58,12 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 189
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 275
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 277
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 436
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 438
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 761
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 83
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 259
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 178
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 179
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
@@ -91,7 +91,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 98
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 301
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 302
 * [Management API (`STS-API`)](#sts-api) — 97
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 23
@@ -1110,6 +1110,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0286` | A realm's credential-signing key could not be certified (#1880): no issuer identifier or key to name, or the JOSE Issuing CA refused. It still signs; its credentials carry no x5c until it is certified. | none: the credential is issued without x5c |
 | `STS-PKI-0287` | A realm's live credential-signing certificate was revoked for a reason that distrusts its key (keyCompromise, cACompromise, aACompromise, privilegeWithdrawn, certificateHold, unspecified or an unknown reason), so credentials are signed by a new key of the family from now on and the old key is neither published nor accepted while that revocation stands (#1880). | none: the credential is issued under the new key |
 | `STS-PKI-0288` | This realm's mdoc Issuing Authority CA or document signer could not be minted or restored (#1862): no credential issuer URI, a country code that is not ISO 3166-1 alpha-2, or the certificates could not be issued. An mdoc is not issued, and GET /oid4vci/mdoc-iaca answers 500. | the credential endpoint fails as it fails any signing error; the public certificate answers 500 |
+| `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled, or, in 1.1.1, was dialled with this warning (#2403, #2480). Not dialled: in product mode it is or resolves to a cloud metadata address, or to a loopback address and is not named in pki.revocationInternalHosts, or its name could not be resolved; its status is then one this service could not establish, which hard-fail refuses. Dialled with the warning: in product mode it resolves to another private, link-local or reserved address and is not named in pki.revocationInternalHosts. 1.1.1 dials it, pinned to the address checked; 1.2.0 refuses it. Name the host there before upgrading to 1.2.0. Said once per host and reason. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
+| `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
 
 ## STS-ENROLL
 
@@ -1549,7 +1551,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0203` | An account was disabled and ending what the person held (the global logout) failed; the lock stands and every door refuses them. | none — logged; the disable's reply says what failed |
 | `STS-AUTHN-0204` | A sign-in that demands a security key (a WS-Federation HardwareToken wauth, or OAuth acr_values naming only key aliases) was answered with something else — a one-time code, a recovery code — or the account holds a second factor and no key to present. | HTTP 400 invalid_request, or the sign-in screen again |
 | `STS-AUTHN-0205` | The product-mode bootstrap was given a password through admin.bootstrapPassword that the password policy refuses, so no bootstrap account was created and nobody can sign in. It is NOT replaced with a generated one: the operator set it so that the only way in would not be in a log, and generating one would put a working credential there and leave theirs not working. | none — logged, and the service starts with nobody able to sign in |
-| `STS-AUTHN-0206` | Product mode: a passwordless sign-in named a person who holds no passkey (until #1135, none in the primary role), and the sign-in screen does not enrol one — enrolling there would give the account to whoever claimed the name first. A passkey is added on /portal/keys, by an activation link or by an operator. Development enrols on first use (mode.enrolsKeysOnFirstUse()). | none — the sign-in screen is drawn again with the reason |
+| `STS-AUTHN-0206` | Product mode: a passwordless sign-in named a person who holds no passkey (until #1135, none in the primary role), or a name nobody has, and the sign-in screen does not enrol one — enrolling there would give the account to whoever claimed the name first. Since #2136 (ASVS 5.0.0 6.3.8) the browser is not told: it is shown a decoy assertion ceremony (credential ids derived from the name), and this code is recorded when the decoy step is answered — a declined ceremony, an assertion or a registration, refused as a holder's failed passkey is. A passkey is added on /portal/keys, by an activation link or by an operator. Development enrols on first use (mode.enrolsKeysOnFirstUse()). | none — the passkey step's page again (HTTP 400 from /authn-api), in the sentence any refused passkey gets |
 | `STS-AUTHN-0207` | A hosted surface (the console, the portal or the embedded debugger) could not get the key it signs its private_key_jwt client assertion with: this realm has no certificate authority to issue one, the issue failed, or the key could not be written onto the surface's application entry. The surface cannot authenticate at the token endpoint, so the sign-in or renewal stops (#138). | RFC 7523 section 2.2; OIDC Core section 9 |
 | `STS-AUTHN-0208` | A hosted surface's key was being issued by another process, and neither the key nor an answer from the claim store arrived in time; the sign-in or renewal stops rather than issuing a second key (#138). Since #296 the claim is released when an issuance ends, so this means the issuer is still at work or the store cannot be asked. | none — a refusal of this service's own |
 | `STS-AUTHN-0209` | A hosted surface's application entry declares a token endpoint authentication method the surface does not implement. It implements private_key_jwt, and client_secret_basic or client_secret_post for an entry an operator set so (#138). | RFC 7591 section 2 |
@@ -1801,6 +1803,8 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0555` | A /authn-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the handler ran (#1483). | HTTP 400 with {ok:false, errors} |
 | `STS-AUTHN-0556` | An administrator's passkey enrolment was begun or finished for a person named with a control character, a NUL or half of a surrogate pair. No directory name holds one, the pending record is keyed by the two names joined with a newline, and PostgreSQL cannot store a NUL, so it was refused before the pending record was touched (STS-STORE-0063). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-AUTHN-0557` | An authenticator app enrolment was begun for a name holding a control character or a NUL. No directory name holds one, and the pending enrolment is keyed by the name, which PostgreSQL cannot store with a NUL in it (STS-STORE-0063), so it was refused before the pending record was touched. | action result with the reason |
+| `STS-AUTHN-0638` | A one-time code or recovery code page or act was asked for a passwordless (passkey alone) sign-in step (#2136). Neither code is a first factor, so neither follows a passkey used in place of a password: it signed the person in on the code alone, with an amr claiming the password nobody typed. The step draws no link to either, and this is the refusal for a hand-made request. | none (HTTP 400 from /authn-api) |
+| `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8, #2136). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 
 ## STS-OAUTH
 
@@ -3602,6 +3606,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0222` | Something a deleted person held outside their entry, under their name or DN (devices, post-login progress, mail preferences, federation blocks, GNAP approvals, the identity register, pending enrolments, rich authorization Allows, the risk standing; the RISC register row, moved out of the name when it is taken again), could not be forgotten, so a person made again under the name may inherit it. The delete itself stands. | — |
 | `STS-LDAP-0223` | An LDAP operation's handler threw after the cluster read barrier it waited for (active-active), where the socket's own handling can no longer catch it: the client is answered operationsError (1) rather than left without a result (run #510). | RFC 4511 section 4.1.9 |
 | `STS-LDAP-0226` | An LDAP search was refused before it read any entry: one of its substring assertions held more components (initial, any, final) than the limit of 32 (#2137). | LDAP adminLimitExceeded (11) |
+| `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
 
 ## STS-ATTR
 
@@ -5915,6 +5920,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0950` | An application's WS-Trust decryption key pair was asked to be issued, uploaded or removed and the realm's registry holds no such application, or a remove found no key pair on it, or an uploaded certificate is already another application's. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0989` | A change of a named authorization server was not made: other changes of it kept coming first, at this node or another (#1590). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-0990` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
+| `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

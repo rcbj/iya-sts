@@ -3939,6 +3939,14 @@
     "en": "3cfca481b7792db4",
     "text": "Om en ldap:- eller ldaps:-CRL-distributionspunkt eller caIssuers-adress anropas. `ldaps` (standardvärdet) öppnar endast LDAP över TLS, med katalogens certifikat VERIFIERAT mot nodes CA-lager och pki.revocationLdapCaFile; `ldaps-and-ldap` öppnar även vanlig LDAP; `off` anropar ingen av dem. En adress som inte anropas är INTE detsamma som ingen adress: utfärdaren publicerade en lista och den här inställningen är det som hindrar att den läses, så under hard-fail AVVISAS ett certifikat vars enda lista finns på en sådan adress (STS-PKI-0188) — dess status kunde inte fastställas."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Interna värdar som återkallelse får hämtas från"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "10a9780035acb6a2",
+    "text": "I produktläge slås värden för en CRL-distributionspunkt, OCSP-responder eller LDAP-katalog som ett certifikat anger upp en gång, och anslutningen låses till den kontrollerade adressen. En värd som anges här får ligga på en loopback-adress, som annars avvisas. Varje annan privat, länklokal eller reserverad adress kontaktas i 1.1.1, med en varning en gång per värd som inte anges (STS-PKI-0326); 1.2.0 avvisar den om den inte anges här. Kommaseparerade, ett exakt namn eller en inledande punkt för en domän med minst två etiketter, till exempel .pki.example.internal. Ange era interna CRL- och OCSP-värdar och domänkontrollanten i pki.revocationLdapDirectory. En adress för molnmetadata avvisas oavsett vad som står här. Tomt, standardvärdet, anger ingen. Utvecklingsläget kontaktar interna adresser oavsett vad som står här, och security.outboundAllowedHosts gäller fortfarande."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "CA-certifikat för ldaps-kataloger för återkallelse"
@@ -7518,6 +7526,22 @@
   "ldap.timeLimit|description": {
     "en": "b74ec7b68f9251f2",
     "text": "Tidsgränsen på serversidan för en sökning, i sekunder, vilket är det som ger LDAP_TIME_LIMIT_EXCEEDED; en klients egen kortare timeLimit vinner. Posterna som skickats före den är svaret, markerat som ofullständigt."
+  },
+  "ldap.maxMessageBytes|label": {
+    "en": "2125609eee24d878",
+    "text": "Största meddelande från en bunden klient (byte)"
+  },
+  "ldap.maxMessageBytes|description": {
+    "en": "786113088024809e",
+    "text": "Det största LDAP-meddelande en klient som har bundit får skicka, i byte, räknat från längden som dess BER-huvud anger: en anslutning vars nästa meddelande anger mer stängs innan något av det läses (STS-LDAP-0227). Sökresultat skickas av servern och räknas inte. 5 MiB som standard, gränsen som varje HTTP-kropp har här."
+  },
+  "ldap.maxMessageBytesBeforeBind|label": {
+    "en": "5ff37d3f77caf60f",
+    "text": "Största meddelande före en bindning (byte)"
+  },
+  "ldap.maxMessageBytesBeforeBind|description": {
+    "en": "b8225e3eda93275b",
+    "text": "Det största LDAP-meddelande en klient får skicka innan den har bundit, i byte: en bindning, StartTLS eller en sökning efter rot-DSE. Över det stängs anslutningen innan något av meddelandet läses (STS-LDAP-0227). 128 KiB som standard, dubbelt så stort som den största Kerberos-token en SASL-bindning kan bära. Aldrig mer än ldap.maxMessageBytes i praktiken."
   },
   "ldap.plainListener|label": {
     "en": "a53db95491bc8b0b",
