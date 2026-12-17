@@ -117,6 +117,7 @@ class CibaPages {
         // controls (`LimitsForm.controls()`), escaped there.
         return '<li><label><input type="checkbox" name="right" value="' +
           kit.esc(right.field) + '" checked> ' + CibaPages.right(right, t) +
+          (right.bearer ? ' ' + t.html('portalCiba.gnap.bearer') : '') +
           '</label>' + String(right.limitsHtml || '') + '</li>';
       }).join('');
       if (one.subject) {
@@ -148,7 +149,9 @@ class CibaPages {
         '<p class="sub">' + t.html('portalCiba.gnap.expires',
           { when: t.date(Number(one.expiresAt) * 1000) }) + '</p>' +
         form('gnap-approve', t.html('portalCiba.approve'),
-             '<ul class="rights">' + rows + '</ul>', false) +
+             '<input type="hidden" name="shown" value="' +
+             kit.esc(one.shown || '') + '"><ul class="rights">' + rows +
+             '</ul>', false) +
         form('gnap-deny', t.html('portalCiba.deny'), '', true) + '</div>';
     });
     return '<div class="card"><h2>' + t.html('portalCiba.gnap.heading') +

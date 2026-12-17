@@ -118,8 +118,9 @@ async function portal(b, who, path) {
 function waitingOn(page) {
   log.debug("Entering waitingOn().");
   const m = /name="action" value="gnap-approve"><input type="hidden" name="id" value="([^"]+)"/.exec(page.text);
+  const shown = /name="shown" value="([^"]+)"/.exec(page.text);
   log.debug("Leaving waitingOn().");
-  return { id: m ? m[1] : "" };
+  return { id: m ? m[1] : "", shown: shown ? shown[1] : "" };
 }
 
 // An answer on the portal: the form's /account-api operation.
@@ -338,6 +339,7 @@ async function test() {
     assert.ok(otherPage.text.indexOf(waiting.id) < 0);
   });
   r = await answer(OWNER, { action: "gnap-approve", id: waiting.id,
+                            shown: waiting.shown,
                             right: "t0r0" });
   check("5e. the owner approves the first right only", function () {
     assert.strictEqual(r.status, 200, r.text.slice(0, 300));
@@ -392,6 +394,7 @@ async function test() {
     assert.ok(page.text.indexOf(OTHER) >= 0, "the requester is not named");
   });
   r = await answer(OWNER, { action: "gnap-approve", id: third.id,
+                            shown: third.shown,
                             right: "t0r0" });
   assert.strictEqual(r.status, 200, r.text.slice(0, 300));
   await pause((Number(cont.wait) || 0) * 1000 + 200);

@@ -179,6 +179,7 @@ class WebGnapInteractViews {
         ? '<li><strong>' + t.html('gnap.approve.token',
             { label: token.label || String(token.number) }) + '</strong>' +
           (token.bearer ? ' ' + t.html('gnap.approve.bearer') : '') + '</li>'
+        : token.bearer ? '<li>' + t.html('gnap.approve.bearer') + '</li>'
         : '';
       (token.rights || []).forEach(function (one: Json) {
         rows += '<li><label><input type="checkbox" name="right" value="' +
@@ -221,6 +222,8 @@ class WebGnapInteractViews {
           'rel="noreferrer">' + esc(client.uri) + '</a>' +
         (client.uriDeclared ? unverified : '') : '') + '</p>' +
       '<form method="post" action="/gnap/approve/' + esc(view.id) + '">' +
+      '<input type="hidden" name="shown" value="' + esc(view.shown || '') +
+      '">' +
       (narrowed ? '<p class="sub">' + t.html('gnap.approve.narrowedIntro') +
         '</p><ul class="rights">' + narrowed + '</ul>' : '') +
       '<ul class="rights">' + (rows || '<li>' +

@@ -5053,11 +5053,13 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
       `expiresAt`?: Shape;
       `rights`?: ({
         `field`?: string;
+        `bearer`?: boolean;
         `limitsHtml`?: string;
         `reference`?: string;
         `type`?: string;
         `parts`?: string
-      })[]
+      })[];
+      `shown`?: string
     })[];
     `stepUp`?: WithAcrValuesPromptMaxAge
   },
@@ -5083,7 +5085,7 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
     `operationId`:"answerSignInRequest",
     `tags`:#["Sign-in requests"],
     `summary`:"Sets your user code, or answers a request",
-    `description`:"A JSON body: `action` — `set-code` (with `code`), `clear-code`, `approve` / `deny` (with the CIBA request's `id`), or `gnap-approve` / `gnap-deny` (with the GNAP request's `id`, the ticked `right` values, `subject: \"yes\"`, and any `lim_t<k>r<r>_<member>` limit controls lowered). An approval stronger than the sign-on session proved is refused 403 with `stepUp`.\n\nThe door of the portal's `POST /portal/ciba`.",
+    `description`:"A JSON body: `action` — `set-code` (with `code`), `clear-code`, `approve` / `deny` (with the CIBA request's `id`), or `gnap-approve` / `gnap-deny` (with the GNAP request's `id`, its `shown` value, the ticked `right` values, `subject: \"yes\"`, and any `lim_t<k>r<r>_<member>` limit controls lowered). An approval stronger than the sign-on session proved is refused 403 with `stepUp`.\n\nThe door of the portal's `POST /portal/ciba`.",
     `parameters`:#[
 
     ],
@@ -5124,7 +5126,8 @@ op `answerSignInRequest`(@js(#{
     @js(#{`description`:"The request's id.",`maxLength`:256}) `id`?: string;
     @js(#{`description`:"Your user code.",`maxLength`:64}) `code`?: string;
     `right`?: post_account_api_ciba_b_application_json_right_h536;
-    @js(#{`description`:"Release your identity (GNAP)."}) `subject`?: EmptyText | "yes"
+    @js(#{`description`:"Release your identity (GNAP)."}) `subject`?: EmptyText | "yes";
+    @js(#{`description`:"The GNAP request's `shown` value, from the view; `gnap-approve` needs it.",`maxLength`:64}) `shown`?: string
   },
   `responses/200/content/application~1json/schema`: WithOkMessageGo,
   @js(#{

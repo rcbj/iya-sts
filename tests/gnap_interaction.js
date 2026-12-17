@@ -204,6 +204,242 @@ function verdicts(t) {
   log.debug("Leaving verdicts().");
 }
 
+// AN APPROVAL IS OF WHAT WAS SHOWN, AND A MODIFICATION IS WHOLE OR NOT AT ALL:
+// the races one node cannot show over HTTP.
+async function answeredAsShown(t) {
+  log.debug("Entering answeredAsShown().");
+  const { GnapApproval } = require('../gnap/gnap_approval');
+  const right = function (action) {
+    return { type: T.dflt, actions: [action] };
+  };
+  const waitingGrant = function (n) {
+    const soon = Math.floor(Date.now() / 1000) + 300;
+    return grantOf({ userHint: 'p6-bob', state: store.STATE.PENDING,
+      request: { tokens: [{ label: '', access: [right('read')] }],
+                 multiple: false, subject: null, interact: null },
+      interaction: { finish: null, decided: false, expiresAt: soon,
+                     approvalId: 'p6-shown-' + n + SUFFIX },
+      ownerApproval: { id: 'p6-own-' + n + SUFFIX, username: 'p6-bob',
+                       requestedAt: soon - 300, expiresAt: soon,
+                       requestedBy: '', via: '', answered: false } });
+  };
+  const modification = { json: { access_token: { access: [right('delete')] },
+    interact: { start: ['redirect'] } }, hadContent: true };
+  const engineFor = engine({ rights: Object.assign({}, rights, {
+    judge: function (tokens) {
+      return { ok: true, tokens: tokens, narrowed: [],
+               requirement: { acr: ['mfa'], byRight: { t0r0: ['mfa'] } } };
+    }, owners: async function () { return {}; } }) });
+  engineFor.judgeRequested = async function (req, grant, app, tokens) {
+    return { ok: true, tokens: tokens, narrowed: [],
+             requirement: { acr: ['mfa'], byRight: { t0r0: ['mfa'] } } };
+  };
+
+  const one = waitingGrant('1');
+  const digest = approval.shownDigest(one);
+  const reversed = JSON.parse(JSON.stringify(one), function (key, value) {
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).reverse()) : value;
+  });
+  t.check(approval.shownDigest(reversed) === digest,
+          'S1. a copy with its members in another order shows the same');
+  t.check([{ client: Object.assign({}, one.client, { identifier: 'x' }) },
+           { request: Object.assign({}, one.request, {
+             tokens: [{ label: '', access: [right('delete')] }] }) },
+           { request: Object.assign({}, one.request, {
+             subject: { subIdFormats: ['email'], assertionFormats: [] } }) },
+           { request: Object.assign({}, one.request, {
+             tokens: [{ label: '', access: [Object.assign({}, right('read'),
+               { limits: { uses: 2 } })] }] }) }].every(function (change) {
+    return approval.shownDigest(Object.assign({}, one, change)) !== digest;
+  }), 'S2. another client, right, limit or subject request does not');
+
+  const ask = { approve: true, ticked: ['t0r0'] };
+  let a = await approval.answer('p6-bob', sessionOf('p6-bob', '1'),
+                                one.ownerApproval.id, ask);
+  t.check(!a.ok && a.code === 'STS-GNAP-0912' && !one.decision,
+          'S3. an approval that does not say what was shown is refused');
+  // The grant changes while the answer's claim is awaited.
+  const given = [];
+  const slow = new GnapApproval(Object.assign(GnapApproval.defaultDeps(), {
+    store: Object.assign({}, store, {
+      spend: async function () {
+        one.request = Object.assign({}, one.request, {
+          tokens: [{ label: '', access: [right('delete')] }] });
+        return { ok: true, handle: 'p6-handle' };
+      },
+      unspend: function (handle) {
+        given.push(handle);
+      } }) }));
+  a = await slow.answer('p6-bob', sessionOf('p6-bob', '1'),
+                        one.ownerApproval.id,
+                        Object.assign({ shown: digest }, ask));
+  t.check(!a.ok && a.code === 'STS-GNAP-0912' && !one.decision &&
+          given.join() === 'p6-handle',
+          'S4. changed while the answer was being claimed: refused, and the ' +
+          'claim given back', JSON.stringify(a));
+
+  // The owner is answering at another node: the claim is theirs.
+  const two = waitingGrant('2');
+  const before = JSON.stringify([two.request, two.state, two.interaction]);
+  const theirs = await store.spend('decision', two.id + ':' +
+    two.interaction.approvalId, 300, 'STS-GNAP-0717');
+  let m = await engineFor.modifyGrant(request(), two, modification);
+  t.check(!m.ok && errorCodes.codeOf(m) === 'STS-GNAP-0717' &&
+          m.extra && m.extra.continue && !two.decision &&
+          JSON.stringify([two.request, two.state, two.interaction]) ===
+            before,
+          'S5. a modification while the owner is answering is refused and ' +
+          'changes nothing', JSON.stringify(m));
+  await store.unspend(theirs.handle);
+  const oldPage = two.interaction.approvalId;
+  const oldOwner = two.ownerApproval.id;
+  m = await engineFor.modifyGrant(request(), two, modification);
+  const spent = await Promise.all([
+    store.spend('decision', two.id + ':' + oldPage, 300, 'STS-GNAP-0717'),
+    store.spend('owner-decision', two.id + ':' + oldOwner, 300,
+                'STS-GNAP-0717')]);
+  t.check(m.ok && two.request.tokens[0].access[0].actions[0] === 'delete' &&
+          two.interaction.approvalId !== oldPage && !two.ownerApproval &&
+          !spent[0].ok && !spent[1].ok,
+          'S6. accepted, it ends both open questions at every node',
+          JSON.stringify(m));
+  t.check(two.requirement.byRight.t0r0.join() === 'mfa',
+          'S7. and the new right\'s sign-in level goes with it');
+
+  // Refused where the interaction cannot start: the question stays open.
+  const three = waitingGrant('3');
+  const untouched = JSON.stringify([three.request, three.state,
+                                    three.interaction, three.ownerApproval]);
+  m = await engineFor.modifyGrant(request(), three, { hadContent: true,
+    json: Object.assign({}, modification.json, {
+      interact: { start: ['p6-no-such-mode'] } }) });
+  const still = await store.spend('decision', three.id + ':' +
+    three.interaction.approvalId, 300, 'STS-GNAP-0717');
+  t.check(!m.ok && still.ok && untouched === JSON.stringify([three.request,
+            three.state, three.interaction, three.ownerApproval]),
+          'S8. a modification whose interaction is refused changes nothing, ' +
+          'and the page can still be answered', JSON.stringify(m));
+  // The question ended while the owner was being looked up.
+  const four = waitingGrant('4');
+  const ended = new GnapApproval(Object.assign(GnapApproval.defaultDeps(), {
+    grants: function () {
+      return { approverRefusal: async function () {
+        four.ownerApproval = null;
+        return null;
+      } };
+    } }));
+  a = await ended.answer('p6-bob', sessionOf('p6-bob', '1'),
+                         four.ownerApproval.id,
+                         Object.assign({ shown: approval.shownDigest(four) },
+                                       ask));
+  t.check(!a.ok && a.code === 'STS-GNAP-0912' && !four.decision,
+          'S9. a question ended while the answer was checked is refused',
+          JSON.stringify(a));
+
+  // Failed where the interaction starts: the claims are given back.
+  const five = waitingGrant('5');
+  const start = engineFor.startInteraction;
+  engineFor.startInteraction = function () {
+    throw new Error('no interaction');
+  };
+  let thrown = null;
+  try {
+    await engineFor.modifyGrant(request(), five, modification);
+  } catch (e) {
+    log.debug("Caught in answeredAsShown(): " + ((e && e.message) || e));
+    thrown = e;
+  }
+  engineFor.startInteraction = start;
+  const open = await Promise.all([
+    store.spend('decision', five.id + ':' + five.interaction.approvalId, 300,
+                'STS-GNAP-0717'),
+    store.spend('owner-decision', five.id + ':' + five.ownerApproval.id, 300,
+                'STS-GNAP-0717')]);
+  t.check(thrown && open[0].ok && open[1].ok &&
+          five.request.tokens[0].access[0].actions[0] === 'read',
+          'S10. a modification that fails there leaves both questions open');
+
+  // A bearer token is more than the key-bound one that was approved.
+  const bound = grantOf({ state: store.STATE.APPROVED, ro: { username:
+    'p6-bob' }, approvedAccess: [right('read')] });
+  m = await engineFor.modifyGrant(request(), bound, { hadContent: true,
+    json: { access_token: { access: [right('read')], flags: ['bearer'] } } });
+  t.check(!m.ok && errorCodes.codeOf(m) === 'STS-GNAP-0141' &&
+          bound.request.tokens.length === 0,
+          'S11. asking for an approved right on a bearer token needs the ' +
+          'owner again', JSON.stringify(m));
+  bound.approvedBearerAccess = [right('read')];
+  const wider = engineFor.release;
+  engineFor.release = async function () {
+    return {};
+  };
+  m = await engineFor.modifyGrant(request(), bound, { hadContent: true,
+    json: { access_token: { access: [right('read')], flags: ['bearer'] } } });
+  engineFor.release = wider;
+  t.check(m.ok && bound.request.tokens[0].bearer === true,
+          'S12. control: one approved as a bearer token does not',
+          JSON.stringify(m));
+  t.check(engineFor.digestTokenOf(right('read')) !==
+            engineFor.digestTokenOf(right('read'), true),
+          'S13. and what is remembered of one says nothing of the other');
+  const eight = waitingGrant('8');
+  // A modification holds the claim: the answer is told so.
+  const six = waitingGrant('6');
+  const beaten = new GnapApproval(Object.assign(GnapApproval.defaultDeps(), {
+    store: Object.assign({}, store, {
+      spend: async function () {
+        setTimeout(function () {
+          six.ownerApproval = null;
+        }, 100);
+        return { ok: false, reason: 'used', errorCode: 'STS-GNAP-0717' };
+      } }) }));
+  a = await beaten.answer('p6-bob', sessionOf('p6-bob', '1'),
+                          six.ownerApproval.id, { approve: false });
+  t.check(!a.ok && a.code === 'STS-GNAP-0912' && /changed/.test(a.why),
+          'S14. a No that a modification beat is told that the request ' +
+          'changed', JSON.stringify(a));
+  const again = grantOf({ state: store.STATE.APPROVED, ro: { username:
+    'p6-bob' }, approval: 'interaction', request: { tokens: [{ label: '',
+      access: [right('read')], bearer: true }], multiple: false,
+      subject: null, interact: null } });
+  const given2 = [];
+  for (let n = 0; n < 2; n += 1) {
+    again.decision = { approved: true, tokens: again.request.tokens,
+                       subject: false };
+    given2.push(await engine().release(request(), again));
+  }
+  t.equal((again.approvedBearerAccess || []).length, 1, 'S15. a right ' +
+          'released as a bearer token twice is kept once',
+          JSON.stringify(given2).slice(0, 300));
+
+  // Refused, a modification waits for the answer it is refused for, and for
+  // nothing else.
+  const took = async function (grant, errorCode, during) {
+    const slowly = engine({ store: Object.assign({}, store, {
+      spend: async function () {
+        setTimeout(during, 100);
+        return { ok: false, reason: 'used', errorCode: errorCode };
+      } }) });
+    slowly.judgeRequested = engineFor.judgeRequested;
+    const from = Date.now();
+    const out = await slowly.modifyGrant(request(), grant, modification);
+    return errorCodes.codeOf(out) + ' ' + (Date.now() - from < 1000);
+  };
+  t.equal([await took(waitingGrant('7'), 'STS-GNAP-0716', function () {
+    return undefined;
+  }), await took(eight, 'STS-GNAP-0717', function () {
+    eight.interaction.decided = true;
+  })].join(', '), 'STS-GNAP-0716 true, STS-GNAP-0717 true', 'S16. a ' +
+          'modification does not wait on a claim store that is down, nor ' +
+          'past a request that went to its owner');
+  [one, two, three, four, five, six].forEach(function (grant) {
+    grant.ownerApproval = null;
+    store.saveGrant(grant, 'the test is done with it');
+  });
+  log.debug("Leaving answeredAsShown().");
+}
+
 // ---------------------------------------------------------------- B
 async function create(identifier, body, resolved) {
   log.debug("Entering create().");
@@ -470,11 +706,13 @@ async function owner(t) {
             'F4. and for nobody else');
     let a = await approval.answer('p6-bob', sessionOf('p6-bob', '1'),
                                   listed[0].id, { approve: true,
+                                                  shown: listed[0].shown,
                                                   ticked: ['t0r0', 't0r1'] });
     t.check(!a.ok && a.stepUp && a.code === 'STS-PORTAL-0244',
             'F5. a session short of a ticked right\'s acr is stepped up');
     a = await approval.answer('p6-bob', sessionOf('p6-bob', '1'),
                               listed[0].id, { approve: true,
+                                              shown: listed[0].shown,
                                               ticked: ['t0r0'] });
     t.check(a.ok && a.approved && grant.decision.approved &&
             grant.approval === 'owner' &&
@@ -484,9 +722,11 @@ async function owner(t) {
             JSON.stringify(a));
     a = await approval.answer('p6-bob', sessionOf('p6-bob', '1'),
                               listed[0].id, { approve: true,
+                                              shown: listed[0].shown,
                                               ticked: ['t0r0'] });
     t.check(!a.ok && a.code === 'STS-PORTAL-0243',
             'F7. it is answered once');
+    await answeredAsShown(t);
     // A denial.
     const second = await create('p6-plain-' + SUFFIX,
       { client: 'p6-instance', access_token: { access: [{ type: T.never }] },

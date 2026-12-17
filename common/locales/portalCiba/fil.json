@@ -25,6 +25,7 @@
   "gnap.expires": "Mag-e-expire sa {when}. Alisin ang tsek sa anumang ayaw mong payagan.",
   "gnap.whoYouAre": "<strong>Kung sino ka</strong>",
   "gnap.everyAction": "bawat action na tinutukoy ng API na ito",
+  "gnap.bearer": "— isang bearer token, magagamit ng sinumang may hawak nito",
   "done.codeSet": "Naitakda na ang iyong user code.",
   "done.codeCleared": "Nabura na ang iyong user code.",
   "done.approved": "Naaprubahan: sina-sign in ka na ng application.",

@@ -202,6 +202,7 @@ async function absentOwner() {
   await coded("STS-PORTAL-0244", "F4. a right needing mfa approved on the " +
               "portal by a password session is refused", function () {
     return portal.act("/portal/ciba", { action: "gnap-approve", id: m[1],
+                                        shown: listed.shown,
                                         right: "t0r0" });
   }, function (one) {
     assert.ok(!/Approved/.test(String(one.json && one.json.message)),
