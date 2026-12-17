@@ -660,6 +660,13 @@ const CODES = [
       'well-formed HTTP (400). The first is logged, and the rest are ' +
       'counted into one line a minute at most (#1500).',
     spec: 'HTTP 431, 408 or 400, then the connection closes' },
+  { code: 'STS-HTTP-0038',
+    summary: 'The count of refused passwords every node keeps could not be ' +
+      'read from the shared store, so the sign-in attempt waited the ' +
+      'longest wait rather than this node\'s count alone (#1590, ASVS ' +
+      '5.0.0 6.3.1).',
+    spec: 'none (logged); the attempt is answered as usual, after the ' +
+      'wait' },
   // ===== PROXY =============================================================
   { code: 'STS-PROXY-0001',
     summary: 'A connection from an address outside global.trustedProxies ' +

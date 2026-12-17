@@ -12,12 +12,15 @@
 //
 //   A  failures alternating between two nodes: each node waits as if it had
 //      seen every one
-//   B  twenty failures at once, ten at each node: the wait is the cap
+//   B  four failures at once, two at each node: both wait for four
 //   C  a success at either node clears the shared count; the other node's
 //      next attempt waits only for what its own bucket still holds
 //   D  no shared store (memory, ldif): the bucket alone, as before
 //   E  the prune at the table's cap keeps the bucket that counted most: a
 //      spray of new names does not evict the name being guessed
+//   F  a shared count that cannot be read: the longest wait (fail closed)
+//
+// Every wait is the real `waitAfterFailures()`'s, its timer captured.
 
 'use strict';
 
@@ -80,12 +83,23 @@ function node(counters) {
   return new WebSecurity(deps);
 }
 
-// What waitAfterFailures() would wait, read without waiting.
+// What the real waitAfterFailures() waits: its timer is captured and fired
+// at once, so the test reads the wait and does not sit through it.
 async function waitOf(ws, who) {
   log.debug("Entering waitOf().");
-  const shared = await ws.sharedFailures(who, false);
+  const real = global.setTimeout;
+  let waited = 0;
+  global.setTimeout = function (fn, ms) {
+    waited = Number(ms) || 0;
+    return real(fn, 0);
+  };
+  try {
+    await ws.waitAfterFailures(who);
+  } finally {
+    global.setTimeout = real;
+  }
   log.debug("Leaving waitOf().");
-  return Math.max(ws.failureDelayMs(who), WebSecurity.delayFor(shared));
+  return waited;
 }
 
 async function sectionA(t) {
@@ -114,14 +128,15 @@ async function sectionB(t) {
   const a = node(counters);
   const b = node(counters);
   const all = [];
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 4; i++) {
     all.push((i % 2 ? b : a).noteFailure('bob'));
   }
   await Promise.all(all);
   const waits = [await waitOf(a, 'bob'), await waitOf(b, 'bob')];
-  t.check(waits[0] === FAILURE_DELAY_CAP_MS &&
-          waits[1] === FAILURE_DELAY_CAP_MS,
-          'B1. twenty refusals at once, ten at each node: both wait the cap',
+  // Two at each node: each bucket alone says two, the shared count four.
+  t.check(waits[0] === WebSecurity.delayFor(4) &&
+          waits[1] === WebSecurity.delayFor(4),
+          'B1. four refusals at once, two at each node: both wait for four',
           JSON.stringify(waits));
   log.debug("Leaving sectionB().");
 }
@@ -156,6 +171,23 @@ async function sectionD(t) {
   log.debug("Leaving sectionD().");
 }
 
+async function sectionF(t) {
+  log.debug("Entering sectionF().");
+  const counters = sharedWindows(true);
+  const a = node(counters);
+  await a.noteFailure('fay');
+  const down = { ok: false, reason: 'store', why: 'down, for the test' };
+  counters.peekWindow = function () {
+    return Promise.resolve(down);
+  };
+  const wait = await waitOf(a, 'fay');
+  t.check(wait === FAILURE_DELAY_CAP_MS,
+          'F1. a shared count that cannot be read: the attempt waits the ' +
+          'longest wait, never this node\'s count alone',
+          JSON.stringify({ wait: wait, local: a.failureDelayMs('fay') }));
+  log.debug("Leaving sectionF().");
+}
+
 async function sectionE(t) {
   log.debug("Entering sectionE().");
   const a = node(sharedWindows(false));
@@ -184,6 +216,7 @@ async function run(t) {
   await sectionC(t);
   await sectionD(t);
   await sectionE(t);
+  await sectionF(t);
   log.debug("Leaving run().");
 }
 
