@@ -3939,6 +3939,14 @@
     "en": "3cfca481b7792db4",
     "text": "Kung tinatawagan ang isang ldap: o ldaps: na CRL distribution point o caIssuers address. Ang `ldaps` (ang default) ay nagbubukas lang ng LDAP over TLS, na VINE-VERIFY ang certificate ng directory laban sa CA store ng node at sa pki.revocationLdapCaFile; ang `ldaps-and-ldap` ay nagbubukas din ng plain LDAP; ang `off` ay hindi tumatawag sa alinman. HINDI pareho ang address na hindi tinawagan at ang walang address: naglathala ang issuer ng listahan at ang setting na ito ang pumipigil na mabasa ito, kaya sa ilalim ng hard-fail, TINATANGGIHAN ang certificate na ang tanging listahan ay nasa ganoong address (STS-PKI-0188) — hindi matiyak ang status nito."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Mga panloob na host na maaaring pagkunan ng revocation"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "10a9780035acb6a2",
+    "text": "Sa product mode, ang host ng isang CRL distribution point, OCSP responder o LDAP directory na pinangalanan ng isang certificate ay nire-resolve nang isang beses at ang koneksyon ay ipinipirmi sa address na sinuri. Ang host na nakalista rito ay maaaring nasa isang loopback address, na kung hindi ay tinatanggihan. Ang anumang ibang private, link-local o reserved na address ay dina-dial sa 1.1.1, na may babala nang isang beses bawat host na hindi nakalista (STS-PKI-0326); tinatanggihan ito ng 1.2.0 maliban kung nakalista rito. Pinaghihiwalay ng kuwit, isang eksaktong pangalan o isang nangungunang tuldok para sa isang domain na may hindi bababa sa dalawang label, gaya ng .pki.example.internal. Pangalanan ang inyong mga internal na CRL at OCSP host at ang domain controller ng pki.revocationLdapDirectory. Ang isang cloud metadata address ay tinatanggihan anuman ang sabihin nito. Walang laman, ang default, ay walang inililista. Dina-dial ng development mode ang mga internal na address anuman ang sabihin nito, at nalalapat pa rin ang security.outboundAllowedHosts."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "Mga CA certificate para sa ldaps revocation directory"
@@ -7518,6 +7526,22 @@
   "ldap.timeLimit|description": {
     "en": "b74ec7b68f9251f2",
     "text": "Ang server-side na time limit para sa isang search, sa segundo, na siyang nagbubunga ng LDAP_TIME_LIMIT_EXCEEDED; nananaig ang sariling timeLimit ng client kapag mas maikli ito. Ang mga entry na naipadala bago ito ang sagot, na minarkahang hindi kumpleto."
+  },
+  "ldap.maxMessageBytes|label": {
+    "en": "2125609eee24d878",
+    "text": "Pinakamalaking mensahe mula sa naka-bind na client (bytes)"
+  },
+  "ldap.maxMessageBytes|description": {
+    "en": "786113088024809e",
+    "text": "Ang pinakamalaking LDAP na mensahe na maaaring ipadala ng isang client na naka-bind na, sa bytes, binibilang mula sa haba na idinedeklara ng BER header nito: ang koneksyon na ang susunod na mensahe ay nagdedeklara ng higit pa ay isinasara bago mabasa ang anuman dito (STS-LDAP-0227). Ang mga resulta ng paghahanap ay ipinapadala ng server at hindi binibilang. 5 MiB bilang default, ang limitasyon ng bawat HTTP body dito."
+  },
+  "ldap.maxMessageBytesBeforeBind|label": {
+    "en": "5ff37d3f77caf60f",
+    "text": "Pinakamalaking mensahe bago mag-bind (bytes)"
+  },
+  "ldap.maxMessageBytesBeforeBind|description": {
+    "en": "b8225e3eda93275b",
+    "text": "Ang pinakamalaking LDAP na mensahe na maaaring ipadala ng isang client bago ito mag-bind, sa bytes: isang bind, StartTLS o paghahanap sa root DSE. Kapag lumampas, isinasara ang koneksyon bago mabasa ang anuman sa mensahe (STS-LDAP-0227). 128 KiB bilang default, doble ng pinakamalaking Kerberos token na kayang dalhin ng SASL bind. Hindi kailanman higit sa ldap.maxMessageBytes sa bisa."
   },
   "ldap.plainListener|label": {
     "en": "a53db95491bc8b0b",

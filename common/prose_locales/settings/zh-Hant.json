@@ -3939,6 +3939,14 @@
     "en": "3cfca481b7792db4",
     "text": "是否連線 ldap: 或 ldaps: 的 CRL 發佈點或 caIssuers 位址。`ldaps`（預設值）只開啟 LDAP over TLS，並以 node 的 CA 儲存區與 pki.revocationLdapCaFile「驗證」目錄的憑證；`ldaps-and-ldap` 也開啟純 LDAP；`off` 兩者皆不連線。不連線的位址「不等於」沒有位址：簽發者發佈了清單，而此設定阻止了讀取它，因此在 hard-fail 下，唯一清單位於這類位址的憑證會被「拒絕」（STS-PKI-0188）——其狀態無法確定。"
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "可從中取得撤銷資訊的內部主機"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "10a9780035acb6a2",
+    "text": "在產品模式下，憑證所列的 CRL 發佈點、OCSP 回應器或 LDAP 目錄的主機只解析一次，連線固定到已檢查的位址。此處列出的主機可以位於迴路位址，否則會被拒絕。任何其他私有、鏈路本機或保留位址在 1.1.1 中仍會連線，並對每個未列出的主機警告一次（STS-PKI-0326）；1.2.0 會拒絕它，除非在此列出。以逗號分隔，可為精確名稱，或以點開頭表示至少兩級標籤的網域，例如 .pki.example.internal。請列出您的內部 CRL 和 OCSP 主機以及 pki.revocationLdapDirectory 的網域控制站。無論此處如何設定，雲端中繼資料位址都會被拒絕。空白（預設）表示不列出任何主機。無論此處如何設定，開發模式都會連線內部位址，security.outboundAllowedHosts 仍然適用。"
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "ldaps 撤銷目錄的 CA 憑證"
@@ -7518,6 +7526,22 @@
   "ldap.timeLimit|description": {
     "en": "b74ec7b68f9251f2",
     "text": "搜尋的伺服器端時間限制，以秒為單位，這就是產生 LDAP_TIME_LIMIT_EXCEEDED 的原因；用戶端自己的 timeLimit 較短時以其為準。在此之前已送出的項目即為答覆，並標示為不完整。"
+  },
+  "ldap.maxMessageBytes|label": {
+    "en": "2125609eee24d878",
+    "text": "已繫結用戶端的最大訊息（位元組）"
+  },
+  "ldap.maxMessageBytes|description": {
+    "en": "786113088024809e",
+    "text": "已繫結的用戶端可傳送的最大 LDAP 訊息，以位元組計，依其 BER 標頭宣告的長度計算：下一則訊息宣告超過此值的連線，會在讀取其任何內容之前被關閉（STS-LDAP-0227）。搜尋結果由伺服器傳送，不計入。預設 5 MiB，即此處每個 HTTP 請求主體的上限。"
+  },
+  "ldap.maxMessageBytesBeforeBind|label": {
+    "en": "5ff37d3f77caf60f",
+    "text": "繫結前的最大訊息（位元組）"
+  },
+  "ldap.maxMessageBytesBeforeBind|description": {
+    "en": "b8225e3eda93275b",
+    "text": "用戶端在繫結之前可傳送的最大 LDAP 訊息，以位元組計：一次繫結、StartTLS 或根 DSE 搜尋。超過此值時，會在讀取訊息任何內容之前關閉連線（STS-LDAP-0227）。預設 128 KiB，是 SASL 繫結可攜帶的最大 Kerberos 權杖的兩倍。實際生效時從不超過 ldap.maxMessageBytes。"
   },
   "ldap.plainListener|label": {
     "en": "a53db95491bc8b0b",

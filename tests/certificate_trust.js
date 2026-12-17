@@ -392,6 +392,84 @@ async function run(t, double, crls) {
           nc.code === 'STS-PKI-0194',
           'F. a name-constraint violation, under its code',
           nc.code + ' ' + nc.why);
+  // A constraint whose own base is malformed refuses the path (#2744): a
+  // dNSName of "..bad.example" or "*.bad.example" is not a host name, so
+  // what it was meant to exclude cannot be known. Until #2744 it excluded
+  // nothing and a leaf under it with any name passed.
+  const underBase = async function (spec, san) {
+    const ca = await kit.mint(Object.assign({ cn: 'constraint root',
+                                              ca: true }, spec));
+    const leaf = await kit.mint({ cn: 'under a constraint', issuer: ca,
+                                  san: [san] });
+    return trust.assess('client-attestation', { leaf: leaf.pem },
+      { anchors: [ca.pem], anchorSources: ['caller'] });
+  };
+  for (const malformedBase of ['..bad.example', '*.bad.example']) {
+    const brokenNc = await underBase({ excludedDns: [malformedBase] },
+                                     'DNS:good.example');
+    t.check(!brokenNc.ok && brokenNc.checks.path === 'failed' &&
+            brokenNc.pathCheck === 'malformed' &&
+            brokenNc.code === 'STS-PKI-0196' &&
+            String(brokenNc.why).indexOf(malformedBase) >= 0,
+            'F. the malformed constraint base "' + malformedBase + '" ' +
+            'refuses the path as malformed, naming the base, under ' +
+            'STS-PKI-0196',
+            brokenNc.code + ' ' + JSON.stringify(brokenNc.checks) + ' ' +
+            brokenNc.why);
+  }
+  // ONE leading period is read as OpenSSL's nc_dns() reads it (1.1.1): the
+  // names strictly below the domain, so ".corp.example" admits
+  // a.corp.example and *.corp.example, not corp.example itself, and does
+  // not constrain an email or a UPN.
+  const dotted = async function (spec, san) {
+    const out = await underBase(spec, san);
+    return out.ok ? 'ok' : out.code;
+  };
+  const permittedDot = { permittedDns: ['.corp.example'] };
+  const excludedDot = { excludedDns: ['.corp.example'] };
+  const dotAnswers = [
+    await dotted(permittedDot, 'DNS:a.corp.example'),
+    await dotted(permittedDot, 'DNS:*.corp.example'),
+    await dotted(permittedDot, 'DNS:corp.example'),
+    await dotted(permittedDot, 'DNS:other.example'),
+    await dotted(permittedDot, 'email:alice@corp.example'),
+    await dotted(permittedDot, 'UPN:alice@corp.example'),
+    await dotted(excludedDot, 'DNS:a.corp.example'),
+    await dotted(excludedDot, 'DNS:other.example')];
+  t.equal(dotAnswers.join(' '),
+          'ok ok STS-PKI-0194 STS-PKI-0194 ok ok STS-PKI-0194 ok',
+          'F. a leading-dot dNSName base is the subtree below it, as ' +
+          'OpenSSL reads it: permitted it admits a.corp.example and ' +
+          '*.corp.example, not corp.example or other.example, and admits a ' +
+          'leaf with only an email or a UPN; excluded it refuses ' +
+          'a.corp.example and not other.example');
+  // An empty base is every name of its form (#2800): `none` allows no
+  // address and no URI, `every` allows all of either.
+  const both = ['email:', 'URI:'];
+  const none = await kit.mint({ cn: 'no address root', ca: true,
+                                excluded: both });
+  const every = await kit.mint({ cn: 'any address root', ca: true,
+                                 permitted: both });
+  const under = async function (ca, san) {
+    const leaf = await kit.mint({ cn: 'under an empty base', issuer: ca,
+                                  san: [san] });
+    const out = await trust.assess('client-attestation', { leaf: leaf.pem },
+      { anchors: [ca.pem], anchorSources: ['caller'] });
+    return out.ok ? 'ok' : out.code;
+  };
+  const answers = [];
+  for (const ca of [none, every]) {
+    for (const san of ['DNS:good.example', 'email:a@good.example',
+                       'URI:https://good.example/x', 'email:nobody',
+                       'URI:urn:example:no-host']) {
+      answers.push(await under(ca, san));
+    }
+  }
+  t.equal(answers.join(' '), ['ok'].concat(Array(4).fill('STS-PKI-0194'),
+    Array(3).fill('ok'), Array(2).fill('STS-PKI-0194')).join(' '),
+          'F. an empty email or URI constraint is every one: excluded it ' +
+          'refuses them and nothing else, permitted it allows them, and a ' +
+          'URI with no host or an address with none is refused under either');
   const criticalLeaf = await kit.mint({ cn: 'critical', issuer: root,
                                         critical: '1.3.6.1.4.1.55555.7.2' });
   const crit = await trust.assess('client-attestation',

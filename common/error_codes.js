@@ -5320,6 +5320,27 @@ const CODES = [
       'GET /oid4vci/mdoc-iaca answers 500.',
     spec: 'the credential endpoint fails as it fails any signing error; ' +
       'the public certificate answers 500' },
+  { code: 'STS-PKI-0326',
+    summary: 'A CRL distribution point, OCSP responder or LDAP directory a ' +
+      'presented certificate names was not dialled, or, in 1.1.1, was ' +
+      'dialled with this warning (#2403, #2480). Not dialled: in product ' +
+      'mode it is or resolves to a cloud metadata address, or to a ' +
+      'loopback address and is not named in pki.revocationInternalHosts, ' +
+      'or its name could not be resolved; its status is then one ' +
+      'this service could not establish, which hard-fail refuses. Dialled ' +
+      'with the warning: in product mode it resolves to another private, ' +
+      'link-local or reserved address and is not named in ' +
+      'pki.revocationInternalHosts. 1.1.1 dials it, pinned to the address ' +
+      'checked; 1.2.0 refuses it. Name the host there before upgrading to ' +
+      '1.2.0. Said once per host and reason.',
+    spec: 'recorded only: a warning log line; the revocation verdict is ' +
+      'the policy\'s answer for a status not established' },
+  { code: 'STS-PKI-0327',
+    summary: 'A write of pki.revocationInternalHosts was refused because an ' +
+      'entry is a leading dot and one label (.com, .internal), which would ' +
+      'exempt every host of a top-level domain from the internal-address ' +
+      'check (#2403). Such an entry set elsewhere is ignored.',
+    spec: 'the setting write\'s refusal' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -6838,12 +6859,18 @@ const CODES = [
     spec: 'none — logged, and the service starts with nobody able to sign in' },
   { code: 'STS-AUTHN-0206',
     summary: 'Product mode: a passwordless sign-in named a person who holds ' +
-      'no passkey (until #1135, none in the primary role), and the ' +
-      'sign-in screen does not enrol one — enrolling there would give the ' +
-      'account to whoever claimed the name first. A passkey is added on ' +
-      '/portal/keys, by an activation link or by an operator. Development ' +
-      'enrols on first use (mode.enrolsKeysOnFirstUse()).',
-    spec: 'none — the sign-in screen is drawn again with the reason' },
+      'no passkey (until #1135, none in the primary role), or a name ' +
+      'nobody has, and the sign-in screen does not enrol one — enrolling ' +
+      'there would give the account to whoever claimed the name first. ' +
+      'Since #2136 (ASVS 5.0.0 6.3.8) the browser is not told: it is ' +
+      'shown a decoy assertion ceremony (credential ids derived from the ' +
+      'name), and this code is recorded when the decoy step is answered — ' +
+      'a declined ceremony, an assertion or a registration, refused as a ' +
+      'holder\'s failed passkey is. A passkey is added on /portal/keys, by ' +
+      'an activation link or by an operator. Development enrols on first ' +
+      'use (mode.enrolsKeysOnFirstUse()).',
+    spec: 'none — the passkey step\'s page again (HTTP 400 from ' +
+      '/authn-api), in the sentence any refused passkey gets' },
   // ===== OAUTH =============================================================
   { code: 'STS-AUTHN-0207',
     summary: 'A hosted surface (the console, the portal or the embedded ' +
@@ -8329,6 +8356,25 @@ const CODES = [
       'store with a NUL in it (STS-STORE-0063), so it was refused before ' +
       'the pending record was touched.',
     spec: 'action result with the reason' },
+  // The numbers develop (1.2.0) gave these two (#2136), so both lines
+  // agree; 0558-0637 and 0639 are not used on 1.1.x.
+  { code: 'STS-AUTHN-0638',
+    summary: 'A one-time code or recovery code page or act was asked for a ' +
+      'passwordless (passkey alone) sign-in step (#2136). Neither code is ' +
+      'a first factor, so neither follows a passkey used in place of a ' +
+      'password: it signed the person in on the code alone, with an amr ' +
+      'claiming the password nobody typed. The step draws no link to ' +
+      'either, and this is the refusal for a hand-made request.',
+    spec: 'none (HTTP 400 from /authn-api)' },
+  { code: 'STS-AUTHN-0640',
+    summary: 'A wallet presentation answered a passwordless (passkey ' +
+      'alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8, ' +
+      '#2136). A wallet is a second factor only after a first factor ' +
+      'somebody gave; after a passkey that stood in for the password it ' +
+      'would be the only one, and a decoy step never signs anybody in. ' +
+      'Refused in the words any refused passkey gets, before anything ' +
+      'else is asked.',
+    spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -16802,6 +16848,14 @@ const CODES = [
       'its substring assertions held more components (initial, any, ' +
       'final) than the limit of 32 (#2137).',
     spec: 'LDAP adminLimitExceeded (11)' },
+  { code: 'STS-LDAP-0227',
+    summary: 'An LDAP connection was closed before its next message was ' +
+      'read: the length the message\'s BER header declared was over ' +
+      'ldap.maxMessageBytes (or, before a bind, ' +
+      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
+      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'Logged at most once a minute, with a count of the rest.',
+    spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -27451,6 +27505,12 @@ const CODES = [
     summary: 'A change of a named authorization server was not made, ' +
       'because the claim store could not be asked (#1590).',
     spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1132',
+    summary: 'A token, or a set holding one, was not restored: it was ' +
+      'issued under an OAuth grant ' +
+      'that was revoked, and every token of a revoked grant stays refused ' +
+      'while the grant\'s revocation is kept (#1590).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

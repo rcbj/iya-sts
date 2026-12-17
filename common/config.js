@@ -8341,6 +8341,33 @@ const SETTINGS = [
                  'under hard-fail a certificate whose only list is at such ' +
                  'an address is REFUSED (STS-PKI-0188) — its status could ' +
                  'not be established.' },
+  // THE INTERNAL HOSTS A REVOCATION FETCH MAY REACH IN PRODUCT (#2403, ASVS
+  // 5.0.0 1.3.6; 1.1.1). A certificate names its CRL and OCSP addresses, so
+  // in product they are resolved once and pinned. 1.1.1 is lenient: an
+  // unlisted host on a loopback address is refused, one on another internal
+  // address is dialled with one warning (STS-PKI-0326), and 1.2.0 refuses
+  // it, so this list is the one setting an operator with an internal CRL
+  // sets before upgrading. A listed host is still refused when it is, or
+  // resolves to, a cloud metadata address (#2480).
+  { key: 'pki.revocationInternalHosts', group: 'PKI',
+    label: 'Internal hosts revocation may be fetched from',
+    env: 'STS_PKI_REVOCATION_INTERNAL_HOSTS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'In product mode a CRL distribution point, OCSP responder ' +
+                 'or LDAP directory a certificate names is resolved once and ' +
+                 'the connection pinned to the address checked. A host ' +
+                 'listed here may be on a loopback address, which is ' +
+                 'otherwise refused. Any other private, link-local or ' +
+                 'reserved address is dialled in 1.1.1, with a warning once ' +
+                 'per unlisted host (STS-PKI-0326); 1.2.0 refuses it unless ' +
+                 'it is listed here. Comma separated, an exact name or a ' +
+                 'leading dot for a domain of at least two labels, such as ' +
+                 '.pki.example.internal. Name your internal CRL and OCSP ' +
+                 'hosts and the pki.revocationLdapDirectory domain ' +
+                 'controller. A cloud metadata address is refused whatever ' +
+                 'this says. Empty, the default, lists none. Development ' +
+                 'mode dials internal addresses whatever this says, and ' +
+                 'security.outboundAllowedHosts still applies.' },
   { key: 'pki.revocationLdapCaFile', group: 'PKI',
     label: 'CA certificates for ldaps revocation directories',
     env: 'STS_PKI_REVOCATION_LDAP_CA_FILE', type: 'string', dflt: '',
@@ -14713,6 +14740,44 @@ const SETTINGS = [
                  'which is what produces LDAP_TIME_LIMIT_EXCEEDED; a ' +
                  'client\'s own shorter timeLimit wins. The entries sent ' +
                  'before it are the answer, marked incomplete.' },
+
+  // THE LARGEST MESSAGE A CLIENT MAY SEND (#2220), read from its BER header
+  // by `ldap/ldap_message_guard.ts` before ldapjs buffers any of it, on 389
+  // and 636 alike. Only CLIENT-TO-SERVER messages are counted: a search
+  // result is the server's, however large. The numbers:
+  //   * AFTER A BIND, 5 MiB — the limit every HTTP body here is held to
+  //     (`common/app.js`), so anything the console or the APIs could write
+  //     fits through LDAP too. A modify carrying a jpegPhoto (hundreds of
+  //     KB), a certificate chain (a few KB each) or a group of tens of
+  //     thousands of member DNs (about 60 bytes each) is well inside it.
+  //   * BEFORE A BIND, 128 KiB. What a client sends first is a bind (a DN
+  //     and a password: under a kilobyte), StartTLS, or a root DSE search.
+  //     The largest is a SASL bind carrying a Kerberos token, which Windows
+  //     caps with MaxTokenSize at 48,000 bytes by default and 65,535 at
+  //     most — half this limit. Bigger than that is memory spent for
+  //     somebody who has not said who they are.
+  // Read at each message's header, so a change applies to the next one.
+  { key: 'ldap.maxMessageBytes', group: 'LDAP',
+    label: 'Largest message from a bound client (bytes)',
+    env: 'LDAP_MAX_MESSAGE_BYTES', type: 'int', dflt: 5242880,
+    min: 65536, max: 268435456, runtime: true, perProcess: true,
+    description: 'The largest LDAP message a client that has bound may ' +
+                 'send, in bytes, counted from the length its BER header ' +
+                 'declares: a connection whose next message declares more ' +
+                 'is closed before any of it is read (STS-LDAP-0227). ' +
+                 'Search results are sent by the server and do not count. ' +
+                 '5 MiB by default, the limit every HTTP body here has.' },
+
+  { key: 'ldap.maxMessageBytesBeforeBind', group: 'LDAP',
+    label: 'Largest message before a bind (bytes)',
+    env: 'LDAP_MAX_MESSAGE_BYTES_BEFORE_BIND', type: 'int', dflt: 131072,
+    min: 4096, max: 268435456, runtime: true, perProcess: true,
+    description: 'The largest LDAP message a client may send before it has ' +
+                 'bound, in bytes: a bind, StartTLS or a root DSE search. ' +
+                 'Over it the connection is closed before any of the ' +
+                 'message is read (STS-LDAP-0227). 128 KiB by default, ' +
+                 'twice the largest Kerberos token a SASL bind can carry. ' +
+                 'Never more than ldap.maxMessageBytes in effect.' },
 
   { key: 'ldap.plainListener', group: 'LDAP', label: 'Plain LDAP listener',
     env: 'LDAP_PLAIN_LISTENER', type: 'bool', dflt: strongerInProduct(false, true), derived: true,

@@ -3939,6 +3939,14 @@
     "en": "3cfca481b7792db4",
     "text": "是否连接 ldap: 或 ldaps: CRL 分发点或 caIssuers 地址。`ldaps`（默认值）只打开基于 TLS 的 LDAP，目录的证书会对照 node 的 CA 存储和 pki.revocationLdapCaFile 进行验证；`ldaps-and-ldap` 还会打开纯 LDAP；`off` 两者都不连接。不连接的地址并不等同于没有地址：颁发者发布了列表，而正是此设置阻止了读取它，因此在 hard-fail 下，唯一的列表位于此类地址的证书会被拒绝（STS-PKI-0188）——其状态无法确定。"
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "可从中获取吊销信息的内部主机"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "10a9780035acb6a2",
+    "text": "在产品模式下，证书所列的 CRL 分发点、OCSP 响应器或 LDAP 目录的主机只解析一次，连接固定到已检查的地址。此处列出的主机可以位于环回地址，否则会被拒绝。任何其他私有、链路本地或保留地址在 1.1.1 中仍会连接，并对每个未列出的主机警告一次（STS-PKI-0326）；1.2.0 会拒绝它，除非在此列出。以逗号分隔，可为精确名称，或以点开头表示至少两级标签的域，例如 .pki.example.internal。请列出您的内部 CRL 和 OCSP 主机以及 pki.revocationLdapDirectory 的域控制器。无论此处如何设置，云元数据地址都会被拒绝。为空（默认）表示不列出任何主机。无论此处如何设置，开发模式都会连接内部地址，security.outboundAllowedHosts 仍然适用。"
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "ldaps 吊销目录的 CA 证书"
@@ -7518,6 +7526,22 @@
   "ldap.timeLimit|description": {
     "en": "b74ec7b68f9251f2",
     "text": "服务器端对搜索的时间限制，以秒为单位，LDAP_TIME_LIMIT_EXCEEDED 正是由此产生；客户端自己的 timeLimit 更短时以其为准。在此之前已发送的条目即为答复，并标记为不完整。"
+  },
+  "ldap.maxMessageBytes|label": {
+    "en": "2125609eee24d878",
+    "text": "已绑定客户端的最大消息（字节）"
+  },
+  "ldap.maxMessageBytes|description": {
+    "en": "786113088024809e",
+    "text": "已绑定的客户端可发送的最大 LDAP 消息，以字节计，按其 BER 头声明的长度计算：下一条消息声明超过此值的连接，会在读取其任何内容之前被关闭（STS-LDAP-0227）。搜索结果由服务器发送，不计入。默认 5 MiB，即此处每个 HTTP 请求体的上限。"
+  },
+  "ldap.maxMessageBytesBeforeBind|label": {
+    "en": "5ff37d3f77caf60f",
+    "text": "绑定前的最大消息（字节）"
+  },
+  "ldap.maxMessageBytesBeforeBind|description": {
+    "en": "b8225e3eda93275b",
+    "text": "客户端在绑定之前可发送的最大 LDAP 消息，以字节计：一次绑定、StartTLS 或根 DSE 搜索。超过此值时，会在读取消息任何内容之前关闭连接（STS-LDAP-0227）。默认 128 KiB，是 SASL 绑定可携带的最大 Kerberos 令牌的两倍。实际生效时从不超过 ldap.maxMessageBytes。"
   },
   "ldap.plainListener|label": {
     "en": "a53db95491bc8b0b",

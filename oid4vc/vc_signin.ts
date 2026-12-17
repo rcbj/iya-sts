@@ -1413,8 +1413,11 @@ class VcSignin {
     if (ctx.mfaId) {
       const finished = authn.finishWithWallet(req, res, ctx.mfaId, outcome);
       if (finished && finished.refused) {
+        // A passwordless step's (ASVS 5.0.0 6.3.8, #2136) is authn's own
+        // code.
         errorCodes.mark(res, finished.refused === 'policy' ? 'STS-VC-0064' :
-                             'STS-VC-0084');
+                             (finished.refused === 'passwordless'
+                               ? 'STS-AUTHN-0640' : 'STS-VC-0084'));
         this.refuse(res, 403, String(finished.why),
           this.refusedView('Nobody was signed in', ctx));
         log.debug("Leaving VcSignin.finish(). Second factor refused.");
