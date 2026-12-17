@@ -26191,9 +26191,23 @@ const SETTINGS = [
                  'most. Each is the first step of a native registration: ' +
                  'an address that was mailed a link, kept until the link ' +
                  'is used or expires (mail.verificationTtlMinutes). One ' +
-                 'address holds one. Past it a new sign-up is refused, ' +
+                 'address holds three at most, the oldest dropped once a ' +
+                 'newer one is mailed. Past it a new sign-up is refused, ' +
                  'whatever the address (STS-SREG-0036), and nothing older ' +
-                 'is dropped.' },
+                 'is dropped. It is the backstop: ' +
+                 'selfService.maxPendingSignupsPerClient is the limit one ' +
+                 'client meets first.' },
+  { key: 'selfService.maxPendingSignupsPerClient', group: 'Self-service',
+    label: 'Sign-up links outstanding per client at most',
+    env: 'STS_SELF_SERVICE_MAX_PENDING_SIGNUPS_PER_CLIENT', type: 'int',
+    dflt: 10, min: 1, max: 10000, runtime: true,
+    description: 'How many unopened native sign-up links one client ' +
+                 'address may hold at once. Past it that client\'s new ' +
+                 'sign-ups are refused (HTTP 429, STS-SREG-0039) before ' +
+                 'any address is looked at, so one client cannot fill ' +
+                 'selfService.maxPendingSignups with junk addresses and ' +
+                 'mail strangers. Behind a proxy it is the address the ' +
+                 'rate limits read.' },
   { key: 'selfService.allowedEmailDomains', group: 'Self-service',
     label: 'Allowed email domains',
     env: 'STS_SELF_SERVICE_ALLOWED_EMAIL_DOMAINS', type: 'csv', dflt: '',

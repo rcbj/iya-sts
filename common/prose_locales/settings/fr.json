@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "Combien de liens d'inscription natifs un domaine détient au plus sans qu'ils soient ouverts. Chacun est la première étape d'une inscription native : une adresse à laquelle un lien a été envoyé, conservée jusqu'à ce que le lien soit utilisé ou expire (mail.verificationTtlMinutes). Une adresse en détient trois au plus, le plus ancien étant supprimé dès qu'un plus récent est envoyé. Au-delà, une nouvelle inscription est refusée, quelle que soit l'adresse (STS-SREG-0036), et rien de plus ancien n'est supprimé. C'est le dernier rempart : selfService.maxPendingSignupsPerClient est la limite qu'un client rencontre en premier."
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "Liens d'inscription en attente par client au maximum"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "Combien de liens d'inscription natifs non ouverts une adresse client peut détenir à la fois. Au-delà, les nouvelles inscriptions de ce client sont refusées (HTTP 429, STS-SREG-0039) avant qu'aucune adresse ne soit examinée, afin qu'un client ne puisse pas remplir selfService.maxPendingSignups d'adresses bidon et écrire à des inconnus. Derrière un proxy, c'est l'adresse que lisent les limites de débit."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

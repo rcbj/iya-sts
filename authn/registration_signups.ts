@@ -33,12 +33,31 @@
 // `expiresAt` field) and the cache registry's per-process ejection job for
 // this process's map. Nothing here starts a timer.
 //
-// THE CAP. A realm holds at most `selfService.maxPendingSignups` records.
-// One address holds at most one: a second step 1 for it replaces the
-// first, whose link then fails. Past the cap a step 1 is refused before any
-// address is looked at (STS-SREG-0036), so the refusal says nothing about
-// the address; nothing older is evicted to make room, because evicting
-// would let one client cancel everybody else's links.
+// THE CAPS. A realm holds at most `selfService.maxPendingSignups` records,
+// and one client address at most `selfService.maxPendingSignupsPerClient`
+// of them (round seven: 500 junk addresses from one client filled the
+// realm). Past either a step 1 is refused before any address is looked at
+// (STS-SREG-0036, STS-SREG-0039), so the refusal says nothing about the
+// address; nothing older is evicted to make room, because evicting would
+// let one client cancel everybody else's links. The record keeps the
+// client's address as a digest, never the address itself.
+//
+// A LIVE LINK IS NEVER KILLED BY A MAIL THAT WAS NOT SENT (round seven).
+// One address holds up to `REGISTRATION_SIGNUP_LINKS_PER_ADDRESS` live
+// records. A new one is kept only once its mail is QUEUED (`queued()`),
+// and only then is the oldest past that number dropped; a mail refused
+// (the per-recipient ceiling, a transport down) drops the NEW record
+// (`unsent()`) and every link already mailed still works. Until round
+// seven a step 1 replaced the address's record before the mail was asked
+// for, so six step-1 posts in an hour — past `mail.ratePerCategory` —
+// left the address with no working link at all.
+//
+// THE MAIL'S BODY GOES WITH THE LINK (round seven, rcbj's rule that a
+// one-time value is not kept): the outbox row of a sign-up mail holds the
+// rendered link while it waits or is captured. When the record is spent,
+// dropped or expires, `Mail.withdrawBody()` clears that row's body (and a
+// message still waiting is not sent); a sign-up mail that dies keeps no
+// body (`Mail.finish()`).
 //
 // SPENT ONCE, ACROSS NODES. `open()` holds the link under a claim
 // (`registration.signup-attempt`) for the length of one submit, so two
@@ -69,6 +88,44 @@ const SPENT_SCOPE = 'registration.signup-spent';
 const ATTEMPT_MS = CommonProperties.REGISTRATION_SIGNUP_ATTEMPT_MS;
 const MAX_ATTEMPTS = CommonProperties.REGISTRATION_SIGNUP_ATTEMPTS;
 const SPENT_SLACK_MS = CommonProperties.REGISTRATION_SIGNUP_SPENT_SLACK_MS;
+const LINKS_PER_ADDRESS =
+  CommonProperties.REGISTRATION_SIGNUP_LINKS_PER_ADDRESS;
+
+/**
+ * Clears the outbox body of the mail that carried a record's link. Never
+ * throws: a body not cleared is cleared by the outbox's own retention.
+ *
+ * @param row - the sign-up record
+ * @returns nothing
+ */
+function withdrawMail(row: Json): void {
+  log.debug("Entering withdrawMail().");
+  if (!row || !row.messageId) {
+    log.debug("Leaving withdrawMail(). No message.");
+    return;
+  }
+  try {
+    require('../common/mail').withdrawBody(String(row.messageId),
+      String(row.realm || ''));
+  } catch (e) {
+    log.debug("Caught in withdrawMail(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving withdrawMail().");
+}
+
+/**
+ * Deletes one record, and the body of the mail that carried it.
+ *
+ * @param digest - the record's key
+ * @returns nothing
+ */
+function drop(digest: string): void {
+  log.debug("Entering drop().");
+  const row = signups.get(digest);
+  signups.delete(digest);
+  withdrawMail(row);
+  log.debug("Leaving drop().");
+}
 
 const signups = realms.map({ persist: 'registration.signups',
                              tombstone: true,
@@ -91,7 +148,8 @@ const signupsCount = cacheRegistry.register({
     return Number(config.value('selfService.maxPendingSignups'));
   },
   bound: 'Enforced: selfService.maxPendingSignups per realm, refused at ' +
-    'the insert; one per address.',
+    'the insert; selfService.maxPendingSignupsPerClient per client; three ' +
+    'per address.',
   lifetime: function (): string {
     return 'mail.verificationTtlMinutes (' +
       Number(config.value('mail.verificationTtlMinutes')) + ' min), or ' +
@@ -100,7 +158,12 @@ const signupsCount = cacheRegistry.register({
   eject: cacheRegistry.realmMapEjector(realms, signups,
     function (row: Json, key: unknown, now: number): boolean {
       void key;
-      return !row || Number(row.expiresAt) <= now;
+      const gone = !row || Number(row.expiresAt) <= now;
+      if (gone) {
+        // The link is dead; so is the body of the mail that carried it.
+        withdrawMail(row);
+      }
+      return gone;
     }),
   entries: function (): unknown[] {
     return cacheRegistry.realmMapRows(realms, signups,
@@ -207,27 +270,61 @@ class RegistrationSignups {
   }
 
   /**
-   * Draws a token and stores its digest for one address, replacing any
-   * record the address already has. The token is answered once, here, for
-   * the mail; it is not kept.
+   * The digest a client's address is kept under.
    *
-   * @param address - the address, as the person typed it
-   * @returns `{ ok: true, token, expiresMinutes }`, or `{ ok: false }`
-   *   when the realm is at its cap
+   * @param client - the client's address, as the request saw it
+   * @returns its digest, or empty for none
    */
-  mint(address: string): Json {
-    log.debug("Entering RegistrationSignups.mint().");
-    const mail = String(address || '').trim();
-    const lower = mail.toLowerCase();
-    const stale: string[] = [];
-    signups.forEach(function (row: Json, key: string) {
-      if (row && String(row.mail || '').toLowerCase() === lower) {
-        stale.push(key);
+  static clientKey(client: string): string {
+    log.debug("Entering RegistrationSignups.clientKey().");
+    const value = String(client || '').trim().toLowerCase();
+    log.debug("Leaving RegistrationSignups.clientKey().");
+    return value ? stsCrypto.digest('sha256', 'signup-client\n' + value,
+      'base64url').slice(0, 22) : '';
+  }
+
+  /**
+   * Whether one client may hold one more unopened link. Asked before the
+   * address is looked at; the realm's cap is the backstop.
+   *
+   * @param client - the client's address
+   * @returns whether a record for it may be added
+   */
+  clientHasRoom(client: string): boolean {
+    log.debug("Entering RegistrationSignups.clientHasRoom().");
+    const max = Number(this.deps.config.value(
+      'selfService.maxPendingSignupsPerClient'));
+    const key = RegistrationSignups.clientKey(client);
+    if (!(max > 0) || !key) {
+      log.debug("Leaving RegistrationSignups.clientHasRoom(). No cap.");
+      return true;
+    }
+    const now = this.deps.now();
+    let n = 0;
+    signups.forEach(function (row: Json) {
+      if (row && row.client === key && Number(row.expiresAt) > now) {
+        n += 1;
       }
     });
-    stale.forEach(function (key: string) {
-      signups.delete(key);
-    });
+    log.debug("Leaving RegistrationSignups.clientHasRoom(). " + n);
+    return n < max;
+  }
+
+  /**
+   * Draws a token and stores its digest for one address. Nothing older is
+   * touched here: the caller says `queued()` once the mail is queued (and
+   * the oldest past `LINKS_PER_ADDRESS` is dropped then) or `unsent()`
+   * (and this record goes). The token is answered once, here, for the
+   * mail; it is not kept.
+   *
+   * @param address - the address, as the person typed it
+   * @param client - the client's address, kept as a digest
+   * @returns `{ ok: true, token, digest, expiresMinutes }`, or
+   *   `{ ok: false }` when the realm is at its cap
+   */
+  mint(address: string, client?: string): Json {
+    log.debug("Entering RegistrationSignups.mint().");
+    const mail = String(address || '').trim();
     if (!this.hasRoom()) {
       signupsCount.refused();
       log.debug("Leaving RegistrationSignups.mint(). Full.");
@@ -235,16 +332,75 @@ class RegistrationSignups {
     }
     const token = cellLocator.stamp(stsCrypto.randomBytes(32)
       .toString('base64url'));
+    const digest = stsCrypto.credentialDigest(token);
     const ttl = this.lifetimeMs();
-    signups.set(stsCrypto.credentialDigest(token), {
+    const now = this.deps.now();
+    signups.set(digest, {
       mail: mail,
       realm: String(this.deps.realms.currentId() || ''),
-      expiresAt: this.deps.now() + ttl,
+      client: RegistrationSignups.clientKey(String(client || '')),
+      mintedAt: now,
+      expiresAt: now + ttl,
       attempts: 0
     });
     log.debug("Leaving RegistrationSignups.mint().");
-    return { ok: true, token: token,
+    return { ok: true, token: token, digest: digest,
              expiresMinutes: Math.round(ttl / 60000) };
+  }
+
+  /**
+   * The mail carrying a new record's link was queued: the record keeps the
+   * message's id (for `withdrawMail()`), and the address's oldest live
+   * records past `LINKS_PER_ADDRESS` are dropped.
+   *
+   * @param digest - the new record's key
+   * @param messageId - the outbox id of the mail, or empty
+   * @returns how many older records were dropped
+   */
+  queued(digest: string, messageId: string): number {
+    log.debug("Entering RegistrationSignups.queued().");
+    const row = signups.get(digest);
+    if (!row) {
+      log.debug("Leaving RegistrationSignups.queued(). Gone.");
+      return 0;
+    }
+    signups.set(digest, Object.assign({}, row,
+      { messageId: String(messageId || '') }));
+    const lower = String(row.mail || '').toLowerCase();
+    const now = this.deps.now();
+    const same: Json[] = [];
+    signups.forEach(function (one: Json, key: string) {
+      if (one && String(one.mail || '').toLowerCase() === lower) {
+        same.push({ key: key, mintedAt: Number(one.mintedAt) || 0,
+                    live: Number(one.expiresAt) > now });
+      }
+    });
+    same.sort(function (x: Json, y: Json): number {
+      return (y.mintedAt - x.mintedAt) ||
+        String(x.key).localeCompare(String(y.key));
+    });
+    let dropped = 0;
+    same.forEach(function (one: Json, i: number) {
+      if (one.key !== digest && (i >= LINKS_PER_ADDRESS || !one.live)) {
+        drop(one.key);
+        dropped += 1;
+      }
+    });
+    log.debug("Leaving RegistrationSignups.queued(). " + dropped);
+    return dropped;
+  }
+
+  /**
+   * The mail carrying a new record's link was NOT queued: the record goes,
+   * and every link already mailed to the address stays as it was.
+   *
+   * @param digest - the new record's key
+   * @returns nothing
+   */
+  unsent(digest: string): void {
+    log.debug("Entering RegistrationSignups.unsent().");
+    signups.delete(digest);
+    log.debug("Leaving RegistrationSignups.unsent().");
   }
 
   /**
@@ -262,7 +418,7 @@ class RegistrationSignups {
       return null;
     }
     if (!(Number(row.expiresAt) > this.deps.now())) {
-      signups.delete(digest);
+      drop(digest);
       log.debug("Leaving RegistrationSignups.live(). Expired.");
       return null;
     }
@@ -388,7 +544,19 @@ class RegistrationSignups {
       log.debug("Caught in RegistrationSignups.spend(): " +
         ((e && e.message) || e));
     }
-    signups.delete(digest);
+    drop(digest);
+    // The address has its account now: its other links are moot, and so
+    // are the bodies of the mails that carried them.
+    const lower = String(row.mail || '').toLowerCase();
+    const others: string[] = [];
+    signups.forEach(function (one: Json, key: string) {
+      if (one && String(one.mail || '').toLowerCase() === lower) {
+        others.push(key);
+      }
+    });
+    others.forEach(function (key: string) {
+      drop(key);
+    });
     if (marked) {
       await this.release(opened.hold);
     }
@@ -411,7 +579,7 @@ class RegistrationSignups {
     if (row) {
       const attempts = Number(row.attempts || 0) + 1;
       if (attempts >= MAX_ATTEMPTS) {
-        signups.delete(digest);
+        drop(digest);
       } else {
         signups.set(digest, Object.assign({}, row, { attempts: attempts }));
       }

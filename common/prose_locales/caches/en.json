@@ -315,7 +315,7 @@
   "caches.store.pki.pinned-verdicts.lifetime": "5 minutes",
   "caches.store.registration.signups.title": "Pending self-registration sign-ups",
   "caches.store.registration.signups.description": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account.",
-  "caches.store.registration.signups.bound": "Enforced: selfService.maxPendingSignups per realm, refused at the insert; one per address.",
+  "caches.store.registration.signups.bound": "Enforced: selfService.maxPendingSignups per realm, refused at the insert; selfService.maxPendingSignupsPerClient per client; three per address.",
   "caches.store.registration.signups.hitMeaning": "a sign-up link this realm mailed, so step 2 may go on",
   "caches.store.revocation.ca-certificates.title": "Fetched issuer certificates",
   "caches.store.revocation.ca-certificates.description": "Certificates fetched from an Authority Information Access caIssuers URL or an LDAP cACertificate attribute, to build a path for a revocation check. Never trusted for being fetched.",

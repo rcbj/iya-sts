@@ -1264,8 +1264,8 @@
     "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
   },
   "caches.store.registration.signups.bound": {
-    "en": "2322914c537911ae",
-    "text": "Enforced: selfService.maxPendingSignups per realm, refused at the insert; one per address."
+    "en": "94d99d70f09085b3",
+    "text": "强制执行：每个领域 selfService.maxPendingSignups，插入时拒绝；每个客户端 selfService.maxPendingSignupsPerClient；每个地址三个。"
   },
   "caches.store.registration.signups.hitMeaning": {
     "en": "eef6d82e0b0d7afd",

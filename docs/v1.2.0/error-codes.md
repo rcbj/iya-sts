@@ -4815,6 +4815,7 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0249` | Product mode: mail.transport is default, one transport's settings are configured, and it cannot be built at start. The service starts (a transport nobody named does not stop it, as STS-MAIL-0002 does a named one); each message becomes a dead letter until the transport can be built. | none — logged at every start |
 | `STS-MAIL-0250` | The SMTP relay (mail.smtpHost) cannot be dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). Nothing is sent until the list names it. | none — the message is dead-lettered |
 | `STS-MAIL-0251` | A followed verification link was not spent: the person's registration lock was held by another act (an approval, the expiry job) or the claim registry could not be asked (#1395). The link is unchanged and can be followed again. | HTTP 409 "Another change to this account is in progress. Try again." |
+| `STS-MAIL-0252` | A sign-up mail still waiting to be sent was withdrawn: the link it carried was spent, replaced or expired before it went, so it is finished dead with no body rather than sent (#1395, round seven). | none: an outbox state, no response |
 
 ## STS-I18N
 
@@ -7398,6 +7399,9 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0036` | A native sign-up (step 1) was refused because the realm already holds selfService.maxPendingSignups unopened sign-up links. Decided before the address is looked at; nothing older is dropped. | HTTP 503 "Too many registrations are waiting to be finished." |
 | `STS-SREG-0037` | Native step 2 named a sign-up link another submit is using now, on this node or another; the link is held for the length of one submit, so two cannot both create an account. | HTTP 409 "This link is being used by another request." |
 | `STS-SREG-0038` | Native step 2 could not hold its sign-up link, or read whether it was spent, because the claim store could not be asked. Refused rather than risk spending the link twice. | HTTP 503 "Registration could not be completed." |
+| `STS-SREG-0039` | A native sign-up (step 1) was refused because the client address it came from already holds selfService.maxPendingSignupsPerClient unopened sign-up links. Decided before the address is looked at. | HTTP 429 "Too many registrations are waiting to be finished." |
+| `STS-SREG-0040` | The work a registration door does after its uniform answer (step 1's lookup and mail, the resend's new link) failed. The answer was already sent; the person asks again. | log only |
+| `STS-SREG-0041` | Native step 2 was refused because the directory is a window onto a store whose username fold keys are still being written (persistence.username-fold-key-backfill has not finished), so a name that folds to an existing person's could not be ruled out. The link is not spent. | HTTP 503 "The directory is being indexed. Try again in a few minutes." |
 
 ## Adding a code
 

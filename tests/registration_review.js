@@ -238,11 +238,18 @@ async function child() {
   };
   mailUses.verificationBlocked = notBlocked;
   const mailModule = require('../common/mail');
+  const realSignupSend = mailModule.sendToSignupAddress;
   const signupMails = [];
-  mailModule.sendToSignupAddress = function (spec) {
+  const stubSignupSend = function (spec) {
     signupMails.push({ address: String(spec.address),
                        link: String((spec.links || {}).link || '') });
-    return { ok: true };
+    return { ok: true, queued: [{ id: 'stub-' + signupMails.length }] };
+  };
+  mailModule.sendToSignupAddress = stubSignupSend;
+  // Step 1 and the resend answer first and work after (round seven).
+  const regModule = require('../authn/registration');
+  const idle = function () {
+    return regModule.whenIdle();
   };
   const signupsMod = require('../authn/registration_signups');
   const signups = signupsMod.shared();
@@ -351,6 +358,7 @@ async function child() {
     const r = await post(start, { mail: address });
     e1.push(r.status + ' ' + r.text);
   }
+  await idle();
   mailUses.notice = realNotice;
   const mailed = signupMails.slice();
   const e1rows = signupsMod.testOnlyRows();
@@ -1067,6 +1075,7 @@ async function child() {
     rAnswers.push(r.status + ' ' + r.text);
   }
   const rBad = await post(resend, { mail: ['a@x.example', 'b@x.example'] });
+  await idle();
   stsMail.send = realSend;
   stsMail.available = realAvailable;
   set('selfService.emailVerificationRequired', false);
@@ -1165,10 +1174,195 @@ async function child() {
   signupMails.length = 0;
   const capped = await post(start, { mail: 'capped@x.example' });
   const cappedHeld = await post(start, { mail: 'held1@x.example' });
+  await idle();
   const keptAfter = signups.count();
   set('selfService.maxPendingSignups', 500);
   out.e8 = { status: capped.status, held: cappedHeld.status,
              mailed: signupMails.length, kept: keptAfter >= waiting };
+
+  // ===== THE SEVENTH ROUND =====
+  // R7-4: one client holds selfService.maxPendingSignupsPerClient unopened
+  // links at most; past it its step 1 is refused before any lookup.
+  set('selfService.maxPendingSignupsPerClient', 3);
+  const r74 = [];
+  for (let k = 0; k < 4; k++) {
+    const r = await post(start, { mail: 'junk' + k + '@x.example' });
+    await idle();
+    r74.push(r.status);
+  }
+  set('selfService.maxPendingSignupsPerClient', 10000);
+  out.r74 = r74;
+
+  // R7-1 and R7-7: AT THE DEFAULT MAIL CEILINGS, the real mail module.
+  // Seven step-1 posts for one address: past the ceiling nothing more is
+  // mailed, and the last link that WAS mailed still works. The bodies of
+  // the links dropped and spent are cleared from the outbox.
+  mailModule.sendToSignupAddress = realSignupSend;
+  const mailRows = function (address) {
+    return mailModule.list({ q: address }).filter(function (one) {
+      return one.template === 'registration-signup';
+    }).sort(function (x, y) {
+      return String(x.queuedAt).localeCompare(String(y.queuedAt)) ||
+        String(x.id).localeCompare(String(y.id));
+    });
+  };
+  const bodyOf = function (id) {
+    const one = mailModule.message(id);
+    return String((one && one.text) || '');
+  };
+  // Whether the stored row still holds a body, whatever its state.
+  const keptOf = function (id) {
+    const one = mailModule.message(id);
+    return one && one.bodyKept ? 1 : 0;
+  };
+  const victim = 'victim7@x.example';
+  for (let k = 0; k < 7; k++) {
+    await post(start, { mail: victim });
+    await idle();
+  }
+  const victimRows = mailRows(victim);
+  const liveFor = signupsMod.testOnlyRows().filter(function (one) {
+    return one.row && one.row.mail === victim &&
+      Number(one.row.expiresAt) > Date.now();
+  }).length;
+  // A link still held — whichever of the three live ones.
+  const keptRow = victimRows.filter(function (one) {
+    return bodyOf(one.id);
+  })[0] || {};
+  const lastToken = tokenOfLink((/\/authn\/register#token=[^\s"<]+/
+    .exec(bodyOf(keptRow.id)) || [''])[0]);
+  const bodiesBefore = victimRows.map(function (one) {
+    return keptOf(one.id);
+  });
+  const victimMade = await nat(body('victim7'), null, lastToken);
+  const bodiesAfter = victimRows.map(function (one) {
+    return keptOf(one.id);
+  });
+  // A sign-up mail that dies keeps no body: a captured row finished dead
+  // by an instance over the same outbox.
+  const mailInst = new mailModule.Mail(mailModule.Mail.defaultDeps());
+  const deadRow = function (id, template) {
+    return { id: id, realm: require('../common/realms').currentId(),
+      username: 'x', to: 'dies7@x.example', category: 'account',
+      template: template, lang: 'en', subject: 's', from: 'f',
+      messageId: '', via: 'test', actor: '', state: 'pending',
+      transport: 'capture', generation: 1, attempts: 1, inFlight: 0,
+      fenceAt: 0, holder: '', errorCode: '', why: '', queuedAt: Date.now(),
+      nextAttemptAt: 0, lastAttemptAt: 0, finishedAt: 0, updatedAt: 0,
+      text: 'x /authn/register#token=y', html: '' };
+  };
+  mailInst.finish(deadRow('dead-signup-7', 'registration-signup'), 'dead',
+    'STS-MAIL-0019', 'test');
+  mailInst.finish(deadRow('dead-other-7', 'address-verification'), 'dead',
+    'STS-MAIL-0019', 'test');
+  const deadBody = keptOf('dead-signup-7') + '|' + keptOf('dead-other-7');
+  mailModule.sendToSignupAddress = stubSignupSend;
+  const sum = function (xs) {
+    return xs.reduce(function (a, b) {
+      return a + b;
+    }, 0);
+  };
+  out.r71 = { mailed: victimRows.length, live: liveFor,
+              made: victimMade.status, token: !!lastToken,
+              before: sum(bodiesBefore), after: sum(bodiesAfter),
+              states: victimRows.map(function (one) {
+                return one.state;
+              }).join(','), deadBody: deadBody };
+
+  // R7-5: ONE MAILBOX, ONE BUCKET. `bomb+N@` share the per-address limit.
+  set('selfService.attemptsPerAddress', 3);
+  const r75 = [];
+  for (let k = 1; k <= 4; k++) {
+    const r = await post(start, { mail: 'bomb+' + k + '@x.example' });
+    r75.push(r.status);
+  }
+  await idle();
+  set('selfService.attemptsPerAddress', 0);
+  out.r75 = { statuses: r75,
+              key: mailModule.mailboxKey('Bomb+7@X.Example') };
+
+  // R7-6: A WRITE INTO ANOTHER REALM IS JUDGED BY THAT REALM'S MAIL. The
+  // real mail check: this realm can mail, `other7` has no transport.
+  const realms = require('../common/realms');
+  mailUses.verificationBlocked = realBlockedTop;
+  const hereReady = mailUses.verificationBlocked() === null;
+  const made7 = realms.create({ id: 'regother', name: 'regother',
+    description: 'Created by ' + __filename,
+    overrides: { 'mail.transport': 'off' } });
+  const across = realms.setOverride('regother',
+    'selfService.nativeRegistration', true);
+  mailUses.verificationBlocked = notBlocked;
+  out.r76 = { hereReady: hereReady, made: !!(made7 && made7.ok !== false),
+              madeErrors: (made7 && made7.errors) || [],
+              across: (across && across.ok === false) + ' ' +
+                require('../common/error_codes').codeOf(across) };
+
+  // R7-8: A FOLD NOT YET KNOWN IS NOT FREE. The store's answer while its
+  // fold keys are still being written is null: step 2 is refused with a
+  // sentence to try again, and the same link works once it is known.
+  const realFold8 = ldap.personFoldTaken;
+  ldap.personFoldTaken = function () {
+    return null;
+  };
+  const foldToken = signups.mint('fold8@x.example').token;
+  const unknownFold = await nat(body('foldeight'), null, foldToken);
+  ldap.personFoldTaken = realFold8;
+  const knownFold = await nat(body('foldeight'), null, foldToken);
+  out.r78 = { unknown: unknownFold.status + ' ' + say0(unknownFold.json &&
+                unknownFold.json.errors),
+              createdWhileUnknown: false, known: knownFold.status };
+
+  // R7-2 and R7-3: THE TIME TO THE ANSWER, step 1 and the resend, 200
+  // samples each, measured from the request's arrival to its res.end.
+  // Medians in milliseconds; the work after the answer is not in them.
+  let tag = '';
+  const answerTimes = {};
+  server.prependListener('request', function (req, res) {
+    if (req.method !== 'POST' ||
+        !/\/authn-api\/register\/(start|resend)$/.test(String(req.url))) {
+      return;
+    }
+    const t0 = process.hrtime.bigint();
+    const mine = tag;
+    const end = res.end;
+    res.end = function () {
+      (answerTimes[mine] = answerTimes[mine] || []).push(
+        Number(process.hrtime.bigint() - t0) / 1e6);
+      return end.apply(this, arguments);
+    };
+  });
+  const median = function (xs) {
+    const v = (xs || []).slice().sort(function (a, b) {
+      return a - b;
+    });
+    return v.length ? v[Math.floor(v.length / 2)] : -1;
+  };
+  set('selfService.maxPendingSignups', 10000);
+  mailModule.sendToSignupAddress = realSignupSend;
+  ldap.createUser('timedpend', { invent: false, attributes: { sn: 'T',
+    cn: 'T', mail: 'timedpend@x.example' } });
+  ldap.setRegistrationFacts('timedpend', { status: 'pending-verification' });
+  const SAMPLES = 200;
+  for (let k = 0; k < SAMPLES; k++) {
+    tag = 'free';
+    await post(start, { mail: 'tfree' + k + '@x.example' });
+    tag = 'held';
+    await post(start, { mail: 'held1@x.example' });
+    tag = 'resendPending';
+    await post('/authn-api/register/resend', { mail: 'timedpend@x.example' });
+    tag = 'resendFree';
+    await post('/authn-api/register/resend', { mail: 'tnobody' + k +
+      '@x.example' });
+    await idle();
+  }
+  tag = '';
+  mailModule.sendToSignupAddress = stubSignupSend;
+  set('selfService.maxPendingSignups', 500);
+  out.timing = { free: median(answerTimes.free),
+                 held: median(answerTimes.held),
+                 resendPending: median(answerTimes.resendPending),
+                 resendFree: median(answerTimes.resendFree),
+                 n: (answerTimes.free || []).length };
 
   mailUses.verificationBlocked = realBlockedTop;
   server.close();
@@ -1442,6 +1636,40 @@ async function run(t) {
     return /^\/registration\/(approve|reject)$/.test(family);
   }), 'S5. approve and reject ask for a recent administrator sign-in',
           say(got.s5));
+  t.check(say(got.r74) === say([202, 202, 202, 429]),
+          'R7-4. one client holds selfService.maxPendingSignupsPerClient ' +
+          'unopened links at most; past it its step 1 is refused',
+          say(got.r74));
+  t.check(got.r71.mailed === 5 && got.r71.live === 3 && got.r71.token &&
+          got.r71.made === 201, 'R7-1. at the default mail ceiling, seven ' +
+          'step-1 posts mail five links, three stay live, and the last one ' +
+          'mailed still makes the account', say(got.r71));
+  t.check(got.r71.before === 3 && got.r71.after === 0,
+          'R7-7. the outbox keeps no body for a link that was dropped, and ' +
+          'none for any of the address\'s links once one is spent',
+          say(got.r71));
+  t.check(got.r71.deadBody === '0|1', 'R7-7. a sign-up mail that dies ' +
+          'keeps no body; another template\'s dead letter still does',
+          say(got.r71.deadBody));
+  t.check(say(got.r75.statuses) === say([202, 202, 202, 429]) &&
+          got.r75.key === 'bomb@x.example', 'R7-5. bomb+N@ addresses are ' +
+          'one mailbox: one per-address bucket, one ceiling key',
+          say(got.r75));
+  t.check(got.r76.hereReady && got.r76.made &&
+          got.r76.across === 'true STS-SREG-0033', 'R7-6. turning native ' +
+          'registration on in another realm is judged by THAT realm\'s mail',
+          say(got.r76));
+  t.check(/^503 \["The directory is being indexed/.test(got.r78.unknown) &&
+          got.r78.known === 201, 'R7-8. a name whose fold is not yet known ' +
+          'is refused with a sentence to try again, and the link works ' +
+          'once it is known', say(got.r78));
+  t.check(got.timing.n === 200 &&
+          Math.abs(got.timing.held - got.timing.free) < 0.2,
+          'R7-3. step 1 answers a held and a free address in the same ' +
+          'time (medians of 200, ms)', say(got.timing));
+  t.check(got.timing.resendPending < got.timing.resendFree + 5,
+          'R7-2. the resend answers a pending registration and an unknown ' +
+          'address in the same time (medians of 200, ms)', say(got.timing));
   log.debug("Leaving run().");
 }
 

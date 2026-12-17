@@ -3025,8 +3025,9 @@ class FoldCountedIndex extends Map {
  * of the username index (one Map read once the index is current).
  *
  * @param {string} name - the username
- * @returns {boolean|null} whether one does, or null in a windowed process,
- *   whose index would be a walk of every person (#349) and is not asked
+ * @returns {boolean|null} whether one does; null when it is not known: a
+ *   windowed process whose store has not finished keying the folds of the
+ *   people written before #1395 (the caller refuses, round seven)
  */
 function personFoldTaken(name) {
   log.debug('Entering personFoldTaken().');
@@ -3055,10 +3056,14 @@ function personFoldTaken(name) {
     // walk has reached its row (`persistence/fold_index_backfill.js`); until
     // its mark is seen, a miss may be one of those, and the log says so.
     // Required here, not at load: it is a persistence library.
-    if (!require('../persistence/fold_index_backfill').keysComplete()) {
-      log.debug('personFoldTaken(): the username fold key backfill has not ' +
-                'finished; a person written before #1395 and not yet ' +
-                'reached is not found by the store.');
+    // FAIL CLOSED (round seven): a miss before the mark is seen is not a
+    // "no", so it is answered null — not known — and the caller refuses
+    // and says to try again. A hit is a hit whenever it is found.
+    if (asked.length === 0 &&
+        !require('../persistence/fold_index_backfill').keysComplete()) {
+      log.debug('Leaving personFoldTaken(). The fold key backfill has not ' +
+                'finished; a miss is not known.');
+      return null;
     }
     log.debug('Leaving personFoldTaken(). Asked the store: ' + asked.length);
     return asked.length > 0;

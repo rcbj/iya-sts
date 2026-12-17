@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "Hur många inbyggda registreringslänkar en sfär håller oöppnade som mest. Varje är första steget i en inbyggd registrering: en adress som fick en länk, sparad tills länken används eller löper ut (mail.verificationTtlMinutes). En adress har högst tre; den äldsta tas bort när en nyare har skickats. Därutöver avvisas en ny registrering, oavsett adress (STS-SREG-0036), och inget äldre tas bort. Det är reservgränsen: selfService.maxPendingSignupsPerClient är gränsen en klient möter först."
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "Utestående registreringslänkar per klient högst"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "Hur många oöppnade inbyggda registreringslänkar en klientadress får ha samtidigt. Därutöver avvisas den klientens nya registreringar (HTTP 429, STS-SREG-0039) innan någon adress granskas, så att en klient inte kan fylla selfService.maxPendingSignups med skräpadresser och skicka e-post till främlingar. Bakom en proxy är det adressen som hastighetsgränserna läser."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

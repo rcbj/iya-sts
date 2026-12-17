@@ -388,7 +388,8 @@ async function openRealm() {
   } : { 'mail.transport': 'capture' };
   const wired = await call('POST', '/admin-api/config/set-many',
     Object.assign(mail, { 'mail.ratePerCategory': '100',
-      'mail.ratePerRecipient': '30', 'global.publicBaseUrl': base }));
+      'mail.ratePerRecipient': '30', 'global.publicBaseUrl': base,
+      'selfService.maxPendingSignupsPerClient': '100' }));
   assert.strictEqual(wired.status, HttpStatus.OK, wired.text.slice(0, 300));
   await setSwitch('selfService.nativeRegistration', true);
   log.debug('Leaving openRealm().');
@@ -674,6 +675,42 @@ async function reviewCases() {
       spent.text.slice(0, 300));
     assert.ok(noCode(spent.text));
   });
+  // R7. AT THE DEFAULT MAIL CEILING (mail.ratePerCategory 5 an hour per
+  // recipient), six step-1 posts for one address: the sixth mails nothing,
+  // and the last link that WAS mailed still makes the account. Until round
+  // seven the sixth replaced the fifth's record and then failed to mail,
+  // which left the address with no working link (the rate raised above
+  // for the rest of this job had hidden it).
+  const ceiling = await call('POST', '/admin-api/config/set',
+    { key: 'mail.ratePerCategory', value: '5' });
+  assert.strictEqual(ceiling.status, HttpStatus.OK,
+    ceiling.text.slice(0, 300));
+  const repeated = 'reg-again-' + STAMP;
+  const repeatedAt = repeated + '@registration.test';
+  let lastMailed = '';
+  for (let k = 0; k < 5; k++) {
+    lastMailed = await startFor(repeatedAt);
+  }
+  const sixth = await act('postAuthnRegisterStart',
+    '/authn-api/register/start', { mail: repeatedAt });
+  await sleep(2000);
+  const restored = await call('POST', '/admin-api/config/set',
+    { key: 'mail.ratePerCategory', value: '100' });
+  assert.strictEqual(restored.status, HttpStatus.OK,
+    restored.text.slice(0, 300));
+  const afterCeiling = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', Object.assign(person(repeated),
+      { token: lastMailed }));
+  if (afterCeiling.status === HttpStatus.CREATED) {
+    created.push(repeated);
+  }
+  check('R7. past the default mail ceiling a step 1 mails nothing and the ' +
+    'last link mailed still works', function () {
+      assert.strictEqual(sixth.status, HttpStatus.ACCEPTED,
+        sixth.text.slice(0, 300));
+      assert.strictEqual(afterCeiling.status, HttpStatus.CREATED,
+        afterCeiling.text.slice(0, 400));
+    });
   const reserved = await register('Adm1n');
   check('R4. a reserved username\'s lookalike is refused', function () {
     assert.strictEqual(reserved.status, HttpStatus.CONFLICT,

@@ -93,7 +93,6 @@ import authnTransactions = require('./authn_transactions');
 import transactions = require('../common/transactions');
 import websecurity = require('../common/websecurity');
 import registrationSignups = require('./registration_signups');
-import stsCrypto = require('../common/crypto');
 import RegistrationLock = require('../common/registration_lock');
 
 const { log } = helpers;
@@ -121,6 +120,8 @@ const LINK_INVALID = 'This link is not valid: it has expired, was used, ' +
   'or was replaced by a newer one. Start the registration again.';
 const LINK_BUSY = 'This link is being used by another request. Try again ' +
   'in a moment.';
+const INDEXING = 'The directory is being indexed. Try again in a few ' +
+  'minutes.';
 const TOO_MANY_SIGNUPS = 'Too many registrations are waiting to be ' +
   'finished. Try again later.';
 // What step 2 may say about a name or an address (the caller proved the
@@ -190,6 +191,11 @@ interface Ready {
  * STS-SREG-0016 and nobody is created.
  */
 class Registration {
+  // THE WORK DONE AFTER A UNIFORM ANSWER (round seven): step 1's lookup
+  // and mail, and the resend's. Held so a test can wait for it; nothing
+  // in the service waits.
+  private readonly background: Set<Promise<void>> = new Set();
+
   /**
    * Dependencies the composition root passes. I/O modules that register
    * routes are not among them; those are required when a request runs.
@@ -219,6 +225,55 @@ class Registration {
   constructor(private readonly deps: Json) {
     log.debug("Entering Registration.constructor().");
     log.debug("Leaving Registration.constructor().");
+  }
+
+  /**
+   * ANSWER FIRST, THEN WORK (#1395, round seven). A door whose answer must
+   * not say which branch it took — step 1, the resend — sends that answer
+   * and then runs the branch, so the time to the answer is the same
+   * whichever it is: a held address's notice, a free one's link, a
+   * pending registration's lock and new link. The work runs in the
+   * request's realm (the ambient context follows the promise), and a
+   * failure is logged under STS-SREG-0040, never answered.
+   *
+   * @param what - what the work is, for the log
+   * @param work - the work
+   * @returns nothing
+   */
+  private afterAnswer(what: string,
+                      work: () => Promise<void> | void): void {
+    log.debug("Entering Registration.afterAnswer(). " + what);
+    const self = this;
+    // setImmediate, not a microtask: the answer's bytes are written to the
+    // socket first. One deferral, not a timer that repeats.
+    const running: Promise<void> = new Promise(function (go): void {
+      setImmediate(go);
+    }).then(work).then(
+      function (): void {
+        self.background.delete(running);
+      },
+      function (e: Json): void {
+        self.background.delete(running);
+        log.warn(errorCodes.tag('STS-SREG-0040') + 'registration: the ' +
+                 'work after the answer (' + what + ') failed: ' +
+                 ((e && e.message) || e) + '.');
+      });
+    this.background.add(running);
+    log.debug("Leaving Registration.afterAnswer().");
+  }
+
+  /**
+   * Resolves once the work started after an answer has finished. For the
+   * tests: the service never waits on it.
+   *
+   * @returns a promise of nothing
+   */
+  async whenIdle(): Promise<void> {
+    log.debug("Entering Registration.whenIdle().");
+    while (this.background.size > 0) {
+      await Promise.all(Array.from(this.background));
+    }
+    log.debug("Leaving Registration.whenIdle().");
   }
 
   /**
@@ -384,35 +439,79 @@ class Registration {
       log.debug("Leaving Registration.postStart(). Full.");
       return;
     }
-    const dir = this.directory();
-    const held = dir ? this.mailTaken(dir, address) :
-      { taken: false, holders: [], failed: true };
-    let code = '';
-    if (held.failed) {
-      // Recorded, never sent: the answer is the same, and nothing is
-      // mailed to an address whose holders could not be asked about.
-      code = 'STS-SREG-0015';
-      this.note('registration.refuse', code, 'refused', '',
-        'The address could not be looked up; nothing was mailed.',
-        { operation: 'registerNative', step: 1 });
-    } else if (held.taken) {
-      code = this.tellHolders(address, held.holders || []);
-    } else {
-      code = this.mailSignup(address);
+    const client = this.clientOf(req);
+    if (!signups.clientHasRoom(client)) {
+      this.refuse(res, HttpStatus.TOO_MANY_REQUESTS, 'STS-SREG-0039',
+        FAILED, [TOO_MANY_SIGNUPS], 'registerNative');
+      log.debug("Leaving Registration.postStart(). Client full.");
+      return;
     }
-    if (code) {
-      errorCodes.mark(res, code);
-    }
+    // THE ANSWER GOES FIRST (round seven): what is done for the address —
+    // the lookup, a free address's link, a held one's notice — runs after
+    // it, so the answer takes the same time whichever it is. Its code is
+    // on the audit row the branch writes.
     res.status(HttpStatus.ACCEPTED).set('Cache-Control', 'no-store')
       .json({ ok: true, message: CHECK_MAIL });
+    const self = this;
+    this.afterAnswer('step 1', function (): void {
+      self.startFor(address, client);
+    });
     log.debug("Leaving Registration.postStart().");
   }
 
   /**
+   * Step 1's work for one address, after the answer: the holders told, or
+   * a link minted and mailed.
+   *
+   * @param address - the address
+   * @param client - the client's address
+   * @returns nothing
+   */
+  private startFor(address: string, client: string): void {
+    log.debug("Entering Registration.startFor().");
+    const dir = this.directory();
+    const held = dir ? this.mailTaken(dir, address) :
+      { taken: false, holders: [], failed: true };
+    if (held.failed) {
+      // Nothing is mailed to an address whose holders could not be asked
+      // about.
+      this.note('registration.refuse', 'STS-SREG-0015', 'refused', '',
+        'The address could not be looked up; nothing was mailed.',
+        { operation: 'registerNative', step: 1 });
+    } else if (held.taken) {
+      this.tellHolders(address, held.holders || []);
+    } else {
+      this.mailSignup(address, client);
+    }
+    log.debug("Leaving Registration.startFor().");
+  }
+
+  /**
+   * The client's address a request came from, as the limiter reads it.
+   *
+   * @param req - the request
+   * @returns the address, or empty
+   */
+  private clientOf(req: Json): string {
+    log.debug("Entering Registration.clientOf().");
+    let client = '';
+    try {
+      client = String(require('../common/client_address')
+        .clientAddressOf(req) || '');
+    } catch (e) {
+      log.debug("Caught in Registration.clientOf(): " +
+        ((e && e.message) || e));
+      client = '';
+    }
+    log.debug("Leaving Registration.clientOf().");
+    return client;
+  }
+
+  /**
    * A held address at step 1: each holder is sent the
-   * registration-attempted notice, and a token is drawn and digested as a
-   * free address's is, so the two paths do the same work (each queues one
-   * message). STS-SREG-0003 is recorded, never sent.
+   * registration-attempted notice. It runs after the uniform answer, so
+   * its cost is not in the answer's time. STS-SREG-0003 is recorded, never
+   * sent.
    *
    * @param address - the address
    * @param holders - the usernames holding it
@@ -421,8 +520,6 @@ class Registration {
   private tellHolders(address: string, holders: string[]): string {
     log.debug("Entering Registration.tellHolders().");
     const mail = this.mailUses();
-    void stsCrypto.credentialDigest(stsCrypto.randomBytes(32)
-      .toString('base64url'));
     for (let i = 0; i < holders.length && mail; i++) {
       try {
         mail.notice('registration-attempted', holders[i], {
@@ -445,15 +542,19 @@ class Registration {
 
   /**
    * A free address at step 1: a sign-up record, and its link mailed to
-   * the address. A link that could not be queued is recorded under the
-   * mail module's code, and the record expires unused.
+   * the address. The record is kept only once the mail is queued, and
+   * only then is the address's oldest link past the limit dropped; a mail
+   * that could not be queued (a ceiling, a transport down) drops THIS
+   * record and leaves every link already mailed working (round seven).
    *
    * @param address - the address
+   * @param client - the client's address
    * @returns the code recorded, or empty
    */
-  private mailSignup(address: string): string {
+  private mailSignup(address: string, client?: string): string {
     log.debug("Entering Registration.mailSignup().");
-    const minted = registrationSignups.shared().mint(address);
+    const signups = registrationSignups.shared();
+    const minted = signups.mint(address, client);
     if (!minted.ok) {
       // The realm filled up between hasRoom() and here.
       this.note('registration.refuse', 'STS-SREG-0036', 'refused', '',
@@ -479,7 +580,12 @@ class Registration {
         ((e && e.message) || e));
       sent = null;
     }
-    if (!sent || sent.ok !== true) {
+    const queued = sent && Array.isArray(sent.queued) ? sent.queued[0] :
+      null;
+    if (!sent || sent.ok !== true || !queued) {
+      // Not queued — refused, or a duplicate of one already waiting — so
+      // nothing carries THIS link: it goes, and the older ones stay.
+      signups.unsent(String(minted.digest));
       const code = (sent && sent.refused && sent.refused[0] &&
         sent.refused[0].code) || 'STS-MAIL-0001';
       log.warn(errorCodes.tag(code) + 'registration: a sign-up link was ' +
@@ -490,6 +596,7 @@ class Registration {
       log.debug("Leaving Registration.mailSignup(). Not queued.");
       return code;
     }
+    signups.queued(String(minted.digest), String(queued.id || ''));
     this.note('registration.verify', '', 'success', '',
       'A sign-up link was sent.', { step: 1 });
     log.debug("Leaving Registration.mailSignup().");
@@ -841,18 +948,21 @@ class Registration {
       log.debug("Leaving Registration.postResend(). Shape.");
       return;
     }
-    const sent = await this.resendTo(String(read.mail));
-    if (sent === 0) {
-      // Recorded, never sent: the answer below is the same either way.
-      errorCodes.mark(res, 'STS-SREG-0030');
-    }
-    this.note('registration.verify', sent ? '' : 'STS-SREG-0030',
-      sent ? 'success' : 'refused', '',
-      sent ? 'A new verification link was sent.' :
-        'No verification link was sent.',
-      { resend: true, sent: sent });
+    // THE ANSWER GOES FIRST (round seven): the lock and the new link of a
+    // pending registration took ~70 ms that a free or held address did
+    // not, which told the two apart. The outcome is on the audit row.
     res.status(HttpStatus.ACCEPTED).set('Cache-Control', 'no-store')
       .json({ ok: true, message: RESENT });
+    const self = this;
+    const address = String(read.mail);
+    this.afterAnswer('resend', async function (): Promise<void> {
+      const sent = await self.resendTo(address);
+      self.note('registration.verify', sent ? '' : 'STS-SREG-0030',
+        sent ? 'success' : 'refused', '',
+        sent ? 'A new verification link was sent.' :
+          'No verification link was sent.',
+        { resend: true, sent: sent });
+    });
     log.debug("Leaving Registration.postResend().");
   }
 
@@ -1506,9 +1616,14 @@ class Registration {
     let failed = false;
     let holders: string[] = [];
     const reserved = RegistrationPolicy.usernameProblem(username) !== '';
+    let foldUnknown = false;
     try {
-      userHit = !!dir.existingUserEntry(username) ||
-        this.lookalikeTaken(dir, username);
+      userHit = !!dir.existingUserEntry(username);
+      if (!userHit) {
+        const fold = this.lookalikeTaken(dir, username);
+        foldUnknown = fold === null;
+        userHit = fold === true;
+      }
     } catch (e) {
       // A lookup that cannot be asked is not treated as "nobody".
       log.debug("Caught in Registration.collisions(): " +
@@ -1534,6 +1649,15 @@ class Registration {
       this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
         [GENERIC], op, how);
       log.debug("Leaving Registration.collisions(). Lookup.");
+      return false;
+    }
+    // A FOLD NOT YET KNOWN IS NOT FREE (round seven): the store is still
+    // keying the folds of people written before #1395. Refused with a
+    // sentence that says to try again; a native link can be tried again.
+    if (foldUnknown && !reserved) {
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SREG-0041',
+        FAILED, [INDEXING], op, how);
+      log.debug("Leaving Registration.collisions(). Fold not known.");
       return false;
     }
     if (reserved) {
@@ -1844,13 +1968,18 @@ class Registration {
    * @param username - the submitted name
    * @returns whether a person's name folds to this one
    */
-  private lookalikeTaken(dir: Json, username: string): boolean {
+  private lookalikeTaken(dir: Json, username: string): boolean | null {
     log.debug("Entering Registration.lookalikeTaken().");
     if (!dir || typeof dir.personFoldTaken !== 'function') {
       log.debug("Leaving Registration.lookalikeTaken(). No index.");
       return false;
     }
-    const found = dir.personFoldTaken(username) === true;
+    const answer = dir.personFoldTaken(username);
+    if (answer === null) {
+      log.debug("Leaving Registration.lookalikeTaken(). Not known yet.");
+      return null;
+    }
+    const found = answer === true;
     log.debug("Leaving Registration.lookalikeTaken(). " + found);
     return found;
   }
@@ -2618,8 +2747,11 @@ class Registration {
     }
     let second: Json = null;
     try {
+      // ONE MAILBOX, ONE BUCKET (round seven): `bomb+1@`, `bomb+2@` are
+      // the same mailbox and no longer get a bucket each.
       second = await limits.attemptShared('registration-address', req,
-        address.toLowerCase(), { identity: cap, identityOnly: true });
+        this.mailModule().mailboxKey(address),
+        { identity: cap, identityOnly: true });
     } catch (e) {
       log.debug("Caught in Registration.withinLimits(): " +
         ((e && e.message) || e));
@@ -3852,5 +3984,6 @@ export = {
   },
   registerRoutes: slot.forward('registerRoutes'),
   registrationRisk: slot.forward('registrationRisk'),
-  finishFromProvider: slot.forward('finishFromProvider')
+  finishFromProvider: slot.forward('finishFromProvider'),
+  whenIdle: slot.forward('whenIdle')
 };

@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "Cuántos enlaces de registro nativo sin abrir tiene un reino como máximo. Cada uno es el primer paso de un registro nativo: una dirección a la que se envió un enlace, guardada hasta que el enlace se usa o caduca (mail.verificationTtlMinutes). Una dirección tiene tres como máximo; el más antiguo se descarta cuando se envía uno más nuevo. Por encima, se rechaza un registro nuevo, sea cual sea la dirección (STS-SREG-0036), y no se descarta nada anterior. Es el último recurso: selfService.maxPendingSignupsPerClient es el límite que un cliente encuentra primero."
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "Enlaces de registro pendientes por cliente como máximo"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "Cuántos enlaces de registro nativo sin abrir puede tener a la vez una dirección de cliente. Por encima, los nuevos registros de ese cliente se rechazan (HTTP 429, STS-SREG-0039) antes de examinar ninguna dirección, para que un cliente no pueda llenar selfService.maxPendingSignups con direcciones basura ni escribir a desconocidos. Detrás de un proxy es la dirección que leen los límites de frecuencia."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "一个领域最多保留的未打开原生注册链接数量。每个链接都是原生注册的第一步：一个已发送链接的地址，保留到链接被使用或过期为止（mail.verificationTtlMinutes）。一个地址最多持有三个；较新的链接发出后，最旧的被丢弃。超过此数后，无论地址为何，新的注册都会被拒绝（STS-SREG-0036），且不会丢弃任何较旧的链接。这是兜底限制：selfService.maxPendingSignupsPerClient 是客户端首先遇到的限制。"
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "每个客户端最多未完成的注册链接数"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "一个客户端地址同时可持有的未打开原生注册链接数量。超过此数后，该客户端的新注册会在查看任何地址之前被拒绝（HTTP 429，STS-SREG-0039），这样单个客户端无法用垃圾地址填满 selfService.maxPendingSignups 并向陌生人发送邮件。在代理之后，它是速率限制所读取的地址。"
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

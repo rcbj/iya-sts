@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "一個領域最多保留的未開啟原生註冊連結數量。每個連結都是原生註冊的第一步：一個已寄送連結的位址，保留到連結被使用或過期為止（mail.verificationTtlMinutes）。一個位址最多持有三個；較新的連結寄出後，最舊的會被捨棄。超過此數後，無論位址為何，新的註冊都會被拒絕（STS-SREG-0036），且不會捨棄任何較舊的連結。這是後備限制：selfService.maxPendingSignupsPerClient 是用戶端最先遇到的限制。"
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "每個用戶端最多未完成的註冊連結數"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "一個用戶端位址同時可持有的未開啟原生註冊連結數量。超過此數後，該用戶端的新註冊會在查看任何位址之前被拒絕（HTTP 429，STS-SREG-0039），如此單一用戶端無法用垃圾位址填滿 selfService.maxPendingSignups 並寄信給陌生人。在代理伺服器之後，它是速率限制所讀取的位址。"
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

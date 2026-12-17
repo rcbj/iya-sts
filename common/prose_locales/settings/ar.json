@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "الحد الأقصى لعدد روابط التسجيل الأصلية غير المفتوحة التي يحتفظ بها النطاق. كل رابط هو الخطوة الأولى من تسجيل أصلي: عنوان أُرسل إليه رابط، ويُحتفظ به حتى يُستخدم الرابط أو تنتهي صلاحيته (mail.verificationTtlMinutes). يحتفظ العنوان الواحد بثلاثة على الأكثر، ويُحذف الأقدم بعد إرسال رابط أحدث. وما زاد على ذلك يُرفض التسجيل الجديد أيًّا كان العنوان (STS-SREG-0036)، ولا يُحذف شيء أقدم. هذا هو الحد الاحتياطي: selfService.maxPendingSignupsPerClient هو الحد الذي يصادفه العميل أولًا."
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "الحد الأقصى لروابط التسجيل المعلقة لكل عميل"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "عدد روابط التسجيل الأصلية غير المفتوحة التي يجوز لعنوان عميل واحد الاحتفاظ بها في وقت واحد. وما زاد على ذلك تُرفض عمليات التسجيل الجديدة لذلك العميل (HTTP 429، STS-SREG-0039) قبل فحص أي عنوان، حتى لا يتمكن عميل واحد من ملء selfService.maxPendingSignups بعناوين وهمية ومراسلة الغرباء. وخلف الوكيل هو العنوان الذي تقرؤه حدود المعدل."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

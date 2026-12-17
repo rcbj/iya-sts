@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "Wie viele native Registrierungslinks ein Realm höchstens ungeöffnet hält. Jeder ist der erste Schritt einer nativen Registrierung: eine Adresse, an die ein Link gesendet wurde, gehalten bis der Link benutzt wird oder abläuft (mail.verificationTtlMinutes). Eine Adresse hält höchstens drei; der älteste wird verworfen, sobald ein neuerer gesendet wurde. Darüber hinaus wird eine neue Registrierung abgelehnt, unabhängig von der Adresse (STS-SREG-0036), und nichts Älteres wird verworfen. Es ist die Rückfallgrenze: selfService.maxPendingSignupsPerClient ist die Grenze, auf die ein Client zuerst trifft."
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "Höchstens ausstehende Registrierungslinks pro Client"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "Wie viele ungeöffnete native Registrierungslinks eine Client-Adresse gleichzeitig halten darf. Darüber hinaus werden neue Registrierungen dieses Clients abgelehnt (HTTP 429, STS-SREG-0039), bevor eine Adresse geprüft wird, sodass ein Client selfService.maxPendingSignups nicht mit Junk-Adressen füllen und Fremde anschreiben kann. Hinter einem Proxy ist es die Adresse, die die Ratenlimits lesen."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

@@ -14564,8 +14564,16 @@
     "text": "Sign-up links outstanding at most"
   },
   "selfService.maxPendingSignups|description": {
-    "en": "98989419ef144345",
-    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
+    "en": "8ca6c8f053b6fcc5",
+    "text": "Ilang native na link sa pag-sign-up ang pinakamaraming hindi pa nabubuksan na hawak ng isang realm. Bawat isa ay ang unang hakbang ng native na pagpaparehistro: isang address na pinadalhan ng link, itinatago hanggang magamit o mag-expire ang link (mail.verificationTtlMinutes). Ang isang address ay may hanggang tatlo; ang pinakaluma ay inaalis kapag naipadala na ang mas bago. Lampas dito, tinatanggihan ang bagong pag-sign-up, anuman ang address (STS-SREG-0036), at walang inaalis na mas luma. Ito ang huling hangganan: ang selfService.maxPendingSignupsPerClient ang unang hangganang tatamaan ng isang client."
+  },
+  "selfService.maxPendingSignupsPerClient|label": {
+    "en": "88df23fd892c1d20",
+    "text": "Pinakamaraming nakabinbing link sa pag-sign-up bawat client"
+  },
+  "selfService.maxPendingSignupsPerClient|description": {
+    "en": "8a847ac629773ef7",
+    "text": "Ilang hindi pa nabubuksang native na link sa pag-sign-up ang maaaring hawakan ng isang address ng client nang sabay. Lampas dito, tinatanggihan ang mga bagong pag-sign-up ng client na iyon (HTTP 429, STS-SREG-0039) bago tingnan ang anumang address, kaya hindi mapupuno ng isang client ang selfService.maxPendingSignups ng mga basurang address at hindi makapagpapadala ng mail sa mga estranghero. Sa likod ng proxy, ito ang address na binabasa ng mga rate limit."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

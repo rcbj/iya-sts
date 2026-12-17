@@ -1786,8 +1786,11 @@ class Mail {
       return out;
     }
     const address = String(req.address || '').trim();
+    // THE CEILINGS' KEY IS THE MAILBOX, NOT THE SPELLING (round seven):
+    // `bomb+1@`, `bomb+2@` … are one mailbox, so they share one bucket. The
+    // message still goes to the address as it was typed.
     const key = 'signup:' + stsCrypto.digest('sha256',
-      address.toLowerCase(), 'base64url').slice(0, 22);
+      Mail.mailboxKey(address), 'base64url').slice(0, 22);
     try {
       const one = this.queueOne(req, spec, key, base, undefined,
                                 { username: key, address: address,
@@ -1814,6 +1817,65 @@ class Mail {
     }
     log.debug("Leaving Mail.sendToSignupAddress().");
     return out;
+  }
+
+  /**
+   * The mailbox an address names, for a ceiling's or a limit's key:
+   * lower-cased, and the local part's `+tag` dropped. Never the address a
+   * message is sent to.
+   *
+   * @param address - the address as typed
+   * @returns the key
+   */
+  static mailboxKey(address: string): string {
+    helpers.log.debug("Entering Mail.mailboxKey().");
+    const lower = String(address || '').trim().toLowerCase();
+    const at = lower.lastIndexOf('@');
+    if (at <= 0) {
+      helpers.log.debug("Leaving Mail.mailboxKey(). No domain.");
+      return lower;
+    }
+    const local = lower.slice(0, at);
+    const plus = local.indexOf('+');
+    helpers.log.debug("Leaving Mail.mailboxKey().");
+    return (plus > 0 ? local.slice(0, plus) : local) + lower.slice(at);
+  }
+
+  // -------------------------------------------------------------------------
+  // A SIGN-UP LINK'S BODY GOES WITH THE LINK (#1395, round seven; rcbj's
+  // rule that a one-time value is not kept). The sign-up record calls this
+  // when its link is spent, dropped or expires: the outbox row loses its
+  // body, and a message still waiting is finished dead (STS-MAIL-0252)
+  // rather than sent with a link that no longer works. A row being sent
+  // now is left; a sent row has no body already.
+  // -------------------------------------------------------------------------
+  /**
+   * Clears the body of one sign-up mail.
+   *
+   * @param id - the outbox id
+   * @param realmId - the realm the message is in
+   * @returns whether a body was cleared
+   */
+  withdrawBody(id: string, realmId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Mail.withdrawBody(). " + id);
+    const held = outbox.realmMap(String(realmId || '')).get(String(id || ''));
+    if (!held || held.template !== 'registration-signup' ||
+        !(held.text || held.html) || held.inFlight) {
+      log.debug("Leaving Mail.withdrawBody(). Nothing to clear.");
+      return false;
+    }
+    const row = Object.assign({}, held) as Message;
+    row.text = '';
+    row.html = '';
+    if (row.state === 'pending') {
+      this.finish(row, 'dead', 'STS-MAIL-0252', 'withdrawn: the sign-up ' +
+        'link it carried is no longer valid');
+    } else {
+      this.writeRow(row);
+    }
+    log.debug("Leaving Mail.withdrawBody().");
+    return true;
   }
 
   /**
@@ -2350,7 +2412,11 @@ class Mail {
     row.finishedAt = now();
     row.inFlight = 0;
     row.nextAttemptAt = 0;
-    if (state === 'sent') {
+    // A SIGN-UP LINK IS NOT KEPT IN A DEAD LETTER either (#1395, round
+    // seven): the person asks again, and nobody who reads the outbox can
+    // finish their registration with it.
+    if (state === 'sent' ||
+        (state === 'dead' && row.template === 'registration-signup')) {
       row.text = '';
       row.html = '';
     }
@@ -3204,6 +3270,8 @@ export = {
   sendToPendingAddress: slot.forward('sendToPendingAddress'),
   sendToPseudonymAddress: slot.forward('sendToPseudonymAddress'),
   sendToSignupAddress: slot.forward('sendToSignupAddress'),
+  withdrawBody: slot.forward('withdrawBody'),
+  mailboxKey: Mail.mailboxKey,
   attempt: slot.forward('attempt'),
   dispatch: slot.forward('dispatch'),
   retry: slot.forward('retry'),

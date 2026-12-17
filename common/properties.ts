@@ -789,6 +789,9 @@ class CommonProperties {
   // authn/registration_signups.ts: how long a spent link's mark outlives
   // the link's own expiry, so a copy replicated late is still refused
   static readonly REGISTRATION_SIGNUP_SPENT_SLACK_MS = 60 * 1000;
+  // authn/registration_signups.ts: how many live sign-up links one address
+  // holds at once; the oldest goes only once a newer one has been queued
+  static readonly REGISTRATION_SIGNUP_LINKS_PER_ADDRESS = 3;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

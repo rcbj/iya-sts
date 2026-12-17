@@ -35,12 +35,17 @@ switch, and each stays off until it is turned on.
    reserved.
    * An address nobody holds is mailed a single-use link to
      `/authn/register#token=...`. It lasts `mail.verificationTtlMinutes`.
-     Asking again for the same address replaces the link; the older one
-     stops working.
+     Asking again mails a new link, and the three newest links mailed to
+     an address all work; an older one stops working only once a newer
+     one has actually been mailed. A request the mail ceilings
+     (`mail.ratePerCategory`, `mail.ratePerRecipient`) refuse mails
+     nothing and leaves every link already mailed working, so asking
+     again and again cannot lock the address out.
    * An address an account holds is mailed the *Somebody tried to register
      your address* notice instead, which tells its owner to sign in or
      reset their password. Only the owner can read it.
-   * Both paths queue one message, so they take about the same time.
+   * The answer is sent first and the address is looked at after, so a
+     held address and a free one are answered in the same time.
 2. **Step 2, the account.** The link opens the registration page, which
    takes the token off the address bar and asks for a username, a password
    and the names the realm requires, with the consent boxes. They are sent
@@ -103,12 +108,13 @@ console's **Configuration** page in the *Self-service* group, and in
 | `selfService.defaultGroups` | empty | Groups a person who registers is put in. An administrative group is refused when the setting is written. |
 | `selfService.registrationExpiration` | `1440` | Minutes an unverified `pending` or `pending-verification` registration is kept. `0` deletes nobody. Each realm's own value is read when the job runs. |
 | `selfService.maxPendingRegistrations` | `200` | How many self-registered accounts nobody has activated (`pending`, `pending-verification`, `pending-approval`, `inactive`) the realm holds at most, 0 to 1000. Past it every registration that would add one is refused with the same answer, whether its address is held or not. An administrator's own create is not counted or refused. `0` is no limit. |
-| `selfService.maxPendingSignups` | `500` | How many native sign-up links the realm holds unopened at most, 1 to 10000. One address holds one. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at; nothing older is dropped. Expired links are removed by the scheduler and are never accepted after their time. |
+| `selfService.maxPendingSignups` | `500` | How many native sign-up links the realm holds unopened at most, 1 to 10000. It is the backstop. One address holds three at most. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at; nothing older is dropped. Expired links are removed by the scheduler and are never accepted after their time. |
+| `selfService.maxPendingSignupsPerClient` | `10` | How many unopened native sign-up links one client address may hold, 1 to 10000. Past it that client's step 1 is refused (`429`) before the address is looked at, so one client cannot fill the realm's cap with junk addresses or mail strangers in bulk. |
 | `selfService.allowedEmailDomains` | empty | The domains an address may use. Empty accepts any. |
 | `selfService.requiredAttributes` | empty | Attributes a registration must send, besides `sn` and `cn` or `givenName`. Only the attributes a person may assert about themselves (below). |
 | `selfService.identitiesPerProvider` | `1` | How many subjects of one relationship one person may link (1 to 10). |
 | `selfService.deletionRetentionDays` | `30` | Days a deletion request waits before the job deletes the account. `0` means the next run. |
-| `selfService.attemptsPerAddress` | `10` | Registration attempts one address may make in the shared attempt window, beside the shared cap. `0` skips only this cap. With the per-client cap it is what stops step 1 being used to mail-bomb an address. |
+| `selfService.attemptsPerAddress` | `10` | Registration attempts one address may make in the shared attempt window, beside the shared cap. `0` skips only this cap. With the per-client cap it is what stops step 1 being used to mail-bomb an address. The address is counted as its mailbox: lower case, with a `+tag` dropped, so `bomb+1@` and `bomb+2@` share one count (the mail goes to the address as typed). |
 | `selfService.termsVersion`, `selfService.termsUrl` | empty | The terms a registration accepts, and where they are published. Both are public on the discovery document while terms are required. |
 | `selfService.privacyVersion`, `selfService.privacyUrl` | empty | The same for the privacy notice. |
 
@@ -172,11 +178,27 @@ request or the realm (its shape, the domain list, the rate limits, the
 switches, mail, `selfService.maxPendingSignups`) and is decided before the
 address is looked up.
 
+**The limits can be turned against an address's owner.** Requests from
+several clients naming one address use up that address's count, and the
+owner's own step 1 is then refused (`429`) until the window passes. That
+is accepted: the alternative is an address that can be mailed without
+limit. The owner's links already mailed keep working.
+
 **Sign-up links are kept as hashes.** A pending sign-up is a record, not a
 directory entry: the digest of its link's token, the address, the realm,
 the expiry and how many submits have failed. The token is in the mail and
-nowhere in the store. The records are per realm and, in a service deployed
+nowhere in the store. The outbox holds the mail's body only while it is
+waiting or captured: it is cleared when the link is spent, dropped or
+expires, and a sign-up mail that cannot be delivered keeps no body (the
+person asks again). The records are per realm and, in a service deployed
 as cells, kept in the cell that mailed the link; step 2 is sent there.
+
+**A name that might be taken is not free.** On a postgres store, until
+the one-time fold-key job (`persistence.username-fold-key-backfill`) has
+finished after an upgrade, a name that would only fold to an existing
+person's cannot be ruled out, and step 2 answers `503` "The directory is
+being indexed. Try again in a few minutes." (`STS-SREG-0041`). The link
+can be tried again.
 
 **Step 2 is where a name is judged.** A username that is taken, reserved
 or too like an existing one is refused with a sentence that says so, and
@@ -249,10 +271,10 @@ again later is kept by the retention job; the person has to ask again.
 
 * No challenge is mailed to an address that is already held; its holder is
   told instead.
-* The two step-1 paths each queue one message, but they are not timed to be
-  equal: a held address looks up its holders, a free one writes a record.
-  The mail's own dedup window can make a repeated held-address request
-  queue nothing.
+* Step 1 and the resend answer before they do their work, so the answer's
+  time does not depend on the address; the work itself (the mail queued,
+  a lock taken) is not equalised, and could be observed by someone who
+  can watch the service's load.
 * A name is compared with existing people's folds when step 2 runs; an
   administrator creating a name that only FOLDS to the one being registered
   at the same moment is not kept apart (the exact name is).
@@ -262,10 +284,11 @@ again later is kept by the retention job; the person has to ask again.
   name's fold. People created before this build get that key from a
   one-time scheduler job, `persistence.username-fold-key-backfill`, which
   walks the directory a page at a time after the upgrade and is off once
-  it has finished (Monitoring → Scheduler shows it). Until it reaches a
-  person, a name that only folds to theirs is not refused there; the
-  exact name always is. The same job gives the key the quota counts to an
-  unactivated registration written by an earlier build.
+  it has finished (Monitoring → Scheduler shows it). Until it has
+  finished, native registration of a name that does not exactly match an
+  existing person is refused with a sentence to try again (above). The
+  same job gives the key the quota counts to an unactivated registration
+  written by an earlier build.
 * `inactive` is an account waiting for an administrator to activate it, so
   it never expires; it counts against `selfService.maxPendingRegistrations`
   instead. Two registrations at the same moment can each take the last
@@ -273,5 +296,3 @@ again later is kept by the retention job; the person has to ask again.
 * A social registration that needs a verification link in a realm that
   cannot mail is still created, and waits `pending-verification` until mail
   works and a link is asked for, or until the expiry job removes it.
-* The resend answers at once either way, but a link is queued only for a
-  pending registration, so its timing is not made equal.

@@ -26,6 +26,8 @@
 //      `alice` nobody holds in memory, `bili` beside `bill` is not; the
 //      count of not-yet-activated registrations is the stored ones, capped
 //      at its limit; and neither question walks a container.
+//   B4. before the fold keys are complete (round seven) a miss is null,
+//      not known, and the registration refuses it.
 // ===========================================================================
 delete process.env.CONFIG_FILE;
 const fs = require('fs');
@@ -154,10 +156,28 @@ function throughTheDirectory(t) {
   const bridge = codecBridge(rows);
   w.attach(bridge);
   bridge.reset();
+  // THE FOLD KEYS ARE COMPLETE here (the backfill's mark seen); B4 asks
+  // the same questions before it is.
+  const backfill = require('../persistence/fold_index_backfill');
+  const realComplete = backfill.keysComplete;
+  backfill.keysComplete = function () {
+    return true;
+  };
   const answers = ['Al.ice', 'al_ice', 'alice', 'bili', 'a1ice', 'B.ill']
     .map(function (name) {
       return name + '=' + ldap.personFoldTaken(name);
     });
+  backfill.keysComplete = function () {
+    return false;
+  };
+  const before = ['Al.ice', 'bili'].map(function (name) {
+    return name + '=' + ldap.personFoldTaken(name);
+  });
+  backfill.keysComplete = realComplete;
+  t.check(JSON.stringify(before) === JSON.stringify(['Al.ice=true',
+          'bili=null']), 'B4. before the fold keys are complete a hit is ' +
+          'still a hit, and a miss is not known (null), never "free" ' +
+          '(round seven: it failed open)', JSON.stringify(before));
   t.check(JSON.stringify(answers) === JSON.stringify(['Al.ice=true',
           'al_ice=true', 'alice=true', 'bili=false', 'a1ice=false',
           'B.ill=true']), 'B1. a stored person nobody holds in memory takes ' +
@@ -171,7 +191,7 @@ function throughTheDirectory(t) {
   const walked = WALKING.reduce(function (sum, name) {
     return sum + (bridge.counts[name] || 0);
   }, 0);
-  t.check(walked === 0 && (bridge.counts.byAttribute || 0) === 8,
+  t.check(walked === 0 && (bridge.counts.byAttribute || 0) === 10,
           'B3. each question is one byAttribute, and nothing is walked',
           JSON.stringify(bridge.counts));
   log.debug('Leaving throughTheDirectory().');
@@ -240,7 +260,7 @@ function inChild(t, minimum) {
 function run(t) {
   log.debug('Entering run().');
   storeHalf(t);
-  inChild(t, 4);
+  inChild(t, 5);
   log.debug('Leaving run().');
 }
 

@@ -1204,7 +1204,8 @@ class RegistrationPolicy {
       log.debug('Leaving RegistrationPolicy.nativeMailRule(). Other off.');
       return null;
     }
-    const blocked = RegistrationPolicy.nativeMailBlocked();
+    const blocked = RegistrationPolicy.nativeMailInBatch(beside) ||
+      RegistrationPolicy.nativeMailBlocked();
     if (!blocked) {
       log.debug('Leaving RegistrationPolicy.nativeMailRule(). Mail ready.');
       return null;
@@ -1217,6 +1218,37 @@ class RegistrationPolicy {
         'registration does not need mail.',
       code: 'STS-SREG-0033'
     };
+  }
+
+  /**
+   * What the write batch itself says about mail (#1395, round seven): a
+   * batch turning the transport off blocks native registration whatever
+   * the realm holds now. Any other batch is judged by the realm as it
+   * stands, and the request-time check (STS-SREG-0034) is the backstop.
+   *
+   * @param beside - the batch's reader, as a write rule is handed it
+   * @returns the problem, or null
+   */
+  static nativeMailInBatch(beside?: (other: string) => unknown):
+      { problem: string; code: string } | null {
+    log.debug('Entering RegistrationPolicy.nativeMailInBatch().');
+    const batch: any = typeof config.currentWriteBatch === 'function' ?
+      config.currentWriteBatch() : null;
+    if (!batch || typeof beside !== 'function') {
+      log.debug('Leaving RegistrationPolicy.nativeMailInBatch(). None.');
+      return null;
+    }
+    const has = function (key: string): boolean {
+      return Object.prototype.hasOwnProperty.call(batch, key);
+    };
+    if (has('mail.transport') &&
+        String(beside('mail.transport')) === 'off') {
+      log.debug('Leaving RegistrationPolicy.nativeMailInBatch(). Off.');
+      return { problem: 'No verification link was sent: no mail ' +
+        'transport is configured.', code: 'STS-MAIL-0001' };
+    }
+    log.debug('Leaving RegistrationPolicy.nativeMailInBatch().');
+    return null;
   }
 
   /**
