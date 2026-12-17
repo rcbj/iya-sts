@@ -203,3 +203,27 @@ SPDX-FileCopyrightText = [
   "2020 The JetBrains Mono Project Authors",
 ]
 SPDX-License-Identifier = "OFL-1.1"
+
+# Licence texts of jars the tests image's Java drivers carry, for jars that
+# hold no licence file (tests/tools/*-driver/build.sh). Each is upstream's file
+# unchanged, held to a sha256. In the TEST image only.
+[[annotations]]
+path = "tests/tools/jscep-driver/licenses/jscep.LICENCE.txt"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2009-2014 David Grant",
+  "2010 ThruPoint, Ltd",
+]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "tests/tools/jscep-driver/licenses/bouncycastle.LICENSE.html"
+precedence = "override"
+SPDX-FileCopyrightText = "2000-2023 The Legion of the Bouncy Castle Inc."
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "tests/tools/keycloak-uma-driver/licenses/keycloak.LICENSE.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "The Apache Software Foundation"
+SPDX-License-Identifier = "Apache-2.0"
