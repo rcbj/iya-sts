@@ -279,6 +279,14 @@
     "en": "f3b55c35762b6af1",
     "text": "उन टोकन अभिलेखों को मिटाता है जो अपनी समाप्ति और oauth2.expiredTokenRetentionS के बाद हैं, तथा समाप्त हो चुके टोकनों के निरसन।"
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: निरस्त अनुदानों के टोकन"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "निरस्त OAuth अनुदान के अंतर्गत अब भी मान्य के रूप में दर्ज प्रत्येक टोकन को निरस्त करता है, ताकि स्थिति सूची में उसका नाम आए।"
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management: अवधि-समाप्त अनुदान"

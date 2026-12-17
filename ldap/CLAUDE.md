@@ -2558,7 +2558,12 @@ mode.
   person's `memberUid` follows their username, and `roles.renameMember()` moves the
   username or group name on every role. So no group or role can be left naming
   something that is not there. Until then a rename left the old DN in the groups
-  that listed it.
+  that listed it. **Two deletes were missed until #2767 (2026-12-16, 1.1.1)**:
+  `deleteDeviceEntry()` and `spiffeDelete()` left the DN of a device or of a
+  SPIFFE registration or agent in the groups that listed it, and a
+  registration made again under its id (which a caller may choose) was in them.
+  Both call `forgetGroupMemberships()` now; the deletes of this service's own
+  bookkeeping entries (policies, roles, truststores) still do not.
 
   **AND NO OWNER LIST OR CONFERRING CLIENT EITHER (2026-11-13, the review of
   #1613).** Two kinds of reference were left behind by the first pass.

@@ -4781,6 +4781,20 @@ a job — which is #176's, where it lives.
   a grant revoked — or merged or replaced since, which moves the generation
   — refuses it on every node (STS-OAUTH-0670). A DELETE (or the console's
   revoke-grant) revokes every recorded jti through `admin_stats.revoke()`.
+* **A revoked grant is a MARK, not an absence (#1590, 2026-12-16).** Two
+  nodes' copies of a grant are merged (`mergeGrants()`, `mergeRow` and
+  `mergeOnApply`) and a revocation is final. The mark is kept
+  `ENDED_GRANT_KEEP_S`, past the longest token a setting allows
+  (`tests/grant_revocation_nodes.js` compares the two). It names no person,
+  and no client in `clientId`, so a node on an older build refuses the grant.
+  **The mark is also what proves a token's grant was revoked**:
+  `admin_stats.isRevoked()` asks `endedGrantOf()`, and an ABSENT grant proves
+  nothing (it may not have arrived yet, or have expired). The status list is
+  built from what was revoked, so the job `oauth2.grant-management-ended`
+  revokes every token of the grant not revoked yet, once their rows have had
+  time to arrive. **The question reaches one cell**: grants are the cell's, so
+  another cell refuses such a token once the job has revoked it there. The
+  guarantee holds once every node runs this build.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.

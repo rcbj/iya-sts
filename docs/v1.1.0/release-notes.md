@@ -40,6 +40,34 @@ it was recorded. No extra access is issued. The client gets no token, and the
 request cannot be answered again until it expires, by default after ten
 minutes. Ask the application to start again.
 
+### A revoked OAuth grant stays revoked on every node
+
+In a service of several nodes, a grant revoked through Grant Management, the
+console or a sign-out is revoked on every node, with every access token and
+refresh token issued under it. On 1.1.0 another node could bring a revoked
+grant back. This holds once every node runs 1.1.1.
+
+**After upgrading a service of several nodes**, check that no grant revoked
+earlier is still live: an upgrade does not end one. Compare the audit log's
+`oauth2.grant-revoked` records with the grants the console lists under
+*Grant Management* (`GET /admin-api/grants`), and revoke again any that
+appears in both.
+
+### An ACME account's deactivation and key change hold on every node
+
+In a service of several nodes, an ACME account that is deactivated, by its
+client or by an administrator, is deactivated on every node, and no
+certificate is issued for it once the change has reached every node. A key an
+account has replaced signs for nothing on any node, and the key an account
+was opened with opens no other account. This holds once every node runs
+1.1.1, and the last part for accounts opened on 1.1.1.
+
+**After upgrading a service of several nodes**, check that no account
+deactivated earlier is still live: an upgrade does not end one. Compare the
+audit log's `enrollment.acme.account.deactivate` records with the accounts the
+console lists under *ACME* (`GET /admin-api/acme`), and deactivate again any
+whose status is `valid`.
+
 ## 1.1.0
 
 1.1.0 upgrades a deployment that is already running 1.0.0. Keep the

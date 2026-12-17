@@ -10,7 +10,11 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
+<<<<<<< HEAD
 `STS-<SUBSYSTEM>-<NNNN>`. There are **5756** of them, in **52** subsystems.
+=======
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5755** of them, in **52** subsystems.
+>>>>>>> origin/1.1.x
 
 ## Where a code appears
 
@@ -60,7 +64,7 @@ is an ordinary outcome.
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 188
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 275
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
-* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 74
+* [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 436
@@ -1258,6 +1262,7 @@ Raised from: acme/.
 | `STS-ACME-0099` | An ACME Replay-Nonce or an order's finalize could not be claimed because the cluster store could not be asked, so the request was refused. | HTTP 500, ACME serverInternal problem |
 | `STS-ACME-0100` | An ACME answer or problem document carried a member its model in models/enrollment/acme.tsp does not name, one of a type or a value the model does not allow, or lacked a required one (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the answer is unchanged) |
 | `STS-ACME-0101` | An ACME problem document carried an error type models/enrollment/acme.tsp does not declare (#1579). The problem is sent as it was built; the type is to be declared, with the document that defines it. | none (recorded only; the problem is unchanged) |
+| `STS-ACME-0103` | An ACME newAccount was refused because its External Account Binding key, or its account key, opened an account that has another key now or was deactivated. | HTTP 403, ACME unauthorized problem |
 
 ## STS-EST
 
