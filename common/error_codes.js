@@ -7005,6 +7005,11 @@ const CODES = [
       'algorithm (#2542). Told apart from a signature that does not verify ' +
       '(STS-ACME-0024), because RFC 8555 section 6.7 names this case.',
     spec: 'HTTP 400, ACME badPublicKey problem' },
+  { code: 'STS-ACME-0103',
+    summary: 'An ACME newAccount was refused because its External Account ' +
+      'Binding key, or its account key, opened an account that has ' +
+      'another key now or was deactivated.',
+    spec: 'HTTP 403, ACME unauthorized problem' },
   // ===== EST ===============================================================
   { code: 'STS-EST-0001',
     summary: 'An EST request reached a realm whose est.enabled is off.',
