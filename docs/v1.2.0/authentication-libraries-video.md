@@ -43,24 +43,6 @@ What the video shows:
 
   <video controls preload="metadata" width="100%" src="videos/authentication-libraries.mp4"></video>
 
-## Tools used
-
-The tools this video was made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Applications recorded | The six Node.js demonstration applications of the authentication libraries, each in a Docker container of its own |
-| Browser control and screen capture | Google Chrome (headless for the documentation page, a visible window for Alice, because product mode refuses a headless browser's sign-in on risk), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## The setup
 
 **Each demo was registered by its own repository's install script.** The
@@ -108,6 +90,10 @@ shown in a console.
 | 21 | Alice's browser — oidc-caep-client demo (localhost:18805) | The browser client hears it too: session-revoked on its own stream, its tokens dropped | And the browser OpenID Connect client, on its own stream, is told too. It drops the tokens it held for that session. |
 | 22 | Slide | Getting started | To start: install the package for your language, run the repository's install script against your iya STS, and bring the demo up. The documentation page lists every package and links each library's guide. |
 | 23 | Closing card | Four protocols, seven languages, the browser, macOS and Android — with Shared Signals and policy in every one | Four protocols, seven server languages, two browser clients, macOS and Android, and in each one the same checks, Shared Signals, and the embedded policy enforcement point. |
+
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#authentication-libraries-video).
 
 ## Related
 
