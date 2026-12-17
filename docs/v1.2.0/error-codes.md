@@ -4231,7 +4231,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0156` | spiffe.gcpIitServiceAccountFile is not a JSON service-account key. The file is not opened again by path. | gRPC INTERNAL |
 | `STS-SPIFFE-0157` | A tpm_devid attestation was refused: the key in the DevID public area the attestation key certified is not the key in the DevID certificate. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0158` | A tpm_devid attestation was refused: the attestation key's public area lacks one of the object attributes an attestation key carries (sign, restricted, fixedTPM, fixedParent). | gRPC INVALID_ARGUMENT |
-| `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE. The store retries the change. | gRPC UNAVAILABLE |
+| `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE and what it changed was rolled back, for the client to retry (#1590). | gRPC UNAVAILABLE |
 
 ## STS-TLS
 
