@@ -273,9 +273,12 @@ async function rollbacks(t) {
           row.status === 'failed' && /undone/.test(row.reason) &&
           n.audited.some(function (one) {
             return one.errorCode === 'STS-ADMIN-0986';
+          }) && !n.audited.some(function (one) {
+            return one.action === 'admin.dual-control.approved';
           }) && again.status === HttpStatus.CONFLICT,
           'C. an approval rolled back after the act ran: what it changed is ' +
-          'undone, the record says so, and it cannot be approved again',
+          'undone, the record and the audit log say so and nothing says it ' +
+          'ran, and it cannot be approved again',
           JSON.stringify({ row: row, again: again, ran: ran }));
   for (const [verb, who, rest] of [['refuse', BOB, 'refused'],
                                    ['withdraw', ALICE, 'withdrawn']]) {
@@ -376,7 +379,94 @@ async function unavailable(t, shared) {
           'F2. an approval that cannot be saved runs nothing, and can be ' +
           'made again', JSON.stringify({ out: out, between: between,
                                          again: again }));
+  // Its save fails, and so does putting the request back.
+  let failures = 2;
+  const m = node({ loadPersistence: function () {
+    return { writeGeneration: function () { return {}; },
+             syncNow: function () { return Promise.resolve(); },
+             commitThrough: function () {
+               const out = failures > 0 ? [{ error: 'connection refused' }]
+                 : [];
+               failures -= 1;
+               return Promise.resolve(out);
+             } };
+  } });
+  const twice = hold(m);
+  const ranBefore = ran.length;
+  const refused = await decider('approve', BOB, ran)(m, twice);
+  const next = await decider('approve', CAROL, ran)(m, twice);
+  t.check(refused.status === HttpStatus.SERVICE_UNAVAILABLE &&
+          refused.errorCode === 'STS-ADMIN-0984' &&
+          /could not be taken back/.test(refused.errors[0]) &&
+          !/try again/i.test(refused.errors[0]) && next.ok &&
+          ran.length === ranBefore + 1,
+          'F3. an approval whose save and undo both fail says so rather ' +
+          'than "try again", runs nothing, and leaves the request free to ' +
+          'decide', JSON.stringify({ refused: refused, next: next }));
   log.debug("Leaving unavailable().");
+}
+
+// An act past the approval's time limit: the replay's answer at the limit,
+// and the one the act gives when it ends.
+async function slow(t) {
+  log.debug("Entering slow().");
+  for (const [late, rest] of [[HttpStatus.OK, 'done'],
+                              [HttpStatus.INTERNAL_SERVER_ERROR, 'failed']]) {
+    const [a, b] = pair();
+    const id = hold(a);
+    sync(a, b);
+    changed.delete('early');
+    changed.delete('late');
+    let end = null;
+    const finished = new Promise(function (resolve) { end = resolve; });
+    const out = await within('commit', function () {
+      return a.dc.approve(id, BOB, async function () {
+        changed.set('early', { by: 'bob' });
+        return { status: 0, body: null, timedOut: true, finished: finished };
+      });
+    });
+    sync(a, b);
+    const during = a.dc.get(id).status;
+    const other = await decider('approve', CAROL, [])(b, id);
+    changed.set('late', { by: 'bob' });
+    end({ status: late, body: { ok: late === HttpStatus.OK } });
+    await settle();
+    const ended = a.dc.get(id);
+    const said = a.audited.filter(function (one) {
+      return one.action === 'admin.dual-control.approved';
+    });
+    t.check(out.status === HttpStatus.ACCEPTED &&
+            out.errorCode === 'STS-ADMIN-0987' && during === 'approved' &&
+            other.status === HttpStatus.CONFLICT &&
+            !!changed.get('early') && !!changed.get('late') &&
+            ended.status === rest && said.length === 1 &&
+            /after 120 seconds/.test(said[0].summary) &&
+            (late === HttpStatus.OK || /not undone/.test(ended.reason)),
+            'I. an act still running at the time limit: answered 202, ' +
+            'nothing it wrote undone, nobody can approve it meanwhile, and ' +
+            'its end recorded as ' + rest,
+            JSON.stringify({ out: out, ended: ended, said: said }));
+  }
+  log.debug("Leaving slow().");
+}
+
+// The claim is held, the winner reads as decided, and the row still reads
+// pending here: its decision has not arrived.
+async function unarrived(t) {
+  log.debug("Entering unarrived().");
+  const [a] = pair();
+  const id = hold(a);
+  await a.dc.take(a.rows.get(id), 'approve');
+  a.dc.winnerOf = function () {
+    return Promise.resolve({ status: 'done' });
+  };
+  const ran = [];
+  const out = await decider('approve', BOB, ran)(a, id);
+  t.check(out.status === HttpStatus.CONFLICT &&
+          out.errorCode === 'STS-ADMIN-0983' && ran.length === 0,
+          'J. a decision that came second while the first has not arrived ' +
+          'is 409, never a 500', JSON.stringify(out));
+  log.debug("Leaving unarrived().");
 }
 
 async function outcomes(t) {
@@ -391,12 +481,21 @@ async function outcomes(t) {
       return decider('approve', BOB, ran, { status: status,
         body: { ok: false, errors: ['no'] } })(n, id);
     });
+    const said = n.audited.filter(function (one) {
+      return one.target === id &&
+        one.action === 'admin.dual-control.approved';
+    }).map(function (one) { return one.errorCode + ' ' + one.summary; });
+    const code = kept ? 'STS-ADMIN-0980' : 'STS-ADMIN-0988';
     t.check(out.ok === false && out.approval.status === 'failed' &&
             n.dc.get(id).status === 'failed' &&
-            !!changed.get('act') === kept,
+            !!changed.get('act') === kept && said.length === 1 &&
+            said[0].indexOf(code) === 0 &&
+            (kept ? /refused when it ran/ : /failed when it ran, and what it changed was undone/)
+              .test(said[0] + ' ' + n.dc.get(id).reason),
             'G. an act answered ' + status + ': recorded as failed, and ' +
-            'what it wrote is ' + (kept ? 'kept' : 'undone'),
-            JSON.stringify(out));
+            'what it wrote is ' + (kept ? 'kept, and the record says refused'
+                                        : 'undone, and the record says so'),
+            JSON.stringify({ out: out, said: said }));
   }
   log.debug("Leaving outcomes().");
 }
@@ -434,6 +533,8 @@ async function run(t) {
     await stopped(t);
     await unavailable(t, shared);
     await outcomes(t);
+    await slow(t);
+    await unarrived(t);
     await listed(t);
   } finally {
     ahead = 0;

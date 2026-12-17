@@ -93,6 +93,7 @@ const CLAIM_SLACK_S = 3600;
 // How long a decision may take before the job calls it abandoned: longer than
 // the replay's own 120 s limit and the commit after it.
 const ABANDONED_S = AdminCoreProperties.DUAL_CONTROL_ABANDONED_S;
+const HELD_ACT_ANSWER_MS = AdminCoreProperties.DUAL_CONTROL_ANSWER_MS;
 
 // The longest from taking the claim to starting the act. Far under
 // ABANDONED_S, so an act never starts on a request the job may have ended.
@@ -1031,6 +1032,17 @@ class DualControl {
                                'decided.'] } };
     }
     const late = self.undecidable(row.id, caller, verb);
+    if (!late.out) {
+      // It reads pending again here: its decision has not arrived yet.
+      self.recordRefusedDecision(row.id, caller, verb, 'STS-ADMIN-0983');
+      log.debug("Leaving DualControl.claimDecision(). Not arrived.");
+      return { out: { ok: false, status: HttpStatus.CONFLICT,
+                      errorCode: 'STS-ADMIN-0983',
+                      errors: ['Somebody else is deciding this held act at ' +
+                               'this moment, so your decision was not ' +
+                               'taken. Read it again to see how it was ' +
+                               'decided.'] } };
+    }
     log.debug("Leaving DualControl.claimDecision(). Somebody was first.");
     return { out: late.out };
   }
@@ -1111,6 +1123,11 @@ class DualControl {
       await writeScope.unit('the held act ' + row.operationId,
                             async function () {
         answer = await replay(row);
+        // STILL RUNNING past the time limit: nothing it wrote is undone,
+        // because it may go on writing (`approve()`).
+        if (answer && answer.timedOut) {
+          return;
+        }
         if (!answer || !(Number(answer.status) <
                          HttpStatus.INTERNAL_SERVER_ERROR)) {
           throw new Error('the act failed');
@@ -1119,6 +1136,10 @@ class DualControl {
     } catch (e) {
       log.debug("Caught in DualControl.runAct(): " +
                 ((e && e.message) || e));
+      if (answer && answer.timedOut) {
+        log.debug("Leaving DualControl.runAct(). Still running.");
+        return answer;
+      }
       if (!answer || Number(answer.status) < HttpStatus.BAD_REQUEST) {
         // It threw, or it succeeded and was rolled back with another
         // operation: its success is not what happened.
@@ -1145,7 +1166,7 @@ class DualControl {
    */
   async approve(id: string, caller: Caller | null,
                 replay: (row: Json) => Promise<Json>): Promise<Json> {
-    const { log, audit, errorCodes } = this.deps;
+    const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering DualControl.approve(). " + id);
     const found = self.undecidable(id, caller, 'approve');
@@ -1190,15 +1211,27 @@ class DualControl {
       log.error(errorCodes.tag('STS-ADMIN-0984') + 'dual control: the ' +
                 'approval of ' + pending.id + ' could not be recorded (' +
                 (why || 'it took too long') + '); the act was not run.');
-      // Not run, so it is as it was: the row first, then the claim.
+      // Not run, so it is as it was: the row first, then the claim. The
+      // claim goes back even when the row could not be put back, because
+      // nothing ran: a later approval runs the act at most once. Kept, it
+      // would answer every later decision 409 until the request expired.
       const undone = await self.commitApart(pending);
-      if (!undone) {
-        await self.giveBack(claimed.handle);
-      }
+      await self.giveBack(claimed.handle);
       self.recordRefusedDecision(pending.id, caller, 'approve',
                                  'STS-ADMIN-0984');
       log.debug("Leaving DualControl.approve(). Not recorded.");
-      return self.notRecorded();
+      if (!undone) {
+        return self.notRecorded();
+      }
+      return { ok: false, status: HttpStatus.SERVICE_UNAVAILABLE,
+               errorCode: 'STS-ADMIN-0984',
+               errors: ['The approval could not be recorded, and could not ' +
+                        'be taken back either. The act was not run. If the ' +
+                        'request still shows as pending, it can be decided ' +
+                        'again. If it shows as approved, it is ended within ' +
+                        Math.round(ABANDONED_S / 60) + ' minutes as failed, ' +
+                        'outcome not known: it was not run, so ask for it ' +
+                        'again then.'] };
     }
     // The claim is KEPT from here, whatever becomes of this operation. If it
     // is rolled back, so is what the act wrote here, and the record says so.
@@ -1210,29 +1243,77 @@ class DualControl {
     });
     const row = Object.assign({}, approved);
     const answer = await self.runAct(row, replay);
+    if (answer.timedOut) {
+      // STILL RUNNING. The request stays approved with its claim, and is
+      // ended with what the act answers when it does; a process that stops
+      // first leaves it to the job (STS-ADMIN-0985).
+      answer.finished.then(function (late: Json) {
+        writeScope.independent(function () {
+          self.recordOutcome(row, late, caller, ' after ' +
+                             Math.round(HELD_ACT_ANSWER_MS / 1000) +
+                             ' seconds');
+        });
+      }, function (e: any) {
+        log.debug("Caught in DualControl.approve(): " +
+                  ((e && e.message) || e));
+      });
+      log.warn(errorCodes.tag('STS-ADMIN-0987') + 'dual control: ' + row.id +
+               ' (' + row.operationId + ') is still running after ' +
+               Math.round(HELD_ACT_ANSWER_MS / 1000) + ' seconds.');
+      log.debug("Leaving DualControl.approve(). Still running.");
+      return { ok: false, status: HttpStatus.ACCEPTED,
+               errorCode: 'STS-ADMIN-0987',
+               errors: ['The act is still running, so its outcome is not ' +
+                        'known yet. Nothing it did is undone. The request ' +
+                        'stays approved and cannot be approved again; read ' +
+                        'it later to see how it ended.'],
+               approval: self.viewOf(approved) };
+    }
+    const outcome = self.recordOutcome(row, answer, caller, '');
+    log.debug("Leaving DualControl.approve(). " + outcome.status);
+    return { ok: outcome.ok, status: outcome.status, body: answer.body || {},
+             approval: self.viewOf(outcome.ended) };
+  }
+
+  // What an approved act answered, recorded on the request and in the audit
+  // log: done, refused when it ran (its own answer kept), or failed and
+  // undone. The audit row is written once the approval commits; a rolled
+  // back approval records its own failure (STS-ADMIN-0986) instead.
+  private recordOutcome(row: Json, answer: Json, caller: Caller,
+                        late: string): Json {
+    const { log, audit } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.recordOutcome(). " + row.id);
     const status = Number(answer.status) || HttpStatus.INTERNAL_SERVER_ERROR;
+    const failed = status >= HttpStatus.INTERNAL_SERVER_ERROR;
     const ok = status < HttpStatus.BAD_REQUEST &&
       !!(answer.body && answer.body.ok !== false);
+    const code = ok ? '' : (failed ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
+    const said = ok ? 'ran' + late
+      : (failed ? (late ? 'failed' + late + '; what it changed before then ' +
+                          'was not undone'
+                        : 'failed when it ran, and what it changed was ' +
+                          'undone')
+                : 'was refused when it ran' + late);
     row.outcome = { status: status, ok: ok,
                     errors: ok ? [] : [].concat((answer.body &&
                                                  answer.body.errors) || []) };
     const ended = self.finish(row, ok ? 'done' : 'failed', caller.name,
-                ok ? 'approved and run' : 'approved, and the act was refused ' +
-                'when it ran', ok ? '' : 'STS-ADMIN-0980');
-    audit.audit({ action: 'admin.dual-control.approved', category: 'admin',
-                  actor: row.requester.name, target: row.id,
-                  errorCode: ok ? '' : 'STS-ADMIN-0980',
-                  outcome: ok ? 'success' : 'failure',
-                  summary: row.what + ' (' + row.operationId + '), asked by ' +
-                           row.requester.name + ', approved by ' +
-                           caller.name + (ok ? ', ran.' : ', was refused ' +
-                           'when it ran.'),
-                  detail: { request: row.id, operation: row.operationId,
-                            requestedBy: row.requester.name,
-                            approvedBy: caller.name, status: status } });
-    log.debug("Leaving DualControl.approve(). " + status);
-    return { ok: ok, status: status, body: answer.body || {},
-             approval: self.viewOf(ended) };
+                              'approved, and the act ' + said, code);
+    const entry = { action: 'admin.dual-control.approved', category: 'admin',
+                    actor: row.requester.name, target: row.id,
+                    errorCode: code, outcome: ok ? 'success' : 'failure',
+                    summary: row.what + ' (' + row.operationId + '), asked ' +
+                             'by ' + row.requester.name + ', approved by ' +
+                             caller.name + ', ' + said + '.',
+                    detail: { request: row.id, operation: row.operationId,
+                              requestedBy: row.requester.name,
+                              approvedBy: caller.name, status: status } };
+    writeScope.afterCommit(function () {
+      audit.audit(entry);
+    });
+    log.debug("Leaving DualControl.recordOutcome().");
+    return { ok: ok, status: status, ended: ended };
   }
 
   /**
@@ -1375,7 +1456,8 @@ class DualControl {
                     detail: { request: row.id, operation: row.operationId,
                               requestedBy: row.requester.name,
                               decidedBy: actor || '' } });
-    } else if (status === 'failed' && code !== 'STS-ADMIN-0980') {
+    } else if (status === 'failed' && code !== 'STS-ADMIN-0980' &&
+               code !== 'STS-ADMIN-0988') {
       const notRun = code === 'STS-ADMIN-0979';
       audit.audit({ action: 'admin.dual-control.failed', category: 'admin',
                     actor: actor, target: row.id, errorCode: code,

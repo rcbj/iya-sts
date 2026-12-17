@@ -799,17 +799,29 @@ file's header argues each point. What a maintainer needs quickly:
   that cannot be asked is 503 `STS-ADMIN-0984`, and nothing is decided.
 * **What an approval leaves behind.** `approved` is committed on its own
   before the act starts, and from there the claim is kept:
-  - the act is refused or fails: `failed` with its answer (`0980`). A failed
-    act (5xx) runs in a unit of its own and is undone; a refused one keeps
-    what it wrote about its refusal;
+  - the act is refused: `failed` with its answer (`0980`), keeping what it
+    wrote about its refusal;
+  - the act fails (5xx, or it throws) before the time limit: it runs in a
+    unit of its own and is undone, and the row and the audit log say
+    `failed`, undone (`0988`);
+  - the act has not answered within `DUAL_CONTROL_ANSWER_MS`: the approval
+    answers 202 (`0987`), and nothing the act wrote is undone, because it
+    may still be writing. The row stays `approved` under its claim and is
+    ended with the act's own answer when it comes, as done or as failed and
+    NOT undone; a node that stops first leaves it to the job (`0985`);
   - the approval itself is rolled back after the act ran: the act's writes
-    are undone with it and the row says `failed`, undone (`0986`);
+    are undone with it and the row says `failed`, undone (`0986`). The
+    audit row saying it ran is written only once the approval commits, so
+    a rolled-back one leaves only the failure;
   - the node stops while the act runs: the row stays `approved` and the job
     ends it as `failed`, outcome unknown (`0985`), after
     `DUAL_CONTROL_ABANDONED_S`.
   None of them can be approved again: the administrator asks again. What an
   act did outside this service's store is not undone by a rollback.
-  A refusal or withdrawal that is rolled back gives the claim back.
+  A refusal or withdrawal that is rolled back gives the claim back, and so
+  does an approval whose save failed, even when putting the row back failed
+  too: nothing ran, so a later decision is safe. Its 503 says the row may
+  read `approved` until the job ends it, rather than "try again".
 * **A read never writes the expiry.** `get()` answers `expired` past the
   deadline; the job writes it, under the claim, and leaves a request somebody
   is approving to them.

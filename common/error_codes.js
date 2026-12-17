@@ -31477,6 +31477,17 @@ const CODES = [
       'saved, so what it changed in this service was undone. The request ' +
       'is ended as failed and can never be approved again (#1590).',
     spec: 'none (an audit row; the approval is answered 503)' },
+  { code: 'STS-ADMIN-0987',
+    summary: 'An approved administrator act had not answered within the ' +
+      'time limit and was still running. Nothing it did is undone; the ' +
+      'request stays approved, and is ended with what the act answers, or ' +
+      'as outcome unknown if the service stops first (#1590).',
+    spec: 'HTTP 202 { ok: false, errors, approval }' },
+  { code: 'STS-ADMIN-0988',
+    summary: 'An approved administrator act failed when it ran (a server ' +
+      'error), and what it changed in this service was undone. The ' +
+      'request is ended as failed and can never be approved again (#1590).',
+    spec: 'the act\'s own answer; an audit row' },
   // ASVS 5.0.0 14.2.6: the console's Show on a masked value
   // (`common/sensitive_values.ts`). Numbered clear of the next free code,
   // because other branches take that in parallel.

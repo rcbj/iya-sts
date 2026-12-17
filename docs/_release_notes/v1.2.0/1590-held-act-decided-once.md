@@ -13,7 +13,12 @@ Now the first decision stands everywhere. Whoever decides second is answered
 while that decision is not yet readable at their node. If the decision cannot
 be recorded, it is refused with `503` (`STS-ADMIN-0984`) and nothing runs.
 
-If an approved act fails, or the service stops while it runs, the request is
-listed as `failed` with the reason (`STS-ADMIN-0985`, `STS-ADMIN-0986`), and
-it cannot be approved again. Ask for the act again, after checking whether a
-stopped act made its change.
+If an approved act fails, it is undone and the request is listed as
+`failed` with that reason (`STS-ADMIN-0988`, `STS-ADMIN-0986`). If the
+service stops while the act runs, the reason says the outcome is not known
+(`STS-ADMIN-0985`). Either way it cannot be approved again. Ask for the act
+again, after checking whether a stopped act made its change.
+
+An act still running after two minutes is not undone. The approval answers
+`202` (`STS-ADMIN-0987`), and the request stays approved until the act ends
+and records how it ended.

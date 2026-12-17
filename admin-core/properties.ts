@@ -91,6 +91,9 @@ class AdminCoreProperties {
   static readonly DUAL_CONTROL_ABANDONED_S = 900;
   // The longest from taking a request's claim to starting its act, seconds.
   static readonly DUAL_CONTROL_START_WITHIN_S = 60;
+  // How long an approval waits for its act's answer before it answers that
+  // the act is still running (mgmt-api/admin_api.ts's replayHeld()), ms.
+  static readonly DUAL_CONTROL_ANSWER_MS = 120000;
   // How often, and how many ms apart, a decision that came second reads what
   // the first one decided.
   static readonly DUAL_CONTROL_WINNER_READS = 10;
