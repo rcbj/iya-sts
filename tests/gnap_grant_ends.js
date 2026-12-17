@@ -108,6 +108,19 @@ function sectionA(t) {
   t.check(merge(Object.assign({}, copies[0], { state: 'approved' }),
                 copies[4]).state === 'finalized',
           'A. a copy whose state a waiting handler set back is ended still');
+  // The rights go with their sign-in levels and with what policy took away.
+  const asked = { id: 'g', rev: 2, decisionSeq: 1, state: 'pending',
+    request: { tokens: ['new'] }, requirement: { byRight: { t0r0: ['mfa'] } },
+    narrowed: ['new'], history: [] };
+  const polled = { id: 'g', rev: 5, decisionSeq: 0, state: 'pending',
+    request: { tokens: ['old'] }, requirement: { byRight: {} },
+    narrowed: [], history: [] };
+  const both = [merge(asked, polled), merge(polled, asked)];
+  t.check(both.every(function (one) {
+    return one.request.tokens[0] === 'new' && one.narrowed[0] === 'new' &&
+      one.requirement.byRight.t0r0[0] === 'mfa';
+  }), 'A. the rights asked for keep their own sign-in levels',
+          JSON.stringify(both[0]));
   log.debug("Leaving sectionA().");
 }
 
@@ -546,7 +559,7 @@ function run(t) {
   if (result.threw) {
     t.bad('the child threw', result.threw);
   }
-  t.check(result.seen.length === 20, 'every assertion of the child ran',
+  t.check(result.seen.length === 21, 'every assertion of the child ran',
           String(result.seen.length));
   log.debug("Leaving run().");
 }

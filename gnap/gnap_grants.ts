@@ -1263,16 +1263,20 @@ class GnapGrants {
 
   /**
    * Returns the consent token recorded for one access right: `gnap:` and a
-   * truncated SHA-256 of its canonical JSON.
+   * truncated SHA-256 of its canonical JSON. A right on a bearer token has a
+   * digest of its own, so an approval of a key-bound token never stands for
+   * one.
    *
    * @param right - the access right
+   * @param bearer - whether the token it is on is a bearer token
    * @returns the digest token
    */
-  digestTokenOf(right) {
+  digestTokenOf(right, bearer = false) {
     const { log } = this.deps;
     log.debug("Entering GnapGrants.digestTokenOf().");
     log.debug("Leaving GnapGrants.digestTokenOf().");
-    return 'gnap:' + stsCrypto.digest('sha256', this.canonicalJson(right),
+    return 'gnap:' + stsCrypto.digest('sha256', this.canonicalJson(
+      bearer ? { bearer: true, right: right } : right),
                                       'base64url').slice(0, 22);
   }
 
@@ -2674,6 +2678,14 @@ class GnapGrants {
       : requests.reduce(function (all, one) {
         return all.concat(one.access);
       }, grant.approvedAccess || []);
+    // What was approved on a bearer token, which a modification may ask for
+    // as one again (`modifyGrant()`).
+    const bearer = requests.reduce(function (all, one) {
+      return one.bearer ? all.concat(one.access) : all;
+    }, []);
+    grant.approvedBearerAccess = accessRights.union ?
+      accessRights.union(grant.approvedBearerAccess || [], bearer) :
+      (grant.approvedBearerAccess || []).concat(bearer);
     const continuable = config.value('gnap.continueAfterApproval') !== false;
     if (continuable) {
       out.continue = this.continueMember(req, grant);
@@ -2784,6 +2796,17 @@ class GnapGrants {
                           'more access than the token it is derived from ' +
                           '(RFC 9767 section 4).', 'request_denied',
                             HttpStatus.FORBIDDEN);
+    }
+    // NOR A BEARER TOKEN FROM A KEY-BOUND ONE, which nobody was asked for: it
+    // works for anybody holding it. A bearer token is the one stored with no
+    // key.
+    if (existing.key && requested.some(function (one) {
+      return one.bearer;
+    })) {
+      log.debug("Leaving GnapGrants.deriveToken(). Bearer from key-bound.");
+      return this.refusal('STS-GNAP-0513', 'a bearer token must not be ' +
+                          'derived from a key-bound one (RFC 9767 section 4).',
+                          'request_denied', HttpStatus.FORBIDDEN);
     }
     // NOR MORE THAN ITS LIMITS (#432 phase 5): a derived right that drops
     // or raises the original's limits is wider, though covered.
@@ -2982,7 +3005,7 @@ class GnapGrants {
         const digests = [];
         selection.tokens.forEach((one) => {
           one.access.forEach((right) => {
-            digests.push(this.digestTokenOf(right));
+            digests.push(this.digestTokenOf(right, one.bearer));
           });
         });
         if (digests.length) {
@@ -3065,7 +3088,7 @@ class GnapGrants {
     const all = [];
     grant.request.tokens.forEach((one) => {
       one.access.forEach((right) => {
-        all.push(this.digestTokenOf(right));
+        all.push(this.digestTokenOf(right, one.bearer));
       });
     });
     log.debug("Leaving GnapGrants.rememberedFor().");
@@ -3699,7 +3722,69 @@ class GnapGrants {
     return { ok: true, status: HttpStatus.OK, body: body };
   }
 
-  // Section 5.3.
+  // ---------------------------------------------------------------------------
+  // AN ACCEPTED MODIFICATION ENDS THE QUESTION THAT WAS OPEN, at every node:
+  // the approval page's claim, and the portal's, are spent here, so an answer
+  // to what the request WAS is refused wherever it is sent. A claim already
+  // held means the owner is answering at this moment, and the modification is
+  // the one refused. The claims to give back if it is refused after all.
+  // ---------------------------------------------------------------------------
+  private async endOpenQuestion(grant): Promise<any> {
+    const { log, nowSec, store } = this.deps;
+    log.debug("Entering GnapGrants.endOpenQuestion().");
+    const open = [];
+    const page = grant.interaction;
+    if (page && !page.decided && page.expiresAt >= nowSec()) {
+      open.push(['decision', grant.id + ':' + page.approvalId,
+                 page.expiresAt]);
+    }
+    const owner = grant.ownerApproval;
+    if (owner && !owner.answered && owner.expiresAt >= nowSec()) {
+      open.push(['owner-decision', grant.id + ':' + owner.id,
+                 owner.expiresAt]);
+    }
+    const handles = [];
+    for (const [kind, value, expiresAt] of open) {
+      const spent: any = await store.spend(kind, value, expiresAt - nowSec(),
+                                           'STS-GNAP-0717');
+      if (!spent.ok) {
+        await this.reopenQuestion(handles);
+        log.debug("Leaving GnapGrants.endOpenQuestion(). Being answered.");
+        return { ok: false, errorCode: spent.errorCode || 'STS-GNAP-0717' };
+      }
+      handles.push(spent.handle);
+    }
+    log.debug("Leaving GnapGrants.endOpenQuestion(). " + handles.length);
+    return { ok: true, handles: handles };
+  }
+
+  // Whether a modification asks for a right on a bearer token that was not
+  // approved on one: a token anybody holding it can use is more than the
+  // key-bound one the owner approved.
+  private bearerAdded(grant, tokens): boolean {
+    const { log, accessRights, rights } = this.deps;
+    log.debug("Entering GnapGrants.bearerAdded().");
+    const approved = grant.approvedBearerAccess || [];
+    const added = tokens.some(function (one) {
+      return one.bearer && (!accessRights.accessCovers(approved, one.access) ||
+                            rights.limitsRaised(approved, one.access));
+    });
+    log.debug("Leaving GnapGrants.bearerAdded(). " + added);
+    return added;
+  }
+
+  private async reopenQuestion(handles) {
+    const { log, store } = this.deps;
+    log.debug("Entering GnapGrants.reopenQuestion().");
+    for (const handle of handles) {
+      await store.unspend(handle);
+    }
+    log.debug("Leaving GnapGrants.reopenQuestion().");
+  }
+
+  // Section 5.3. A MODIFICATION IS APPLIED WHOLE OR NOT AT ALL: what it asks
+  // for is kept beside the grant until it is accepted, and one that is refused
+  // writes none of it.
   private async modifyGrant(req, grant, bodyRead) {
     const { log, config, applications, store, request, monitor,
           signals, accessRights } = this.deps;
@@ -3717,6 +3802,8 @@ class GnapGrants {
     }
     const asked = parsed.request;
     const app = applications.get(grant.client.identifier);
+    let modified = grant.request;
+    let judgement = null;
     if (asked.tokens) {
       // THE REQUEST STAGE AGAIN (#432 phase 3): a modification asks for
       // rights afresh, so each is judged as at creation.
@@ -3732,17 +3819,26 @@ class GnapGrants {
         log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
         return over;
       }
-      asked.tokens = judged.tokens;
-      grant.narrowed = judged.narrowed;
-      grant.request.tokens = asked.tokens;
-      grant.request.multiple = asked.multiple;
+      judgement = judged;
+      modified = Object.assign({}, modified, { tokens: judged.tokens,
+                                               multiple: asked.multiple });
     }
     if (asked.subject) {
-      grant.request.subject = asked.subject;
+      modified = Object.assign({}, modified, { subject: asked.subject });
     }
-    monitor.record(grant.client.identifier, 'grant.modified', {});
+    // The grant as modified, once nothing is left that can refuse it. The
+    // rights' sign-in levels are numbered as the rights are, so they go with
+    // them.
+    const apply = function () {
+      grant.request = modified;
+      if (judgement) {
+        grant.narrowed = judgement.narrowed;
+        grant.requirement = judgement.requirement;
+      }
+      monitor.record(grant.client.identifier, 'grant.modified', {});
+    };
     const previouslyApproved = grant.approvedAccess || [];
-    const requested = grant.request.tokens.reduce(function (all, one) {
+    const requested = modified.tokens.reduce(function (all, one) {
       return all.concat(one.access);
     }, []);
     // A LIMIT DROPPED OR RAISED IS NOT WITHIN THE APPROVAL (#432 phase 5),
@@ -3750,9 +3846,11 @@ class GnapGrants {
     const withinApproval = grant.state === STATE.APPROVED &&
         grant.ro !== undefined && accessRights.accessCovers(previouslyApproved,
         requested) && !asked.subject &&
-        !this.deps.rights.limitsRaised(previouslyApproved, requested);
-    grant.state = STATE.PROCESSING;
+        !this.deps.rights.limitsRaised(previouslyApproved, requested) &&
+        !this.bearerAdded(grant, modified.tokens);
     if (withinApproval) {
+      grant.state = STATE.PROCESSING;
+      apply();
       // Section 5.3's worked example: narrower access, no new consent.
       if (config.value('gnap.revokeOnModify') !== false &&
           config.value('gnap.durableTokens') !== true) {
@@ -3771,10 +3869,9 @@ class GnapGrants {
       return { ok: true, status: HttpStatus.OK, body: body };
     }
     if (!asked.interact) {
-      grant.state = previouslyApproved.length ? STATE.APPROVED : STATE.PENDING;
       const keepGoing = { continue: this.continueMember(req, grant) };
-      store.saveGrant(grant, 'modification needs approval and no interaction ' +
-                             'was offered');
+      store.saveContinued(grant, 'modification needs approval and no ' +
+                                 'interaction was offered');
       log.debug("Leaving GnapGrants.modifyGrant(). Needs interaction, none " +
                 "offered.");
       return Object.assign(this.refusal('STS-GNAP-0141', 'the modified ' +
@@ -3789,20 +3886,48 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.modifyGrant(). Push URI not dialable.");
       return unreachable;
     }
+    const ended = await this.endOpenQuestion(grant);
+    if (!ended.ok) {
+      const keepGoing = { continue: this.continueMember(req, grant) };
+      store.saveContinued(grant, 'modified while being answered');
+      log.debug("Leaving GnapGrants.modifyGrant(). Being answered.");
+      return Object.assign(this.refusal(ended.errorCode, 'the resource ' +
+          'owner is answering this grant request; continue it for the ' +
+          'answer before modifying it (RFC 9635 section 5.3).',
+                                        'request_denied', HttpStatus.FORBIDDEN),
+                           { extra: keepGoing });
+    }
     const overSince = this.endedMeanwhile(grant);
     if (overSince) {
       log.debug("Leaving GnapGrants.modifyGrant(). Ended meanwhile.");
       return overSince;
     }
-    store.decide(grant, null);
-    grant.request.interact = asked.interact;
-    const started = this.startInteraction(req, grant, app, asked.interact);
+    // It writes nothing to the grant where it refuses.
+    let started;
+    try {
+      started = this.startInteraction(req, grant, app, asked.interact);
+    } catch (e) {
+      log.debug("Caught in GnapGrants.modifyGrant(): " +
+                ((e && e.message) || e));
+      // Failed, not refused: the question that was open can be answered.
+      await this.reopenQuestion(ended.handles);
+      throw e;
+    }
     if (!started.ok) {
-      grant.state = previouslyApproved.length ? STATE.APPROVED : STATE.PENDING;
-      store.saveGrant(grant, 'modification interaction refused');
+      await this.reopenQuestion(ended.handles);
       log.debug("Leaving GnapGrants.modifyGrant(). Interaction refused.");
       return started;
     }
+    // Rolled back, the grant is as it was, and so is what its resource owner
+    // was being asked: a claim is in the store at once, not with the
+    // operation.
+    ended.handles.forEach(function (handle) {
+      store.unspendOnRollback(handle);
+    });
+    modified = Object.assign({}, modified, { interact: asked.interact });
+    apply();
+    store.decide(grant, null);
+    grant.ownerApproval = null;
     const body = { interact: started.interact,
                    continue: this.continueMember(req, grant) };
     store.saveGrant(grant, 'modified; pending interaction');

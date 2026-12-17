@@ -7005,6 +7005,11 @@ const CODES = [
       'algorithm (#2542). Told apart from a signature that does not verify ' +
       '(STS-ACME-0024), because RFC 8555 section 6.7 names this case.',
     spec: 'HTTP 400, ACME badPublicKey problem' },
+  { code: 'STS-ACME-0103',
+    summary: 'An ACME newAccount was refused because its External Account ' +
+      'Binding key, or its account key, opened an account that has ' +
+      'another key now or was deactivated.',
+    spec: 'HTTP 403, ACME unauthorized problem' },
   // ===== EST ===============================================================
   { code: 'STS-EST-0001',
     summary: 'An EST request reached a realm whose est.enabled is off.',
@@ -24888,6 +24893,12 @@ const CODES = [
       'as it was built; the code is to be declared, with the document that ' +
       'defines it.',
     spec: 'none (recorded only; the response is unchanged)' },
+  { code: 'STS-GNAP-0912',
+    summary: 'A resource owner\'s approval of a GNAP grant was refused ' +
+      'because the grant was no longer what the page had shown them, or the ' +
+      'answer did not say what was shown. Nothing was recorded, and the page ' +
+      'asks again.',
+    spec: 'HTTP 409 on the approval page, 400 on the portal' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +
@@ -31456,6 +31467,40 @@ const CODES = [
       'in a realm; the job reports the run failed and a read still ' +
       'applies each deadline (#2166).',
     spec: 'none (logged; the scheduler\'s run row)' },
+  { code: 'STS-ADMIN-0983',
+    summary: 'A held administrator act was approved, refused or withdrawn ' +
+      'while somebody else was deciding it, and how they decided could not ' +
+      'be read yet; only the first decision is taken (#1590).',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0984',
+    summary: 'A decision on a held administrator act could not be recorded, ' +
+      'because the store that keeps it to one decision could not be asked ' +
+      'or could not save the approval; nothing was decided and nothing was ' +
+      'run (#1590).',
+    spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0985',
+    summary: 'Whether an approved administrator act was done is not known: ' +
+      'the service stopped while it ran, or it was still running a day ' +
+      'later, or when its approval could not be saved. The reason says ' +
+      'which; it may still be running unless the service stopped. The ' +
+      'request is ended as failed and can never be approved again (#1590).',
+    spec: 'none (an audit row)' },
+  { code: 'STS-ADMIN-0986',
+    summary: 'An approved administrator act ran and its result could not be ' +
+      'saved, so what it changed in this service was undone. The request ' +
+      'is ended as failed and can never be approved again (#1590).',
+    spec: 'none (an audit row; the approval is answered 503)' },
+  { code: 'STS-ADMIN-0987',
+    summary: 'An approved administrator act had not answered within the ' +
+      'time limit and was still running. Nothing it did is undone; the ' +
+      'request stays approved, and is ended with what the act answers, or ' +
+      'as outcome unknown if the service stops first (#1590).',
+    spec: 'HTTP 202 { ok: false, errors, approval }' },
+  { code: 'STS-ADMIN-0988',
+    summary: 'An approved administrator act failed when it ran (a server ' +
+      'error), and what it changed in this service was undone. The ' +
+      'request is ended as failed and can never be approved again (#1590).',
+    spec: 'the act\'s own answer; an audit row' },
   { code: 'STS-ADMIN-0989',
     summary: 'A change of a named authorization server was not made: other ' +
       'changes of it kept coming first, at this node or another (#1590).',

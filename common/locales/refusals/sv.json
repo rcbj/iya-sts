@@ -291,6 +291,7 @@
   "federation.what.signsNobodyIn": "Den partnern loggar inte in någon",
   "gnap.alreadyAnswered": "Ett svar på den här begäran har redan registrerats — på den här sidan i en annan flik, eller genom att den skickades en andra gång. Den besvaras en gång.",
   "gnap.answerNotCompleted": "Svaret kunde inte slutföras.",
+  "gnap.changedSinceShown": "Den här begäran ändrades efter att den visades för dig, så ditt svar registrerades inte. Läs vad den begär nu och svara igen.",
   "gnap.codeNotRecognised": "Den koden känns inte igen, eller så har den gått ut.",
   "gnap.csrfStale": "Huvudet {header} saknas eller tillhör inte den här webbläsaren. Läs in sidan igen.",
   "gnap.heading.alreadyAnswered": "Den här begäran har redan besvarats",

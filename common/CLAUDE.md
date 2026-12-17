@@ -2255,7 +2255,7 @@ made that collision harmless.
 | `admin-ui/crypto_metadata.ts` | `setProtocolFamilies`, filled by `sts_metadata.ts` | `admin-ui/CLAUDE.md` |
 | `portal/portal.ts` | `setDirectory`, filled by `ldap/ldap_server.js` | `portal/CLAUDE.md` |
 | `authn/authn.ts` | `setSessionObserver`, filled by `ssf/ssf.ts` | `authn/CLAUDE.md`, `ssf/CLAUDE.md` |
-| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`) | `common/CLAUDE.md` |
+| `common/admin_stats.js` | `setUserObserver` (three kinds of event, still one slot), `setAttributeResolver`, `setGroupResolver`, `setRevocationObserver` (#239, filled by `oauth-oidc/oauth_grant_signals.ts`), `setStatusMarker` (#820, filled by `oauth-oidc/access_token_status.ts`), `setEndedGrantCheck` (#1590, filled by `oauth-oidc/grant_management.ts`) | `common/CLAUDE.md` |
 | `common/helpers.js` | `setSubjectResolver` (a person's `sub` from their entry's `entryUUID`, and back), filled by `ldap/ldap_server.js` (2026-09-14) | `ldap/CLAUDE.md` |
 | `common/passkey_report.ts` | `setDirectory` (the holder scan, a group population, the people count), filled by `ldap/ldap_server.js` (#942) | `common/CLAUDE.md` (3cs) |
 | `common/applications.js` | `setFgaLifecycle` (an application's fine-grained policy created, retired, and discarded on an undone create), filled by `xacml/fga_policies.ts` at 23c (#564) | `common/CLAUDE.md` |
@@ -4854,6 +4854,16 @@ with `Cannot find module` naming a file the operator never mentioned.
    the observer's reason — every door that revokes comes through these two
    functions. A throw is logged (STS-OAUTH-0978) and never undoes the
    revocation; introspection still refuses the token.
+
+   **`setEndedGrantCheck()` (#1590, 2026-12-16) IS A FOURTH.** `isRevoked()`
+   asks it whether the grant a jti was minted under was revoked, so every door
+   of the cell that refuses a revoked token refuses every token of a revoked
+   grant. `oauth-oidc/grant_management.ts` fills it when it
+   loads, and requires this file, so a require from here closes a cycle; and
+   the two slots above are told of a revocation, where this one is a question
+   about a token nobody has revoked yet. It answers true only for a grant
+   known to be revoked, never for one that is absent. Unfilled it would fail
+   open, so `protocol_stack.ts` does not start without it.
 
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at
@@ -10188,7 +10198,8 @@ ML-DSA keyUsage RFC 9881 permits, and NAME CONSTRAINTS for dNSName, rfc822Name,
 URI, iPAddress and directoryName — a leaf's host-like CN counted as a dNSName when
 it has no SAN at all, a wildcard refused where it reaches into an excluded subtree
 (CVE-2025-61727), unevaluated forms refused where the certificate has a name of
-that form, a malformed constraint refusing the path, and 2^20 comparisons the most
+that form, a malformed constraint refusing the path (an empty dNSName,
+rfc822Name or URI base is not one: it is every name of its form), and 2^20 comparisons the most
 one path may cost. The validity instant is floored to whole seconds. **And
 CERTIFICATE POLICIES, whole (RFC 5280 sections 6.1.3(d)-(f), 6.1.4(a)-(j),
 6.1.5; `pathPolicyOutcome()`)**: the valid_policy_tree, explicit_policy,

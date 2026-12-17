@@ -291,6 +291,7 @@
   "federation.what.signsNobodyIn": "該合作夥伴不會讓任何人登入",
   "gnap.alreadyAnswered": "此要求的回覆已被記錄——在另一個分頁中的此頁面上，或由於再次提交。每個要求只回覆一次。",
   "gnap.answerNotCompleted": "無法完成該回覆。",
+  "gnap.changedSinceShown": "此請求在向您顯示之後已變更，因此您的答覆未被記錄。請查看它現在要求的內容，然後重新答覆。",
   "gnap.codeNotRecognised": "無法辨識該代碼，或者它已過期。",
   "gnap.csrfStale": "{header} 標頭遺失或不屬於此瀏覽器。請重新載入頁面。",
   "gnap.heading.alreadyAnswered": "此要求已被回覆",
