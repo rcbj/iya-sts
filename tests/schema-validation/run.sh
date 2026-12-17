@@ -28,10 +28,18 @@ NAME="${STS_SCHEMA_CONTAINER:-iya-sts-schema-validation}"
 OUT="${PWD}/tests/report/schema-validation"
 
 tests/tools/corpora-preflight.sh || exit 1
+# Every FROM from the ghcr.io mirror, and each apt and npm stage from its
+# image there when tests/tools/dependency-images.sh has seen it (#2854), as
+# docker-npm-test.sh builds; the stages run in-line when not.
 # shellcheck disable=SC2046
-docker build $(tests/tools/mirror-contexts.sh) -f tests/Dockerfile \
-  -t "${BASE}" . || exit 1
-docker build --build-arg "STS_SCHEMA_BASE=${BASE}" \
+docker build $(tests/tools/mirror-contexts.sh) \
+  $(tests/tools/dependency-images.sh all build-flags tests/Dockerfile) \
+  -f tests/Dockerfile -t "${BASE}" . || exit 1
+# shellcheck disable=SC2046
+docker build $(tests/tools/mirror-contexts.sh) \
+  $(tests/tools/dependency-images.sh all build-flags \
+      tests/schema-validation/Dockerfile) \
+  --build-arg "STS_SCHEMA_BASE=${BASE}" \
   -f tests/schema-validation/Dockerfile -t "${IMAGE}" . || exit 1
 
 # A tests image built by compose carries its project's label, and a container
