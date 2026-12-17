@@ -1078,6 +1078,43 @@ header argues each. What a maintainer needs quickly:
   `tests/authzen_access_request.js` holds it in process and
   `tests/protocol/sts_authzen.js` section 9 over HTTP.
 
+### One decision per request, on every node (#1590, 2026-12-17)
+
+**`decide()` read the task, saw it pending and wrote it whole**, so an
+approval at one node and a denial at another were both answered OK, and the
+later flush stood: a denial its approver was told had worked could be
+overturned into access. Three parts close it.
+
+* **Every door that ends a pending task by a person's act takes the task's
+  one claim first** (`cluster_claims`, scope `authzen.access-request`, the
+  task id), `admin-core/dual_control.ts`'s arrangement:
+  `decideOnce()` (the portal's door and `/admin-api`'s approve and deny),
+  `cancelByAdministratorOnce()` and the PEP's own cancellation. The second
+  is refused STS-AUTHZEN-0089 (a PEP's cancellation 409), and a claim store
+  that cannot be asked decides nothing: STS-AUTHZEN-0161, 503. A refused act,
+  or one rolled back with its unit, gives the claim back; one that stands
+  keeps it until the task is gone. So the three doors answer a promise now,
+  and `AuthzenAdmin.act()` answers one for an access request's act.
+  `decide()` itself is unchanged, and a test or the emergency path may still
+  call it.
+* **Two nodes' copies of a task are MERGED** (`mergeTasks()`, `mergeRow`
+  and `mergeOnApply`): the finished over the pending; of two finished, the
+  one decided under the claim (`finish()` marks it `decidedOnce`), then the
+  one that grants nothing, then the earlier; a revocation of the same
+  approval kept, the earliest; the callback delivery that went further.
+  This is what keeps a revocation against `settleDelivery()`'s write-back of
+  the copy it read before, and what settles the expiry and the sweep's
+  `failed`, which take no claim: a claimed decision was made before the
+  deadline, and after it nothing can decide.
+* **`verify()` counts an approval only on an `approved` task**, so a copy a
+  denial or a cancellation overtook, still carrying its approval, permits
+  nothing.
+
+A revocation takes no claim: it only ever ends an approval, and the merge
+keeps it. **The guarantee holds once every node runs this build**: an older
+node decides without a claim, and its decision loses the merge to a claimed
+one. `tests/authzen_access_request_nodes.js` holds it.
+
 ## THE REQUEST SHAPES ARE THE MODEL'S (#1579, 2026-11-10)
 
 **`models/authzen/authzen.tsp` is the source of every request this API
@@ -1195,7 +1232,8 @@ missing or not listed, 0153 the catalogs off; 0154–0155 the actor
 malformed `client.actor` or `client.source`; 0156–0160 the bulk request
 (#1204): 0156 a top-level resource or action, 0157 items out of bounds,
 0158 a bundle denial or an item without its own, 0159 items about different
-applications, 0160 a callback.
+applications, 0160 a callback; 0161 a decision whose one claim could not be
+asked for (#1590).
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

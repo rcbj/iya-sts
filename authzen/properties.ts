@@ -61,5 +61,8 @@ class AuthzenProperties {
   static readonly EDGE_MAX_CERTIFICATES = 64;
   // authzen/authzen_model.ts
   static readonly MAX_QUOTED = 64;
+  // authzen_access_request.ts: how long past the task's last possible
+  // moment its one decision claim outlives it (#1590), seconds.
+  static readonly DECISION_CLAIM_SLACK_S = 3600;
 }
 export = AuthzenProperties;
