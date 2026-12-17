@@ -39,9 +39,35 @@ BC_LICENCE_URL="https://raw.githubusercontent.com/bcgit/bc-java/b6cb37c83caabba2
 BC_LICENCE_SHA256="edbbb10380b1271998b867a2e36b1cbee226e03d438726e1a91f80c5dde11849"
 
 mkdir -p "${OUT}/lib" "${OUT}/licenses"
-mvn -B -q -f "${SRC}/pom.xml" -Dmaven.repo.local="${M2}" \
-  org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
-  -DincludeScope=runtime -DoutputDirectory="${OUT}/lib"
+# Maven Central answers a burst of CI builds with 429 and sometimes 503
+# (#2814 on develop; develop itself resolves from a deps image since #2264,
+# which 1.1.x does not have). The resolver retries each download, and the
+# whole resolution is tried up to MAVEN_ATTEMPTS times with a doubling wait.
+resolve() {
+  local n=1 attempts="${MAVEN_ATTEMPTS:-5}" wait=30
+  while true; do
+    if mvn -B -q -f "${SRC}/pom.xml" -Dmaven.repo.local="${M2}" \
+         -Daether.connector.http.retryHandler.count=5 \
+         -Daether.connector.http.retryHandler.interval=10000 \
+         -Daether.connector.http.retryHandler.serviceUnavailable=429,503 \
+         org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+         -DincludeScope=runtime -DoutputDirectory="${OUT}/lib";
+    then
+      return 0
+    fi
+    if [ "${n}" -ge "${attempts}" ];
+    then
+      echo "$(basename "${SRC}"): mvn failed ${n} times; giving up." >&2
+      return 1
+    fi
+    echo "$(basename "${SRC}"): mvn failed (attempt ${n}); retrying in" \
+         "${wait}s." >&2
+    sleep "$(( wait + RANDOM % 10 ))"
+    n=$(( n + 1 ))
+    wait=$(( wait * 2 ))
+  done
+}
+resolve
 
 # The pin: every listed jar present and unchanged, and nothing else.
 (cd "${OUT}/lib" && sha256sum -c --strict "${SRC}/jars.sha256")
