@@ -1073,5 +1073,8 @@ module.exports = {
   name: 'cluster_lww_stores',
   describe: 'issue #46 section 3: directory merges, saves that delete ' +
             'nothing foreign, tombstoned and merged sessions',
-  run: run
+  run: run,
+  // The database double, for `polled_request_answers.js`.
+  fakeDatabase: fakeDatabase,
+  fakePg: fakePg
 };
