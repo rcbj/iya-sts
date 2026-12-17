@@ -3863,7 +3863,10 @@ function flush() {
     log.debug('Entering sendTogether().');
     const parts = (wantRealms ? 1 : 0) + (wantConfig ? 1 : 0) +
                   (directoryWork ? 1 : 0);
-    if (typeof driver.saveTogether !== 'function' || parts < 2) {
+    // `persistence.atomicUnits` off is the way back to the separate steps,
+    // this path included (#1590 P4a review).
+    if (typeof driver.saveTogether !== 'function' || parts < 2 ||
+        !writeScope.atomicUnits()) {
       log.debug('Leaving sendTogether(). Step by step.');
       return null;
     }
@@ -3889,8 +3892,9 @@ function flush() {
       log.warn(errorCodes.tag('STS-STORE-0202') + 'persistence: a flush ' +
                'of the realms, the settings and the directory in one ' +
                'transaction met a permanent data error (' + err.message +
-               '); nothing of it committed, and it is written again step ' +
-               'by step, which drops only what can never commit.');
+               '); it is written again step by step, which drops only ' +
+               'what can never commit. A rewrite of what had committed ' +
+               'writes the same rows again.');
       together = null;
     }).finally(function () {
       realmSaveOut = false;

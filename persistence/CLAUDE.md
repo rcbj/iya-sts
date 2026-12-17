@@ -2085,7 +2085,19 @@ again with it.
   transaction and goes as it always went.
 * **A permanent data error falls back to the steps** (STS-STORE-0202, a
   warning). The steps isolate one poison row (#1391) or one request's rows
-  (#2454), and nothing of the failed transaction had committed.
+  (#2454). **The merges of rows another node changed are OUTSIDE the one
+  transaction**: `mergeLostRows()` runs them after its COMMIT, each its own,
+  so an error there arrives after the rest committed, and the steps write
+  those rows again, which an upsert makes harmless.
+* **Sealed like the two saves** (`sealed_settings.wrap()` wraps
+  `saveTogether()` too, the realms' rows and the settings' map and delta):
+  without it a flush that held a secret setting and a directory write
+  wrote the secret in the clear (#222). `tests/sealed_settings.js` H.
+* **`persistence.atomicUnits` off turns it off**, the way back to the
+  separate steps (`tests/flush_one_transaction.js` G).
+* **The realm and settings rows are written in id and key order**, because
+  they stay locked for the whole directory write, and two nodes taking
+  them in opposite orders could deadlock.
 * **Not offered by the portable statements (MariaDB) until P4b, nor by the
   cells driver.** The cells driver deletes the copy it would forward to the
   cell, which would put global rows into the cell database. Cross-tier
@@ -2096,7 +2108,9 @@ again with it.
 * `persistence.togetherStats()` counts the flushes committed together and
   those that fell back. `tests/flush_one_transaction.js` covers one
   BEGIN/COMMIT, the single part, a failed COMMIT, the fallback, the driver
-  and ten flushes raced. Against the old flush, A, C and D fail.
+  and ten flushes raced. Against the old flush, A, C and D fail. Its
+  database double ignores BEGIN and ROLLBACK, so C proves what the flush
+  settles and sends again, not what a server would roll back.
 
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 
