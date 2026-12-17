@@ -652,8 +652,8 @@
     "text": "Wirksam werdende RISC-Opt-outs"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Sendet RISC opt-out-effective für jedes Konto, dessen Inhaber vor mindestens risc.optOutDelayHours auf /portal/signals das Opt-out erklärt hat und es nicht zurückgenommen hat (RISC 1.0 section 2.8), wodurch das Konto in den Opt-out-Zustand versetzt wird."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Sendet RISC opt-out-effective für jedes Konto, dessen Inhaber vor mindestens risc.optOutDelayHours auf /portal/signals das Opt-out erklärt hat und es nicht zurückgenommen hat (RISC 1.0 section 2.8), wodurch das Konto in den Opt-out-Zustand versetzt wird. Zuvor löscht er die einen Tag alten Markierungen des Registers."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

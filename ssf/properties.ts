@@ -27,6 +27,11 @@ class SsfProperties {
   static readonly BATCH = 50;
   // ssf/ssf_dead_letter_report.ts
   static readonly MAX_BUCKETS = 60;
+  // ssf/risc.ts: a dropped row's marker, far longer than a node is behind
+  static readonly RISC_MARKER_KEEP_MS = 24 * 3600 * 1000;
+  // How long an opted-in marker is kept before the cap may take it: far
+  // longer than another node takes to hear of it.
+  static readonly RISC_MARKER_SETTLE_MS = 10 * 60 * 1000;
   // ssf/ssf_dead_letter_report.ts
   static readonly SWEEPS_KEPT = 20;
   // ssf/ssf_http.ts
