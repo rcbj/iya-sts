@@ -1529,6 +1529,31 @@ second catalogue. What is more than a number, and what
   unnamed client, because giving them a defined value would judge an
   unregistered client as if it were one. `tests/protocol/sts_oid4vci_preauth_subject.js`
   holds both.
+* **A TOKEN BUYS ONLY THE CONFIGURATIONS IT AUTHORIZES (#2583, ASVS 5.0.0
+  10.3.2), IN PRODUCT** (1.1.1). Until #2583 a `credential_configuration_id`
+  was checked for EXISTENCE only, so any verified token addressed to this
+  issuer — one a relying party got for `openid profile` — bought any
+  credential about its subject. `VcIssuer.configurationRefusal()` now asks
+  that the token's `scope` carry the configuration's `scope` (section 8.2) or
+  that its `authorization_details` hold an `openid_credential` entry for that
+  id, and refuses anything else `unknown_credential_configuration`
+  (`STS-VC-0188`). What each grant puts there: the authorization code
+  carries the scope the wallet asked for, narrowed in product by its
+  client's declaration (a client declaring no list may have the default set,
+  which holds every credential scope); `authorization_details` grant
+  identifiers, which never reach this check; the pre-authorized code carries
+  the OFFER's configurations' scopes (`OAuth2Server.offerScopesOf()`, from
+  #2169; it minted `identity_credential` whatever the offer was for, which
+  this check would have refused for every other configuration), narrowed by
+  `tokenSet()` like any grant. **Development issues whatever exists**
+  (`mode.issuesUnauthorizedCredentialConfigurations()`): it reads a token
+  from any authorization server unverified, and such a token's `scope`
+  names that server's scopes. The DEFERRED endpoint asks nothing again: its
+  `transaction_id` was minted by a Credential Request that passed this
+  check. `tests/oauth_oid4vc_hardcoded.js` (6k–6k-v),
+  `tests/preauth_offer_scopes.js` and
+  `tests/protocol/sts_oauth_oid4vc_hardcoded.js` (6b, 6g–6g-iv) hold both
+  halves.
 * **THE `wallet` PARAMETER IS AN OPEN REDIRECT IN PRODUCT** and is refused unless
   it is the configured wallet or listed in `oid4vci.allowedWalletUrls` /
   `oid4vp.allowedWalletUrls` (`mode.acceptsUnregisteredAddresses()`).

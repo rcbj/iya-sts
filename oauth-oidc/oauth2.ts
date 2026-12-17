@@ -7820,6 +7820,30 @@ class OAuth2Server {
     return names;
   }
 
+  // The OpenID4VCI scopes of the configurations a pre-authorized code's
+  // record names (#2169, ported for #2583), once each, in the offer's order.
+  /**
+   * Returns the scopes of the configurations a pre-authorized code's record
+   * offers.
+   *
+   * @param record - the pre-authorized code's record
+   * @returns the scope names
+   */
+  offerScopesOf(record: Json): string[] {
+    const { log, VCI_CONFIGS } = this.deps;
+    log.debug("Entering OAuth2Server.offerScopesOf().");
+    const names: string[] = [];
+    ((record && record.configurationIds) || []).forEach(function (id: Json) {
+      const found = VCI_CONFIGS[String(id)];
+      const scope = found && found.scope;
+      if (scope && names.indexOf(String(scope)) < 0) {
+        names.push(String(scope));
+      }
+    });
+    log.debug("Leaving OAuth2Server.offerScopesOf(). " + names.length);
+    return names;
+  }
+
   // This service's own protected scopes — `common/scope_policy.ts` reads
   // each resource server's own settings for them.
   /**
@@ -16914,9 +16938,21 @@ class OAuth2Server {
                     ((e && e.message) || e));
           // Not admitted: the check finds no session and reads the standing.
         });
+      // THE SCOPES THE OFFER NAMED (#2169, ported for #2583): each offered
+      // configuration's `scope` (OpenID4VCI 1.0 section 12.2.4), read off
+      // the code's record, never off the request. They are what this token
+      // is for, and the credential endpoint issues a configuration only to
+      // a token whose scope carries that configuration's scope (#2583).
+      // `tokenSet()` narrows them as it narrows every grant: a wallet that
+      // names no client, or a client that declares no list, may have the
+      // default set, which holds every credential scope of this realm; a
+      // client that declares a list keeps what it declares. `VCI_SCOPE`
+      // only for a record that names no configuration with a scope.
+      const offerScopes = self.offerScopesOf(record);
       const issued = await issue({
         jkt: dpopJkt,
-        user: preAuthUser, client_id: client.client_id, scope: VCI_SCOPE,
+        user: preAuthUser, client_id: client.client_id,
+        scope: offerScopes.length ? offerScopes.join(' ') : VCI_SCOPE,
         token_client_id: tokenClientId,
         withRefresh: false,
         // RFC 8707 on an OpenID4VCI Token Request, which OID4VCI section 6.1
