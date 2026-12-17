@@ -24888,6 +24888,12 @@ const CODES = [
       'as it was built; the code is to be declared, with the document that ' +
       'defines it.',
     spec: 'none (recorded only; the response is unchanged)' },
+  { code: 'STS-GNAP-0912',
+    summary: 'A resource owner\'s approval of a GNAP grant was refused ' +
+      'because the grant was no longer what the page had shown them, or the ' +
+      'answer did not say what was shown. Nothing was recorded, and the page ' +
+      'asks again.',
+    spec: 'HTTP 409 on the approval page, 400 on the portal' },
   { code: 'STS-DEVICE-0001',
     summary: 'A device named an owner that is not a person or an application' +
       ' in the realm\'s directory, named no owner, or an owner kind ' +

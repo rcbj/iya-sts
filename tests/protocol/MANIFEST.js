@@ -427,6 +427,9 @@ const JOBS = [
   // approval by an absent owner on /portal/ciba while the client polls. A
   // throwaway realm left behind.
   { file: 'sts_gnap_interaction.js',     browser: false },
+  // A grant modified while its owner is being asked, on the approval page
+  // and on the portal: what is approved is what was shown.
+  { file: 'sts_gnap_modified_while_asked.js', browser: false },
   // CERTIFICATE ENROLLMENT (2026-09-13): ACME, EST and SCEP, each driven by an
   // independent client written from its RFC with no code from acme/, est/ or
   // scep/, each in a throwaway realm it leaves behind.

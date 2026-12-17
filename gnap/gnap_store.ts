@@ -88,6 +88,10 @@ const INSTANCE_ID_LENGTH = GnapProperties.INSTANCE_ID_LENGTH;
 // A record used by reference is refreshed at most this often, so a client
 // polling with its instance identifier does not write the store each time.
 const INSTANCE_TOUCH_S = GnapProperties.INSTANCE_TOUCH_S;
+// How long to look for what another request or node made of a question whose
+// claim it holds, and how often.
+const ANSWER_WAIT_MS = GnapProperties.ANSWER_WAIT_MS;
+const ANSWER_POLL_MS = GnapProperties.ANSWER_POLL_MS;
 
 // The parts of a `realms.map()` store this module uses. Rows are JSON
 // (header), so `any`.
@@ -1629,6 +1633,46 @@ class GnapStore {
       });
   }
 
+  /**
+   * What a grant's resource owner is being asked, and whether it has been
+   * answered, as text to compare.
+   *
+   * @param grant - the grant
+   * @returns the text
+   */
+  questionOf(grant: any): string {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.questionOf().");
+    const page = grant.interaction || {};
+    const owner = grant.ownerApproval || {};
+    log.debug("Leaving GnapStore.questionOf().");
+    return JSON.stringify([grant.state, !!grant.decision, page.approvalId,
+                           !!page.decided, owner.id, !!owner.answered]);
+  }
+
+  /**
+   * Waits until a question that somebody else has claimed is answered or
+   * replaced here, or for ANSWER_WAIT_MS.
+   *
+   * @param grant - the grant
+   * @param question - `questionOf()` it, taken before the claim was asked for
+   * @returns the grant as it then stands
+   */
+  async questionEnded(grant: any, question: string): Promise<any> {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.questionEnded().");
+    const until = Date.now() + ANSWER_WAIT_MS;
+    let held = this.getGrant(grant.id) || grant;
+    while (this.questionOf(held) === question && Date.now() < until) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, ANSWER_POLL_MS);
+      });
+      held = this.getGrant(grant.id) || grant;
+    }
+    log.debug("Leaving GnapStore.questionEnded().");
+    return held;
+  }
+
   // Gives a claim back when what it guarded did not happen — see the callers,
   // which release only where the value is still live in this process's map.
   /**
@@ -1800,6 +1844,8 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   STATE: GnapStore.STATE,
   spend: slot.forward('spend'),
+  questionOf: slot.forward('questionOf'),
+  questionEnded: slot.forward('questionEnded'),
   unspend: slot.forward('unspend'),
   unspendOnRollback: slot.forward('unspendOnRollback'),
   digest: slot.forward('digest'),

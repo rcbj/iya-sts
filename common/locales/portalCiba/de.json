@@ -25,6 +25,7 @@
   "gnap.expires": "Läuft ab {when}. Entfernen Sie das Häkchen bei allem, was Sie nicht erlauben möchten.",
   "gnap.whoYouAre": "<strong>Wer Sie sind</strong>",
   "gnap.everyAction": "jede Aktion, die diese API definiert",
+  "gnap.bearer": "— ein Bearer-Token, verwendbar von jedem, der es besitzt",
   "done.codeSet": "Ihr Benutzercode ist gesetzt.",
   "done.codeCleared": "Ihr Benutzercode ist gelöscht.",
   "done.approved": "Genehmigt: die Anwendung meldet Sie an.",

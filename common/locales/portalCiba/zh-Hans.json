@@ -25,6 +25,7 @@
   "gnap.expires": "到期时间：{when}。请取消勾选您不想允许的任何内容。",
   "gnap.whoYouAre": "<strong>您的身份</strong>",
   "gnap.everyAction": "此 API 定义的所有操作",
+  "gnap.bearer": "— 不记名令牌，任何持有者均可使用",
   "done.codeSet": "您的用户代码已设置。",
   "done.codeCleared": "您的用户代码已清除。",
   "done.approved": "已批准：应用正在为您登录。",

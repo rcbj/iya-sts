@@ -94,6 +94,7 @@
 // lazily too, the first two for the reasons their other callers give.
 // ===========================================================================
 
+import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
@@ -193,6 +194,54 @@ class GnapApproval {
     log.debug("Leaving GnapApproval.refusal().");
     return errorCodes.mark({ ok: false, why: why, gnapError: gnapError,
                              status: status }, code);
+  }
+
+  // -------------------------------------------------------------------------
+  // AN APPROVAL IS OF WHAT WAS SHOWN. A ticked right is a POSITION
+  // (`t0r0`), and a grant can be modified while its page is open, so each
+  // page carries this digest of the question it drew and an approval is
+  // taken only with the digest the grant still has. A denial needs none: it
+  // grants nothing. Members are sorted, because a copy read back from the
+  // database does not keep their order.
+  // -------------------------------------------------------------------------
+  /**
+   * The digest of what an approval page shows about a grant: which question
+   * it is, the client, the rights with their limits, what the policy
+   * narrowed, and the subject information asked for.
+   *
+   * @param grant - the grant
+   * @returns the base64url SHA-256
+   */
+  shownDigest(grant: Json): string {
+    const { log, store } = this.deps;
+    log.debug("Entering GnapApproval.shownDigest().");
+    const request = grant.request || {};
+    const tokens: Json[] = request.tokens || [];
+    // What a resource reference stands for is drawn with it.
+    const references = tokens.map(function (token: Json): Json[] {
+      return (token.access || []).map(function (right: Json): Json {
+        const held: Json = typeof right === 'string'
+          ? store.resourceByReference(right) : null;
+        return held ? [held.rsIdentifier, held.access] : null;
+      });
+    });
+    const shown = {
+      page: (grant.interaction && grant.interaction.approvalId) || '',
+      owner: (grant.ownerApproval && grant.ownerApproval.id) || '',
+      client: grant.client.identifier, classId: grant.client.classId,
+      display: grant.client.display, tokens: tokens, references: references,
+      subject: request.subject, narrowed: grant.narrowed
+    };
+    const text = JSON.stringify(shown, function (key: string,
+                                                 value: Json): Json {
+      return value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(
+            function (one, two): number {
+          return one[0] < two[0] ? -1 : 1;
+        })) : value;
+    });
+    log.debug("Leaving GnapApproval.shownDigest().");
+    return String(stsCrypto.digest('sha256', text, 'base64url'));
   }
 
   // -------------------------------------------------------------------------
@@ -533,7 +582,8 @@ class GnapApproval {
         requestedBy: grant.ownerApproval.requestedBy || '',
         expiresAt: grant.ownerApproval.expiresAt,
         acr: self.acrForPortal(grant),
-        narrowed: Array.isArray(grant.narrowed) ? grant.narrowed : []
+        narrowed: Array.isArray(grant.narrowed) ? grant.narrowed : [],
+        shown: self.shownDigest(grant)
       };
     });
     log.debug("Leaving GnapApproval.pendingFor(). " + out.length);
@@ -571,7 +621,8 @@ class GnapApproval {
    * @param username - the signed-in person
    * @param session - their sign-on session
    * @param id - the waiting row
-   * @param selection - `{ approve, ticked, subject }`, and (#432 phase 5)
+   * @param selection - `{ approve, ticked, subject, shown }` (`shown` the
+   *   digest the page drew, `shownDigest()`), and (#432 phase 5)
    *   `req`, the portal's request, and `form`, how its posted limit
    *   controls are read (`common/limits_form.ts`)
    * @returns `{ ok: true, approved, client }`, `{ ok: false, stepUp: true,
@@ -590,6 +641,14 @@ class GnapApproval {
     }
     const ticked: string[] = Array.isArray(selection.ticked)
       ? selection.ticked : [];
+    const changed = {
+      ok: false, code: 'STS-GNAP-0912',
+      why: 'This request changed after it was shown to you, so your answer ' +
+           'was not recorded. Read what it asks for now, and answer again.' };
+    if (selection.approve && selection.shown !== this.shownDigest(grant)) {
+      log.debug("Leaving GnapApproval.answer(). Not what was shown.");
+      return changed;
+    }
     if (selection.approve) {
       const interact = grant.request && grant.request.interact;
       const assessed = this.assess(this.requiredAcr(grant, ticked), session,
@@ -640,13 +699,31 @@ class GnapApproval {
         decided = lowered.tokens;
       }
     }
+    // The ownership was awaited, and the question may have ended since.
+    if (!this.waiting(grant) || grant.ownerApproval.id !== id) {
+      log.debug("Leaving GnapApproval.answer(). Ended meanwhile.");
+      return changed;
+    }
+    const question = store.questionOf(grant);
     const claimed: Json = await store.spend('owner-decision',
       grant.id + ':' + id, Number(grant.ownerApproval.expiresAt) - nowSec(),
       'STS-GNAP-0717');
     if (!claimed.ok) {
+      const now: Json = claimed.reason === 'used'
+        ? await store.questionEnded(grant, question) : grant;
+      if (!now.ownerApproval || now.ownerApproval.id !== id) {
+        log.debug("Leaving GnapApproval.answer(). Replaced meanwhile.");
+        return changed;
+      }
       log.debug("Leaving GnapApproval.answer(). Answered elsewhere.");
       return { ok: false, code: claimed.errorCode || 'STS-GNAP-0717',
                why: 'An answer to this request has already been recorded.' };
+    }
+    // Asked again: everything above was awaited, and nothing after this is.
+    if (selection.approve && selection.shown !== this.shownDigest(grant)) {
+      await store.unspend(claimed.handle);
+      log.debug("Leaving GnapApproval.answer(). Changed meanwhile.");
+      return changed;
     }
     store.unspendOnRollback(claimed.handle);
     const anything = decided.some(function (token: Json): boolean {
@@ -702,6 +779,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   requiredAcr: slot.forward('requiredAcr'),
+  shownDigest: slot.forward('shownDigest'),
   assess: slot.forward('assess'),
   available: slot.forward('available'),
   waitFor: slot.forward('waitFor'),
