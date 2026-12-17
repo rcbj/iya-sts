@@ -1,7 +1,8 @@
 ---
 title: "Every token of a revoked OAuth grant reaches the list of revoked tokens"
-kind: fixed
+kind: security
 issue: 1590
+backport: "1.1.x"
 ---
 
 When an OAuth grant is revoked while another node mints a token under it,
