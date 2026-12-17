@@ -3323,8 +3323,15 @@ the log, how its pushes fare). The two are written by different people, so:
   were answered 200: what two requests in a row would have done.
 * **A removed subject is remembered for an hour** (`removedSubjects`, its key
   and its mark, at most a thousand), or a copy that still names it would put
-  it back. A record stored before there were marks counts as changed at its
-  `updatedAt`, and one never changed since it was made gives way.
+  it back.
+* **Rows and nodes from before the marks.** A row stored without any counts
+  as changed, whole, at its `updatedAt`; one never changed since it was made
+  gives way. A node on the older build carries a row's marks along and raises
+  none, but it does set `updatedAt`, so a row whose `updatedAt` is not the
+  one its marks were made with counts as changed, whole, at that time. The
+  older node still writes the row whole and can undo another's change, as it
+  always did, and a subject removed there can come back. So this holds once
+  every node runs it.
 * **A deleted stream stays deleted**: its key leaves a tombstone, so an older
   copy cannot bring it back. Not for `ssf-internal-…`, this service's own
   receivers, which are made again under the id they had. One of those deleted

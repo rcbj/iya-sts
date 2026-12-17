@@ -95,6 +95,22 @@ function merges(t) {
   t.equal(rows.merge(fresh, old).status + ' ' + rows.merge(old, fresh).status,
           'paused paused', 'A. a change made before there were marks is not ' +
           'lost to a copy made afresh');
+  // A node still on the build before marks enables a stream in a row that
+  // has them: it raises `updatedAt` and no mark. `paused` is the later text,
+  // which is what settles two equal marks.
+  const marked = copyOf(old);
+  rows.mark(marked, ['status'], Date.parse('2026-03-01T00:00:00.000Z'));
+  const enabled = Object.assign(copyOf(marked), { status: 'enabled',
+    updatedAt: '2026-03-02T00:00:00.000Z' });
+  t.equal(rows.merge(marked, enabled).status + ' ' +
+          rows.merge(enabled, marked).status, 'enabled enabled', 'A. nor ' +
+          'is one that a node still on the older build made');
+  const behind = copyOf(enabled);
+  behind.lastActivityAt = 99;
+  rows.mark(enabled, ['status'], Date.parse('2026-03-01T12:00:00.000Z'));
+  enabled.status = 'disabled';
+  t.equal(rows.merge(behind, enabled).status, 'disabled', 'A. which a ' +
+          'later change here outranks, though this clock is behind');
   log.debug("Leaving merges().");
 }
 

@@ -90,33 +90,33 @@ class SsfStreamRows {
     return only(a) >= only(b);
   }
 
-  // A record's marks. One written before there were any was last changed at
-  // `updatedAt`, and one never changed since it was made gives way to any
-  // that was: this service's own streams are made afresh by each process
-  // that starts, under one id.
+  // A record's marks. `at` is the `updatedAt` they were made with. Where the
+  // record has another, a build that knows of no marks changed it since, and
+  // does not say what: its whole configuration counts as changed then. So
+  // does that of a record written before there were marks; but one never
+  // changed since it was made gives way to any that was: this service's own
+  // streams are made afresh by each process that starts, under one id.
   private static marksOf(row: Row): Row {
     const { log } = helpers;
     log.debug("Entering SsfStreamRows.marksOf().");
-    if (row.marks) {
-      log.debug("Leaving SsfStreamRows.marksOf().");
-      return row.marks;
-    }
-    const at = row.updatedAt === row.createdAt ? 0
+    const marks = row.marks || { at: row.createdAt };
+    const since = row.updatedAt === marks.at ? 0
       : Date.parse(row.updatedAt) || 0;
-    const out: Row = {};
+    const out: Row = { at: row.updatedAt };
     Object.keys(MARKED).forEach(function (name) {
-      out[name] = at;
+      out[name] = Math.max(Number(marks[name]) || 0, since);
     });
-    log.debug("Leaving SsfStreamRows.marksOf(). None yet.");
+    log.debug("Leaving SsfStreamRows.marksOf().");
     return out;
   }
 
-  // A subject's mark; one named before there were any has its time.
+  // A subject's mark, or the time it was named where a build that knows of
+  // no marks did that.
   private static subjectMark(one: Row): number {
     const { log } = helpers;
     log.debug("Entering SsfStreamRows.subjectMark().");
     log.debug("Leaving SsfStreamRows.subjectMark().");
-    return Number(one.mark) || Date.parse(one.updatedAt) || 0;
+    return Math.max(Number(one.mark) || 0, Date.parse(one.updatedAt) || 0);
   }
 
   // The removals still worth keeping: one older than any copy that could
@@ -152,7 +152,9 @@ class SsfStreamRows {
   static mark(record: Row, names: string[], now: number): void {
     const { log } = helpers;
     log.debug("Entering SsfStreamRows.mark(). " + names.join(' '));
-    const marks = Object.assign({}, this.marksOf(record));
+    const marks = this.marksOf(record);
+    record.updatedAt = new Date(now).toISOString();
+    marks.at = record.updatedAt;
     names.forEach(function (name) {
       if (!MARKED[name]) {
         throw new Error('"' + name + '" is not a part of a stream that is ' +
@@ -307,6 +309,7 @@ class SsfStreamRows {
     });
     out.updatedAt = String(mine.updatedAt) > String(theirs.updatedAt)
       ? mine.updatedAt : theirs.updatedAt;
+    out.marks.at = out.updatedAt;
     take(out, this.first(mine, theirs, mine.healthAtMs, theirs.healthAtMs,
                          HEALTH) ? mine : theirs, HEALTH);
     take(out, this.first(mine, theirs, mine.lastPushAt, theirs.lastPushAt,

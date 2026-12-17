@@ -1477,19 +1477,17 @@ class SsfStreams {
    * `description`
    */
   revised(record, names) {
-    const { log, iso } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering SsfStreams.revised().");
     SsfStreamRows.mark(record, names, Date.now());
-    record.updatedAt = iso();
     log.debug("Leaving SsfStreams.revised().");
   }
 
   // The same, of one subject: `entry` is null where it is removed.
   private revisedSubject(record, key, entry) {
-    const { log, iso } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering SsfStreams.revisedSubject().");
     SsfStreamRows.markSubject(record, key, entry, Date.now());
-    record.updatedAt = iso();
     log.debug("Leaving SsfStreams.revisedSubject().");
   }
 
