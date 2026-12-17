@@ -2957,10 +2957,88 @@ function usernameKeysOf(entry) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// THE SAME NAMES, FOLDED (#1395's review, round three). Self-registration
+// refuses a name that folds to an existing person's name — `Al.ice` beside
+// `alice` — and the fold is lower case with `.`, `-` and `_` dropped
+// (`RegistrationPolicy.usernameFold()`; this file folds the same way and
+// keeps no dependency on it). Asking that by walking every name made each
+// registration a function of the directory's size, the cost the index above
+// exists to remove. So the username index counts its names by fold as it
+// changes: every `set()` of a new name and every `delete()` goes through
+// this Map, which keeps `folds` in step, whichever of the sites above
+// (build, put, refresh, delete) made the change. A lookup is one Map read.
+//
+// THE SET AND DELETE HERE HAVE NO Entering/Leaving PAIR, deliberately: a
+// rebuild calls set() once per name in the realm, the hot path the style
+// rule's exception names, and a pair would be two debug lines per person.
+// ---------------------------------------------------------------------------
+function separatorFold(name) {
+  // Hot path: once per name at a rebuild. No Entering/Leaving pair.
+  return String(name == null ? '' : name).toLowerCase().replace(/[._-]/g, '');
+}
+
+class FoldCountedIndex extends Map {
+  constructor() {
+    super();
+    log.debug('Entering FoldCountedIndex.constructor().');
+    this.folds = new Map();
+    log.debug('Leaving FoldCountedIndex.constructor().');
+  }
+
+  set(name, key) {
+    // Hot path: no Entering/Leaving pair (the block above).
+    if (this.folds && !super.has(name)) {
+      const fold = separatorFold(name);
+      this.folds.set(fold, (this.folds.get(fold) || 0) + 1);
+    }
+    return super.set(name, key);
+  }
+
+  delete(name) {
+    // Hot path: no Entering/Leaving pair (the block above).
+    if (this.folds && super.has(name)) {
+      const fold = separatorFold(name);
+      const left = (this.folds.get(fold) || 0) - 1;
+      if (left > 0) {
+        this.folds.set(fold, left);
+      } else {
+        this.folds.delete(fold);
+      }
+    }
+    return super.delete(name);
+  }
+}
+
+/**
+ * Whether a name in this realm's `ou=users` folds as this one does, asked
+ * of the username index (one Map read once the index is current).
+ *
+ * @param {string} name - the username
+ * @returns {boolean|null} whether one does, or null in a windowed process,
+ *   whose index would be a walk of every person (#349) and is not asked
+ */
+function personFoldTaken(name) {
+  log.debug('Entering personFoldTaken().');
+  const fold = separatorFold(String(name == null ? '' : name).trim());
+  if (!fold) {
+    log.debug('Leaving personFoldTaken(). Nothing to fold.');
+    return false;
+  }
+  if (directoryWindow) {
+    log.debug('Leaving personFoldTaken(). Windowed: not asked.');
+    return null;
+  }
+  const index = usernameIndexNow();
+  const found = !!(index && index.folds && index.folds.get(fold));
+  log.debug('Leaving personFoldTaken(). ' + found);
+  return found;
+}
+
 function buildUsernameIndex() {
   log.debug('Entering buildUsernameIndex().');
   const parent = normalizeDn(usersDn());
-  const index = new Map();
+  const index = new FoldCountedIndex();
   let collisions = 0;
   eachEntryInRealm(function (entry) {
     if (normalizeDn(parentDn(entry.dn)) !== parent) {
@@ -35364,6 +35442,7 @@ module.exports = {
   // instead of listing everybody (SCIM's `userName eq`).
   directoryIsWindowed: directoryIsWindowed,
   personNames: personNames,
+  personFoldTaken: personFoldTaken,
   personDns: personDns,
   residentsPage: residentsPage,
   residentsPageAsync: residentsPageAsync,

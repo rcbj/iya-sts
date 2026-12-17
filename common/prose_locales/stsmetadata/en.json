@@ -865,6 +865,7 @@
   "stsmetadata.endpoints./authn-api/register/native.what": "NON-SPEC (#1395). Creates one person when native registration is on. Anonymous. Does not start a session.",
   "stsmetadata.endpoints./authn-api/register/social/start.what": "NON-SPEC (#1395). Returns the provider authorization URL when social registration is on. Anonymous.",
   "stsmetadata.endpoints./authn/register/verify.what": "NON-SPEC (#1395). Spends the same mail token the portal uses. Anonymous. Does not start a session.",
+  "stsmetadata.endpoints./authn-api/register/resend.what": "NON-SPEC (#1395). Mails a new link to a registration waiting for verification that holds the address. Anonymous. Always the same 202.",
   "stsmetadata.endpoints./authn-api/register/status.what": "NON-SPEC (#1395). The status of the person this arrival session just created. No username query.",
   "stsmetadata.endpoints./authn-api/pending.what": "NON-SPEC (#1342). Answered only when global.mtlsBaseUrl is set. The arrival session is required. navigationToken and signInAction are present only when certSignIn.handoff is also on. An empty base is still a missing id. The screen's view for a named sign-in stays /authn-api/pending/{id}.",
   "stsmetadata.endpoints./authn-api/pending/:id.what": "NON-SPEC (#571). The screen's view for a pending sign-in, as facts and no words, and the CSRF token its acts carry. The id is a bearer capability and is never logged.",

@@ -534,6 +534,7 @@
   "endpoints.route./authn-api/register/native.name": "Register with a password",
   "endpoints.route./authn-api/register/social/start.name": "Start registration at a provider",
   "endpoints.route./authn/register/verify.name": "Follow a registration verification link",
+  "endpoints.route./authn-api/register/resend.name": "Ask for a new registration verification link",
   "endpoints.route./authn-api/register/status.name": "The registration status of this ceremony",
   "endpoints.route./authn-api/pending.name": "The sign-in shell with no pending id",
   "endpoints.route./authn-api/pending/:id.name": "What the sign-in screen offers",

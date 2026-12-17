@@ -203,19 +203,39 @@ class AccountState {
   /**
    * Says whether an account is disabled; the question every door asks.
    *
-   * Never throws. The anonymous principal and an empty name are never disabled.
+   * Never throws. The anonymous principal and an empty name are never
+   * disabled. A directory that cannot be read answers DISABLED (#1395's
+   * review, round two): a door that cannot tell is not left open. A caller
+   * for whom "disabled" is permission to act, not a refusal, must ask
+   * disabledState() instead (round three: the retention job deletes a
+   * disabled account, so this answer made it fail open).
    *
    * @param who - the name a door has in hand: a username, a token `sub` or a
    *   Kerberos principal
-   * @returns true when the person's entry carries the lock
+   * @returns true when the person's entry carries the lock, or it cannot
+   *   be read
    */
   isDisabled(who: unknown): boolean {
-    const { log, credentials } = this.deps;
+    const { log } = this.deps;
     log.debug("Entering AccountState.isDisabled().");
+    const state = this.disabledState(who);
+    log.debug("Leaving AccountState.isDisabled(). " + state);
+    return state !== 'enabled';
+  }
+
+  /**
+   * Whether an account is disabled, with "could not tell" kept apart.
+   *
+   * @param who - as isDisabled()
+   * @returns `disabled`, `enabled`, or `unknown` when the directory threw
+   */
+  disabledState(who: unknown): 'disabled' | 'enabled' | 'unknown' {
+    const { log, credentials } = this.deps;
+    log.debug("Entering AccountState.disabledState().");
     const raw = String(who == null ? '' : who).trim();
     if (!raw || raw === 'anonymous') {
-      log.debug("Leaving AccountState.isDisabled(). Nobody.");
-      return false;
+      log.debug("Leaving AccountState.disabledState(). Nobody.");
+      return 'enabled';
     }
     let disabled = false;
     try {
@@ -223,16 +243,13 @@ class AccountState {
         (this.keyOf(raw) !== raw && credentials.accountDisabled(
           this.keyOf(raw)));
     } catch (e) {
-      // FAIL CLOSED (#1395's review, round two): a directory that cannot
-      // say whether the lock is set is not a door left open. The issuance
-      // path asks this beside RegistrationGate.blocks(), which already
-      // fails closed, and the two must not disagree.
-      log.debug("Caught in AccountState.isDisabled(): " +
+      log.debug("Caught in AccountState.disabledState(): " +
                 ((e && e.message) || e));
-      disabled = true;
+      log.debug("Leaving AccountState.disabledState(). Unknown.");
+      return 'unknown';
     }
-    log.debug("Leaving AccountState.isDisabled(). " + disabled);
-    return !!disabled;
+    log.debug("Leaving AccountState.disabledState(). " + !!disabled);
+    return disabled ? 'disabled' : 'enabled';
   }
 
   // -------------------------------------------------------------------------
@@ -792,6 +809,7 @@ export = {
    */
   instanceOrigin: (): string => slot.origin(),
   isDisabled: slot.forward('isDisabled'),
+  disabledState: slot.forward('disabledState'),
   endEverything: slot.forward('endEverything'),
   heldBy: slot.forward('heldBy'),
   setDisabled: slot.forward('setDisabled'),

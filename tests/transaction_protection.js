@@ -67,6 +67,7 @@ function run(t) {
       'confirmAppEnrolment', 'finishPasskeyStep',
       'postAuthnRegisterNative',
       'postAuthnRegisterSocialStart', 'postAuthnRegisterVerify',
+      'postAuthnRegisterResend',
       'postAuthnTransactionsProbe',
       'postAuthnTransactionsProbeNavigation', 'signInWithPasskey',
       'signInWithPassword', 'signOut', 'spendRecoveryCode'

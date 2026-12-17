@@ -57,9 +57,12 @@
 //       answer a held address and a new one alike
 //   D5  an enable through SCIM cancels the deletion request, and a later
 //       disable does not let the retention job delete the account
-//   D6  a verify racing the expiry job is never deleted
-//   D7  a lookalike of an existing person's name, and a reserved word with
-//       digits at its edges, are refused
+//   D6  a verify while the expiry job holds the person's lock is refused,
+//       at the mailed link's door and the registration door, and works
+//       after (round three: the lock is in MailUses.completeVerification())
+//   D7  a name that differs from a person's only in case and separators,
+//       and a reserved word with digits at its edges, are refused; the
+//       fold is asked of the username index (round three)
 //   D8  a forbidden name under `attributes`, `attributes` as a list, and a
 //       `__proto__` key are refused, not dropped
 //   D9  the address claim alone keeps six concurrent registrations to one
@@ -68,6 +71,14 @@
 //       provider finish refuses another browser, a context is spent once,
 //       and the link is the verified subject; isDisabled() fails closed;
 //       a profile write waits for the person's registration lock
+//
+// AND THE THIRD ROUND:
+//
+//   R2-2  a decoy reserves at most three names per held address, each for
+//         a day at most, and a name registers once its hold lapses
+//   R2-5  the retention job keeps an account it cannot tell is disabled
+//   R2-6  the anonymous resend answers one 202 for every address and mails
+//         only a registration waiting for verification
 //
 // In a child process on a loopback port, as authorization_details_par.js
 // is, because the whole stack is loaded and its settings are changed.
@@ -624,16 +635,33 @@ async function child() {
              down: [downNew.status + ' ' + say0(downNew.json),
                     downHeld.status + ' ' + say0(downHeld.json)] };
 
-  // D7
+  // D7 and R2-3: against the people already here, case and separators
+  // only, through the username index; the reserved list, aggressively.
   ldap.createUser('alice', { invent: false, attributes: { sn: 'A',
     cn: 'A' } });
+  ldap.createUser('bill', { invent: false, attributes: { sn: 'B',
+    cn: 'B' } });
+  const realNames = ldap.personNames;
+  const realFold = ldap.personFoldTaken;
+  let namesListed = 0;
+  let folded = 0;
+  ldap.personNames = function () {
+    namesListed += 1;
+    return realNames.apply(this, arguments);
+  };
+  ldap.personFoldTaken = function () {
+    folded += 1;
+    return realFold.apply(this, arguments);
+  };
   const d7 = [];
-  for (const name of ['a1ice', 'A.lice', '0admin', 'root2', 'guest1',
-                      'sts-admin2', 'alice2']) {
+  for (const name of ['Al.ice', 'al_ice', '0admin', 'root2', 'guest1',
+                      'sts-admin2', 'alice2', 'bili', 'a1ice']) {
     const r = await post(native, body(name, {}));
     d7.push(name + '=' + r.status);
   }
-  out.d7 = d7;
+  ldap.personNames = realNames;
+  ldap.personFoldTaken = realFold;
+  out.d7 = { names: d7, listed: namesListed, folded: folded };
 
   // D9: the address claim alone. The directory is made blind to the
   // address (another node's write not replicated yet), and every claim
@@ -691,7 +719,7 @@ async function child() {
   const record = { fedId: 'reg-idp', fedProtocol: 'oidc',
                    fedPeer: 'https://idp.example' };
   const otherBrowser = fakeRes();
-  await fedSp.finishRegistration({ headers: {} }, otherBrowser, record,
+  await fedSp.testOnlyFinishRegistration({ headers: {} }, otherBrowser, record,
     { connect: { purpose: 'registration', bindingHash: 'not-this-one',
                  username: 'socother', attributes: { sn: 'S', cn: 'C' } },
       subject: 'sub-other', issuer: 'https://idp.example', bag: {} });
@@ -777,32 +805,154 @@ async function child() {
              put: [on.status, off.status], cleared: clearedByScim,
              kept: !!entry('leaver2') };
 
-  // D6: a verify racing the expiry job
+  // D6 and R2-1: a verify while the expiry job holds the person's lock,
+  // at the mailed link's door and at the registration door. The job
+  // holds the lock while it reads and deletes; a verify that went ahead
+  // would be the one another node could not yet see.
   set('selfService.registrationExpiration', 1);
-  ldap.createUser('racer', { invent: false,
-                             attributes: { sn: 'R', cn: 'R',
-                                           mail: 'racer@x.example' } });
-  ldap.setRegistrationFacts('racer', { status: 'pending-verification' });
-  ldap.existingUserEntry('racer').attributes.createtimestamp = [old20];
-  const realComplete = mailUses.completeVerification;
-  let racedJob = null;
-  mailUses.completeVerification = async function (who) {
-    // The token is being spent, and before its write commits the expiry
-    // job runs (on another node, in production): it must not delete the
-    // person whose verification is in flight.
-    racedJob = await job.expireAsync();
-    ldap.setRegistrationFacts(who, { status: 'active',
-                                     mailVerified: '20261217000000Z' });
-    return { ok: true };
+  const stsMail = require('../common/mail');
+  const realSend = stsMail.send;
+  const realAvailable = stsMail.available;
+  const links = {};
+  stsMail.available = function () {
+    return true;
   };
-  const verified = await post('/authn/register/verify',
-    { username: 'racer', token: 'a-token' });
-  mailUses.completeVerification = realComplete;
+  stsMail.send = function (message) {
+    links[message.username] = String((message.links || {}).link || '');
+    return { ok: true, refused: [] };
+  };
+  const tokenOf = function (who) {
+    const link = links[who] || '';
+    return decodeURIComponent(link.slice(link.indexOf('#token=') + 7));
+  };
+  const d6 = {};
+  for (const door of ['link', 'json']) {
+    const who = 'racer' + door;
+    ldap.createUser(who, { invent: false, attributes: { sn: 'R', cn: 'R',
+      mail: who + '@x.example' } });
+    ldap.setRegistrationFacts(who, { status: 'pending-verification' });
+    ldap.existingUserEntry(who).attributes.createtimestamp = [old20];
+    mailUses.startVerification(who, 'registration', who);
+    const token = tokenOf(who);
+    const spend = function () {
+      if (door === 'json') {
+        return post('/authn/register/verify',
+          { username: who, token: token });
+      }
+      return screen.call({ port: port, method: 'POST',
+        path: '/account-api/verify-email',
+        headers: { 'content-type': 'application/json',
+                   origin: 'http://127.0.0.1:' + port },
+        body: JSON.stringify({ user: who, token: token }) });
+    };
+    const jobHeld = await lock.acquire(who);
+    const whileHeld = await spend();
+    await lock.release(jobHeld);
+    const after = await spend();
+    const swept = await job.expireAsync();
+    d6[door] = { whileHeld: whileHeld.status, after: after.status,
+                 sweptAfter: swept && swept.acted, kept: !!entry(who),
+                 verified: String(((entry(who) || {}).stsmailverified ||
+                                   [''])[0]) };
+  }
+  stsMail.send = realSend;
+  stsMail.available = realAvailable;
   set('selfService.registrationExpiration', 0);
-  out.d6 = { verify: verified.status, acted: racedJob && racedJob.acted,
-             kept: !!entry('racer'),
-             status: String(((entry('racer') || {}).stsregistrationstatus ||
-                             [''])[0]) };
+  out.d6 = d6;
+
+  // R2-2: a decoy's reservation is capped per held address, held at most
+  // a day, and lapses.
+  const claimsMod = require('../cluster/cluster_claims');
+  const realClaim = claimsMod.claim;
+  const decoyTtls = [];
+  claimsMod.claim = function (opts) {
+    if (opts && opts.scope === 'registration.decoy-name') {
+      decoyTtls.push(opts.ttlMs);
+    }
+    return realClaim.apply(this, arguments);
+  };
+  ldap.createUser('capholder', { invent: false, attributes: { sn: 'C',
+    cn: 'C', mail: 'cap@x.example' } });
+  const capFirst = [];
+  for (let k = 0; k < 4; k++) {
+    const r = await post(native, body('capname' + k,
+      { mail: 'cap@x.example' }));
+    capFirst.push(r.status);
+  }
+  claimsMod.claim = realClaim;
+  const capAgain = [];
+  for (let k = 0; k < 4; k++) {
+    const r = await post(native, body('capname' + k,
+      { mail: 'capname' + k + '@x.example' }));
+    capAgain.push(r.status);
+  }
+  // Another name reserved, then the clock a day and an hour on.
+  ldap.createUser('lapseholder', { invent: false, attributes: { sn: 'L',
+    cn: 'L', mail: 'lapse@x.example' } });
+  await post(native, body('lapsename', { mail: 'lapse@x.example' }));
+  const lapseHeld = await post(native, body('lapsename',
+    { mail: 'lapse1@x.example' }));
+  const realNow = Date.now;
+  const skew = 25 * 60 * 60 * 1000;
+  Date.now = function () {
+    return realNow() + skew;
+  };
+  let lapsed = null;
+  try {
+    lapsed = await post(native, body('lapsename',
+      { mail: 'lapse2@x.example' }));
+  } finally {
+    Date.now = realNow;
+  }
+  out.r22 = { first: capFirst, again: capAgain, ttls: decoyTtls,
+              held: lapseHeld.status, lapsed: lapsed && lapsed.status,
+              created: !!entry('lapsename') };
+
+  // R2-5: the retention job, when whether the account is disabled cannot
+  // be read.
+  ldap.createUser('unreadable', { invent: false, attributes: { sn: 'U',
+    cn: 'U' } });
+  inst.requestDeletion(fakeCtx([]), {}, { username: 'unreadable',
+                                          sessionId: 's' },
+                       { confirm: true });
+  set('selfService.deletionRetentionDays', 0);
+  const realDisabled2 = credentials.accountDisabled;
+  credentials.accountDisabled = function (who) {
+    if (String(who).toLowerCase() === 'unreadable') {
+      throw new Error('the directory is down');
+    }
+    return realDisabled2.apply(this, arguments);
+  };
+  await job.deletionAsync();
+  credentials.accountDisabled = realDisabled2;
+  out.r25 = { kept: !!entry('unreadable') };
+
+  // R2-6: the anonymous resend.
+  set('selfService.emailVerificationRequired', true);
+  set('selfService.registrationExpiration', 0);
+  stsMail.available = function () {
+    return true;
+  };
+  const resent = [];
+  stsMail.send = function (message) {
+    resent.push(String(message.username) + ':' + String(message.template));
+    return { ok: true, refused: [] };
+  };
+  ldap.createUser('resender', { invent: false, attributes: { sn: 'W',
+    cn: 'W', mail: 'resender@x.example' } });
+  ldap.setRegistrationFacts('resender', { status: 'pending-verification' });
+  const resend = '/authn-api/register/resend';
+  const rAnswers = [];
+  for (const address of ['resender@x.example', 'mailone@x.example',
+                         'nobody-at-all@x.example']) {
+    const r = await post(resend, { mail: address });
+    rAnswers.push(r.status + ' ' + r.text);
+  }
+  const rBad = await post(resend, { mail: ['a@x.example', 'b@x.example'] });
+  stsMail.send = realSend;
+  stsMail.available = realAvailable;
+  set('selfService.emailVerificationRequired', false);
+  out.r26 = { answers: rAnswers, mailed: resent, bad: rBad.status };
 
   server.close();
   process.stdout.write('RESULT ' + JSON.stringify(out) + '\n');
@@ -966,13 +1116,46 @@ async function run(t) {
           got.d5.kept && say(got.d5.put) === say([200, 200]),
           'D5. an enable through SCIM cancels the deletion request, and a ' +
           'later disable does not let the retention job delete', say(got.d5));
-  t.check(got.d6.kept && got.d6.status === 'active' && got.d6.verify === 200,
-          'D6. a verify racing the expiry job is never deleted', say(got.d6));
-  t.check(got.d7.slice(0, 6).every(function (one) {
-    return /=409$/.test(one);
-  }) && got.d7[6] === 'alice2=201', 'D7. a lookalike of an existing ' +
-          'name and a reserved word with digits at its edges are refused; ' +
-          'a name with its own digits is not', say(got.d7));
+  ['link', 'json'].forEach(function (door) {
+    const d = got.d6[door] || {};
+    t.check(d.whileHeld >= 400 && d.after === 200 && d.kept &&
+            d.verified !== '',
+            'D6. at the ' + (door === 'link' ? 'mailed link\'s door' :
+            'registration door') + ', a verify is refused while the expiry ' +
+            'job holds the person\'s lock, the link still works after, and ' +
+            'the verified person is kept', say(d));
+  });
+  t.check(say(got.d7.names) === say(['Al.ice=409', 'al_ice=409',
+          '0admin=409', 'root2=409', 'guest1=409', 'sts-admin2=409',
+          'alice2=201', 'bili=201', 'a1ice=201']),
+          'D7. a name that differs from a person\'s only in case and ' +
+          'separators is taken; bili beside bill is not, nor a1ice beside ' +
+          'alice; a reserved word with digits at its edges is refused',
+          say(got.d7));
+  t.check(got.d7.listed === 0 && got.d7.folded >= 9,
+          'D7. the fold is asked of the username index, never by listing ' +
+          'the realm\'s names', say(got.d7));
+  t.check(say(got.r22.first) === say([201, 201, 201, 201]) &&
+          say(got.r22.again) === say([409, 409, 409, 201]),
+          'R2-2. one held address reserves at most three names; past the ' +
+          'cap the answer is still 201 and nothing is reserved', say(got.r22));
+  t.check(got.r22.ttls.length > 0 && got.r22.ttls.every(function (ms) {
+    return ms > 0 && ms <= 86400000;
+  }), 'R2-2. a decoy reservation is held a day at most', say(got.r22.ttls));
+  t.check(got.r22.held === 409 && got.r22.lapsed === 201 && got.r22.created,
+          'R2-2. after the hold lapses the name registers', say(got.r22));
+  t.check(got.r25.kept === true, 'R2-5. the retention job keeps an account ' +
+          'it cannot tell is disabled', say(got.r25));
+  t.check(got.r26.answers.length === 3 && /^202 /.test(got.r26.answers[0]) &&
+          got.r26.answers.every(function (one) {
+            return one === got.r26.answers[0];
+          }), 'R2-6. the resend answers the same 202 for a pending, an ' +
+          'active and an unknown address', say(got.r26.answers));
+  t.check(say(got.r26.mailed) === say(['resender:address-verification']),
+          'R2-6. the resend mails only the registration waiting for ' +
+          'verification', say(got.r26.mailed));
+  t.check(got.r26.bad === 400, 'R2-6. a body that is not one address is ' +
+          'refused', say(got.r26.bad));
   t.check(got.d9claim.holders === 1 && got.d9claim.statuses.every(
     function (s) {
       return s === 201;

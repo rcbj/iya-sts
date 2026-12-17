@@ -81,27 +81,36 @@ const CLAIM_TTL_MS = 30000;
 // so without this the name stayed free, and registering it again with a
 // fresh address answered 201 where a real create would have answered 409:
 // [409, 201] said the first address was held. The name is reserved in the
-// claim registry under this scope, folded as usernameSkeleton() folds it,
-// and claimAll() reads the reservation as a taken name.
+// claim registry under this scope, folded as usernameFold() folds it (the
+// EXACT folded name, never its lookalikes), and claimAll() reads the
+// reservation as a taken name.
 //
 // WHY A CLAIM THAT EXPIRES, NOT A PLACEHOLDER ENTRY. A placeholder would be
 // a directory entry nobody owns, which every listing, export, SCIM read and
 // count would have to know to skip. A claim is invisible to all of them.
-// Its lifetime is what a real registration with that status is sure to
-// hold the name for: an unverified one is deleted by the expiry job after
-// `selfService.registrationExpiration` minutes, so the reservation lapses
-// then too, and the two cases stay alike. Where no expiry bounds the real
-// one (an `active`, `inactive` or `pending-approval` status, or an
-// expiration of 0), it is the registry's ceiling, thirty days: a name tried
-// again after that answers as free. That residue is recorded in
-// docs/v1.2.0/self-registration.md, *Not done*.
+//
+// HOW LONG, AND HOW MANY (rcbj's decision on the third round). Anybody who
+// knows one held address could reserve names with it, so a reservation is
+// held for at most a day (REGISTRATION_DECOY_HOLD_MS), or the registration
+// expiration when that is shorter (an unverified registration is deleted
+// then, so its name lapses too), and one held address holds at most
+// REGISTRATION_DECOY_NAMES_PER_ADDRESS names at once: past that a decoy
+// still answers 201 and reserves nothing. After the hold, or past the cap,
+// using the name again answers as a free name would, which is the accepted
+// cost; docs/v1.2.0/self-registration.md, *Not done*, records it.
 const DECOY_SCOPE = 'registration.decoy-name';
+const DECOY_SLOT_SCOPE = 'registration.decoy-slot';
 const DECOY_HOLD_MS = CommonProperties.REGISTRATION_DECOY_HOLD_MS;
+const DECOY_NAMES_PER_ADDRESS =
+  CommonProperties.REGISTRATION_DECOY_NAMES_PER_ADDRESS;
 const PROVISIONAL = 'urn:iya:sts:registration:';
 
 const OP_NATIVE = 'postAuthnRegisterNative';
 const OP_SOCIAL_START = 'postAuthnRegisterSocialStart';
 const OP_VERIFY = 'postAuthnRegisterVerify';
+const OP_RESEND = 'postAuthnRegisterResend';
+const RESENT = 'If a registration waiting for verification holds that ' +
+  'address, a new link was sent to it.';
 
 // Controls that are not directory attributes. `email` is the form's name
 // for `mail`. A creatable attribute may also be sent at the top level.
@@ -231,6 +240,10 @@ class Registration {
     app.post('/authn/register/verify',
       function (req: Json, res: Json): void {
         self.settle(self.postVerify(req, res), res);
+      });
+    app.post('/authn-api/register/resend',
+      function (req: Json, res: Json): void {
+        self.settle(self.postResend(req, res), res);
       });
     log.debug("Leaving Registration.registerRoutes().");
   }
@@ -473,25 +486,22 @@ class Registration {
       log.debug("Leaving Registration.postVerify(). No mail.");
       return;
     }
-    // UNDER THE PERSON'S REGISTRATION LOCK (#1395's review, D6), the lock
-    // the expiry job deletes under. Without it a verify on one node could
-    // land after the job on another had read the person as unverified, and
-    // the job deleted somebody who had just proved the address. The lock
-    // is given back after the directory commit, and the job catches up
-    // with the store after taking it (registration_lock.ts).
+    // THE PERSON'S REGISTRATION LOCK IS TAKEN INSIDE completeVerification()
+    // (#1395's review, D6 and the third round), so this door and the
+    // mailed link's door are covered alike. A lock that was held answers
+    // 409 here, the token unspent.
     let done: Json = null;
     try {
-      done = await RegistrationLock.withLock(username, function (): Json {
-        return mail.completeVerification(username, token);
-      });
+      done = await mail.completeVerification(username, token);
     } catch (e) {
       // The token was not spent by a throw. The person is unchanged.
       log.debug("Caught in Registration.postVerify(): " +
         ((e && e.message) || e));
       done = null;
     }
-    if (done && done.locked) {
-      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
+    if (done && done.locked === true) {
+      this.refuse(res, HttpStatus.CONFLICT,
+        errorCodes.codeOf(done) || 'STS-MAIL-0251', FAILED,
         ['Another change to this registration is in progress. Try ' +
          'again.'], 'completeEmailVerification');
       log.debug("Leaving Registration.postVerify(). Locked.");
@@ -511,6 +521,100 @@ class Registration {
       ok: true, status: this.storedStatus(username)
     });
     log.debug("Leaving Registration.postVerify().");
+  }
+
+  /**
+   * A NEW VERIFICATION LINK, ASKED BY ADDRESS (#1395's review, round
+   * three). A registration whose link could not be queued answers 201 like
+   * any other (D4), so its person needs a way to ask again. Anonymous, and
+   * it answers the same 202 whether the address is unknown, held by an
+   * active person, or held by a registration waiting for verification: only
+   * in the last case is a link mailed, to that address. The per-client and
+   * per-address limits are the registration door's own (prepare()); a body
+   * that is not one address is the only refusal, STS-SREG-0030.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns nothing
+   */
+  async postResend(req: Json, res: Json): Promise<void> {
+    log.debug("Entering Registration.postResend().");
+    const ready = await this.prepare(req, res, OP_RESEND,
+      'completeEmailVerification');
+    if (!ready) {
+      log.debug("Leaving Registration.postResend(). Prelude.");
+      return;
+    }
+    const read = this.fieldsOf(ready.body, ['mail']);
+    if (read.problem || !read.mail || read.forbidden.length > 0) {
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0030', FAILED,
+        ['Name one email address.'], 'completeEmailVerification');
+      log.debug("Leaving Registration.postResend(). Shape.");
+      return;
+    }
+    const sent = await this.resendTo(String(read.mail));
+    if (sent === 0) {
+      // Recorded, never sent: the answer below is the same either way.
+      errorCodes.mark(res, 'STS-SREG-0030');
+    }
+    this.note('registration.verify', sent ? '' : 'STS-SREG-0030',
+      sent ? 'success' : 'refused', '',
+      sent ? 'A new verification link was sent.' :
+        'No verification link was sent.',
+      { resend: true, sent: sent });
+    res.status(HttpStatus.ACCEPTED).set('Cache-Control', 'no-store')
+      .json({ ok: true, message: RESENT });
+    log.debug("Leaving Registration.postResend().");
+  }
+
+  /**
+   * Mails a new link to each registration waiting for verification that
+   * holds the address, each under the person's registration lock (the
+   * expiry job's), and no one else.
+   *
+   * @param address - the address
+   * @returns how many links were queued
+   */
+  private async resendTo(address: string): Promise<number> {
+    log.debug("Entering Registration.resendTo().");
+    const dir = this.directory();
+    const mail = this.mailUses();
+    if (!dir || !mail || typeof dir.peopleByMail !== 'function') {
+      log.debug("Leaving Registration.resendTo(). Nothing to ask.");
+      return 0;
+    }
+    let holders: Json[] = [];
+    try {
+      holders = dir.peopleByMail(address.toLowerCase()) || [];
+    } catch (e) {
+      log.debug("Caught in Registration.resendTo(): " +
+        ((e && e.message) || e));
+      holders = [];
+    }
+    let sent = 0;
+    for (let i = 0; i < holders.length; i += 1) {
+      const who = String((holders[i] && holders[i].username) || '');
+      const self = this;
+      const one = await RegistrationLock.withLock(who,
+        function (): Json {
+          const status = self.storedStatus(who);
+          if (status !== 'pending' && status !== 'pending-verification') {
+            return { ok: false };
+          }
+          try {
+            return mail.startVerification(who, 'registration', who);
+          } catch (e) {
+            log.debug("Caught in Registration.resendTo(): " +
+              ((e && e.message) || e));
+            return { ok: false };
+          }
+        });
+      if (one && one.ok === true && one.verified !== true) {
+        sent += 1;
+      }
+    }
+    log.debug("Leaving Registration.resendTo(). " + sent);
+    return sent;
   }
 
   /**
@@ -1200,11 +1304,12 @@ class Registration {
     log.debug("Entering Registration.claimAll().");
     const handles: Json[] = [];
     const social = op === 'registerSocialFinish';
-    // THE NAME FOLDED (#1395's review, D7): two lookalikes of one name
-    // (`alice`, `a1ice`) claim one value, so they cannot both be created
-    // at once on two nodes; collisions() refuses one an existing person's
-    // name folds to.
-    const userValue = 'user:' + RegistrationPolicy.usernameSkeleton(username);
+    // THE NAME FOLDED (#1395's review, D7 and the third round): two names
+    // that differ only in case and separators (`alice`, `Al.ice`) claim one
+    // value, so they cannot both be created at once on two nodes; this is
+    // the cross-node half of collisions()'s lookup of the people already
+    // here.
+    const userValue = 'user:' + RegistrationPolicy.usernameFold(username);
     const wanted: { kind: string; value: string }[] = [
       { kind: 'user', value: userValue }
     ];
@@ -1301,6 +1406,7 @@ class Registration {
    * @param res - the response
    * @param username - the submitted name
    * @param password - the submitted password, or empty (social)
+   * @param address - the held address
    * @param status - the status a new person would have been given
    * @param holders - the usernames holding the address, when known
    * @param op - the policy operation
@@ -1308,15 +1414,16 @@ class Registration {
    * @returns whether the uniform answer was sent
    */
   private async decoy(req: Json, res: Json, username: string,
-                      password: string, status: string, holders: string[],
-                      op: string, how: string): Promise<boolean> {
+                      password: string, address: string, status: string,
+                      holders: string[], op: string,
+                      how: string): Promise<boolean> {
     log.debug("Entering Registration.decoy().");
     const needs = status === 'pending' || status === 'pending-verification';
     const mail = this.mailUses();
     if (password) {
       this.decoyHash(username, password);
     }
-    await this.reserveDecoyName(username, status);
+    await this.reserveDecoyName(username, address, status);
     this.note('registration.collision', 'STS-SREG-0003', 'refused',
       username, 'Registration could not be completed.',
       { code: 'STS-SREG-0003', answered: 'as a new registration',
@@ -1367,20 +1474,23 @@ class Registration {
   }
 
   /**
-   * Reserves a name a decoy answered for as long as a real registration
-   * with that status is sure to hold it (DECOY_SCOPE's comment).
+   * Reserves a name a decoy answered (DECOY_SCOPE's comment): first one of
+   * the held address's DECOY_NAMES_PER_ADDRESS slots, then the exact
+   * folded name, both for the same time. With no slot free nothing is
+   * reserved.
    *
    * @param username - the submitted name
+   * @param address - the held address the decoy answered for
    * @param status - the status a new person would have been given
-   * @returns nothing
+   * @returns whether the name was reserved
    */
-  private async reserveDecoyName(username: string,
-                                 status: string): Promise<void> {
+  private async reserveDecoyName(username: string, address: string,
+                                 status: string): Promise<boolean> {
     log.debug("Entering Registration.reserveDecoyName().");
     const claims = this.claims();
     if (!claims || typeof claims.claim !== 'function') {
       log.debug("Leaving Registration.reserveDecoyName(). No registry.");
-      return;
+      return false;
     }
     const minutes = RegistrationPolicy.integer(
       'selfService.registrationExpiration');
@@ -1388,20 +1498,37 @@ class Registration {
       status === 'pending-verification') && minutes > 0;
     const ttlMs = expires ? Math.min(DECOY_HOLD_MS, minutes * 60000) :
       DECOY_HOLD_MS;
+    const realm = this.deps.realms.currentId();
+    const held = String(address || '').trim().toLowerCase();
+    let reserved = false;
     try {
-      await claims.claim({
+      let slot = false;
+      for (let i = 0; i < DECOY_NAMES_PER_ADDRESS && !slot; i += 1) {
+        const taken = await claims.claim({ scope: DECOY_SLOT_SCOPE,
+          value: 'mail:' + held + '#' + i,
+          ttlMs: ttlMs, realm: realm });
+        slot = !!taken && taken.ok === true;
+      }
+      if (!slot) {
+        log.debug("Leaving Registration.reserveDecoyName(). No slot.");
+        return false;
+      }
+      const named = await claims.claim({
         scope: DECOY_SCOPE,
-        value: 'user:' + RegistrationPolicy.usernameSkeleton(username),
+        value: 'user:' + RegistrationPolicy.usernameFold(username),
         ttlMs: ttlMs,
-        realm: this.deps.realms.currentId()
+        realm: realm
       });
+      reserved = !!named && named.ok === true;
     } catch (e) {
       // claim() does not reject. Unreserved, the name answers as free
       // again, which is the gap this closes and not a wrong answer now.
       log.debug("Caught in Registration.reserveDecoyName(): " +
         ((e && e.message) || e));
+      reserved = false;
     }
-    log.debug("Leaving Registration.reserveDecoyName().");
+    log.debug("Leaving Registration.reserveDecoyName(). " + reserved);
+    return reserved;
   }
 
   /**
@@ -1416,7 +1543,8 @@ class Registration {
     let held = false;
     try {
       held = !!claims && typeof claims.isClaimed === 'function' &&
-        await claims.isClaimed({ scope: DECOY_SCOPE, value: userValue,
+        await claims.isClaimed({ scope: DECOY_SCOPE,
+                                 value: userValue,
                                  realm: this.deps.realms.currentId() });
     } catch (e) {
       // A registry that cannot be asked reserves nothing; the claim the
@@ -1479,27 +1607,30 @@ class Registration {
   }
 
   /**
-   * Whether an existing person's username folds to the same skeleton as
-   * this one (#1395's review, D7): `a1ice` beside `alice`, `j.smith`
-   * beside `jsmith`. It reads every name in the realm, a list the
-   * directory keeps in memory and invalidates on a write to `ou=users`;
-   * registration is throttled per address and per identity before this.
+   * Whether an existing person's username folds as this one does (#1395's
+   * review, D7; the fold is rcbj's third-round decision: case and the
+   * separators `.`, `-` and `_`, nothing else). `Al.ice` beside `alice` is
+   * taken; `bili` beside `bill` is not. Asked of the directory's username
+   * index (personFoldTaken(), one Map read), never by listing the realm's
+   * names.
+   *
+   * A WINDOWED PROCESS (a postgres-backed worker, #349) does not hold that
+   * index and answers null; there the exact name is still found by
+   * existingUserEntry() and two folds created at once are kept apart by
+   * claimAll()'s folded claim, but a fold of a person created earlier is
+   * not refused. docs/v1.2.0/self-registration.md says so.
    *
    * @param dir - the directory
    * @param username - the submitted name
-   * @returns whether a lookalike exists
+   * @returns whether a person's name folds to this one
    */
   private lookalikeTaken(dir: Json, username: string): boolean {
     log.debug("Entering Registration.lookalikeTaken().");
-    if (!dir || typeof dir.personNames !== 'function') {
-      log.debug("Leaving Registration.lookalikeTaken(). No list.");
+    if (!dir || typeof dir.personFoldTaken !== 'function') {
+      log.debug("Leaving Registration.lookalikeTaken(). No index.");
       return false;
     }
-    const folded = RegistrationPolicy.usernameSkeleton(username);
-    const names: string[] = dir.personNames() || [];
-    const found = names.some(function (one: string) {
-      return RegistrationPolicy.usernameSkeleton(one) === folded;
-    });
+    const found = dir.personFoldTaken(username) === true;
     log.debug("Leaving Registration.lookalikeTaken(). " + found);
     return found;
   }
@@ -1546,7 +1677,8 @@ class Registration {
       }
       if (seen.verdict === 'mail') {
         const answered = await this.decoy(req, res, shaped.username,
-          shaped.password, status, seen.holders, 'registerNative', 'json');
+          shaped.password, shaped.mail, status, seen.holders,
+          'registerNative', 'json');
         log.debug("Leaving Registration.createNative(). Address held.");
         return answered;
       }
@@ -1721,8 +1853,8 @@ class Registration {
         return;
       }
       if (seen.verdict === 'mail') {
-        await this.decoy(req, res, username, '', planned, seen.holders, op,
-          how);
+        await this.decoy(req, res, username, '', mail, planned,
+          seen.holders, op, how);
         log.debug("Leaving Registration.createSocial(). Address held.");
         return;
       }

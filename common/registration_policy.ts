@@ -617,6 +617,25 @@ class RegistrationPolicy {
   }
 
   /**
+   * The folded form a username is compared in against the PEOPLE already in
+   * the realm, and claimed in across nodes: lower case and the separators
+   * `.`, `-` and `_` gone, nothing else (rcbj's decision on #1395's third
+   * round). `Al.ice` is `alice`; `bill` and `bili`, `arnold` and `amold`
+   * are different names. The aggressive folding is for the reserved list
+   * only (usernameSkeleton()).
+   *
+   * @param name - the username
+   * @returns the folded name
+   */
+  static usernameFold(name: string): string {
+    log.debug('Entering RegistrationPolicy.usernameFold().');
+    const folded = String(name == null ? '' : name).trim().toLowerCase()
+      .replace(/[._-]/g, '');
+    log.debug('Leaving RegistrationPolicy.usernameFold().');
+    return folded;
+  }
+
+  /**
    * The folded form of a username a reserved name is compared in: lower
    * case, the separators gone, and the ASCII digits that pass for letters
    * read as those letters, so adm1n, ADMIN and a.d.m.i.n fold together.

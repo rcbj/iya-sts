@@ -851,9 +851,10 @@ class FederationSp {
                  Object.assign({ startedAt: now,
                                  expires: now + this.contextTtlMs() },
                                record));
-    log.debug("Leaving FederationSp.putContext(). handle=" + handle + ', ' +
-              contexts.size + ' ' +
-              'in flight.');
+    // The handle is a one-time value: it is not written to the log, as it
+    // is not stored (#614; the owner's rule restated on #2754).
+    log.debug("Leaving FederationSp.putContext(). " + contexts.size +
+              ' in flight.');
     return handle;
   }
 
@@ -929,8 +930,8 @@ class FederationSp {
    */
   takeContext(handle) {
     const { log, stsCrypto } = this.deps;
-    log.debug("Entering FederationSp.takeContext(). handle=" +
-              (handle || '(none)'));
+    log.debug("Entering FederationSp.takeContext(). " +
+              (handle ? 'A handle.' : 'No handle.'));
     const key = stsCrypto.credentialDigest(String(handle || ''));
     const record = contexts.get(key);
     if (!record) {
@@ -11624,11 +11625,14 @@ export = {
   // at request time. purpose stays inside the connect object.
   beginRegistration: slot.forward('beginRegistration'),
   registrationProviders: slot.forward('registrationProviders'),
-  // The provider's answer to a registration, after the protocol branch
-  // verified it: the binding cookie, then the registration module. For
-  // tests/registration_review.js (#1395's review), which drives it with a
-  // result it made, since no provider answers in process.
-  finishRegistration: slot.forward('finishRegistration'),
+  // TEST-ONLY, AND NEVER A ROUTE (#1395's review, rounds two and three).
+  // finishRegistration() takes `result` as already VERIFIED: each protocol
+  // branch calls it only after the provider's response was checked. This
+  // export hands it whatever result the caller made, so wiring it to a
+  // route would let anybody register under any provider subject. It exists
+  // for tests/registration_review.js, which has no provider to answer in
+  // process; nothing in the service may call it.
+  testOnlyFinishRegistration: slot.forward('finishRegistration'),
   // A peer cell's part of a provider's notification (#727): the inter-cell
   // operation's handler, and a test's way to call it.
   notificationForPeer: slot.forward('notificationForPeer'),

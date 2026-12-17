@@ -110,6 +110,7 @@ const SIGN_IN_ALERT_KINDS = ['new-device', 'new-country', 'anonymiser',
 // row. Process-local and bounded; see `secondFactorRefused()`.
 const refusedSecondFactor = new Map<string, number>();
 import CommonProperties = require('./properties');
+import RegistrationLock = require('./registration_lock');
 const REFUSED_SECOND_FACTOR_CAP = CommonProperties.REFUSED_SECOND_FACTOR_CAP;
 
 // Where an expiry reminder sends the person (#2247): their portal, whose
@@ -705,11 +706,48 @@ class MailUses {
    */
   async completeVerification(username: string, token: string):
       Promise<Json> {
-    const { log, mail, audit } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering MailUses.completeVerification(). " + username);
+    // UNDER THE PERSON'S REGISTRATION LOCK, AT EVERY DOOR (#1395's review,
+    // rounds two and three): the mailed link's `/account-api/verify-email`,
+    // the registration door's `/authn/register/verify` and anything else
+    // that spends a token all come here. The expiry job deletes an
+    // unverified registration under the same lock after reading the person
+    // again, so a verification in flight is either finished before that
+    // read (and the person is verified, so kept) or waits for the job. It
+    // is taken for every person, registrant or not: which one a person is
+    // is itself a read the job could race, and the lock is one claim. A
+    // lock that cannot be taken refuses; the link is unchanged.
+    const self = this;
+    const done = await RegistrationLock.withLock(username,
+      function (): Promise<Json> {
+        return self.completeVerificationLocked(username, token);
+      });
+    if (done && done.locked) {
+      log.debug("Leaving MailUses.completeVerification(). Locked: " +
+                done.locked);
+      return errorCodes.mark({ ok: false, locked: true, errors: ['Another ' +
+        'change to this account is in progress. Try again.'] },
+        'STS-MAIL-0251');
+    }
+    log.debug("Leaving MailUses.completeVerification().");
+    return done;
+  }
+
+  /**
+   * completeVerification()'s work, inside the person's registration lock.
+   *
+   * @param username - the person
+   * @param token - the token from the link
+   * @returns as completeVerification()
+   */
+  private async completeVerificationLocked(username: string, token: string):
+      Promise<Json> {
+    const { log, mail, audit } = this.deps;
+    log.debug("Entering MailUses.completeVerificationLocked(). " + username);
     const checked = this.checkVerification(username, token);
     if (!checked.ok) {
-      log.debug("Leaving MailUses.completeVerification(). Refused.");
+      log.debug("Leaving MailUses.completeVerificationLocked(). Refused.");
       return checked;
     }
     const dir = mail.directory();
@@ -726,15 +764,16 @@ class MailUses {
       if (!accepted) {
         const code = written && (written as Json).code;
         if (code === 'STS-LDAP-0202') {
-          log.debug("Leaving MailUses.completeVerification(). The address " +
-                    "is already a name.");
+          log.debug("Leaving MailUses.completeVerificationLocked(). The " +
+                    "address is already a name.");
           return this.deps.errorCodes.mark({ ok: false, errors: ['The new ' +
             'address could not be stored. Try again.'] }, 'STS-LDAP-0202');
         }
         dir.writeMailFlag(username, 'stsMailVerifyToken', '');
         dir.writeMailFlag(username, 'stsMailVerifyExpires', '');
         dir.writeMailFlag(username, 'stsMailVerifyAddress', '');
-        log.debug("Leaving MailUses.completeVerification(). Not written.");
+        log.debug("Leaving MailUses.completeVerificationLocked(). Not " +
+                  "written.");
         return this.deps.errorCodes.mark({ ok: false, errors: ['The new ' +
           'address could not be stored. Try again.'] }, 'STS-MAIL-0038');
       }
@@ -749,7 +788,7 @@ class MailUses {
       protocol: 'Mail', channel: 'http',
       summary: username + ' verified the address ' + checked.address,
       detail: { address: checked.address } });
-    log.debug("Leaving MailUses.completeVerification(). Verified.");
+    log.debug("Leaving MailUses.completeVerificationLocked(). Verified.");
     return { ok: true, address: checked.address, changed: !!checked.change,
              message: checked.change
                ? checked.address + ' is now your verified address.'

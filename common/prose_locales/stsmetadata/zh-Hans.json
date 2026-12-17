@@ -3463,6 +3463,10 @@
     "en": "f7b5438b23d68b04",
     "text": "NON-SPEC (#1395). Spends the same mail token the portal uses. Anonymous. Does not start a session."
   },
+  "stsmetadata.endpoints./authn-api/register/resend.what": {
+    "en": "1906fef190b6b477",
+    "text": "NON-SPEC (#1395). Mails a new link to a registration waiting for verification that holds the address. Anonymous. Always the same 202."
+  },
   "stsmetadata.endpoints./authn-api/register/status.what": {
     "en": "5ce62e2682af52cd",
     "text": "NON-SPEC (#1395). The status of the person this arrival session just created. No username query."

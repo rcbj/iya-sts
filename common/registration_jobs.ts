@@ -504,17 +504,28 @@ class RegistrationJobs {
       log.debug("Leaving RegistrationJobs.stillDue(). Not due.");
       return { yes: false };
     }
-    let disabled = false;
+    // ITS OWN READ, NOT isDisabled() (#1395's review, round three):
+    // isDisabled() answers true when the directory cannot be read, which
+    // is right for a door and made this job delete an account it could not
+    // read. Here "could not tell" keeps the account.
+    let state = 'unknown';
     try {
-      disabled = this.deps.accountState().isDisabled(row.id) === true;
+      const accounts = this.deps.accountState();
+      state = typeof accounts.disabledState === 'function' ?
+        accounts.disabledState(row.id) : 'unknown';
     } catch (e) {
-      // Whether the account is still disabled cannot be told, so it is
-      // not deleted. The next run asks again.
       log.debug("Caught in RegistrationJobs.stillDue(): " +
                 ((e && e.message) || e));
+      state = 'unknown';
+    }
+    if (state !== 'disabled' && state !== 'enabled') {
+      log.warn(errorCodes.tag('STS-SREG-0031') + 'registration.deletion: ' +
+               'could not tell whether ' + row.id + ' is still disabled; ' +
+               'kept. The next run asks again.');
       log.debug("Leaving RegistrationJobs.stillDue(). Unreadable.");
       return { yes: false };
     }
+    const disabled = state === 'disabled';
     // ENABLED SINCE THE REQUEST IS NOT DUE, whichever door enabled it
     // (#1395's review, D5): setDisabled() and a directory write through
     // AccountState.directoryChanged() (SCIM, ldapmodify) both clear the

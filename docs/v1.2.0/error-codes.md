@@ -4812,6 +4812,7 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0248` | Product mode: mail.transport is default and more than one transport's settings are configured in the realm, so default resolves to off and nothing is sent until mail.transport names one. Logged when the state changes; Monitoring → Mail names the candidates and the settings that made each one. | none — logged; a message is refused STS-MAIL-0001 |
 | `STS-MAIL-0249` | Product mode: mail.transport is default, one transport's settings are configured, and it cannot be built at start. The service starts (a transport nobody named does not stop it, as STS-MAIL-0002 does a named one); each message becomes a dead letter until the transport can be built. | none — logged at every start |
 | `STS-MAIL-0250` | The SMTP relay (mail.smtpHost) cannot be dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). Nothing is sent until the list names it. | none — the message is dead-lettered |
+| `STS-MAIL-0251` | A followed verification link was not spent: the person's registration lock was held by another act (an approval, the expiry job) or the claim registry could not be asked (#1395). The link is unchanged and can be followed again. | HTTP 409 "Another change to this account is in progress. Try again." |
 
 ## STS-I18N
 
@@ -7386,6 +7387,8 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0027` | A registration ceremony would have modified a person who already exists. Nobody was changed and no session started. | The generic completion sentence |
 | `STS-SREG-0028` | An administrator approved or rejected a person who is not awaiting that act, or whose status changed between the read and the write. | The admin API's refusal |
 | `STS-SREG-0029` | A registration named a reserved username (an administrator's, the KDC's, a role mailbox's, the bootstrap administrator's) or a lookalike of one. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0030` | A request for a new registration verification link was refused (a body that is not one address) or sent nothing (nobody pending verification holds the address, or the link could not be queued). The answer is the same 202 whether or not a link was sent; this code is on the audit row only. | HTTP 400 for a body that is not one address, else HTTP 202 |
+| `STS-SREG-0031` | The retention job could not tell whether an account that asked to be deleted is still disabled (the directory could not be read), so it kept the account. The next run asks again. | none: a scheduler job, no response |
 
 ## Adding a code
 

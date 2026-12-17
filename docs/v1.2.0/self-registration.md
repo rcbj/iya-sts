@@ -108,9 +108,12 @@ starts with `admin`. Digits at either end are dropped before the reserved
 names are compared, so `0admin`, `root2`, `guest1` and `sts-admin2` are
 refused too.
 
-A name that folds to an existing person's name is taken: with `alice` in
-the realm, `a1ice` and `A.lice` are refused as `alice` is. `alice2` is a
-different name.
+A name that differs from an existing person's name only in case and in
+dots, hyphens and underscores is taken: with `alice` in the realm, `Al.ice`
+and `al_ice` are refused as `alice` is. Nothing else is folded against the
+people already here, so `bili` beside `bill`, `a1ice` beside `alice` and
+`alice2` are different names. The lookalike folding above is for the
+reserved names only.
 
 ## Security behaviour
 
@@ -127,13 +130,20 @@ username is checked before the address.
 The likeness goes past the first answer. The password is hashed as a
 create would hash it, so the two take about the same time. The username is
 reserved as a create would take it, so registering it again with another
-address is refused as a taken name: for the registration expiration when
-the account would have needed verification, otherwise for thirty days.
+address is refused as a taken name, for a day at most (the registration
+expiration when that is shorter). One held address reserves at most three
+names at a time; past that the answer is still the same and nothing is
+reserved.
 When verification is required and no link can be mailed in the realm (no
 mail transport, or no public base URL), both are refused alike. When a link
 for one person cannot be queued, the registration still answers 201; the
-person stays pending verification until the expiry job removes them, and
-the audit log records the mail code.
+person stays pending verification, and the audit log records the mail code.
+
+**A new link can be asked for.** `POST /authn-api/register/resend` with
+`{"mail": "<address>"}` mails a new verification link when a registration
+waiting for verification holds the address, and answers the same 202
+whether or not one does. It is limited per client and per address as
+registration is.
 
 **Each field is one value.** `mail` is exactly one address. A list, an
 empty or null entry, a value that is not text, `attributes` that is not an
@@ -174,8 +184,11 @@ daily. Each takes the person's registration lock, reads the person again,
 and deletes only when the reason still holds: still pending, still
 unverified and still old; or still asked for, still due and still disabled.
 Approve and reject take the same lock and write only if the status is
-still the one they read. Verifying an address takes it too, so a
-verification that is in flight is never deleted by the expiry job.
+still the one they read. Verifying an address takes it too, at every door
+(the mailed link and `/authn/register/verify`), so a verification that is
+in flight is never deleted by the expiry job; a link followed while the lock
+is held is refused and can be followed again. When the retention job cannot
+read whether an account is still disabled, it keeps the account.
 
 **A deletion request can be cancelled.** Enabling an account that asked to
 be deleted cancels the request, whichever door enables it: the console,
@@ -188,5 +201,14 @@ again later is kept by the retention job; the person has to ask again.
   told instead.
 * The time a held-address answer takes is made close to a create's by doing
   the same password hash, not made equal: the directory write is skipped.
-* A username a held-address answer reserved is free again after thirty days
-  when no expiry applies, while a real account keeps its name.
+* A username a held-address answer reserved is free again after a day (or
+  the registration expiration), and past three names per held address
+  nothing is reserved, while a real account keeps its name. Registering the
+  name again then shows the address was held; that is the accepted cost of
+  not letting one known address reserve names for long.
+* In a process that reads the directory through a database window (a
+  postgres-backed request worker), a name that folds to an existing
+  person's is not refused; the exact name is, and two folds registered at
+  once are kept apart.
+* The resend answers at once either way, but a link is queued only for a
+  pending registration, so its timing is not made equal.

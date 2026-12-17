@@ -4642,6 +4642,16 @@ model RegistrationStatusBody {
   `csrf`?: string;
 }
 
+model RegistrationResendBody {
+  // The one address a new verification link is asked for.
+  `mail`: string;
+}
+
+model RegistrationResent {
+  `ok`: boolean;
+  `message`: string;
+}
+
 model RegistrationRedirect {
   `ok`: boolean;
   `location`: string;
@@ -4953,6 +4963,90 @@ op postAuthnRegisterVerify(
   `parameters/0/schema`: string,
   `requestBody/content/application~1json/schema`: RegistrationBody,
   `responses/200/content/application~1json/schema`: RegistrationStatusBody,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/register/resend",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterResend",
+    `tags`: #["Sign-in"],
+    `summary`: "Ask for a new registration verification link",
+    `description`: "Mails a new verification link to a registration waiting for verification that holds the address (#1395). Anonymous. The answer is the same 202 whether the address is unknown, held by an active person, or held by a pending registration. Limited per client and per address as registration is.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `202`: #{
+        `description`: "Asked. Whether a link was sent is not said.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body is not one address.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Registration is not available, or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "The registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`mail`: "person@example.com"}
+      }}
+    }
+  })
+op postAuthnRegisterResend(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationResendBody,
+  `responses/202/content/application~1json/schema`: RegistrationResent,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,

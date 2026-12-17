@@ -2139,6 +2139,10 @@
     "en": "d218864f7c8f2e6c",
     "text": "Follow a registration verification link"
   },
+  "endpoints.route./authn-api/register/resend.name": {
+    "en": "1085933ef4cd76dc",
+    "text": "Ask for a new registration verification link"
+  },
   "endpoints.route./authn-api/register/status.name": {
     "en": "3b81ce2903023540",
     "text": "The registration status of this ceremony"

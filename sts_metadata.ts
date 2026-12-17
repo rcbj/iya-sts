@@ -10138,6 +10138,11 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Follow a registration verification link', specs: [],
     what: 'NON-SPEC (#1395). Spends the same mail token the portal uses. ' +
           'Anonymous. Does not start a session.' },
+  { path: '/authn-api/register/resend', group: 'Authentication',
+    name: 'Ask for a new registration verification link', specs: [],
+    what: 'NON-SPEC (#1395). Mails a new link to a registration waiting ' +
+          'for verification that holds the address. Anonymous. Always ' +
+          'the same 202.' },
   { path: '/authn-api/register/status', group: 'Authentication',
     name: 'The registration status of this ceremony', specs: [],
     what: 'NON-SPEC (#1395). The status of the person this arrival ' +

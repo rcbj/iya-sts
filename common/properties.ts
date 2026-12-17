@@ -779,10 +779,13 @@ class CommonProperties {
   static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
   // common/registration_jobs.ts: the expiry job's fixed interval
   static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
-  // authn/registration.ts: how long a username an address-held decoy
-  // answered stays reserved, when no expiry bounds a real one (the claim
-  // registry's own ceiling, cluster/properties.ts MAX_TTL_MS)
-  static readonly REGISTRATION_DECOY_HOLD_MS = 30 * 24 * 60 * 60 * 1000;
+  // authn/registration.ts: the longest a username an address-held decoy
+  // answered stays reserved (rcbj's decision on #1395's third round: a
+  // day, or the registration expiration when that is shorter)
+  static readonly REGISTRATION_DECOY_HOLD_MS = 24 * 60 * 60 * 1000;
+  // authn/registration.ts: how many names the decoys for one held address
+  // may hold reserved at once; past it a decoy reserves nothing new
+  static readonly REGISTRATION_DECOY_NAMES_PER_ADDRESS = 3;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

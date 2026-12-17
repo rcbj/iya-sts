@@ -23001,6 +23001,13 @@ const CODES = [
       'or, in product mode, it is a cloud metadata address or could not be ' +
       'resolved (#2481). Nothing is sent until the list names it.',
     spec: 'none — the message is dead-lettered' },
+  { code: 'STS-MAIL-0251',
+    summary: 'A followed verification link was not spent: the person\'s ' +
+      'registration lock was held by another act (an approval, the expiry ' +
+      'job) or the claim registry could not be asked (#1395). The link is ' +
+      'unchanged and can be followed again.',
+    spec: 'HTTP 409 "Another change to this account is in progress. Try ' +
+      'again."' },
   { code: 'STS-I18N-0001',
     summary: 'A catalog file under common/locales or a built-in mail ' +
       'translation under common/mail_locales could not be read or parsed ' +
@@ -34862,7 +34869,19 @@ const CODES = [
     summary: 'A registration named a reserved username (an ' +
       'administrator\'s, the KDC\'s, a role mailbox\'s, the bootstrap ' +
       'administrator\'s) or a lookalike of one.',
-    spec: 'HTTP 409 "Registration could not be completed."' }
+    spec: 'HTTP 409 "Registration could not be completed."' },
+  { code: 'STS-SREG-0030',
+    summary: 'A request for a new registration verification link was ' +
+      'refused (a body that is not one address) or sent nothing (nobody ' +
+      'pending verification holds the address, or the link could not be ' +
+      'queued). The answer is the same 202 whether or not a link was ' +
+      'sent; this code is on the audit row only.',
+    spec: 'HTTP 400 for a body that is not one address, else HTTP 202' },
+  { code: 'STS-SREG-0031',
+    summary: 'The retention job could not tell whether an account that ' +
+      'asked to be deleted is still disabled (the directory could not be ' +
+      'read), so it kept the account. The next run asks again.',
+    spec: 'none: a scheduler job, no response' }
   // ===== END ===============================================================
 ];
 
