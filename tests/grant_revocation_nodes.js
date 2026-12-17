@@ -18,7 +18,8 @@
 //   C  a refresh here, behind a revocation at the other node: the grant stays
 //      revoked, its refresh token is refused and its access token is revoked
 //   D  a token another node minted while the grant was revoked here: revoked
-//      as soon as its row arrives, and swept once
+//      as soon as its row arrives, and listed at the job's next run, by no
+//      node's clock, however late it arrives
 //   E  ONLY A REVOCATION REVOKES: a token whose grant has not arrived here,
 //      and one whose grant expired and was purged, are not revoked
 //   F  an older build, which knows no mark, refuses the grant and cannot
@@ -36,7 +37,7 @@ const log = require('bunyan').createLogger({ name: 'grant_revocation_nodes',
 
 const HANDLE = 'oauth2.grants';
 const ISSUED = 'oauth2.grantIssued';
-const ASSERTIONS = 13;
+const ASSERTIONS = 15;
 const DAY_S = 86400;
 
 function text(row) {
@@ -158,21 +159,44 @@ async function body(t, node) {
           stats.revokedCount() === written,
           'D. a token another node minted meanwhile is revoked as soon as ' +
           'its row arrives, with nothing written');
-  const soon = await grants.sweepEnded();
-  const settled = properties.ENDED_GRANT_SETTLE_MS;
-  const stale = node.stored(HANDLE, two.id);
-  node.write(HANDLE, two.id, Object.assign(stale, { ended: stale.ended -
-                                                           settled - 1000 }));
-  await node.arrives(HANDLE, two.id);
   const swept = await grants.sweepEnded();
   const again = await grants.sweepEnded();
-  t.check(/^0 late/.test(soon.summary) && /^1 late/.test(swept.summary) &&
-          /of 0 revoked/.test(again.summary) &&
-          stats.revokedCount() === written + 1,
-          'D. and the job revokes it once, when its row has had time to ' +
-          'arrive', [soon, swept, again].map(function (r) {
+  // Three: this one, and C's two, whose revocation arrived from the other
+  // node and which only their grant's mark refused until now.
+  t.check(/^3 late/.test(swept.summary) && /^0 late/.test(again.summary) &&
+          stats.onRevokedList(seen) && stats.onRevokedList(one.first) &&
+          stats.revokedCount() === written + 3,
+          'D. and the job lists it at its next run, whatever anybody\'s ' +
+          'clock says, and once', [swept, again].map(function (r) {
             return r.summary;
           }).join(' | '));
+  const after = issue('elsewhere', 'access_token');
+  await node.minted.flush();
+  node.write(ISSUED, after, Object.assign(node.stored(ISSUED, after),
+                                          { grant: two.id }));
+  await node.arrives(ISSUED, after);
+  const ahead = await grant();
+  grants.revoke(ahead.id, 'ann', 'client');
+  await node.minted.flush();
+  const marked = node.stored(HANDLE, ahead.id);
+  node.write(HANDLE, ahead.id, Object.assign(marked, { ended: Date.now() +
+                                                        3600000 }));
+  await node.arrives(HANDLE, ahead.id);
+  const behindIt = issue('elsewhere', 'access_token');
+  await node.minted.flush();
+  node.write(ISSUED, behindIt, Object.assign(node.stored(ISSUED, behindIt),
+                                             { grant: ahead.id }));
+  await node.arrives(ISSUED, behindIt);
+  const later = await grants.sweepEnded();
+  t.check(/^2 late/.test(later.summary) && stats.onRevokedList(after) &&
+          stats.onRevokedList(behindIt),
+          'D. a row that arrives after a run is listed at the next, and so ' +
+          'is one under a revocation dated ahead by its node\'s clock',
+          later.summary);
+  const known = issue(two.id, 'access_token');
+  t.check(stats.onRevokedList(known),
+          'D. a token recorded here under a grant known to be revoked is ' +
+          'listed at once');
 
   await node.minted.flush();
   // What a node on 1.1.0 makes of the mark: one row of its list of grants,
