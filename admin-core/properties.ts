@@ -87,6 +87,14 @@ class AdminCoreProperties {
   static readonly DUAL_CONTROL_RETENTION_S = 7 * 86400;
 
   static readonly DUAL_CONTROL_MAX_PENDING = 200;
+  // How long a decision may take before the job calls it abandoned, seconds.
+  static readonly DUAL_CONTROL_ABANDONED_S = 900;
+  // The longest from taking a request's claim to starting its act, seconds.
+  static readonly DUAL_CONTROL_START_WITHIN_S = 60;
+  // How often, and how many ms apart, a decision that came second reads what
+  // the first one decided.
+  static readonly DUAL_CONTROL_WINNER_READS = 10;
+  static readonly DUAL_CONTROL_WINNER_READ_MS = 100;
 }
 
 export = AdminCoreProperties;
