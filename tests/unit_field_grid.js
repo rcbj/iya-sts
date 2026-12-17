@@ -26,6 +26,11 @@
 //   E  CONCURRENCY: twenty units saving twenty people at once, every other
 //      one with a refused value: each refused person is untouched and each
 //      accepted one saved
+//   F  THE SAVEPOINT ALONE: the directory refuses every write after the
+//      refusal, so the by-hand put-back cannot write anything. A person's
+//      save is still exactly as it was (its whole-save savepoint undid the
+//      attribute it had accepted), and an application's refused list too
+//      (its attribute's savepoint), with no "could not be put back"
 //
 // The editor and the registry are doubles over a store the write scope
 // remembers, so what a rollback restores is read back from that store.
@@ -49,11 +54,24 @@ function personEditorOver(store) {
   };
   const editor = {
     calls: 0,
+    // F: after a refusal, every write is refused (the put-back included).
+    sealAfterRefusal: false,
+    sealed: false,
     editorFor: function (who) {
       return store.get(who) ? { attributes: attributesOf(who) } : null;
     },
     update: function (who, change) {
       editor.calls += 1;
+      if (editor.sealed) {
+        return { ok: false, errors: ['the directory refuses every write.'] };
+      }
+      const out = editor.apply(who, change);
+      if (!out.ok && editor.sealAfterRefusal) {
+        editor.sealed = true;
+      }
+      return out;
+    },
+    apply: function (who, change) {
       const held = JSON.parse(JSON.stringify(store.get(who)));
       const name = change.attribute;
       if (!held[name]) {
@@ -101,7 +119,20 @@ function applicationsOver(store) {
     authMethodsProblem: function () { return ''; },
     primaryNameAttributes: function () { return []; },
     writeOauthConfidential: function () { return { changed: false }; },
+    // F: after a refusal, every write is refused (the put-back included).
+    sealAfterRefusal: false,
+    sealed: false,
     updateApplication: function (id, change) {
+      if (registry.sealed) {
+        return { ok: false, errors: ['the registry refuses every write.'] };
+      }
+      const out = registry.apply(id, change);
+      if (!out.ok && registry.sealAfterRefusal) {
+        registry.sealed = true;
+      }
+      return out;
+    },
+    apply: function (id, change) {
       const fields = JSON.parse(JSON.stringify(store.get(id)));
       const name = change.attribute;
       if (change.mode === 'set') {
@@ -258,6 +289,45 @@ async function run(t) {
     t.check(!wrong.length, 'E. of twenty saves raced, every refused ' +
             'person is untouched and every accepted one saved',
             wrong.join('; '));
+
+    // F. THE SAVEPOINT ALONE.
+    people.set('p-f', { title: ['Engineer'], mobile: ['one', 'stuck'] });
+    const fBefore = held('p-f');
+    editor.sealAfterRefusal = true;
+    let fPerson = null;
+    try {
+      fPerson = await inUnit(scope, 'F person', 'commit', function () {
+        return save('p-f', { title: 'Lead', mobile: ['two'] });
+      });
+    } finally {
+      editor.sealAfterRefusal = false;
+      editor.sealed = false;
+    }
+    t.check(held('p-f') === fBefore && fPerson && fPerson.ok === false &&
+            !/could not be put back/.test(JSON.stringify(fPerson.errors)),
+            'F. with every put-back refused, a person\'s refused save is ' +
+            'exactly as it was: the whole save\'s savepoint undid the ' +
+            'title it had accepted', held('p-f') + ' ' +
+            JSON.stringify(fPerson));
+    apps.set('app-f', { description: ['old'], redirect: ['https://a'] });
+    registry.sealAfterRefusal = true;
+    let fApp = null;
+    try {
+      fApp = await inUnit(scope, 'F application', 'commit', function () {
+        return actions.updateApplicationFields('app-f', { fields: {
+          description: 'new', redirect: ['bad'] } }, null, 'tester');
+      });
+    } finally {
+      registry.sealAfterRefusal = false;
+      registry.sealed = false;
+    }
+    t.check(JSON.stringify(apps.get('app-f')) === JSON.stringify(
+      { description: ['new'], redirect: ['https://a'] }) &&
+            fApp && !/could not be put back/.test(
+              JSON.stringify(fApp.errors)),
+            'F. and an application\'s refused list is as it was, by its ' +
+            'attribute\'s savepoint alone', JSON.stringify(apps.get('app-f')) +
+            ' ' + JSON.stringify(fApp));
   });
   log.debug("Leaving run().");
 }
@@ -267,6 +337,8 @@ module.exports = {
   describe: 'a field-grid save\'s attributes are each atomic (#1590 P7): ' +
             'a refused removal leaves the list as it was, a person\'s save ' +
             'is all or nothing through its savepoint, an application\'s ' +
-            'keeps partial success, and a store failure saves nothing',
+            'keeps partial success, a store failure saves nothing, and ' +
+            'the savepoints restore alone when nothing can be put back by ' +
+            'hand',
   run: run
 };

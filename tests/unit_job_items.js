@@ -23,11 +23,11 @@
 //   E  units switched off: an item runs as plain code
 //   F  each job puts its register's call inside an item: the krbtgt and
 //      service-key rotations, the CA renewals, the credential signers, the
-//      request-decryption keys and the signing rotation's key moves (whose
-//      emergency revocations stay outside). The service-account rotation
-//      does not: it pushes first and commits after, and a rollback after
-//      the push would leave the destination holding a password the
-//      directory does not
+//      request-decryption keys. Two do not: the service-account rotation
+//      pushes first and commits after, and a rollback after the push would
+//      leave the destination holding a password the directory does not;
+//      and the signing rotation, whose `replaceKeySet()` publishes a
+//      generation a unit cannot put back
 //   G  CONCURRENCY: thirty items of three jobs at once, every third one
 //      failing: exactly the failed ones are undone
 // ===========================================================================
@@ -161,9 +161,7 @@ async function run(t) {
       ['common/key_renewal.ts', 'async rotateCredentialSignersDue(',
        'credentialSigner().rotateFamilyAsync('],
       ['common/key_renewal.ts', 'async rotateEncryptionKeysDue(',
-       'keys().rotateEncryptionKeys('],
-      ['common/signing_rotation.ts', 'async rotate(realmId',
-       'helpers.promoteGenerations(']
+       'keys().rotateEncryptionKeys(']
     ];
     sites.forEach(function (site) {
       const body = bodyOf(site[0], site[1]);
@@ -173,14 +171,10 @@ async function run(t) {
               'F. ' + site[0] + ' calls ' + site[2].replace(/\($/, '') +
               ' inside writeScope.item()');
     });
-    const rotation = bodyOf('common/signing_rotation.ts',
-                            'async rotate(realmId');
-    t.check(rotation.indexOf('this.revokeCompromised(') <
-            rotation.indexOf('writeScope.item(') &&
-            rotation.indexOf('this.endSessions(') >
-            rotation.indexOf('if (!moved.ok)'),
-            'F. the emergency\'s revocations and sessions ended are outside ' +
-            'the signing rotation\'s unit');
+    t.check(bodyOf('common/signing_rotation.ts', 'async rotate(realmId')
+      .indexOf('writeScope.item(') < 0,
+            'F. the signing rotation is not an item: replaceKeySet() ' +
+            'publishes a generation no unit can put back');
     t.check(bodyOf('common/service_account_rotation.ts',
                    'async rotateOne(').indexOf('writeScope.item(') < 0,
             'F. the service-account rotation is not an item: its push ' +
