@@ -163,6 +163,8 @@ import createClaims = require('../ldap/directory_create_claims');
 import personLdif = require('../ldap/person_ldif');
 import helpers = require('../common/helpers');
 import HttpStatus = require('../common/http_status');
+import AdminCoreProperties = require('../admin-core/properties');
+const HELD_ACT_ANSWER_MS = AdminCoreProperties.DUAL_CONTROL_ANSWER_MS;
 const { log, parseBody, baseUrlOf, STS } = helpers;
 // BOTH ARE LIBRARIES (rule 3): they register no route, so requiring them here
 // cannot move one or join a cycle. `crypto.js` is THE one place this service
@@ -2434,19 +2436,25 @@ class AdminApi {
     const result = await dualControl.approve(id, caller, function (row) {
       return self.replayHeld(row, caller);
     });
-    if (result.approval === undefined) {
-      log.debug("Leaving AdminApi.decideHeld(). Refused.");
+    if (result.approval === undefined ||
+        result.errorCode === 'STS-ADMIN-0987') {
+      log.debug("Leaving AdminApi.decideHeld(). Refused, or still running.");
       return result;
     }
     log.debug("Leaving AdminApi.decideHeld(). Approved, " + result.status +
               ".");
+    // A FAILED act answers 409 as a refused one does, never 5xx: the
+    // approval and its record stand, and only the act was undone.
+    const failed = result.recorded === 'STS-ADMIN-0988';
     return { ok: result.ok,
              status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
-             errorCode: result.ok ? '' : 'STS-ADMIN-0980',
+             errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
                ? 'Approved: ' + result.approval.what + ' ran as ' +
                  result.approval.requester + '\'s act.'
-               : 'Approved, and the act was refused when it ran.',
+               : (failed ? 'Approved, and the act failed when it ran; what ' +
+                           'it changed was undone.'
+                         : 'Approved, and the act was refused when it ran.'),
              errors: result.ok ? undefined
                : [].concat((result.body && result.body.errors) || [
                  'The act was refused when it ran.']),
@@ -2464,7 +2472,7 @@ class AdminApi {
    * @param approver - the approver, as the gate named them
    * @returns `{ status, body }`
    */
-  replayHeld(row, approver): Promise<{ status: number; body: any }> {
+  replayHeld(row, approver): Promise<any> {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminApi.replayHeld(). " + row.operationId);
@@ -2505,7 +2513,25 @@ class AdminApi {
       approvedBy: approver && approver.name
     };
     req.adminApiCaller = caller;
-    return new Promise(function (resolve) {
+    // TWO ANSWERS (#1590): what the handler answered, whenever it does, and
+    // the one this returns, which at the time limit is `timedOut` with the
+    // first still to come. The act is NOT given up on: a handler past the
+    // limit may still be writing, so undoing what it wrote so far would
+    // leave half an act (`dual_control.ts`'s `approve()`).
+    let finish: (answer: { status: number; body: any }) => void = null;
+    const finished = new Promise<{ status: number; body: any }>(
+      function (resolveFinished) {
+        finish = resolveFinished;
+      });
+    return new Promise(function (resolveFirst) {
+      let first = false;
+      const resolve = function (answer) {
+        finish(answer);
+        if (!first) {
+          first = true;
+          resolveFirst(answer);
+        }
+      };
       const captured = { status: 0, text: '' };
       let settled = false;
       // A PER-REQUEST TIMEOUT, not periodic work: a handler that never
@@ -2596,8 +2622,13 @@ class AdminApi {
         log.debug("Leaving next().");
       };
       timer = setTimeout(function () {
-        next(new Error('the held act did not answer within 120 seconds'));
-      }, 120000);
+        log.debug("The held act has not answered within the time limit.");
+        if (!first) {
+          first = true;
+          resolveFirst({ status: 0, body: null, timedOut: true,
+                         finished: finished });
+        }
+      }, HELD_ACT_ANSWER_MS);
       if (timer && typeof timer.unref === 'function') {
         timer.unref();
       }

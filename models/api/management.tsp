@@ -20862,6 +20862,10 @@ op `getApprovals`(`parameters/0/schema`: string,
         `description`:"Approved, and the act ran: `result` is its answer.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `202`:#{
+        `description`:"Approved, and the act is still running after the time limit: its outcome is not known yet, nothing it did is undone, and the request stays approved until it answers.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `400`:#{
         `description`:"The operation was refused; `errors` says why and nothing changed.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -20879,7 +20883,7 @@ op `getApprovals`(`parameters/0/schema`: string,
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `409`:#{
-        `description`:"It is no longer pending, or it was approved and the act was refused when it ran (`result` is that refusal).",
+        `description`:"It is no longer pending, or it was approved and the act was refused, or failed and was undone, when it ran (`result` is its answer).",
         `content`:#{`application/json`:#{`schema`:null}}
       },
       `default`:#{
@@ -20895,6 +20899,7 @@ op `approveHeldAct`(@js(#{`examples`:#[#{`id`:"dc_no-such-request"}]}) `requestB
     @js(#{`description`:"Why, for the audit row."}) `reason`?: string
   },
   `responses/200/content/application~1json/schema`: `DualControlDecision`,
+  `responses/202/content/application~1json/schema`: `DualControlDecision`,
   `responses/400/content/application~1json/schema`: `DualControlDecision`,
   `responses/401/content/application~1json/schema`: `DualControlDecision`,
   `responses/403/content/application~1json/schema`: `DualControlDecision`,

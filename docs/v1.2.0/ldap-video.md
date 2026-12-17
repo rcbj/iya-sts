@@ -22,24 +22,6 @@ What the video shows:
 
   <video controls preload="metadata" width="100%" src="videos/ldap-ldaps-session-demo.mp4"></video>
 
-## Tools used
-
-The tools this video was made with:
-
-| Step | Tool |
-|---|---|
-| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
-| Client recorded | The [protocol debugger](https://github.com/rcbj/id-proto-debugger), run locally |
-| Browser control and screen capture | Headless Google Chrome, driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
-| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
-| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
-| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
-| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
-
-No screen recorder application or video editor was used.
-
-The licences of the recording tools are on [how the flow videos were made](oidc-saml-flow-demos-production.md#licences).
-
 ## The setup
 
 **The listener.** In product mode the plain listener on 389 is off and LDAPS on 636 is up. For SASL EXTERNAL, 636 must also ask for a client certificate, which it does not by default:
@@ -94,6 +76,10 @@ The **Authentication** category has a row for each bind as a sign-in, naming the
 | 16 | Administrator — iya-sts admin console | Audit log · Directory · actor alice: a simple bind and a SASL EXTERNAL bind, each ended by an Unbind | Alice's rows: a simple bind, then a SASL EXTERNAL bind, each with its search and its unbind. |
 | 17 | Administrator — iya-sts admin console | Audit log · Authentication: how alice proved who she was, each time | And the authentication log says how she proved who she was: an app password the first time, and a TLS client certificate the second. |
 | 18 | Closing card | Every bind, every change and every unbind is an audit row. | That is the directory over LDAPS: one connection, one bind, the operations on it, and an unbind, each one in the audit log. |
+
+## How it was made
+
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#ldap-video).
 
 ## Related
 
