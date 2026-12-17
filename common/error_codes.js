@@ -2652,6 +2652,14 @@ const CODES = [
       'writes its mark, and the entry is keyed when it is next written. ' +
       'The first few are named, then a count per run.',
     spec: '' },
+  { code: 'STS-STORE-0205',
+    summary: 'A flush of the realms, the settings and the directory in one ' +
+      'transaction met a permanent data error. It was written again step ' +
+      'by step, which drops only the rows that can never commit. The ' +
+      'merges of rows another node had changed run after that ' +
+      'transaction\'s COMMIT, so an error there is met after the rest ' +
+      'committed, and the steps write the same rows again (#1590).',
+    spec: 'none — logged, never sent' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

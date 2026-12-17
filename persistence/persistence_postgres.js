@@ -5665,6 +5665,108 @@ function create(options) {
     });
   }
 
+  // THE REALM ROWS OF A FLUSH, ON A CLIENT ALREADY IN A TRANSACTION: what
+  // `saveRealms()` runs in its own, and `saveTogether()` in the flush's
+  // one (#1590 P4a).
+  // A realm save's upserts: the delta's, or every row whole without one.
+  function realmUpserts(rows, delta) {
+    log.debug('Entering realmUpserts().');
+    log.debug('Leaving realmUpserts().');
+    return delta && Array.isArray(delta.upserts) ? delta.upserts
+      : (rows || []).map(function (row) {
+        return { row: row, name: true, description: true,
+                 set: row.overrides || {}, cleared: [], whole: true };
+      });
+  }
+
+  function realmsOn(client, upserts, removed) {
+    log.debug('Entering realmsOn(). ' + upserts.length + ' upsert(s).');
+    log.debug('Leaving realmsOn().');
+    // IN ID ORDER (#1590 P4a review): these rows stay locked for the whole
+    // directory write now, so two nodes taking them in opposite orders
+    // could deadlock.
+    let chain = Promise.resolve();
+    removed.slice().sort().forEach(function (id) {
+      chain = chain.then(function () {
+        return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
+      });
+    });
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
+      const row = one.row;
+      chain = chain.then(function () {
+        return client.query(
+          'INSERT INTO sts_realms (id, name, description, created_at, ' +
+          'overrides, domain, retiring_at) VALUES ($1, $2, $3, $4, ' +
+          '$5::jsonb, $11, $12) ' +
+          'ON CONFLICT (id) DO UPDATE SET ' +
+          // ONE-WAY (#262): a mark once written stays until the row goes.
+          '  retiring_at = COALESCE(sts_realms.retiring_at, ' +
+          '                         EXCLUDED.retiring_at), ' +
+          // FIXED AT CREATION, so the first value written stays.
+          '  domain = COALESCE(sts_realms.domain, EXCLUDED.domain), ' +
+          '  name = CASE WHEN $6 THEN EXCLUDED.name ' +
+          '              ELSE sts_realms.name END, ' +
+          '  description = CASE WHEN $7 THEN EXCLUDED.description ' +
+          '                     ELSE sts_realms.description END, ' +
+          '  created_at = COALESCE(sts_realms.created_at, ' +
+          '                        EXCLUDED.created_at), ' +
+          '  overrides = CASE WHEN $10 THEN EXCLUDED.overrides ELSE ' +
+          '    (COALESCE(sts_realms.overrides, \'{}\'::jsonb) - ' +
+          '     $8::text[]) || $9::jsonb END',
+          [row.id, row.name, row.description, row.createdAt,
+           JSON.stringify(row.overrides || {}), !!one.name,
+           !!one.description, (one.cleared || []).map(String),
+           JSON.stringify(one.set || {}), !!one.whole,
+           row.domain || null,
+           Number(row.retiringSince) > 0 ? Number(row.retiringSince)
+                                         : null]);
+      });
+    });
+    return chain.then(function () {
+      if (!upserts.length && !removed.length) {
+        return null;
+      }
+      // ONE LOG ROW FOR THE REGISTRY, as before: the applier re-reads the
+      // whole table (a handful of rows) and merges what it finds.
+      return recordChanges(client, [{ kind: 'realms' }]);
+    });
+  }
+
+  // THE SETTINGS ROWS OF A FLUSH, ON A CLIENT ALREADY IN A TRANSACTION,
+  // for `realmsOn()`'s reason.
+  function overridesOn(client, set, cleared) {
+    log.debug('Entering overridesOn(). ' + cleared.length + ' cleared.');
+    log.debug('Leaving overridesOn().');
+    let chain = Promise.resolve();
+    if (cleared.length) {
+      chain = chain.then(function () {
+        return client.query(
+          'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
+          [cleared.map(String).sort()]);
+      });
+    }
+    // In key order, for `realmsOn()`'s reason.
+    Object.keys(set).sort().forEach(function (key) {
+      chain = chain.then(function () {
+        return client.query(
+          'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
+          '$2::jsonb) ON CONFLICT (key) DO UPDATE SET value = ' +
+          'EXCLUDED.value',
+          [key, JSON.stringify({ raw: set[key] })]);
+      });
+    });
+    return chain.then(function () {
+      if (!cleared.length && !Object.keys(set).length) {
+        return null;
+      }
+      return recordChanges(client, [{ kind: 'appconfig' }]);
+    });
+  }
+
   const api = {
     name: 'postgres',
 
@@ -6561,7 +6663,12 @@ function create(options) {
             pendingLost: pendingLost
           });
         }
-        let chain = Promise.resolve();
+        // WHAT THE FLUSH WRITES BESIDE THE DIRECTORY, IN THIS TRANSACTION
+        // (#1590 P4a): `saveTogether()`'s realm and settings rows, first, in
+        // the order the step-by-step flush commits them. A retry of the body
+        // runs them again with it.
+        let chain = Promise.resolve(how && typeof how.before === 'function'
+          ? how.before(client) : null);
         const moved = [];
         const stored = new Map();
         // Merged rows of a removed realm, written by nobody (#2597).
@@ -6854,11 +6961,7 @@ function create(options) {
     // -----------------------------------------------------------------------
     saveRealms: function (rows, delta) {
       log.debug('Entering the postgres driver saveRealms().');
-      const upserts = delta && Array.isArray(delta.upserts) ? delta.upserts
-        : (rows || []).map(function (row) {
-          return { row: row, name: true, description: true,
-                   set: row.overrides || {}, cleared: [], whole: true };
-        });
+      const upserts = realmUpserts(rows, delta);
       const removed = delta && Array.isArray(delta.removed) ? delta.removed
         : [];
       if (small) {
@@ -6867,51 +6970,7 @@ function create(options) {
       }
       log.debug("Leaving saveRealms().");
       return withTransaction(function (client) {
-        let chain = Promise.resolve();
-        removed.forEach(function (id) {
-          chain = chain.then(function () {
-            return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
-          });
-        });
-        upserts.forEach(function (one) {
-          const row = one.row;
-          chain = chain.then(function () {
-            return client.query(
-              'INSERT INTO sts_realms (id, name, description, created_at, ' +
-              'overrides, domain, retiring_at) VALUES ($1, $2, $3, $4, ' +
-              '$5::jsonb, $11, $12) ' +
-              'ON CONFLICT (id) DO UPDATE SET ' +
-              // ONE-WAY (#262): a mark once written stays until the row goes.
-              '  retiring_at = COALESCE(sts_realms.retiring_at, ' +
-              '                         EXCLUDED.retiring_at), ' +
-              // FIXED AT CREATION, so the first value written stays.
-              '  domain = COALESCE(sts_realms.domain, EXCLUDED.domain), ' +
-              '  name = CASE WHEN $6 THEN EXCLUDED.name ' +
-              '              ELSE sts_realms.name END, ' +
-              '  description = CASE WHEN $7 THEN EXCLUDED.description ' +
-              '                     ELSE sts_realms.description END, ' +
-              '  created_at = COALESCE(sts_realms.created_at, ' +
-              '                        EXCLUDED.created_at), ' +
-              '  overrides = CASE WHEN $10 THEN EXCLUDED.overrides ELSE ' +
-              '    (COALESCE(sts_realms.overrides, \'{}\'::jsonb) - ' +
-              '     $8::text[]) || $9::jsonb END',
-              [row.id, row.name, row.description, row.createdAt,
-               JSON.stringify(row.overrides || {}), !!one.name,
-               !!one.description, (one.cleared || []).map(String),
-               JSON.stringify(one.set || {}), !!one.whole,
-               row.domain || null,
-               Number(row.retiringSince) > 0 ? Number(row.retiringSince)
-                                             : null]);
-          });
-        });
-        return chain.then(function () {
-          if (!upserts.length && !removed.length) {
-            return null;
-          }
-          // ONE LOG ROW FOR THE REGISTRY, as before: the applier re-reads the
-          // whole table (a handful of rows) and merges what it finds.
-          return recordChanges(client, [{ kind: 'realms' }]);
-        });
+        return realmsOn(client, upserts, removed);
       }).then(function () {
         log.debug('Leaving the postgres driver saveRealms(). ' +
                   upserts.length + ' realm(s) written, ' + removed.length +
@@ -6939,33 +6998,62 @@ function create(options) {
       }
       log.debug("Leaving saveOverrides().");
       return withTransaction(function (client) {
-        let chain = Promise.resolve();
-        if (cleared.length) {
-          chain = chain.then(function () {
-            return client.query(
-              'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
-              [cleared.map(String)]);
-          });
-        }
-        Object.keys(set).forEach(function (key) {
-          chain = chain.then(function () {
-            return client.query(
-              'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
-              '$2::jsonb) ON CONFLICT (key) DO UPDATE SET value = ' +
-              'EXCLUDED.value',
-              [key, JSON.stringify({ raw: set[key] })]);
-          });
-        });
-        return chain.then(function () {
-          if (!cleared.length && !Object.keys(set).length) {
-            return null;
-          }
-          return recordChanges(client, [{ kind: 'appconfig' }]);
-        });
+        return overridesOn(client, set, cleared);
       }).then(function () {
         log.debug('Leaving the postgres driver saveOverrides(). ' +
                   Object.keys(set).length + ' set, ' + cleared.length +
                   ' cleared.');
+      });
+    },
+
+    // -----------------------------------------------------------------------
+    // ONE TRANSACTION FOR WHAT A FLUSH WRITES (ASVS 5.0.0 2.3.3, #1590 P4a,
+    // rcbj's choice (a) of 2026-12-14). The realm rows, the settings rows
+    // and the directory rows of one flush commit together, so a unit whose
+    // writes span them is never in the store half-written, and a failure
+    // between them leaves nothing for the retry to finish. They are written
+    // in the order the step-by-step flush commits them: realms before the
+    // directory (persistence.js argues why). The minted rows and the key
+    // rows are still transactions of their own; that is choice (b).
+    //
+    // `plan` is `{ realms: { rows, delta }, overrides: { map, delta },
+    // directory: change }`, any of them null. Answers what `saveDirectory()`
+    // answers, or `{ outcomes: [] }` with no directory rows. Offered only on
+    // PostgreSQL's own statements: the portable ones (MariaDB) keep the
+    // step-by-step flush until #1590 P4b.
+    // -----------------------------------------------------------------------
+    saveTogether: (small || directoryStore) ? undefined : function (plan) {
+      log.debug('Entering the postgres driver saveTogether().');
+      const p = plan || {};
+      const realmsPart = p.realms
+        ? { upserts: realmUpserts(p.realms.rows, p.realms.delta),
+            removed: p.realms.delta && Array.isArray(p.realms.delta.removed)
+              ? p.realms.delta.removed : [] } : null;
+      const overridesPart = p.overrides
+        ? { set: p.overrides.delta && p.overrides.delta.set
+              ? p.overrides.delta.set : (p.overrides.map || {}),
+            cleared: p.overrides.delta &&
+              Array.isArray(p.overrides.delta.cleared)
+              ? p.overrides.delta.cleared : [] } : null;
+      const before = function (client) {
+        log.debug('Entering before().');
+        log.debug('Leaving before().');
+        return Promise.resolve(realmsPart
+          ? realmsOn(client, realmsPart.upserts, realmsPart.removed) : null)
+          .then(function () {
+            return overridesPart
+              ? overridesOn(client, overridesPart.set, overridesPart.cleared)
+              : null;
+          });
+      };
+      if (p.directory) {
+        log.debug('Leaving the postgres driver saveTogether(). With the ' +
+                  'directory.');
+        return api.saveDirectory(p.directory, { before: before });
+      }
+      log.debug('Leaving the postgres driver saveTogether().');
+      return withTransaction(before).then(function () {
+        return { outcomes: [] };
       });
     },
 
