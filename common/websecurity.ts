@@ -480,20 +480,36 @@ class WebSecurity {
       log.debug("Leaving WebSecurity.prune().");
       return;
     }
-    // Oldest first — Map iterates in insertion order — which is the same rule
-    // admin_stats.js's caps follow. A limiter that grew without bound would be
-    // a denial of service of its own.
+    // A limiter that grew without bound would be a denial of service of its
+    // own. WHICH ONES GO (#1590): the finished first, then those that counted
+    // least, then those ending soonest. It was the oldest, and the table is
+    // one replicated map, so a spray of fresh names at any node evicted the
+    // bucket of the one name being guessed at every node; a sprayed name
+    // counts one, and the name under attack counts many, so it stays.
     const cutoff = Math.floor(MAX_BUCKETS / 4);
-    let dropped = 0;
+    const now = Date.now();
+    const rows: Array<{ key: string; count: number; until: number }> = [];
     for (const key of buckets.keys()) {
-      if (dropped >= cutoff) {
-        break;
-      }
-      buckets.delete(key);
-      dropped += 1;
+      const row = buckets.get(key);
+      rows.push({ key: key, count: row ? Number(row.count) || 0 : 0,
+                  until: row ? Number(row.until) || 0 : 0 });
     }
+    rows.sort(function (a, b) {
+      const aDone = a.until <= now ? 0 : 1;
+      const bDone = b.until <= now ? 0 : 1;
+      return aDone - bDone || a.count - b.count || a.until - b.until ||
+        (a.key < b.key ? -1 : (a.key > b.key ? 1 : 0));
+    });
+    let dropped = 0;
+    rows.forEach(function (row): void {
+      if (dropped < cutoff || row.until <= now) {
+        buckets.delete(row.key);
+        dropped += 1;
+      }
+    });
     log.warn('websecurity: the rate-limit table reached ' + MAX_BUCKETS +
-             ' entries and the oldest ' + dropped + ' were dropped. That is ' +
+             ' entries and ' + dropped + ' (the finished, then the least ' +
+             'counted) were dropped. That is ' +
              'a cap on memory rather than a decision about any one caller.');
     log.debug("Leaving WebSecurity.prune().");
   }
@@ -571,8 +587,49 @@ class WebSecurity {
     if (!row || row.until <= Date.now() || row.count < 1) {
       return 0;
     }
-    return Math.min(FAILURE_DELAY_CAP_MS,
-                    FAILURE_DELAY_BASE_MS * Math.pow(2, row.count - 1));
+    return WebSecurity.delayFor(row.count);
+  }
+
+  /**
+   * The wait after a number of recent failures.
+   *
+   * @param count - the failures
+   * @returns milliseconds
+   */
+  static delayFor(count: number): number {
+    // A HOT PATH (every password attempt): no Entering/Leaving pair.
+    return count < 1 ? 0 : Math.min(FAILURE_DELAY_CAP_MS,
+      FAILURE_DELAY_BASE_MS * Math.pow(2, count - 1));
+  }
+
+  // THE FAILURES EVERY NODE COUNTED (#1590). This process's bucket is a
+  // replicated row written read-add-write, so two nodes, or two workers,
+  // refused at once both wrote the same count, and a later write could
+  // carry an older one: the wait grew about once per round of concurrent
+  // guesses. Where the windows are shared (postgres) each failure is also
+  // one atomic increment there, and the wait is the longer of the two.
+  // The shared window is a fixed quarter of an hour from the first failure
+  // rather than one that every failure extends, so the bucket, which is,
+  // keeps slowing a guesser that never pauses on this node.
+  private sharedFailures(identity: unknown, count: boolean)
+    : Promise<number> {
+    const { log, clusterCounters } = this.deps;
+    log.debug("Entering WebSecurity.sharedFailures().");
+    if (!clusterCounters.sharesWindows()) {
+      log.debug("Leaving WebSecurity.sharedFailures(). Not shared.");
+      return Promise.resolve(0);
+    }
+    const args = { scope: SHARED_SCOPE, key: this.failureKey(identity),
+                   realm: '', windowMs: FAILURE_QUIET_MS };
+    const asked: Promise<any> = count ? clusterCounters.countInWindow(args)
+      : clusterCounters.peekWindow(args);
+    log.debug("Leaving WebSecurity.sharedFailures().");
+    return asked.then(function (answer: any): number {
+      // A store that cannot be asked logged STS-CLUSTER-0023 itself; the
+      // bucket still counts, so the wait is this node's, as it was.
+      return answer && answer.ok && answer.remainingMs > 0
+        ? Number(answer.count) || 0 : 0;
+    });
   }
 
   /**
@@ -584,7 +641,11 @@ class WebSecurity {
   async waitAfterFailures(identity: unknown): Promise<void> {
     const { log, mode } = this.deps;
     log.debug("Entering WebSecurity.waitAfterFailures().");
-    const wait = mode.verifiesCredentials() ? this.failureDelayMs(identity) : 0;
+    let wait = 0;
+    if (mode.verifiesCredentials()) {
+      wait = Math.max(this.failureDelayMs(identity),
+        WebSecurity.delayFor(await this.sharedFailures(identity, false)));
+    }
     if (wait > 0) {
       await new Promise(function (resolve) {
         setTimeout(resolve, wait);
@@ -728,7 +789,7 @@ class WebSecurity {
    * @param identity - the identity attempted
    * @returns nothing
    */
-  noteFailure(identity: unknown): void {
+  noteFailure(identity: unknown): Promise<void> {
     const { log, buckets } = this.deps;
     log.debug("Entering WebSecurity.noteFailure().");
     const key = this.failureKey(identity);
@@ -737,6 +798,11 @@ class WebSecurity {
     const count = row && row.until > now ? row.count + 1 : 1;
     buckets.set(key, { count: count, until: now + FAILURE_QUIET_MS });
     log.debug("Leaving WebSecurity.noteFailure().");
+    // Counted in the shared window too (#1590); awaited by the sign-in, so
+    // the next attempt anywhere reads it.
+    return this.sharedFailures(identity, true).then(function (): void {
+      return undefined;
+    });
   }
 
   /**
@@ -745,11 +811,22 @@ class WebSecurity {
    * @param identity - the identity that signed in
    * @returns nothing
    */
-  forgetFailures(identity: unknown): void {
-    const { log, buckets } = this.deps;
+  forgetFailures(identity: unknown): Promise<void> {
+    const { log, buckets, clusterCounters } = this.deps;
     log.debug("Entering WebSecurity.forgetFailures().");
     buckets.delete(this.failureKey(identity));
-    log.debug("Leaving WebSecurity.forgetFailures().");
+    if (!clusterCounters.sharesWindows()) {
+      log.debug("Leaving WebSecurity.forgetFailures().");
+      return Promise.resolve();
+    }
+    log.debug("Leaving WebSecurity.forgetFailures(). And the shared one.");
+    return clusterCounters.clearWindow({ scope: SHARED_SCOPE,
+      key: this.failureKey(identity), realm: '' })
+      .then(function (): void {
+        // A window that could not be cleared ends on its own; a success is
+        // never refused for it (STS-CLUSTER-0023 is logged).
+        return undefined;
+      });
   }
 
   /**
