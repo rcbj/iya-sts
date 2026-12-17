@@ -10,6 +10,17 @@
 // rcbj 2026-12-17: "since we can't undo a release on several platforms,
 // let's have control gates").
 //
+// A REGRESSION GUARD, NOT A SECURITY BOUNDARY (#2806, third review). The
+// boundary is the `release` environment — its required reviewer, who may
+// not be the one who started the run, and the secrets kept in it — and the
+// repository's tag rulesets. This test runs on a branch anybody with write
+// access can edit, in the same change as the workflow it judges, and it
+// trusts scripts by name (the private mirror's, apt-images.sh,
+// maven-deps.sh) and the commands in SAFE by their arguments, so a
+// determined change can get past it. What it is for is the honest mistake:
+// a publish added to the wrong job, a candidate that grows a `latest`, a
+// helper that starts tagging, caught in review before it runs.
+//
 // A repository environment `release` holds a job until its required
 // reviewer approves it. This reads EVERY workflow in .github/workflows, as
 // YAML (the `yaml` package: a job written as a flow mapping, a folded `if`
@@ -38,10 +49,17 @@
 //      secrets passed to a called workflow) RUNS NOTHING THIS CANNOT JUDGE:
 //      no command named by an expansion (`$CMD`, `${{ … }}`), no eval,
 //      source or `bash -c` of anything but a literal, no heredoc that
-//      substitutes, no shell but bash. Outside `release` such a job also
-//      runs only commands this knows, scripts and node programs its
-//      allow-list names, and actions this knows. Text that cannot be judged
-//      is REFUSED, never evaluated.
+//      substitutes, no shell but bash; and none of the commands that run a
+//      program through their arguments (find -exec, awk's system() or a
+//      pipe, sed's `e`, tar --to-command and its kin, sort
+//      --compress-program; trap's action and find -exec's command are
+//      judged as commands). Outside `release` such a job also runs only
+//      commands this knows (no docker run, create or exec), scripts and
+//      node programs its allow-list names, and actions this knows. Text
+//      that cannot be judged is REFUSED, never evaluated. Any use of the
+//      `secrets` context but `secrets.GITHUB_TOKEN` and the AWS key's two
+//      names — `secrets[…]`, `toJSON(secrets)`, `format()` over a secret —
+//      makes a job one that could publish.
 //   3. A REUSABLE WORKFLOW is judged in its own file (every file is read);
 //      a call to one that is not there, or to another repository's, is
 //      refused, and so is `secrets: inherit`: a call names the secrets it
@@ -54,12 +72,20 @@
 //      candidate's is `optional` (#2806, second review).
 //   5. tests/tools/publish-images.sh, which those jobs call, is judged as
 //      well: each command in it that publishes is allowed in one function
-//      only, `push` tags exactly the version and its arguments, and no
+//      only (SCRIPT_PUBLISHES); a function that publishes is called only by
+//      the dispatcher, whose branches are each one call of their own
+//      function with "$@", or by a call PUBLISHING_CALLS names; each
+//      subcommand a job outside `release` calls (the candidate's `load`,
+//      `push`, `git-tag`, …) reaches, through every call, only the
+//      publishes ENTRY_REACHES gives it; `push` tags exactly the version
+//      and its arguments; no word names `latest` outside the floating-tag
+//      functions, compared as bash passes it, so "lat""est" counts; and no
 //      command is named by a variable.
 //   6. Every check finds what it is for: each mutant below is reported.
 //
 // The shell is read by tests/tools/shell-commands.js (quoting,
-// continuations, substitutions, heredocs; comments are not commands).
+// continuations, substitutions, heredocs, case branches; comments are not
+// commands).
 //
 // WHY IN PROCESS: it reads files of the repository; nothing runs. GitHub
 // enforces the environment; this keeps a publish from being added outside
@@ -144,14 +170,16 @@ const QUIET_NODE = new Set(['tests/tools/release-number.js',
   'tests/tools/release-floats.js', 'tests/tools/release-changelog.js']);
 
 // Commands that publish nothing by themselves.
+// Commands that publish nothing, WHATEVER THEIR ARGUMENTS (#2806, third
+// review: find, awk, sed, tar, sort and trap can each run a program, so
+// they are judged by their arguments in judgeCommand() instead).
 const SAFE = new Set(['set', 'echo', 'printf', 'test', '[', '[[', 'exit',
-  'return', 'continue', 'break', 'true', 'false', ':', 'cat', 'jq', 'sed',
-  'awk', 'grep', 'sort', 'tail', 'head', 'tr', 'cut', 'wc', 'ls', 'mkdir',
-  'cd', 'local', 'export', 'declare', 'readonly', 'read', 'shift',
-  'basename', 'dirname', 'id', 'sleep', 'seq', 'base64', 'gzip', 'gunzip',
-  'find', 'sha256sum', 'date', 'uname', 'mktemp', 'rm', 'cp', 'mv', 'tee',
-  'touch', 'chmod', 'kill', 'wait', 'unset', 'trap', 'cmp', 'diff', 'xxd',
-  'tar']);
+  'return', 'continue', 'break', 'true', 'false', ':', 'cat', 'jq', 'grep',
+  'tail', 'head', 'tr', 'cut', 'wc', 'ls', 'mkdir', 'cd', 'local',
+  'export', 'declare', 'readonly', 'read', 'shift', 'basename', 'dirname',
+  'id', 'sleep', 'seq', 'base64', 'gzip', 'gunzip', 'sha256sum', 'date',
+  'uname', 'mktemp', 'rm', 'cp', 'mv', 'tee', 'touch', 'chmod', 'kill',
+  'wait', 'unset', 'cmp', 'diff', 'xxd', 'shopt']);
 // Actions that publish nothing.
 const SAFE_ACTIONS = new Set(['actions/checkout', 'actions/setup-node',
   'actions/upload-artifact', 'actions/download-artifact', 'actions/cache',
@@ -212,7 +240,7 @@ function emptyJudgement() {
   log.debug("Entering emptyJudgement().");
   log.debug("Leaving emptyJudgement().");
   return { publish: [], unjudged: [], unknown: [], scripts: [],
-    hubLogins: [] };
+    hubLogins: [], entries: [] };
 }
 
 /**
@@ -232,14 +260,20 @@ function couldPublish(doc, job) {
       return perms[k] === 'write';
     });
   }
-  const secrets = (JSON.stringify(job).match(/secrets\.([A-Za-z0-9_]+)/g) ||
-    []).map(function (s) {
-    return s.slice('secrets.'.length);
-  }).filter(function (s) {
-    return !NOT_RELEASE_CREDENTIALS.has(s);
+  // Any use of the `secrets` context but `secrets.<NAME>` of a name that
+  // reaches no release counts (#2806, third review): `secrets[...]`,
+  // `toJSON(secrets)`, `format('{0}', secrets.X)` of another name.
+  const text = JSON.stringify(job);
+  const exprs = text.match(/\$\{\{[\s\S]*?\}\}/g) || [];
+  const secrets = exprs.some(function (e) {
+    const rest = e.replace(/\bsecrets\.([A-Za-z0-9_]+)\b/g,
+      function (whole, name) {
+        return NOT_RELEASE_CREDENTIALS.has(name) ? '' : 'secrets';
+      });
+    return /\bsecrets\b/.test(rest);
   });
   log.debug("Leaving couldPublish().");
-  return writes || secrets.length > 0 || job.secrets !== undefined;
+  return writes || secrets || job.secrets !== undefined;
 }
 
 /**
@@ -350,6 +384,9 @@ function judgeCommand(cmd, ctx, r) {
     judgeScriptCall(w[0], args, r);
   } else if (ctx.functions.has(name)) {
     // The script's own function; its body is judged where it is written.
+  } else if (['find', 'awk', 'gawk', 'mawk', 'sed', 'tar', 'sort',
+    'trap'].indexOf(name) >= 0) {
+    judgeRunsAProgram(name, args, ctx, r);
   } else if (name === 'docker' || name === 'podman' || name === 'buildah') {
     judgeDocker(name, args, r);
   } else if (name === 'oras') {
@@ -424,6 +461,121 @@ function judgeShell(name, args, ctx, r) {
   log.debug("Leaving judgeShell().");
 }
 
+/**
+ * The commands that can run a program through their arguments (#2806,
+ * third review): find -exec, awk's system() and pipes, sed's `e`, tar's
+ * --to-command and its kin, sort's --compress-program, and trap's action.
+ * A command they would run is judged as one; anything else that runs text
+ * is unjudged.
+ */
+function judgeRunsAProgram(name, args, ctx, r) {
+  log.debug("Entering judgeRunsAProgram().");
+  if (name === 'find') {
+    for (let k = 0; k < args.length; k++) {
+      if (/^-(exec|execdir|ok|okdir)$/.test(args[k].value)) {
+        const inner = [];
+        k++;
+        while (k < args.length && args[k].value !== ';' &&
+               args[k].value !== '+') {
+          inner.push(args[k]);
+          k++;
+        }
+        r.unjudged.push('find -exec ' + values(inner));
+        judgeCommand({ words: inner, fn: null, line: 0 }, ctx, r);
+      }
+    }
+  } else if (name === 'trap') {
+    const action = args[0];
+    if (action && !/^-/.test(action.value)) {
+      if (!action.literal) {
+        r.unjudged.push('trap with an action that is an expansion');
+      } else {
+        judgeScript(action.value, ctx, r);
+      }
+    }
+  } else if (name === 'tar') {
+    if (args.some(function (a) {
+      return /^--(to-command|use-compress-program|checkpoint-action|info-script|new-volume-script|rsh-command)\b/.test(a.value) ||
+        /^-[A-Za-z]*[IF]/.test(a.value);
+    })) {
+      r.unjudged.push('tar running a program: ' + values(args));
+    }
+  } else if (name === 'sort') {
+    if (args.some(function (a) {
+      return /^--compress-program\b/.test(a.value);
+    })) {
+      r.unjudged.push('sort --compress-program');
+    }
+  } else if (name === 'sed') {
+    const scripts = flagValues(args, ['-e', '--expression']);
+    const rest = afterFlags(args, new Set(['-e', '--expression', '-f',
+      '--file', '-l', '--line-length']));
+    if (args.some(function (a) {
+      return /^(-f|--file)(=|$)/.test(a.value);
+    })) {
+      r.unjudged.push('sed reading its script from a file');
+    }
+    if (!scripts.length && rest.length) {
+      scripts.push(rest[0].value);
+    }
+    scripts.forEach(function (sc) {
+      if (sedRuns(sc)) {
+        r.unjudged.push('sed running a command: ' + sc);
+      }
+    });
+  } else {
+    // awk: its program is the first word that is not an option.
+    if (args.some(function (a) {
+      return /^(-f|--file)(=|$)/.test(a.value);
+    })) {
+      r.unjudged.push(name + ' reading its program from a file');
+    }
+    const prog = afterFlags(args, new Set(['-F', '-v', '-f', '--file']))[0];
+    if (prog && (/\bsystem\s*\(/.test(prog.value) ||
+        /(^|[^|])\|([^|]|$)/.test(prog.value))) {
+      r.unjudged.push(name + ' running a command: ' + prog.value);
+    }
+  }
+  log.debug("Leaving judgeRunsAProgram().");
+}
+
+/**
+ * Whether a sed script holds the `e` command or an `s` command with the
+ * `e` flag (GNU sed: both run a shell command).
+ */
+function sedRuns(script) {
+  log.debug("Entering sedRuns().");
+  const text = String(script);
+  if (/(^|[;{}\n])\s*(\d+|\/[^/]*\/|\$)?\s*e(\s|;|$)/.test(text)) {
+    log.debug("Leaving sedRuns(). The e command.");
+    return true;
+  }
+  const re = /(?:^|[;{}\n\s])s(.)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const d = m[1];
+    let k = m.index + m[0].length;
+    let parts = 0;
+    while (k < text.length && parts < 2) {
+      if (text[k] === '\\') {
+        k += 2;
+        continue;
+      }
+      if (text[k] === d) {
+        parts++;
+      }
+      k++;
+    }
+    const flags = /^[A-Za-z0-9]*/.exec(text.slice(k))[0];
+    if (parts === 2 && /e/.test(flags)) {
+      log.debug("Leaving sedRuns(). The e flag.");
+      return true;
+    }
+  }
+  log.debug("Leaving sedRuns().");
+  return false;
+}
+
 function judgeDocker(name, args, r) {
   log.debug("Entering judgeDocker().");
   const sub = afterFlags(args, new Set(['--config', '-H', '--host',
@@ -447,6 +599,12 @@ function judgeDocker(name, args, r) {
     r.publish.push('image push via ' + name + ' build ' + tags);
   } else if (s0 === 'buildx' && s1 === 'imagetools' && s2 === 'create') {
     r.publish.push('image push via imagetools ' + tags);
+  } else if (['run', 'create', 'exec'].indexOf(s0) >= 0 ||
+             (s0 === 'container' && ['run', 'create', 'exec']
+               .indexOf(s1) >= 0)) {
+    // A container runs a program of its own, with whatever it is given
+    // (#2806, third review): not judged, so unknown where it could publish.
+    r.unknown.push(name + ' ' + values(args));
   }
   log.debug("Leaving judgeDocker().");
 }
@@ -517,7 +675,13 @@ function judgeHttp(name, args, r) {
   const urls = args.filter(function (a) {
     return /^https?:\/\//.test(a.value);
   });
-  const here = urls.length > 0 && urls.every(function (a) {
+  // `localhost` is this runner only when nothing reroutes the request: a
+  // Unix socket (the Docker daemon's), a proxy or a resolve override make
+  // it anywhere (#2806, third review).
+  const rerouted = args.some(function (a) {
+    return /^(--unix-socket|--abstract-unix-socket|--connect-to|--resolve|--proxy|-x|--preproxy|--socks)/.test(a.value);
+  });
+  const here = !rerouted && urls.length > 0 && urls.every(function (a) {
     return /^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(a.value);
   });
   if (writes && !here) {
@@ -550,6 +714,7 @@ function judgeScriptCall(pathWord, args, r) {
     log.debug("Leaving judgeScriptCall(). Expansion.");
     return;
   }
+  r.entries.push(sub.value);
   const rest = args.slice(1);
   switch (sub.value) {
   case 'push':
@@ -576,6 +741,7 @@ function judgeScriptCall(pathWord, args, r) {
   case 'tag-commit':
   case 'changelog':
   case 'image-version':
+  case 'check-held':
     break;
   default:
     r.unjudged.push(PUBLISH_SCRIPT + ' ' + sub.value + ', which it does ' +
@@ -715,7 +881,7 @@ function judgeJob(file, name, doc, job, texts, used) {
 /**
  * Every finding against rules 1-4, over every workflow: name -> text.
  */
-function findings(texts) {
+function findings(texts, collect) {
   log.debug("Entering findings().");
   const out = [];
   const used = {};
@@ -744,6 +910,11 @@ function findings(texts) {
         used[key]);
       out.push.apply(out, one.findings);
       judged[key] = one.judged;
+      if (collect && envName(doc.jobs[name] || {}) !== 'release') {
+        one.judged.entries.forEach(function (e) {
+          collect.entries.add(e);
+        });
+      }
     });
   });
   Object.keys(ALLOWED).forEach(function (key) {
@@ -805,41 +976,165 @@ function releasePath(docs, judged) {
   return out;
 }
 
+// Rule 5: what publish-images.sh may publish, function by function, and
+// what each subcommand may reach. A subcommand not listed reaches nothing
+// that publishes.
+const SCRIPT_PUBLISHES = {
+  cmd_push: ['image push ${dst}:${tag}'],
+  cmd_artifacthub: ['image push via oras push ' +
+    'ghcr.io/rcbj/${name}:artifacthub.io'],
+  cmd_git_tag: ['API POST repos/${GITHUB_REPOSITORY}/git/refs',
+    'API PATCH repos/${GITHUB_REPOSITORY}/git/refs/tags/${name}'],
+  float_line: ['image push via imagetools ${registry}/${name}:${tag}']
+};
+const ENTRY_REACHES = {
+  push: ['cmd_push'], artifacthub: ['cmd_artifacthub'],
+  'git-tag': ['cmd_git_tag'], floats: ['float_line']
+};
+// The calls into a function that publishes, besides the dispatcher's.
+const PUBLISHING_CALLS = new Set(['cmd_floats -> float_line']);
+// Commands the gate does not otherwise know, allowed where they are.
+const SCRIPT_KNOWN = new Set([
+  'cmd_image_version: docker run --rm --entrypoint cat ${image} version.json'
+]);
+
 /**
- * Rule 5: publish-images.sh itself.
+ * Rule 5: publish-images.sh itself. `entries` are the subcommands that a
+ * job outside the `release` environment calls; what each of them reaches,
+ * through every call, is held to ENTRY_REACHES.
  */
-function scriptFindings(text) {
+function scriptFindings(text, entries) {
   log.debug("Entering scriptFindings().");
   const out = [];
-  const r = emptyJudgement();
-  judgeScript(text, { functions: new Set(), byFunction: true }, r);
-  const allowed = new Set([
-    'cmd_push: image push ${dst}:${tag}',
-    'cmd_artifacthub: image push via oras push ' +
-      'ghcr.io/rcbj/${name}:artifacthub.io',
-    'cmd_git_tag: API POST repos/${GITHUB_REPOSITORY}/git/refs',
-    'cmd_git_tag: API PATCH repos/${GITHUB_REPOSITORY}/git/refs/tags/${name}',
-    'float_line: image push via imagetools ${registry}/${name}:${tag}'
-  ]);
-  const seen = new Set();
-  r.publish.forEach(function (p) {
-    const short = p.replace(/ artifacthub-repo\.yml.*$/, '');
-    seen.add(short);
-    if (!allowed.has(short)) {
-      out.push(PUBLISH_SCRIPT + ': ' + p + ' is not one of its publishes');
+  const parsed = shell.parse(text);
+  const fns = new Set(parsed.functions);
+  parsed.problems.forEach(function (p) {
+    out.push(PUBLISH_SCRIPT + ' could not be read: ' + p);
+  });
+  // Each command, judged, with the function it is in and what it calls.
+  const own = {};
+  const calls = {};
+  const dispatch = {};
+  parsed.commands.forEach(function (c) {
+    const where = c.fn || '-';
+    const r = emptyJudgement();
+    judgeCommand(c, { functions: fns }, r);
+    own[where] = own[where] || [];
+    r.publish.forEach(function (p) {
+      own[where].push(p);
+    });
+    r.unjudged.forEach(function (u) {
+      out.push(PUBLISH_SCRIPT + ': ' + where + ' runs ' + u);
+    });
+    r.scripts.forEach(function (u) {
+      out.push(PUBLISH_SCRIPT + ': ' + where + ' runs ' + u);
+    });
+    r.unknown.forEach(function (u) {
+      if (!SCRIPT_KNOWN.has(where + ': ' + u)) {
+        out.push(PUBLISH_SCRIPT + ': ' + where + ' runs ' + u +
+                 ', which this gate does not know');
+      }
+    });
+    const w = unwrap(c.words || []);
+    if (w.length && w[0].literal && fns.has(w[0].value)) {
+      calls[where] = calls[where] || [];
+      calls[where].push({ to: w[0].value, args: w.slice(1) });
+    }
+    if (!c.fn && c.pattern !== undefined) {
+      dispatch[c.pattern] = dispatch[c.pattern] || [];
+      dispatch[c.pattern].push(w);
+    }
+    // NEVER `latest` outside the floating-tag functions, however it is
+    // quoted: the words are compared as bash would pass them, so
+    // "lat""est" is `latest` here too.
+    if (where !== 'float_line' && where !== 'cmd_floats' &&
+        (c.words || []).some(function (x) {
+          return /latest/.test(x.value);
+        })) {
+      out.push(PUBLISH_SCRIPT + ': ' + where + ' names latest: ' +
+               values(c.words));
     }
   });
-  allowed.forEach(function (a) {
-    if (!seen.has(a)) {
-      out.push(PUBLISH_SCRIPT + ': no longer ' + a);
+  // Every publish is one its function may make.
+  Object.keys(own).forEach(function (f) {
+    own[f].forEach(function (p) {
+      const short = p.replace(/ artifacthub-repo\.yml.*$/, '');
+      if ((SCRIPT_PUBLISHES[f] || []).indexOf(short) < 0) {
+        out.push(PUBLISH_SCRIPT + ': ' + f + ': ' + p + ' is not one of ' +
+                 'its publishes');
+      }
+    });
+  });
+  Object.keys(SCRIPT_PUBLISHES).forEach(function (f) {
+    SCRIPT_PUBLISHES[f].forEach(function (p) {
+      if (!(own[f] || []).some(function (x) {
+        return x.replace(/ artifacthub-repo\.yml.*$/, '') === p;
+      })) {
+        out.push(PUBLISH_SCRIPT + ': ' + f + ' no longer ' + p);
+      }
+    });
+  });
+  // What each function reaches, through every call.
+  function reach(f, seen) {
+    log.debug("Entering reach().");
+    if (!seen.has(f)) {
+      seen.add(f);
+      (calls[f] || []).forEach(function (c) {
+        reach(c.to, seen);
+      });
+    }
+    log.debug("Leaving reach().");
+    return seen;
+  }
+  function publishes(f) {
+    log.debug("Entering publishes().");
+    log.debug("Leaving publishes().");
+    return Array.from(reach(f, new Set())).filter(function (g) {
+      return (own[g] || []).length > 0;
+    });
+  }
+  // A function that publishes is called only by the dispatcher, with "$@"
+  // or nothing, or by a call PUBLISHING_CALLS names.
+  Object.keys(calls).forEach(function (f) {
+    calls[f].forEach(function (c) {
+      if (!publishes(c.to).length) {
+        return;
+      }
+      const passThrough = c.args.length === 0 || (c.args.length === 1 &&
+        c.args[0].value === '$@');
+      if (f === '-' ? !passThrough : !PUBLISHING_CALLS.has(f + ' -> ' +
+          c.to)) {
+        out.push(PUBLISH_SCRIPT + ': ' + f + ' calls ' + c.to + ' ' +
+                 values(c.args) + ', which publishes');
+      }
+    });
+  });
+  // The dispatcher: each branch ONE call of its own function.
+  Object.keys(dispatch).forEach(function (pattern) {
+    if (pattern === '*') {
+      return;
+    }
+    const want = 'cmd_' + pattern.replace(/-/g, '_');
+    const branch = dispatch[pattern];
+    if (branch.length !== 1 || !branch[0].length ||
+        branch[0][0].value !== want) {
+      out.push(PUBLISH_SCRIPT + ': the `' + pattern + '` branch runs ' +
+               branch.map(values).join('; ') + ', not ' + want + ' alone');
     }
   });
-  r.unjudged.concat(r.scripts).forEach(function (u) {
-    out.push(PUBLISH_SCRIPT + ' runs ' + u);
-  });
-  r.unknown.forEach(function (u) {
-    out.push(PUBLISH_SCRIPT + ' runs ' + u + ', which this gate does not ' +
-             'know');
+  // Each subcommand a job outside `release` calls reaches only its own.
+  (entries || []).forEach(function (e) {
+    const fn = 'cmd_' + e.replace(/-/g, '_');
+    const allowed = ENTRY_REACHES[e] || [];
+    reach(fn, new Set()).forEach(function (g) {
+      if ((own[g] || []).length && allowed.indexOf(g) < 0) {
+        out.push(PUBLISH_SCRIPT + ': `' + e + '` reaches ' + g +
+                 ', which publishes ' + own[g].join(', '));
+      }
+    });
+    if (dispatch[e] === undefined) {
+      out.push(PUBLISH_SCRIPT + ': `' + e + '` has no branch');
+    }
   });
   // `push` tags the version and its arguments, and nothing else.
   const push = text.slice(text.indexOf('cmd_push() {'),
@@ -849,9 +1144,6 @@ function scriptFindings(text) {
       '        docker push "${dst}:${tag}"\n      done\n') < 0) {
     out.push(PUBLISH_SCRIPT + ': `push` no longer tags exactly the ' +
              'version and its arguments');
-  }
-  if (/\blatest\b/.test(push)) {
-    out.push(PUBLISH_SCRIPT + ': `push` names latest');
   }
   log.debug("Leaving scriptFindings().");
   return out;
@@ -965,6 +1257,43 @@ function mutants(texts) {
       b + '\n  sneak:\n    needs: build\n    uses: ' +
         './.github/workflows/reusable.yml\n    secrets: inherit\n',
       /`sneak` passes `secrets: inherit`/],
+    // #2806, third review: commands that run a program through their
+    // arguments, containers, and a Unix socket behind `localhost`.
+    ['the candidate running find -exec docker push', B,
+      addStep(b, 'candidate', ['- run: find . -name x -exec docker push ' +
+        'ghcr.io/rcbj/iya-sts:latest \\;']),
+      /`candidate` publishes image push ghcr.io\/rcbj\/iya-sts:latest/],
+    ['the candidate running awk system()', B,
+      addStep(b, 'candidate', ['- run: awk \'BEGIN { system("docker push ' +
+        'x") }\'']), /`candidate` could publish, and runs awk running/],
+    ['the candidate running sed with the e flag', B,
+      addStep(b, 'candidate', ['- run: echo x | sed \'s/x/docker push y/e\'']),
+      /`candidate` could publish, and runs sed running/],
+    ['the candidate running sed\'s e command', B,
+      addStep(b, 'candidate', ['- run: echo x | sed \'1e docker push y\'']),
+      /`candidate` could publish, and runs sed running/],
+    ['the candidate running tar --to-command', B,
+      addStep(b, 'candidate', ['- run: tar -xf a.tar ' +
+        '--to-command="docker push y"']),
+      /`candidate` could publish, and runs tar running/],
+    ['the candidate running sort --compress-program', B,
+      addStep(b, 'candidate', ['- run: sort --compress-program=./push.sh ' +
+        'a']), /`candidate` could publish, and runs sort --compress/],
+    ['the candidate trapping a push', B,
+      addStep(b, 'candidate', ['- run: trap \'docker push ' +
+        'ghcr.io/rcbj/iya-sts:latest\' EXIT']),
+      /`candidate` publishes image push ghcr.io\/rcbj\/iya-sts:latest/],
+    ['the candidate running docker run', B,
+      addStep(b, 'candidate', ['- run: docker run --rm -v ' +
+        '/var/run/docker.sock:/s img']),
+      /`candidate` could publish, and runs docker run/],
+    ['the candidate running docker exec', B,
+      addStep(b, 'candidate', ['- run: docker exec c sh -c x']),
+      /`candidate` could publish, and runs docker exec/],
+    ['build POSTing to the Docker socket as localhost', B,
+      addStep(b, 'build', ['- run: curl --unix-socket /var/run/docker.sock ' +
+        '-X POST http://localhost/images/x/push']),
+      /`build` publishes an HTTP write/],
     ['a job written as a flow mapping', B,
       b + '\n  sneak: { runs-on: ubuntu-latest, steps: [ { run: ' +
         '"docker push ghcr.io/rcbj/iya-sts:latest" } ] }\n',
@@ -992,25 +1321,61 @@ function run(t) {
           'path is exactly as set', found.join('\n'));
 
   t.log.info('=== ' + PUBLISH_SCRIPT + ' ===');
+  const collect = { entries: new Set() };
+  findings(texts, collect);
+  const entries = Array.from(collect.entries).sort();
+  t.check(['load', 'push', 'git-tag', 'docker-hub-login'].every(
+    function (e) {
+      return entries.indexOf(e) >= 0;
+    }), 'the subcommands jobs outside `release` call are found (the ' +
+  'candidate\'s among them)', entries.join(', '));
   const script = read(PUBLISH_SCRIPT);
-  const sf = scriptFindings(script);
+  const sf = scriptFindings(script, entries);
   t.check(sf.length === 0, PUBLISH_SCRIPT + ' publishes in its own ' +
-          'functions only, and `push` tags the version and its arguments',
+          'functions only, each subcommand used outside `release` reaches ' +
+          'only its own, and `push` tags the version and its arguments',
   sf.join('\n'));
-  t.check(scriptFindings(replaceOnce(script,
-    '        docker push "${dst}:${tag}"\n',
-    '        docker push "${dst}:${tag}"\n' +
-    '        docker push "${dst}:latest"\n')).length > 0,
-  'reported: `push` also pushing latest');
-  t.check(scriptFindings(replaceOnce(script, 'cmd_load() {\n',
-    'cmd_load() {\n  "${PUSHER}" "${STS_ID}"\n')).some(function (f) {
-    return /named by an expansion/.test(f);
-  }), 'reported: a command named by a variable in the script');
-  t.check(scriptFindings(replaceOnce(script, 'cmd_load() {\n',
-    'cmd_load() {\n  gh api -X POST "repos/x/releases" -f tag_name=v1\n'))
-    .some(function (f) {
-      return /cmd_load: API POST/.test(f);
-    }), 'reported: a publish in a function that may not publish');
+  [
+    ['`push` also pushing latest',
+      replaceOnce(script, '        docker push "${dst}:${tag}"\n',
+        '        docker push "${dst}:${tag}"\n' +
+        '        docker push "${dst}:latest"\n'), /names latest/],
+    ['`push` pushing "lat""est", split by quotes',
+      replaceOnce(script, '        docker push "${dst}:${tag}"\n',
+        '        docker push "${dst}:${tag}"\n' +
+        '        docker push "${dst}:lat""est"\n'), /names latest/],
+    ['a command named by a variable',
+      replaceOnce(script, 'cmd_load() {\n',
+        'cmd_load() {\n  "${PUSHER}" "${STS_ID}"\n'),
+      /named by an expansion/],
+    ['a publish in a function that may not publish',
+      replaceOnce(script, 'cmd_load() {\n',
+        'cmd_load() {\n  gh api -X POST "repos/x/releases" -f tag_name=v1\n'),
+      /cmd_load: API POST/],
+    ['`load) cmd_load; cmd_push latest ;;`',
+      replaceOnce(script, '  load)             cmd_load ;;',
+        '  load)             cmd_load; cmd_push latest ;;'),
+      /the `load` branch runs|- calls cmd_push latest/],
+    ['cmd_load calling cmd_push latest',
+      replaceOnce(script, 'cmd_load() {\n',
+        'cmd_load() {\n  cmd_push latest\n'),
+      /cmd_load calls cmd_push latest|`load` reaches cmd_push/],
+    ['cmd_tag_commit moving v1.2.0 through the API',
+      replaceOnce(script, 'cmd_tag_commit() {\n',
+        'cmd_tag_commit() {\n  gh api -X PATCH ' +
+        '"repos/${GITHUB_REPOSITORY}/git/refs/tags/v1.2.0" ' +
+        '-f sha="$1" -F force=true\n'),
+      /cmd_tag_commit: API PATCH/],
+    ['cmd_tag_commit moving v1.2.0 through cmd_git_tag',
+      replaceOnce(script, 'cmd_tag_commit() {\n',
+        'cmd_tag_commit() {\n  cmd_git_tag v1.2.0 "$1" move\n'),
+      /cmd_tag_commit calls cmd_git_tag/]
+  ].forEach(function (m) {
+    const f = scriptFindings(m[1], entries);
+    t.check(f.some(function (x) {
+      return m[2].test(x);
+    }), 'reported in ' + PUBLISH_SCRIPT + ': ' + m[0], f.join('\n'));
+  });
 
   t.log.info('=== the checks can fail ===');
   mutants(texts).forEach(function (m) {
@@ -1037,6 +1402,25 @@ function run(t) {
   t.check(findings(missing).some(function (x) {
     return /`sneak` calls .*not there to judge/.test(x);
   }), 'reported: a call to a reusable workflow that is not there');
+  [
+    ['toJSON(secrets)', '${{ toJSON(secrets) }}'],
+    ['secrets[...]', "${{ secrets['DOCKERHUB_TOKEN'] }}"],
+    ['format() over secrets', "${{ format('{0}', secrets.DOCKERHUB_TOKEN) }}"]
+  ].forEach(function (c) {
+    const f = findings({ 'x.yml': 'permissions:\n  contents: read\njobs:\n' +
+      '  x:\n    runs-on: ubuntu-latest\n    env:\n      S: "' + c[1] +
+      '"\n    steps:\n      - run: ./do-things.sh\n' });
+    t.check(f.some(function (x) {
+      return /job `x` could publish, and runs do-things\.sh/.test(x);
+    }), 'a job reading ' + c[0] + ' could publish', f.join('\n'));
+  });
+  t.check(findings({ 'x.yml': 'permissions:\n  contents: read\njobs:\n' +
+    '  x:\n    runs-on: ubuntu-latest\n    env:\n      S: "${{ ' +
+    'secrets.GITHUB_TOKEN }}"\n    steps:\n      - run: ./do-things.sh\n' })
+    .every(function (x) {
+      return !/job `x`/.test(x);
+    }), 'a read-only job with GITHUB_TOKEN alone could not ' +
+    'publish');
   t.check(findings({ 'x.yml': 'permissions: {}\njobs:\n  x:\n' +
     '    permissions:\n      contents: write\n    steps:\n      - run: |\n' +
     '          # docker push is only named here\n' +

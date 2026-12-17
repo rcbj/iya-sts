@@ -885,12 +885,17 @@ jobs:
       #   * v<M.N.O.build> — the full version's tag, which *Tag the release
       #     in git* makes `once` — must not name another commit either, or
       #     the images would go out and the tagging fail after them;
-      #   * :<M.N.O>, in each registry, must not already hold ANOTHER build:
-      #     a release's tag is made once. A full re-run rebuilds (a new
-      #     build number) and is refused here; "Re-run failed jobs" reuses
-      #     the build this job was approved for, and passes. This is also
-      #     what keeps release-published.yml's reading of `:M.N.O` true
-      #     while it moves `latest` (it copies by digest besides).
+      #   * :<M.N.O> and :<M.N.O.build>, in each registry, must be absent
+      #     or hold THIS build, compared by image config digest with the
+      #     IDs `build` checked (publish-images.sh check-held): a release's
+      #     tags are made once. A version string would not do (third
+      #     review): a release build's full re-run stamps the same
+      #     M.N.O.<build number> on a different image. A full re-run is
+      #     therefore refused here; "Re-run failed jobs" reuses the build
+      #     this job was approved for, and passes. This is also what keeps
+      #     release-published.yml's reading of `:M.N.O` true while it moves
+      #     `latest` (it copies by digest besides). Any registry answer but
+      #     200 or 404 fails the job.
       - name: Check the release is still this run's
         run: |
           set -euo pipefail
@@ -918,24 +923,7 @@ jobs:
                  "nothing was published."
             exit 1
           fi
-          for registry in ghcr.io/rcbj docker.io/iyasec; do
-            for name in iya-sts iya-sts-xacml-pep; do
-              want="${VERSION}"
-              if [ "${name}" = iya-sts-xacml-pep ]; then
-                want="${PEP_VERSION}"
-              fi
-              held="$(bash tests/tools/publish-images.sh image-version \
-                      "${registry}/${name}" "${RELEASE_TAG}")"
-              held="${held%% *}"
-              if [ -n "${held}" ] && [ "${held}" != "${want}" ]; then
-                echo "::error::${registry}/${name}:${RELEASE_TAG} already" \
-                     "holds ${held}, not this run's ${want}: a release's" \
-                     "tag is made once. Use \"Re-run failed jobs\" (the" \
-                     "approved build), or release the next patch."
-                exit 1
-              fi
-            done
-          done
+          bash tests/tools/publish-images.sh check-held
           echo "Release ${RELEASE_TAG} is still this run's."
 
       - name: Download the images that were built
