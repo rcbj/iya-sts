@@ -14,5 +14,9 @@ session or token could be deleted. In the other order, the lock was lost and
 the account was missing from the disabled list.
 
 Two nodes' copies of a row are now merged. The later activity, the earlier
-start of tracking, and each lock, rename or service-account mark made later
-all stand, whatever order the copies arrive in.
+start of tracking, and each lock, rename or service-account mark counted
+more often all stand, whatever order the copies arrive in. A lift of a lock
+is kept even at a node that had not heard of the lock. The deletion of a
+disabled account now also checks that the account's entry is still locked.
+During a rolling upgrade, a node on an older build writes the row whole, so
+this holds once every node runs this build.

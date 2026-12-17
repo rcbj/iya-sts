@@ -13,11 +13,15 @@
 //   A  a sign-in at one node and a lock at the other, merged either way:
 //      both stand
 //   B  a lock lifted later at one node wins over the lock; a rename
-//      likewise; `tracked` is the earlier
+//      likewise; `tracked` is the earlier; a lift at a node that never heard
+//      of the lock stands; a new row's defaults count for nobody; the copy
+//      that counted more stands whatever a clock says
 //   C  a seeded fuzz: any three copies merge the same in any grouping and
 //      either order
 //   D  the store is declared with the merge, both ways round, and the
 //      list's hint rows are taken as they arrive
+//   E  the delete job asks the entry, not the row, whether a "disabled"
+//      person is locked
 //
 // That a listed row carries no stamps is `account_review.js` A4.
 
@@ -135,6 +139,66 @@ async function sectionB(t) {
           canon(m) === canon(n),
           'B1. a lock lifted and a rename made later at the other node ' +
           'stand; tracked is the earlier', canon([m, n]));
+  // B2: a lift at a node that never heard of the lock is written and stands.
+  const c = node(clock);
+  const d = node(clock);
+  await c.review.file(SUBJECT, { username: 'cy', last: clock.ms });
+  d.rows.set(SUBJECT, Object.assign({}, c.rows.get(SUBJECT)));
+  clock.ms += 1000;
+  await c.review.file(SUBJECT, { disabledAt: clock.ms });
+  clock.ms += 1000;
+  const lifted = await d.review.file(SUBJECT, { disabledAt: 0 });
+  const both = [AccountReview.mergeActivity(c.rows.get(SUBJECT),
+                                            d.rows.get(SUBJECT)),
+                AccountReview.mergeActivity(d.rows.get(SUBJECT),
+                                            c.rows.get(SUBJECT))];
+  t.check(lifted === 'filed' && both[0].disabledAt === 0 &&
+          both[1].disabledAt === 0,
+          'B2. a lift filed at a node that had not heard of the lock is ' +
+          'written, and stands against it either way', canon([lifted, both]));
+  // B3: a new row's defaults are counted by nobody.
+  const e = node(clock);
+  const f = node(clock);
+  await e.review.file(SUBJECT, { username: 'svc', service: true,
+                                 last: clock.ms });
+  await f.review.file(SUBJECT, { last: clock.ms + 5, basis: 'sign-in' });
+  const svc = [AccountReview.mergeActivity(e.rows.get(SUBJECT),
+                                           f.rows.get(SUBJECT)),
+               AccountReview.mergeActivity(f.rows.get(SUBJECT),
+                                           e.rows.get(SUBJECT))];
+  // A person filed locked at one node, their first sign-in at the other:
+  // the other's default `disabledAt: 0` is no lift.
+  const k = node(clock);
+  const l = node(clock);
+  await k.review.file(SUBJECT, { username: 'kim', disabledAt: clock.ms });
+  await l.review.file(SUBJECT, { last: clock.ms + 5, basis: 'sign-in' });
+  const lock = [AccountReview.mergeActivity(k.rows.get(SUBJECT),
+                                            l.rows.get(SUBJECT)),
+                AccountReview.mergeActivity(l.rows.get(SUBJECT),
+                                            k.rows.get(SUBJECT))];
+  t.check(svc[0].service === true && svc[1].service === true &&
+          svc[0].username === 'svc' && svc[0].last === clock.ms + 5 &&
+          lock[0].disabledAt === clock.ms &&
+          lock[1].disabledAt === clock.ms,
+          'B3. a service account, or a lock, filed at one node and a first ' +
+          'sign-in at the other: the mark stands, the default does not',
+          canon([svc, lock]));
+  // B4: counted, never clocked: a node whose clock runs ahead, having
+  // counted fewer renames, does not win.
+  const slow = { ms: clock.ms };
+  const fast = { ms: clock.ms + 3600 * 1000 };
+  const g = node(slow);
+  const h = node(fast);
+  await g.review.file(SUBJECT, { username: 'g1', last: slow.ms });
+  h.rows.set(SUBJECT, Object.assign({}, g.rows.get(SUBJECT)));
+  await g.review.file(SUBJECT, { username: 'g2' });
+  await g.review.file(SUBJECT, { username: 'g3' });
+  await h.review.file(SUBJECT, { username: 'h2' });
+  const named = AccountReview.mergeActivity(g.rows.get(SUBJECT),
+                                            h.rows.get(SUBJECT));
+  t.check(named.username === 'g3',
+          'B4. the copy that counted more renames stands, whatever the ' +
+          'other node\'s clock says', canon(named));
   log.debug("Leaving sectionB().");
 }
 
@@ -205,12 +269,29 @@ function sectionD(t) {
   log.debug("Leaving sectionD().");
 }
 
+function sectionE(t) {
+  log.debug("Entering sectionE().");
+  const review = node({ ms: Date.now() }).review;
+  const locked = { attributes: { pwdAccountLockedTime: ['20260101000000Z'] } };
+  const open = { attributes: {} };
+  const row = { subject: SUBJECT, disabledAt: 5, service: false };
+  const reasons = [
+    review.skipReason('eve', row, ['administrators'], [], open),
+    review.skipReason('eve', row, ['administrators'], [], locked)];
+  t.check(reasons[0] === 'not locked' && reasons[1] === '',
+          'E1. the delete job spares a "disabled" row whose entry is not ' +
+          'locked now, and deletes one whose entry is',
+          JSON.stringify(reasons));
+  log.debug("Leaving sectionE().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await sectionA(t);
   await sectionB(t);
   sectionC(t);
   sectionD(t);
+  sectionE(t);
   log.debug("Leaving run().");
 }
 

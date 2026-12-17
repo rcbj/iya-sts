@@ -194,8 +194,9 @@ const STAMPED = ['username', 'disabledAt', 'service'];
 // or token could be deleted. The other order lost the lock, which kept a
 // disabled account off the review list. Now `last` is the later of the two
 // (with its basis), `tracked` the earlier, and each stamped field the one
-// set later (a tie by its text), so the result is the same in any order or
-// grouping. The list's hint rows and the backfill's cursor have no subject
+// counted more (a generation per field, never a clock; a tie by its
+// text, and for a lock the unlocked side), so the result is the same in any
+// order or grouping. The list's hint rows and the backfill's cursor have no subject
 // and are taken as they arrive, as before.
 // A HOT PATH (every row applied): no Entering/Leaving pair.
 // ---------------------------------------------------------------------------
@@ -225,8 +226,14 @@ function mergeActivity(mine: Json, theirs: Json): Json {
   STAMPED.forEach(function (field: string): void {
     const a = Number(mineAt[field]) || 0;
     const b = Number(theirAt[field]) || 0;
-    const from = a > b || (a === b && text(mine[field]) > text(theirs[field]))
-      ? mine : theirs;
+    // A tie is two nodes each counting from the same copy. For a lock, the
+    // unlocked side stands: the delete job asks the entry before deleting
+    // a disabled account, and the watcher files the entry's state again
+    // when the other node's change reaches it. Otherwise by the text.
+    const tieMine = field === 'disabledAt'
+      ? (Number(mine[field]) || 0) < (Number(theirs[field]) || 0)
+      : text(mine[field]) > text(theirs[field]);
+    const from = a > b || (a === b && tieMine) ? mine : theirs;
     out[field] = from[field];
     if (a || b) {
       at[field] = Math.max(a, b);
@@ -559,7 +566,6 @@ class AccountReview {
     const row: ActivityRow = held ? Object.assign({}, held) : {
       subject: key, username: '', last: 0, basis: 'created',
       tracked: nowMs, disabledAt: 0, service: false, shard: 0 };
-    const before: Json = Object.assign({}, row);
     row.shard = AccountReview.shardOf(key);
     if (typeof c.username === 'string' && c.username) {
       row.username = c.username;
@@ -585,11 +591,22 @@ class AccountReview {
     if (typeof c.service === 'boolean') {
       row.service = c.service;
     }
-    // Each field this act changed, stamped, so the merge orders it (#1590).
+    // EACH FIELD THIS FILING CARRIES, COUNTED (#1590): a generation per
+    // field, one past what this copy held, never a clock. A field the
+    // filing does not carry keeps its count, so a new row's defaults are
+    // counted by nobody and lose to any field somebody set. A field carried
+    // with the value held is counted too: the watcher reports what the
+    // entry says now, and a lift must stand against a lock this copy has
+    // not heard of.
+    const carried: Json = {
+      username: typeof c.username === 'string' && !!c.username,
+      disabledAt: c.disabledAt !== undefined,
+      service: typeof c.service === 'boolean'
+    };
     const stamps: Json = Object.assign({}, row.at || {});
     STAMPED.forEach(function (field: string): void {
-      if (!held || (row as Json)[field] !== before[field]) {
-        stamps[field] = Math.max(nowMs, (Number(stamps[field]) || 0) + 1);
+      if (carried[field]) {
+        stamps[field] = (Number(stamps[field]) || 0) + 1;
       }
     });
     row.at = stamps;
@@ -1182,6 +1199,12 @@ class AccountReview {
       if (/^true$/i.test(String(entryObserver.valuesIn(attrs,
                                   'stsServiceAccount')[0] || ''))) {
         why = 'service account';
+      } else if (row && row.disabledAt > 0 &&
+                 !DomainMap.fieldOf('Credential', 'lockedSince', attrs)) {
+        // THE ENTRY SAYS, NOT THE ROW (#1590): a row filed at two nodes
+        // can still read locked for a person since unlocked, and a person
+        // is deleted as disabled only when the entry is locked now.
+        why = 'not locked';
       } else if (includes.indexOf('scim') < 0 &&
                  String(stored.origin || '') === 'scim') {
         why = 'scim';

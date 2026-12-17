@@ -452,7 +452,11 @@ async function deletes(t) {
     const job = review(clock, asked, { names: {
       [subjectOf(301)]: 'gone', [subjectOf(302)]: 'listed',
       [subjectOf(303)]: 'svc', [subjectOf(304)]: 'upgraded',
-      [subjectOf(305)]: 'locked' } });
+      [subjectOf(305)]: 'locked' },
+    // The disabled person's entry is locked now: the job asks the entry,
+    // not the row (#1590).
+    stored: { [subjectOf(305)]: { attributes: {
+      pwdAccountLockedTime: ['20311001000000Z'] } } } });
     // due: no sign-in for 365 + 30 days and more.
     await job.r.file(subjectOf(301), { username: 'gone', basis: 'sign-in',
       last: clock.now - 400 * DAY, tracked: clock.now - 900 * DAY });
