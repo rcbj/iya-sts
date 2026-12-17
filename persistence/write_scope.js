@@ -1994,6 +1994,18 @@ function setOwed(kind, ask) {
   log.debug("Leaving setOwed().");
 }
 
+/**
+ * Whether an open operation holds an undo image of a key, so that a change
+ * of it another process made has to reach `rebase()`.
+ * Hot path, once per change applied: no Entering/Leaving pair.
+ * @param kind - the kind
+ * @param id - the key
+ * @returns true when there is one
+ */
+function hasImage(kind, id) {
+  return frames.has(kind + '\u0000' + id);
+}
+
 // The kind-qualified keys a unit wrote, for its renote: its own ids, which
 // a savepoint's commit relabelled onto it, or every key it owns where its
 // list overflowed.
@@ -2280,6 +2292,7 @@ module.exports = {
   underSaved: underSaved,
   setOwed: setOwed,
   rebase: rebase,
+  hasImage: hasImage,
   independent: independent,
   compensate: compensate,
   onRolledBack: onRolledBack,

@@ -1746,8 +1746,15 @@ node is the store's business, as before.
   10 to 13 ms on two nodes over a healthy PostgreSQL, and 5 s with saves to
   `sts_minted` blocked, when a request was answered with the session live. `applyLocally()` makes the image absent
   (`endInImages()`), for a store whose keys leave a tombstone; another
-  store's key may be written again, and is left as it was.
-  `tests/cluster_lww_stores.js`, section E.
+  store's key may be written again, and is left as it was. **Two ways past
+  it, closed after its review:** `applyChange()` reads no on-demand row this
+  process does not hold, and an operation that had deleted one, or whose row
+  the cache evicted, still held its image (`writeScope.hasImage()` asks
+  now); and a revocation kept as a VALUE was undone, so an arriving row is
+  merged into the image by the store's `mergeRow` (`mergeIntoImages()`),
+  which is what the next save would make of the two. A store that declares
+  no merge keeps its image: its rows have no order, and the arriving one may
+  be the older. `tests/cluster_lww_stores.js`, section E.
 * **A MINTED ROW IS A UNIT'S IN EVERY MODE.** With no store holding minted
   rows (memory, ldif) nothing journalled a write, so a unit kept the image
   and never owned the key, and its abort passed over it. `realms.js`'s
