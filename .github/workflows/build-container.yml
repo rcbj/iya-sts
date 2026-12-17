@@ -3,12 +3,14 @@
 #
 # Builds IYA STS container image.
 #
-# On every push to main (which is what a merged pull request is) and to
-# develop, and on demand from the Actions tab. Both of the Dockerfile's base
-# images come from the private image mirror (.github/image-mirror.txt) since
-# 2026-09-27, so it logs in to ghcr.io before building.
+# On every push to main (which is what a merged pull request is), to
+# develop and to a maintenance branch, and on demand from the Actions tab.
+# Both of the Dockerfile's base images come from the private image mirror
+# (.github/image-mirror.txt) since 2026-09-27, so it logs in to ghcr.io
+# before building.
 #
-# AND FROM main, AND ONLY FROM main, IT PUBLISHES THE IMAGES IT HAS JUST
+# FROM main, AND FROM A MAINTENANCE BRANCH STARTED BY HAND AS A RELEASE, IT
+# PUBLISHES THE IMAGES IT HAS JUST
 # SMOKE-TESTED (2026-10-02), as PUBLIC images, to two registries with the same tags from the same build —
 # the parent project's arrangement for its api and client (its
 # .github/workflows/dockerimage.yml, issue #154 there):
@@ -22,6 +24,44 @@
 # The one exception is a RELEASE CANDIDATE (rcbj, 2026-11-19), started by
 # hand with `candidate` on another branch: M.N.O.<build> and M.N.O-candidate,
 # never the bare release or `latest` (the `candidate` input, below).
+#
+# SEVERAL RELEASE LINES ARE MAINTAINED AT ONCE (#2806, rcbj 2026-12-17).
+# main publishes the newest line, and each older line that is still patched
+# has a MAINTENANCE BRANCH named `M.N.x` (`^[0-9]+\.[0-9]+\.x$`: 1.1.x,
+# 1.2.x, ...). Nothing below names a line; everything is derived from the
+# branch's name and its VERSION:
+#
+#   * a push to a maintenance branch, and a run started there without
+#     `release`, builds and checks and publishes nothing, as on develop;
+#   * a run started there with `release` ticked (and its build number)
+#     publishes the REAL release VERSION names — no patch is worked out from
+#     the tags, because the branch's VERSION is authoritative — and is
+#     refused before anything is built when VERSION's M.N is not the
+#     branch's, or when the release notes have no `## M.N.O` section;
+#   * its git tag v<M.N.O> may be pushed by hand on the agreed commit before
+#     the run: it is used when it names the commit being built, and the run
+#     FAILS when it names any other. Absent, it is made as main makes it;
+#   * its GitHub release is a DRAFT, as main's, whose notes are the
+#     `## M.N.O` section of docs/vM.N.0/release-notes.md on that branch;
+#   * one release run per branch at a time (`concurrency`, below).
+#
+# THE FLOATING IMAGE TAGS, for N lines at once. Every release, from main or
+# from a maintenance branch, is tagged M.N.O.<build> and M.N.O, and may
+# move two floating tags, each ONLY FORWARD (tests/tools/release-floats.js):
+#
+#   `M.N`     its own line's newest patch: moved by the release's own run,
+#             which is alone in its line, when no published GitHub release
+#             of the line is higher.
+#   `latest`  the highest release overall: moved by the *Move latest* job,
+#             which runs one release at a time across every line and main,
+#             only when the release is at least the M.N.O the registries'
+#             current `latest` reports AND at least every published GitHub
+#             release, both read just before the move. 1.1.2 after 1.2.0,
+#             or 1.2.1 after 2.0.0, does not move it, nor does whichever of
+#             1.1.2 and 1.2.1 is lower when the two release at once.
+#
+# No bare major `M` tag is published, from main or anywhere else; main
+# moved only `latest` before #2806, and moves its line's `M.N` as well now.
 #
 # See *Publish the image* below.
 #
@@ -38,12 +78,17 @@ name: Build container
 
 on:
   push:
-    branches: [main, develop]
+    # A maintenance branch (#2806) is built on push as develop is, and
+    # publishes nothing; GitHub's filter reads `.` literally and `+` as
+    # one or more of what precedes it.
+    branches: [main, develop, '[0-9]+.[0-9]+.x']
   # A RELEASE BUILD (#1317) is started by hand: tick `release` and name the
   # build number. Every push, and a run started without the tick, is an
   # ordinary build numbered by its UTC build instant. The Dockerfiles' stamp
   # refuses a release with no valid number, so a typo fails the build rather
-  # than publishing a dated "release".
+  # than publishing a dated "release". ON A MAINTENANCE BRANCH (#2806) the
+  # tick is also what PUBLISHES: the release VERSION names, its images, its
+  # git tag and its draft GitHub release (the header, above).
   workflow_dispatch:
     inputs:
       release:
@@ -72,7 +117,9 @@ on:
       #     it as usual;
       #   * NO GitHub release is made, because a release is permanent. The
       #     notes it would carry go to the run summary instead.
-      # Ignored on main, which always publishes the real release.
+      # Ignored on main, which always publishes the real release. On a
+      # maintenance branch it wins over `release`: ticking both publishes
+      # a candidate, never the release.
       candidate:
         description: >-
           Release candidate: publish this branch as M.N.O-candidate (no bare
@@ -84,14 +131,22 @@ on:
 # patch from the git tags and tags it once it has published, so two at once
 # would both claim the same number. A run waiting for another is queued, not
 # cancelled; GitHub cancels a run that was already waiting when a newer one
-# queues, so a burst of merges publishes the newest. Every other ref's group
-# is the run's own, so a develop build waits for nothing, as before.
+# queues, so a burst of merges publishes the newest. ONE RELEASE RUN PER
+# MAINTENANCE BRANCH AT A TIME (#2806), in a group named for the branch, so
+# two lines release side by side and two runs of one line do not both tag
+# it. Only a dispatched `release` run joins it: a push to that branch
+# publishes nothing, and in the group it could cancel a waiting release.
+# An expression has no regular expression, so `.x` at the end is the test
+# here; *Work out the release* holds the name to `^[0-9]+\.[0-9]+\.x$`.
+# Every other ref's group is the run's own, so a develop build waits for
+# nothing, as before.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'build-container-main' || format('build-container-{0}', github.run_id) }}
+  group: ${{ github.ref == 'refs/heads/main' && 'build-container-main' || (github.event_name == 'workflow_dispatch' && inputs.release && startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x')) && format('build-container-maintenance-{0}', github.ref_name) || format('build-container-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions:
-  # Written, for the release's git tags on a build of main (2026-11-11).
+  # Written, for the release's git tags on a build of main or a
+  # maintenance release (2026-11-11, #2806).
   contents: write
   # The private image mirror on ghcr.io, read for the base images, and the
   # public ghcr.io/rcbj/iya-sts package, written.
@@ -100,6 +155,13 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # For *Move latest*, the job after this one (#2806).
+    outputs:
+      kind: ${{ steps.release.outputs.kind }}
+      publish: ${{ steps.publish-plan.outputs.publish }}
+      release: ${{ steps.publish-plan.outputs.release_tag }}
+      version: ${{ steps.publish-plan.outputs.version }}
+      pep_version: ${{ steps.publish-plan.outputs.pep_version }}
     env:
       # 'true' only for a dispatched candidate on a branch other than main.
       CANDIDATE: >-
@@ -160,14 +222,43 @@ jobs:
       # STS_VERSION_RELEASE: the worked-out release on main, EMPTY on every
       # other ref, so a develop build stamps VERSION exactly as it did.
       # `release` is the release the images must report either way.
+      #
+      # `kind` is what this run publishes, decided here once: `main` (the
+      # next release), `maintenance` (#2806: VERSION's release, from a
+      # branch named M.N.x, started by hand with `release`), `candidate`,
+      # or `none`. A MAINTENANCE RELEASE IS REFUSED HERE, before anything is
+      # built, when VERSION's M.N is not the branch's, when v<M.N.O> already
+      # names another commit, or when its notes are missing: the `## M.N.O`
+      # section of docs/vM.N.0/release-notes.md on that branch (the page of
+      # the line's first release, where its patches are written), kept for
+      # *Create the GitHub release*. A section that is still a Liquid loop
+      # (a page that gathers _release_notes/ fragments) is refused: it is
+      # folded into text first (docs/CLAUDE.md, *Release notes*).
       - name: Work out the release
         id: release
+        env:
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RELEASE_RUN: >-
+            ${{ github.event_name == 'workflow_dispatch' &&
+            inputs.release == true }}
         run: |
           set -euo pipefail
-          if [ "${{ github.ref }}" = refs/heads/main ]; then
+          kind=none
+          if [ "${REF}" = refs/heads/main ]; then
+            kind=main
+          elif [ "${CANDIDATE}" = true ]; then
+            kind=candidate
+          elif [[ "${REF}" == refs/heads/* &&
+                  "${REF_NAME}" =~ ^[0-9]+\.[0-9]+\.x$ ]] &&
+               [ "${RELEASE_RUN}" = true ]; then
+            kind=maintenance
+          fi
+          if [ "${kind}" = main ]; then
             tags="$(git ls-remote --tags origin 'refs/tags/v*')"
             release="$(printf '%s\n' "${tags}" |
-              node tests/tools/release-number.js --commit "${{ github.sha }}" \
+              node tests/tools/release-number.js --commit "${SHA}" \
                 --version-file VERSION)"
             override="${release}"
           else
@@ -175,10 +266,61 @@ jobs:
             override=""
           fi
           echo "${release}" | grep -Eq '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
-          echo "release=${release}" >> "$GITHUB_OUTPUT"
-          echo "override=${override}" >> "$GITHUB_OUTPUT"
+          if [ "${kind}" = maintenance ]; then
+            line="${REF_NAME%.x}"
+            test "${release%.*}" = "${line}" || {
+              echo "::error::VERSION says ${release}, which is not a" \
+                   "release of line ${line}: branch ${REF_NAME} publishes" \
+                   "${line}.* only."
+              exit 1
+            }
+            # The release tag, if pushed by hand before the run, must name
+            # this commit; an annotated tag's peeled ^{} line names it.
+            tagged="$(git ls-remote --tags origin "refs/tags/v${release}" \
+                      "refs/tags/v${release}^{}")"
+            at="$(printf '%s\n' "${tagged}" | awk '$2 ~ /\^\{\}$/ { print $1 }')"
+            if [ -z "${at}" ]; then
+              at="$(printf '%s\n' "${tagged}" | awk 'NF { print $1 }')"
+            fi
+            if [ -n "${at}" ] && [ "${at}" != "${SHA}" ]; then
+              echo "::error::v${release} already names ${at}, not ${SHA}," \
+                   "the commit being built. Build the tagged commit, or" \
+                   "have the tag corrected; nothing was published."
+              exit 1
+            fi
+            page="docs/v${line}.0/release-notes.md"
+            notes="${RUNNER_TEMP}/maintenance-notes.md"
+            test -f "${page}" || {
+              echo "::error::${page} does not exist on ${REF_NAME}."
+              exit 1
+            }
+            awk -v h="## ${release}" '
+              on && /^## / { exit }
+              on { print }
+              $0 == h || index($0, h " ") == 1 { on = 1 }' "${page}" \
+              > "${notes}"
+            grep -q '[^[:space:]]' "${notes}" || {
+              echo "::error::${page} has no \`## ${release}\` section, or" \
+                   "it is empty: write the release's notes first."
+              exit 1
+            }
+            if grep -q '{%' "${notes}"; then
+              echo "::error::${page}'s \`## ${release}\` section is a" \
+                   "Liquid loop; fold its notes into text first."
+              exit 1
+            fi
+            echo "Maintenance release ${release} of line ${line}" \
+                 "${at:+(v${release} already on this commit)}; notes from" \
+                 "${page}."
+          fi
+          {
+            echo "kind=${kind}"
+            echo "release=${release}"
+            echo "override=${override}"
+          } >> "$GITHUB_OUTPUT"
           echo "This build is release ${release}" \
-               "(VERSION says $(tr -d '[:space:]' < VERSION))."
+               "(VERSION says $(tr -d '[:space:]' < VERSION)); it" \
+               "publishes as: ${kind}."
 
       # buildx, for the GitHub Actions layer cache below. The Dockerfile runs
       # npm against the registry on every layer miss, which is the slow part
@@ -477,7 +619,7 @@ jobs:
       #
       # Tagged with the FULL version the image itself reports, M.N.O.<build>
       # (read out of its version.json, so the tag and the stamp cannot
-      # disagree), the bare release `M.N.O`, and a floating `latest`. THE
+      # disagree), the bare release `M.N.O`, and the floating tags (below). THE
       # BARE TAG IS ON EVERY BUILD OF main SINCE 2026-11-10 (rcbj): from
       # #1317 until then only a RELEASE build carried it, and the first main
       # publish of 1.0.0 went out with no `:1.0.0` at all. SINCE 2026-11-11
@@ -492,6 +634,19 @@ jobs:
       # (rcbj, 2026-11-19): then `:<M.N.O.build>` and `:<M.N.O>-candidate`,
       # with no bare `:<M.N.O>` and no `latest`. The image's
       # org.opencontainers.image.revision label names the commit.
+      #
+      # A MAINTENANCE RELEASE (#2806) publishes as main does, in full: the
+      # same two images to the same two registries, `M.N.O.<build>` and the
+      # bare `M.N.O`. THE FLOATING TAGS ONLY MOVE FORWARD, for main and a
+      # maintenance branch alike (the header): `M.N` here, when no
+      # published release of the line is higher, and `latest` in the
+      # *Move latest* job at the end, one release at a time across every
+      # line (tests/tools/release-floats.js). Before #2806 main moved
+      # `latest` here on every build and published no `M.N`. Main's
+      # VERSION can name an older line than an existing release only if
+      # someone edits it back (release-number.js never refuses that), so
+      # the job is what keeps `latest` from going backwards then too. A
+      # candidate moves neither.
       #
       # NOT ghcr.io/rcbj/iya-sts/<name>. That namespace is the test stack's
       # (run-tests.sh names ghcr.io/rcbj/iya-sts/sts and its siblings; tests.yml
@@ -517,19 +672,21 @@ jobs:
       # ---------------------------------------------------------------------
       - name: Decide what to publish
         id: publish-plan
+        env:
+          KIND: ${{ steps.release.outputs.kind }}
+          RELEASE_TAG: ${{ steps.release.outputs.release }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # FLOAT is the moving tag, and a non-empty FLOAT is what publishes.
-          # BARE is the bare M.N.O, a release's: on main only, never on a
-          # candidate.
-          if [ "${CANDIDATE}" = true ]; then
-            FLOAT="${{ steps.release.outputs.release }}-candidate"
-          else
-            case "${{ github.ref_name }}" in
-              main) FLOAT=latest ;;
-              *)    FLOAT="" ;;
-            esac
-          fi
+          # PUBLISH is whether anything is published. FLOATS are the moving
+          # tags, space-separated: a candidate's M.N.O-candidate, or the
+          # line's `M.N` a release may move (below). BARE is the bare
+          # M.N.O, a release's (main or maintenance), never a candidate's.
+          case "${KIND}" in
+            main|maintenance|candidate) PUBLISH=true ;;
+            *)                          PUBLISH=false ;;
+          esac
           VERSION="$(docker run --rm --entrypoint cat rcbj/sts:ci \
                      version.json | jq -r .version)"
           PEP_VERSION="$(docker run --rm --entrypoint cat \
@@ -541,7 +698,6 @@ jobs:
           # release worked out before the build (2026-11-11). Both images
           # must be builds of that release, or the tag would name two
           # releases; a release build (#1317) must number them alike as well.
-          RELEASE_TAG="${{ steps.release.outputs.release }}"
           for v in "${VERSION}" "${PEP_VERSION}"; do
             case "${v}" in
               "${RELEASE_TAG}".*) ;;
@@ -561,38 +717,80 @@ jobs:
           # ordinary course; it is what stops a publish if a tag was made by
           # hand, or by a run outside that group, while this one built —
           # before an image is pushed under a release somebody else has.
-          # Main only: a candidate claims no release number.
-          if [ "${FLOAT}" = latest ]; then
+          # A candidate claims no release number.
+          if [ "${KIND}" = main ]; then
             again="$(git ls-remote --tags origin 'refs/tags/v*' |
               node tests/tools/release-number.js \
-                --commit "${{ github.sha }}" --version-file VERSION)"
+                --commit "${SHA}" --version-file VERSION)"
             test "${again}" = "${RELEASE_TAG}" || {
               echo "::error::Release ${RELEASE_TAG} was taken while this" \
                    "build ran; the next is now ${again}. Run it again."
               exit 1
             }
           fi
-          echo "float=${FLOAT}" >> "$GITHUB_OUTPUT"
+          # A maintenance release takes VERSION's number as written, so the
+          # question is only whether v<M.N.O> was put on ANOTHER commit
+          # while this one built (*Work out the release* asked before).
+          if [ "${KIND}" = maintenance ]; then
+            tagged="$(git ls-remote --tags origin "refs/tags/v${RELEASE_TAG}" \
+                      "refs/tags/v${RELEASE_TAG}^{}")"
+            at="$(printf '%s\n' "${tagged}" | awk '$2 ~ /\^\{\}$/ { print $1 }')"
+            if [ -z "${at}" ]; then
+              at="$(printf '%s\n' "${tagged}" | awk 'NF { print $1 }')"
+            fi
+            if [ -n "${at}" ] && [ "${at}" != "${SHA}" ]; then
+              echo "::error::v${RELEASE_TAG} was put on ${at} while this" \
+                   "build ran, not on ${SHA}; nothing was published."
+              exit 1
+            fi
+          fi
+          # THE LINE'S FLOATING TAG `M.N` (#2806), only forward: asked of
+          # the PUBLISHED GitHub releases, drafts and pre-releases left
+          # out. Read whole before the rule sees it, so a failed listing
+          # fails here rather than reading as "nothing released". One
+          # release of a line runs at a time (`concurrency`), so this job
+          # may move it. `latest` is NOT moved here: two lines release at
+          # once, so the *Move latest* job below decides it, one release at
+          # a time across every line and main.
+          FLOATS=""
+          if [ "${KIND}" = candidate ]; then
+            FLOATS="${RELEASE_TAG}-candidate"
+          elif [ "${PUBLISH}" = true ]; then
+            released="$(gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false)
+                    | .tag_name')"
+            floats="$(printf '%s\n' "${released}" |
+              node tests/tools/release-floats.js --release "${RELEASE_TAG}")"
+            if printf '%s\n' "${floats}" | grep -qx 'line=true'; then
+              FLOATS="${RELEASE_TAG%.*}"
+            fi
+          fi
+          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
+          echo "floats=${FLOATS}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "pep_version=${PEP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          if [ "${CANDIDATE}" = true ]; then
+          if [ "${KIND}" = candidate ]; then
             echo "bare=" >> "$GITHUB_OUTPUT"
           else
             echo "bare=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
           fi
-          if [ -z "${FLOAT}" ]; then
-            echo "Not main and not a candidate: nothing is published."
-          elif [ "${CANDIDATE}" = true ]; then
+          if [ "${PUBLISH}" != true ]; then
+            echo "Not main, not a maintenance release and not a candidate:" \
+                 "nothing is published."
+          elif [ "${KIND}" = candidate ]; then
             echo "Publishing candidate ${VERSION} (PEP ${PEP_VERSION})" \
-                 "as ${FLOAT}; no bare ${RELEASE_TAG}, no latest."
+                 "as ${FLOATS}; no bare ${RELEASE_TAG}, no latest."
           else
-            echo "Publishing ${VERSION} (PEP ${PEP_VERSION})," \
-                 "${RELEASE_TAG} and ${FLOAT}."
+            echo "Publishing ${KIND} release ${VERSION} (PEP" \
+                 "${PEP_VERSION}) and ${RELEASE_TAG};" \
+                 "line tag moved: ${FLOATS:-none}; \`latest\` is the" \
+                 "next job's."
           fi
 
       - name: Log in to Docker Hub
-        if: ${{ steps.publish-plan.outputs.float != '' }}
+        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -607,11 +805,11 @@ jobs:
             docker login docker.io -u "${DOCKERHUB_USERNAME}" --password-stdin
 
       - name: Publish the images
-        if: ${{ steps.publish-plan.outputs.float != '' }}
+        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
         env:
           VERSION: ${{ steps.publish-plan.outputs.version }}
           PEP_VERSION: ${{ steps.publish-plan.outputs.pep_version }}
-          FLOAT: ${{ steps.publish-plan.outputs.float }}
+          FLOATS: ${{ steps.publish-plan.outputs.floats }}
           RELEASE_TAG: ${{ steps.publish-plan.outputs.bare }}
         run: |
           set -euo pipefail
@@ -620,7 +818,9 @@ jobs:
           while read -r src name version; do
             for registry in ghcr.io/rcbj docker.io/iyasec; do
               dst="${registry}/${name}"
-              for tag in "${version}" "${RELEASE_TAG}" "${FLOAT}"; do
+              # FLOATS unquoted: zero, one or two tags (`M.N`, `latest`).
+              # shellcheck disable=SC2086
+              for tag in "${version}" "${RELEASE_TAG}" ${FLOATS}; do
                 # A candidate has no bare release tag.
                 if [ -z "${tag}" ]; then
                   continue
@@ -641,7 +841,12 @@ jobs:
           rcbj/xacml-pep:ci iya-sts-xacml-pep ${PEP_VERSION}
           EOF
           {
-            echo "### Published images (also \`${FLOAT}\`${RELEASE_TAG:+ and \`${RELEASE_TAG}\`})"
+            also=""
+            # shellcheck disable=SC2086
+            for t in ${RELEASE_TAG} ${FLOATS}; do
+              also="${also:+${also}, }\`${t}\`"
+            done
+            echo "### Published images (also ${also:-no other tag})"
             echo ""
             echo "| Image | Digest |"
             echo "|---|---|"
@@ -663,11 +868,11 @@ jobs:
       # every publishing build does it. The per-package metadata is the
       # io.artifacthub.* LABELs in each Dockerfile, not this file.
       - name: Install oras
-        if: ${{ steps.publish-plan.outputs.float != '' }}
+        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
         uses: oras-project/setup-oras@v2
 
       - name: Publish Artifact Hub repository metadata
-        if: ${{ steps.publish-plan.outputs.float != '' }}
+        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
         run: |
           set -euo pipefail
           for name in iya-sts iya-sts-xacml-pep; do
@@ -688,8 +893,9 @@ jobs:
           done
 
       # ---------------------------------------------------------------------
-      # THE GIT TAGS OF A PUBLISHED BUILD (rcbj, 2026-11-11), on main only and
-      # only once the images are out, so a tag never names a build that did
+      # THE GIT TAGS OF A PUBLISHED BUILD (rcbj, 2026-11-11), on main, on a
+      # maintenance release (#2806) and on a candidate (below), and only
+      # once the images are out, so a tag never names a build that did
       # not publish. Two, named as the images are with a `v` in front:
       #
       #   v<M.N.O>.<build>  the full version the service image reports
@@ -702,13 +908,22 @@ jobs:
       #                     on another commit is refused, as the full tag's
       #                     is. (From 2026-11-11's first tags until then it
       #                     moved to the newest build of VERSION's release.)
+      #                     A MAINTENANCE RELEASE's v<M.N.O> is often pushed
+      #                     by hand before the run (#2806): it is used when
+      #                     it names this commit, and refused otherwise,
+      #                     exactly as main's re-run is.
+      #
+      # A tag is compared by the COMMIT it names: an annotated tag (one
+      # pushed by hand may be) is a tag object, and its ref names that
+      # object, so it is peeled first (`tag_commit`). The workflow's own
+      # tags are lightweight, where the two are the same.
       #
       # Through the REST API with the job's token rather than a `git push`, so
       # the checkout's depth and credentials do not matter. A tag the token
       # pushes starts no other workflow, which is what is wanted here.
       # ---------------------------------------------------------------------
       - name: Tag the release in git
-        if: ${{ steps.publish-plan.outputs.float != '' }}
+        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.publish-plan.outputs.version }}
@@ -719,11 +934,22 @@ jobs:
           repo="${GITHUB_REPOSITORY}"
           full="v${VERSION}"
           release="v${RELEASE_TAG}"
+          # The commit a tag names, peeled; empty when there is no such tag.
+          tag_commit() {
+            local ref type sha
+            ref="$(gh api "repos/${repo}/git/ref/tags/$1" 2>/dev/null)" ||
+              return 0
+            type="$(jq -r .object.type <<<"${ref}")"
+            sha="$(jq -r .object.sha <<<"${ref}")"
+            if [ "${type}" = tag ]; then
+              sha="$(gh api "repos/${repo}/git/tags/${sha}" --jq .object.sha)"
+            fi
+            echo "${sha}"
+          }
           # The full version names one build: made once, refused if it
           # already names another commit.
-          if gh api "repos/${repo}/git/ref/tags/${full}" >/dev/null 2>&1; then
-            at="$(gh api "repos/${repo}/git/ref/tags/${full}" \
-                  --jq .object.sha)"
+          at="$(tag_commit "${full}")"
+          if [ -n "${at}" ]; then
             test "${at}" = "${SHA}" || {
               echo "::error::${full} already names ${at}, not ${SHA}."
               exit 1
@@ -734,7 +960,8 @@ jobs:
           fi
           # A CANDIDATE's tag is v<M.N.O>-candidate, MOVED to this commit
           # by each candidate build, and the release tag v<M.N.O> is not
-          # touched: it is made once, by the real release on main.
+          # touched: it is made once, by the real release on main or on
+          # a maintenance branch.
           if [ "${CANDIDATE}" = true ]; then
             release="v${RELEASE_TAG}-candidate"
             if gh api "repos/${repo}/git/ref/tags/${release}" >/dev/null 2>&1; then
@@ -752,10 +979,10 @@ jobs:
             exit 0
           fi
           # The release names this commit: made once, kept on a re-run of
-          # the same commit, refused if it already names another.
-          if gh api "repos/${repo}/git/ref/tags/${release}" >/dev/null 2>&1; then
-            at="$(gh api "repos/${repo}/git/ref/tags/${release}" \
-                  --jq .object.sha)"
+          # the same commit (or a maintenance tag pushed by hand on it),
+          # refused if it already names another.
+          at="$(tag_commit "${release}")"
+          if [ -n "${at}" ]; then
             test "${at}" = "${SHA}" || {
               echo "::error::${release} already names ${at}, not ${SHA}."
               exit 1
@@ -780,7 +1007,7 @@ jobs:
       # the service image reports, so the page, the image tags and
       # `/admin-api` name one build alike. Its notes are:
       #
-      #   * the two images' full versions, the release and `latest`, each
+      #   * the two images' full versions, the release and the line's `M.N`, each
       #     in both registries, with their digests (the publish step's
       #     table);
       #   * the commit, and whether it is a release build (#1317);
@@ -788,13 +1015,18 @@ jobs:
       #     which list the pull requests merged since it, rewritten by
       #     tests/tools/release-changelog.js (rcbj, 2026-11-20): each entry
       #     starts with its pull request as a linked `#NNNN`, and names one
-      #     ticket.
+      #     ticket. A MAINTENANCE RELEASE (#2806) carries instead the
+      #     `## M.N.O` section of its branch's docs/vM.N.0/release-notes.md,
+      #     which *Work out the release* read and checked before the build:
+      #     the line's notes are written there, by hand, for its users.
       #
       # IT IS MADE AS A DRAFT (rcbj, 2026-11-20): "for each new release I
       # want to review exactly what gets printed in the change log." Nothing
       # public is written here. rcbj reads and edits the draft's notes on
-      # the Releases page, then publishes it and marks it the latest
-      # (`gh release edit v<M.N.O> --draft=false --latest`). The images and
+      # the Releases page, then publishes it — marked the latest only when
+      # its images moved `latest` (`gh release edit v<M.N.O> --draft=false
+      # --latest`, or `--latest=false`; *Move latest*'s summary says which).
+      # The images and
       # the git tags are already out by then; only the page waits. The
       # notes can be read before any of this, in the run summary of a
       # release candidate (the `candidate` input).
@@ -806,7 +1038,7 @@ jobs:
       # and the run red, and a re-run makes the release.
       # ---------------------------------------------------------------------
       - name: Create the GitHub release
-        if: ${{ steps.publish-plan.outputs.float != '' }}
+        if: ${{ steps.publish-plan.outputs.publish == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.publish-plan.outputs.version }}
@@ -814,11 +1046,17 @@ jobs:
           RELEASE_TAG: ${{ steps.publish-plan.outputs.release_tag }}
           IS_RELEASE_BUILD: ${{ inputs.release && 'true' || 'false' }}
           SHA: ${{ github.sha }}
+          KIND: ${{ steps.release.outputs.kind }}
+          FLOATS: ${{ steps.publish-plan.outputs.floats }}
         run: |
           set -euo pipefail
           repo="${GITHUB_REPOSITORY}"
           release="v${RELEASE_TAG}"
-          also="\`${RELEASE_TAG}\` and \`latest\`"
+          also="\`${RELEASE_TAG}\`"
+          # shellcheck disable=SC2086
+          for t in ${FLOATS}; do
+            also="${also}, \`${t}\`"
+          done
           if [ "${CANDIDATE}" = true ]; then
             # The notes are worked out against the release this candidate
             # rehearses, from the previous real vM.N.P, and published to the
@@ -861,19 +1099,28 @@ jobs:
           # the previous vM.N.P, asked for without making a release (the
           # endpoint `--generate-notes` uses), then rewritten by
           # tests/tools/release-changelog.js: each entry starts with its pull
-          # request as a linked `#NNNN`, and names one ticket.
-          tag_for_notes="${release}"
-          if [ "${CANDIDATE}" = true ]; then
-            tag_for_notes="${release}-candidate"
+          # request as a linked `#NNNN`, and names one ticket. A
+          # maintenance release's are its line's own notes (#2806).
+          if [ "${KIND}" = maintenance ]; then
+            {
+              echo "## Release notes"
+              echo ""
+              cat "${RUNNER_TEMP}/maintenance-notes.md"
+            } >> "${notes}"
+          else
+            tag_for_notes="${release}"
+            if [ "${CANDIDATE}" = true ]; then
+              tag_for_notes="${release}-candidate"
+            fi
+            gen=(-f tag_name="${tag_for_notes}" -f target_commitish="${SHA}")
+            if [ -n "${previous}" ]; then
+              gen+=(-f previous_tag_name="${previous}")
+            fi
+            gh api -X POST "repos/${repo}/releases/generate-notes" \
+              "${gen[@]}" --jq .body |
+              node tests/tools/release-changelog.js --repo "${repo}" \
+              >> "${notes}"
           fi
-          gen=(-f tag_name="${tag_for_notes}" -f target_commitish="${SHA}")
-          if [ -n "${previous}" ]; then
-            gen+=(-f previous_tag_name="${previous}")
-          fi
-          gh api -X POST "repos/${repo}/releases/generate-notes" \
-            "${gen[@]}" --jq .body |
-            node tests/tools/release-changelog.js --repo "${repo}" \
-            >> "${notes}"
           if [ "${CANDIDATE}" = true ]; then
             {
               echo ""
@@ -885,7 +1132,7 @@ jobs:
             exit 0
           fi
           # --draft, for rcbj's review (above); --latest is set when the
-          # draft is published, not here.
+          # draft is published, not here, and only when `latest` moved.
           args=(--repo "${repo}" --verify-tag --draft
                 --title "${release} (${VERSION})" --notes-file "${notes}")
           gh release create "${release}" "${args[@]}"
@@ -895,7 +1142,9 @@ jobs:
             echo ""
             echo "GitHub release: \`${release}\`${previous:+, since \`${previous}\`}," \
                  "a DRAFT: review its notes, then publish it with" \
-                 "\`gh release edit ${release} --draft=false --latest\`."
+                 "\`gh release edit ${release} --draft=false --latest\`" \
+                 "if *Move latest* moved \`latest\`, and with" \
+                 "\`--latest=false\` if it did not (its summary says)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # if: always() — when a step above fails, the container's log is the only
@@ -908,3 +1157,148 @@ jobs:
       - name: Stop the containers
         if: always()
         run: docker rm -f sts-ci pep-ci || true
+
+  # -------------------------------------------------------------------------
+  # MOVE `latest` (#2806), A JOB OF ITS OWN, ONE AT A TIME ACROSS EVERY LINE.
+  # A release's own concurrency group is its line's (main's, or one per
+  # maintenance branch), so 1.1.2 and 1.2.1 can publish at the same moment;
+  # if each decided `latest` inside its own run, the slower one could move
+  # it back. So `latest` is decided and moved here, after the release has
+  # published everything else, in ONE group for the whole repository,
+  # queued and never cancelled in progress, and from what the registries
+  # say NOW:
+  #
+  #   * the version the current `latest` image reports (its version.json),
+  #     in both registries, the higher of the two: a release below it
+  #     (M.N.O, the build number never counts) does not move it;
+  #   * the PUBLISHED GitHub releases, read again immediately before the
+  #     push: a release below any of them does not move it.
+  #
+  # tests/tools/release-floats.js is the rule and tests/release_floats.js
+  # its cases, two lines at once in either order among them. Both images,
+  # in both registries, are moved alike, by the service image's answer:
+  # `latest` of the PEP names the same release as `latest` of the service.
+  # The move retags what the release already pushed (`imagetools create
+  # --prefer-index=false`, so `latest` has the very digest of M.N.O.<build>);
+  # nothing is rebuilt.
+  #
+  # A candidate never moves `latest`, and neither does a run that published
+  # nothing. GitHub keeps ONE waiting job per group: if a third release
+  # reaches this job while one runs and one waits, the waiting one is
+  # cancelled — it shows as cancelled, and re-running it is safe, because
+  # the decision is read afresh. The job's summary says whether `latest`
+  # moved, which is what the draft release is then published with
+  # (`--latest` or `--latest=false`).
+  # -------------------------------------------------------------------------
+  latest:
+    name: Move latest
+    needs: build
+    if: >-
+      ${{ needs.build.outputs.publish == 'true' &&
+      needs.build.outputs.kind != 'candidate' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: build-container-latest
+      cancel-in-progress: false
+    steps:
+      # The rule alone; nothing is built here.
+      - name: Check out the rule
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: tests/tools/release-floats.js
+          sparse-checkout-cone-mode: false
+
+      # For `imagetools`, which reads and retags in the registry.
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must both be" \
+                 "set as repository secrets to publish to docker.io/iyasec."
+            exit 1
+          fi
+          echo "${DOCKERHUB_TOKEN}" |
+            docker login docker.io -u "${DOCKERHUB_USERNAME}" --password-stdin
+
+      - name: Decide and move latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.build.outputs.release }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PEP_VERSION: ${{ needs.build.outputs.pep_version }}
+        run: |
+          set -euo pipefail
+          # What `latest` names now, in each registry: the higher of the
+          # two. A registry with no `latest` yet holds nothing back; any
+          # other failure to ask fails the job, moving nothing.
+          current=""
+          for registry in ghcr.io/rcbj docker.io/iyasec; do
+            img="${registry}/iya-sts:latest"
+            if ! docker buildx imagetools inspect "${img}" >/dev/null \
+                 2>"${RUNNER_TEMP}/inspect.err"; then
+              if grep -qi 'not found' "${RUNNER_TEMP}/inspect.err"; then
+                echo "${img} does not exist yet."
+                continue
+              fi
+              cat "${RUNNER_TEMP}/inspect.err" >&2
+              exit 1
+            fi
+            docker pull -q "${img}" >/dev/null
+            v="$(docker run --rm --entrypoint cat "${img}" version.json |
+                 jq -r .version)"
+            echo "${img} reports ${v}."
+            if [ -z "${current}" ] ||
+               [ "$(printf '%s\n%s\n' "${current}" "${v}" |
+                    sort -V | tail -n 1)" = "${v}" ]; then
+              current="${v}"
+            fi
+          done
+          # The published releases, read now, immediately before the push.
+          released="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false)
+                  | .tag_name')"
+          args=(--release "${RELEASE}")
+          if [ -n "${current}" ]; then
+            args+=(--current "${current}")
+          fi
+          decided="$(printf '%s\n' "${released}" |
+            node tests/tools/release-floats.js "${args[@]}")"
+          if ! printf '%s\n' "${decided}" | grep -qx 'latest=true'; then
+            echo "\`latest\` stays at ${current:-nothing}: ${RELEASE} is" \
+                 "below it or below a published release."
+            {
+              echo ""
+              echo "\`latest\` NOT moved: it names ${current:-nothing}," \
+                   "and ${RELEASE} is not the highest release. Publish the" \
+                   "draft release v${RELEASE} with \`--latest=false\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for registry in ghcr.io/rcbj docker.io/iyasec; do
+            while read -r name version; do
+              dst="${registry}/${name}"
+              docker buildx imagetools create --prefer-index=false \
+                --tag "${dst}:latest" "${dst}:${version}"
+            done <<EOF
+          iya-sts ${VERSION}
+          iya-sts-xacml-pep ${PEP_VERSION}
+          EOF
+          done
+          echo "\`latest\` moved from ${current:-nothing} to ${VERSION}."
+          {
+            echo ""
+            echo "\`latest\` moved from ${current:-nothing} to \`${VERSION}\`" \
+                 "(PEP \`${PEP_VERSION}\`) in both registries. Publish the" \
+                 "draft release v${RELEASE} with \`--latest\`."
+          } >> "$GITHUB_STEP_SUMMARY"
