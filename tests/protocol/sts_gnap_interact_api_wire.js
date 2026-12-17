@@ -34,7 +34,7 @@
 //      view; a cancelled sign-in with no finish the shell carrying it;
 //   7. the user code: its view's csrf, typed in either case with a dash,
 //      spent once, bound as every act is;
-//   8. the old form posts are gone (404).
+//   8. the old form posts are gone: 405, and Allow names no POST.
 //
 // (d), with the reason: 2's equality with `interact.operations()` and 9
 // (the compiled renderer drawing the view) are the module and the image's
@@ -403,10 +403,17 @@ async function userCode(codeJar, later) {
                                { form: "code=X", jar: codeJar });
   const oldApprove = await K.send(later.approve,
                                   { form: "action=allow", jar: later.jar });
+  // 405 AND NOT 404: both paths still answer GET with the shell, and a method
+  // a matched route does not implement is 405 (`common/method_refusal.ts`,
+  // ASVS 5.0.0 4.1.4).
   check("8. POST /gnap/code and POST /gnap/approve/{id} are gone",
         function () {
-    assert.strictEqual(oldCode.status, HttpStatus.NOT_FOUND);
-    assert.strictEqual(oldApprove.status, HttpStatus.NOT_FOUND);
+    [oldCode, oldApprove].forEach(function (one) {
+      assert.strictEqual(one.status, HttpStatus.METHOD_NOT_ALLOWED,
+                         K.shown(one));
+      const allow = String(one.headers.get("allow") || "");
+      assert.ok(/\bGET\b/.test(allow) && !/\bPOST\b/.test(allow), allow);
+    });
   });
   log.debug("Leaving userCode().");
 }
