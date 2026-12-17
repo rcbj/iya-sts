@@ -3246,7 +3246,9 @@ function declareHandle(options, shape, accessors) {
     //              Must be pure and must converge: merging the answer with
     //              either side again gives the answer.
     // -----------------------------------------------------------------------
-    tombstone: options.tombstone === true,
+    // A function of the key, for a store where only some are never reused.
+    tombstone: typeof options.tombstone === 'function'
+      ? options.tombstone : options.tombstone === true,
     mergeRow: typeof options.mergeRow === 'function' ? options.mergeRow : null,
     // -----------------------------------------------------------------------
     // `mergeOnApply: true` (2026-11-17, the cells mode's

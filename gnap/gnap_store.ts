@@ -63,6 +63,8 @@ import stsCrypto = require('../common/crypto');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import realms = require('../common/realms');
+import util = require('util');
+import writeScope = require('../persistence/write_scope');
 // THE CLUSTER CLAIM (2026-09-14, #46) — see spend() below. A LIBRARY that
 // registers no route and requires persistence lazily, so this file stays a
 // leaf of the family.
@@ -1229,10 +1231,30 @@ class GnapStore {
     const key = this.digest(instanceId);
     const held = instances.get(key);
     const now = nowSec();
-    instances.set(key, Object.assign({ createdAt: (held && held.createdAt) ||
-                                                  now },
-                                     fields, { seenAt: now }));
+    const record = Object.assign({ createdAt: (held && held.createdAt) ||
+                                              now },
+                                 fields, { seenAt: now });
+    const write = function () {
+      instances.set(key, record);
+    };
+    // The same key come back changes only when it was seen (#1590), and
+    // every grant of the client says so.
+    if (held && util.isDeepStrictEqual(
+      JSON.parse(JSON.stringify(Object.assign({}, record, { seenAt: 0 }))),
+      JSON.parse(JSON.stringify(Object.assign({}, held, { seenAt: 0 }))))) {
+      writeScope.touch('m', this.instanceKeyId(key), write);
+    } else {
+      write();
+    }
     log.debug("Leaving GnapStore.putInstance().");
+  }
+
+  // An instance row's key as `writeScope` names it.
+  private instanceKeyId(key: string): string {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.instanceKeyId().");
+    log.debug("Leaving GnapStore.instanceKeyId().");
+    return ['gnap.instances', realms.currentId(), key].join('\u0000');
   }
 
   /**
@@ -1295,7 +1317,10 @@ class GnapStore {
     if (record && !this.instanceExpired(record, now) &&
         now - (Number(record.seenAt || record.createdAt) || 0) >=
           INSTANCE_TOUCH_S) {
-      instances.set(key, Object.assign({}, record, { seenAt: now }));
+      // Used, and nothing else (#1590): every request of the client writes it.
+      writeScope.touch('m', this.instanceKeyId(key), function () {
+        instances.set(key, Object.assign({}, record, { seenAt: now }));
+      });
     }
     log.debug("Leaving GnapStore.touchInstance().");
   }

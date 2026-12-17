@@ -970,9 +970,124 @@ async function sectionE(t, db, dir) {
   t.check(!rows.some(function (row) { return row.body === TOMBSTONE; }),
           'and no reader ever sees one: a restore skips it');
 
+  // A SHARED SIGNALS STREAM (#1590): the store as ssf_streams.ts declares it.
+  const ssfStreams = require('../ssf/ssf_streams');
+  const SSF = 'ssf_streams.streams';
+  const streamRow = function (id) {
+    return db.minted.get(at(SSF, id));
+  };
+  const openRow = function (id) {
+    return JSON.parse(keystore.open(streamRow(id).body, 'minted-rows'));
+  };
+  const makeStream = async function (context) {
+    const made = ssfStreams.createStream(
+      { delivery: { method: 'urn:ietf:rfc:8936' } },
+      Object.assign({ issuer: 'https://sts.test', principal: 'lww-receiver',
+                      audience: 'https://receiver.test/lww' }, context));
+    await minted.flush();
+    return made.stream;
+  };
+  const stream = await makeStream({});
+  // NODE A pauses it: what its own setStatus() stores.
+  const paused = JSON.parse(JSON.stringify(stream));
+  paused.status = 'paused';
+  ssfStreams.revised(paused, ['status']);
+  paused.counters.acknowledged = 7;
+  streamRow(stream.stream_id).body =
+    keystore.seal(JSON.stringify(paused), 'minted-rows');
+  // This node, a moment behind, records what became of a push.
+  stream.counters.delivered = 3;
+  ssfStreams.note(stream, 'push', 'Delivered one');
+  await minted.flush();
+  const after = openRow(stream.stream_id);
+  t.equal([after.status, after.counters.delivered,
+           after.counters.acknowledged].join(' '), 'paused 3 7',
+          'A PUSH RECORDED BY A NODE THAT HAD NOT HEARD OF A PAUSE LEAVES ' +
+          'THE STREAM PAUSED, with both nodes\' counts');
+  t.equal(ssfStreams.getStream(stream.stream_id).status, 'paused',
+          'and this node now holds it paused');
+  // ITS ROW ARRIVES WHILE A CHANGE MADE HERE IS NOT SAVED YET: the two-node
+  // protocol job's finding, over a real PostgreSQL. The older row replaced
+  // the copy in memory and was then saved in the change's place, after the
+  // change had been answered 200.
+  const arrives = function () {
+    return minted.applyChange({ realm: 'default', origin: 'node-a',
+      kind: 'minted', key: Buffer.from(SSF).toString('base64url') + '.' +
+        Buffer.from(stream.stream_id).toString('base64url') });
+  };
+  const writeScope = require('../persistence/write_scope');
+  ssfStreams.setStatus(stream.stream_id, 'enabled', 'here');
+  await arrives();
+  const kept = ssfStreams.getStream(stream.stream_id).status;
+  await minted.flush();
+  t.equal(kept + ' ' + openRow(stream.stream_id).status, 'enabled enabled',
+          'A CHANGE NOT SAVED YET SURVIVES ANOTHER NODE\'S OLDER ROW ' +
+          'ARRIVING, here and in the store');
+  const changedThere = openRow(stream.stream_id);
+  changedThere.description = 'changed at node A';
+  ssfStreams.revised(changedThere, ['description']);
+  streamRow(stream.stream_id).body =
+    keystore.seal(JSON.stringify(changedThere), 'minted-rows');
+  const unit = writeScope.begin('a pause that fails', null);
+  writeScope.run(unit, function () {
+    ssfStreams.setStatus(stream.stream_id, 'paused', 'here');
+  });
+  await arrives();
+  t.equal(writeScope.end(unit, 'abort', 'the test').state, 'rolledBack',
+          'an operation another node\'s row arrived during is rolled back');
+  const undone = ssfStreams.getStream(stream.stream_id);
+  t.equal(undone.status + ', ' + undone.description,
+          'enabled, changed at node A',
+          'WHICH UNDOES ITS OWN CHANGE AND KEEPS THE OTHER NODE\'S');
+  await minted.flush();
+  // NODE A deletes it.
+  const ended = ssfStreams.getStream(stream.stream_id);
+  streamRow(stream.stream_id).body = TOMBSTONE;
+  ssfStreams.note(ended, 'push', 'Delivered another');
+  await minted.flush();
+  t.check(streamRow(stream.stream_id).body === TOMBSTONE &&
+          !ssfStreams.getStream(stream.stream_id),
+          'nor does one bring back a stream another node deleted');
+  // DELETED HERE, AND AN OLDER ROW OF IT ARRIVES: first while the delete is
+  // not saved, then with the row read before the delete was and applied
+  // after it.
+  const doomed = await makeStream({});
+  const older = Object.assign({}, streamRow(doomed.stream_id));
+  const lateRow = function () {
+    streamRow(doomed.stream_id).body = older.body;
+    return minted.applyChange({ realm: 'default', origin: 'node-a',
+      kind: 'minted', key: Buffer.from(SSF).toString('base64url') + '.' +
+        Buffer.from(doomed.stream_id).toString('base64url') });
+  };
+  const failed = writeScope.begin('a delete that fails', null);
+  writeScope.run(failed, function () {
+    ssfStreams.removeStream(doomed.stream_id);
+  });
+  await lateRow();
+  const during = ssfStreams.getStream(doomed.stream_id);
+  writeScope.end(failed, 'abort', 'the test');
+  t.check(!during && ssfStreams.getStream(doomed.stream_id),
+          'a row arriving during a delete does not undo it, and a delete ' +
+          'rolled back does');
+  ssfStreams.removeStream(doomed.stream_id);
+  await minted.flush();
+  const atRest = streamRow(doomed.stream_id).body;
+  await lateRow();
+  t.check(atRest === TOMBSTONE && !ssfStreams.getStream(doomed.stream_id),
+          'A STREAM DELETED HERE IS NOT PUT BACK BY A ROW READ BEFORE THE ' +
+          'DELETE AND APPLIED AFTER IT');
+  const OWN = { internalSurface: 'lww', streamId: 'ssf-internal-lww' };
+  await makeStream(OWN);
+  ssfStreams.removeStream(OWN.streamId);
+  await minted.flush();
+  await makeStream(OWN);
+  t.check(streamRow(OWN.streamId) &&
+          streamRow(OWN.streamId).body !== TOMBSTONE &&
+          ssfStreams.getStream(OWN.streamId),
+          'and this service\'s own receiver stream is made again under the ' +
+          'id it had');
   // ENDED AT NODE A WHILE AN OPERATION HERE IS OPEN, WHICH IS THEN ROLLED
   // BACK (#1590). `arrives()` is the change-log page that says so.
-  const writeScope = require('../persistence/write_scope');
   const endedAtA = function (handle, name) {
     db.minted.get(at(handle, name)).body = TOMBSTONE;
     return minted.applyChange({ realm: 'default', origin: 'node-a',

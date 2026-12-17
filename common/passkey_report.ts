@@ -277,7 +277,12 @@ const baselineStore = realms.map({ persist: BASELINE_HANDLE });
 // by itself make a request one that wrote.
 const changesStore = realms.map({ persist: CHANGES_HANDLE, merge: 'own',
                                   contributionsOnRead: true,
-                                  observation: true });
+                                  observation: true,
+                                  // One row every enrolment writes (#1590);
+                                  // the daily recount corrects a count of
+                                  // one that was rolled back.
+                                  independent: 'a tally of what was done, ' +
+                                    'which the recount corrects' });
 // THE HISTORY (#1109): one row per UTC day, keyed `yyyy-mm-dd`, whole-valued
 // as the baseline is (a later recount the same day replaces the day's row).
 // The handle is written out rather than named by the constant above, so

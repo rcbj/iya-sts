@@ -85,9 +85,32 @@ import cacheRegistry = require('../common/cache_registry');
 import subjects = require('./ssf_subjects');
 import events = require('./ssf_events');
 import SsfModel = require('./ssf_model');
+import SsfStreamRows = require('./ssf_stream_rows');
 
 // stream_id -> stream record, one partition per trust realm.
-const streams = realms.map({ persist: 'ssf_streams.streams' });
+//
+// `editedInPlace` (#1590): a change edits the record held and sets it again,
+// so without it a rolled-back pause or PATCH stayed in force although its
+// answer said it had failed. `mergeRow`: two nodes write one row, and a push
+// recorded on one must not undo a pause made on the other
+// (`ssf_stream_rows.ts`). `mergeOnApply`: nor may the other's older row,
+// arriving here before the pause is saved, replace it in memory and be saved
+// in its place. `tombstone`: nor bring back a stream deleted there
+// — except this service's own receivers, which are made again under the id
+// they had (`ssf_receivers.ts`'s `internalStreamId()`).
+const STREAMS = 'ssf_streams.streams';
+const OWN_STREAM = 'ssf-internal-';
+const streams = realms.map({
+  persist: 'ssf_streams.streams',
+  editedInPlace: true,
+  tombstone: function (key: unknown): boolean {
+    return String(key).indexOf(OWN_STREAM) !== 0;
+  },
+  mergeRow: function (mine: any, theirs: any): any {
+    return SsfStreamRows.merge(mine, theirs);
+  },
+  mergeOnApply: true
+});
 
 // ---------------------------------------------------------------------------
 // THE QUEUE IS A STORE OF ITS OWN, ONE ROW PER SET, AND NOT AN ARRAY ON THE
@@ -1413,8 +1436,13 @@ class SsfStreams {
   // 150 times a run. Written as writer 0 they are counted whatever becomes
   // of the operation, as the call log is. The event itself (the queue's
   // row) and a change to the stream (its status, subjects, configuration)
-  // stay the operation's. The record is edited in place, so a rollback's
-  // image of it was the edited object anyway.
+  // stay the operation's.
+  //
+  // NOT WRITTEN AT ALL WHILE AN OPEN OPERATION HAS WRITTEN THE RECORD: apart,
+  // it would carry that operation's pause to the store and keep it through a
+  // rollback, and inside the caller's unit it would make a sign-in wait for
+  // an operator's change. The record was edited in place, so the operation's
+  // own write carries the count; rolled back, the count goes with it.
   // ---------------------------------------------------------------------------
   /**
    * `touch()`, outside the caller's unit of work: for the stream's counts,
@@ -1427,11 +1455,40 @@ class SsfStreams {
     const { log } = this.deps;
     log.debug("Entering SsfStreams.touchAside().");
     const self = this;
+    if (record && writeScope.writtenByOpen('m', [STREAMS,
+        this.deps.realms.currentId(), record.stream_id].join('\u0000'))) {
+      log.debug("Leaving SsfStreams.touchAside(). An operation holds it.");
+      return streams.get(record.stream_id) === record;
+    }
     const out = writeScope.independent(function () {
       return self.touch(record);
     });
     log.debug("Leaving SsfStreams.touchAside().");
     return out;
+  }
+
+  /**
+   * Marks a change of a stream's configuration, which is what decides
+   * between two nodes' copies (`ssf_stream_rows.ts`). A change that is not
+   * marked can be undone by another node's push.
+   *
+   * @param record - the stream
+   * @param names - what changed: `status`, `delivery`, `events`, `format`,
+   * `description`
+   */
+  revised(record, names) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.revised().");
+    SsfStreamRows.mark(record, names, Date.now());
+    log.debug("Leaving SsfStreams.revised().");
+  }
+
+  // The same, of one subject: `entry` is null where it is removed.
+  private revisedSubject(record, key, entry) {
+    const { log } = this.deps;
+    log.debug("Entering SsfStreams.revisedSubject().");
+    SsfStreamRows.markSubject(record, key, entry, Date.now());
+    log.debug("Leaving SsfStreams.revisedSubject().");
   }
 
   // ---------------------------------------------------------------------------
@@ -1556,7 +1613,7 @@ class SsfStreams {
    * @returns `{ ok, stream, errors }`
    */
   updateStream(id?, asked?, mode?, _context?) {
-    const { log, events, iso, subjects } = this.deps;
+    const { log, events, subjects } = this.deps;
     log.debug("Entering SsfStreams.updateStream(). " + id + ' ' + mode);
     const record = this.getStream(id);
     if (!record) {
@@ -1624,7 +1681,10 @@ class SsfStreams {
     Object.keys(next).forEach((name) => {
       record[name] = next[name];
     });
-    record.updatedAt = iso();
+    this.revised(record, ['delivery', 'format', 'description']
+      .filter(function (name) {
+        return next[name] !== undefined;
+      }).concat(next.events_requested ? ['events'] : []));
     this.note(record, 'updated', (replace ? 'Replaced' : 'Merged') +
          ' — now delivering ' + record.events_delivered.length +
          ' event type(s) over ' + this.deliveryName(record.delivery.method) +
@@ -1654,7 +1714,7 @@ class SsfStreams {
    * @returns `{ ok, stream, errors }`
    */
   setStatus(id?, status?, reason?) {
-    const { log, events, iso } = this.deps;
+    const { log, events } = this.deps;
     log.debug("Entering SsfStreams.setStatus(). " + id + ' -> ' + status);
     const record = this.getStream(id);
     if (!record) {
@@ -1671,7 +1731,7 @@ class SsfStreams {
     const before = record.status;
     record.status = status;
     record.statusReason = String(reason || '');
-    record.updatedAt = iso();
+    this.revised(record, ['status']);
     const waiting = this.queueOf(record).filter((one) => {
       return !this.isStreamUpdated(one);
     }).length;
@@ -1755,6 +1815,7 @@ class SsfStreams {
     })[0];
     if (existing) {
       existing.verified = verified !== false;
+      this.revisedSubject(record, key, existing);
       existing.updatedAt = iso();
       this.touch(record);
       log.debug("Leaving SsfStreams.addSubject(). Already present.");
@@ -1777,8 +1838,8 @@ class SsfStreams {
       addedAt: iso(),
       updatedAt: iso()
     };
+    this.revisedSubject(record, key, entry);
     record.subjects.push(entry);
-    record.updatedAt = iso();
     this.note(record, 'subject', 'Added ' + subjects.describeSubject(subject) +
          (entry.verified ? '' : ' (unverified)'));
     this.touch(record);
@@ -1794,7 +1855,7 @@ class SsfStreams {
    * @returns `{ ok, errors, removed }`
    */
   removeSubject(id?, subject?) {
-    const { log, iso, subjects } = this.deps;
+    const { log, subjects } = this.deps;
     log.debug("Entering SsfStreams.removeSubject(). " + id);
     const record = this.getStream(id);
     if (!record) {
@@ -1809,10 +1870,10 @@ class SsfStreams {
     }
     const key = subjects.subjectKey(subject);
     const before = record.subjects.length;
+    this.revisedSubject(record, key, null);
     record.subjects = record.subjects.filter((one) => {
       return one.key !== key;
     });
-    record.updatedAt = iso();
     const removed = before !== record.subjects.length;
     this.note(record, 'subject', (removed ? 'Removed ' : 'Asked to remove ') +
          subjects.describeSubject(subject) +
@@ -2805,6 +2866,7 @@ class SsfStreams {
     const timeout = this.deadTimeoutMs();
     if (!(Number(record.failingSinceMs) > 0)) {
       record.failingSinceMs = now;
+      record.healthAtMs = now;
       // ONE LINE ON THE STREAM'S OWN LOG PER RUN OF FAILURES, not per failure:
       // the failures themselves are the dead letters, each with its reason.
       this.note(record, 'failing', 'Pushes are failing: ' +
@@ -2821,6 +2883,7 @@ class SsfStreams {
       return { declaredDead: false, moved: 0 };
     }
     record.deadSinceMs = now;
+    record.healthAtMs = now;
     record.nextProbeAtMs = now + timeout;
     record.deadReason = String((why && why.why) || '');
     const moved = this.moveQueueToDeadLetters(record, {
@@ -2851,6 +2914,9 @@ class SsfStreams {
     const wasDead = this.isDead(record);
     const wasFailing = Number(record.failingSinceMs) > 0;
     record.failingSinceMs = 0;
+    if (wasDead || wasFailing) {
+      record.healthAtMs = Date.now();
+    }
     if (!wasDead) {
       if (wasFailing) {
         this.touchAside(record);
@@ -2889,6 +2955,7 @@ class SsfStreams {
     record.nextProbeAtMs = 0;
     record.deadReason = '';
     record.failingSinceMs = 0;
+    record.healthAtMs = Date.now();
     this.note(record, 'revived', 'Revived by hand' +
          (reason ? ' (' + reason + ')' : '') + '. It is pushed to as before.');
     log.debug("Leaving SsfStreams.revive().");
@@ -2912,6 +2979,7 @@ class SsfStreams {
     record.deadSinceMs = 0;
     record.nextProbeAtMs = 0;
     record.failingSinceMs = now - this.deadTimeoutMs();
+    record.healthAtMs = now;
     this.note(record, 'half-open', 'Its dead letters have all expired, so ' +
          'there is nothing to probe with: the next SET will be pushed, and a ' +
          'failure declares the stream dead again at once.');
@@ -3301,6 +3369,8 @@ export = {
   revive: slot.forward('revive'),
   halfOpen: slot.forward('halfOpen'),
   touch: slot.forward('touch'),
+  touchAside: slot.forward('touchAside'),
+  revised: slot.forward('revised'),
   liveRecord: slot.forward('liveRecord'),
   countEvent: slot.forward('countEvent'),
   poll: slot.forward('poll'),

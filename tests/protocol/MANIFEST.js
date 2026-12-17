@@ -2085,6 +2085,10 @@ const JOBS = [
   // base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
+  // #1590: a Shared Signals stream paused, enabled, patched or deleted at
+  // one node while the other is polled for it: what was asked is what both
+  // answer afterwards. The nodes are STS_TEST_NODE_URLS, as above.
+  { file: 'sts_ssf_cluster_streams.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),

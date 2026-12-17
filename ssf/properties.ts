@@ -35,6 +35,10 @@ class SsfProperties {
   static readonly INBOX_KEEP_MS = 30 * 24 * 3600 * 1000;
   // ssf/ssf_receivers.ts
   static readonly INBOX_TRIM_EVERY = 50;
+  // ssf/ssf_stream_rows.ts: far longer than a node can be behind
+  static readonly REMOVED_SUBJECT_KEEP_MS = 3600 * 1000;
+  // ssf/ssf_stream_rows.ts
+  static readonly REMOVED_SUBJECTS_KEPT = 1000;
   // ssf/ssf_streams.ts
   static readonly QUEUED_KEEP_MS = 7 * 24 * 3600 * 1000;
   // ssf/ssf_streams.ts

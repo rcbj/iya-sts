@@ -1905,8 +1905,13 @@ function applyLocally(store, realmId, key, value, remove) {
       if (typeof store.remove === 'function') {
         store.remove(realmId, key);
       }
+      noteEnded(store, realmId, key);
       endInImages(store, realmId, key);
       log.debug("Leaving applyLocally().");
+      return true;
+    }
+    if (decision === 'restore' && endedHere(store, realmId, key)) {
+      log.debug("Leaving applyLocally(). Its key was ended here.");
       return true;
     }
     if (decision === 'restore') {
@@ -1966,7 +1971,7 @@ function mergeIntoImages(store, realmId, key, value) {
 // none is left as it was: its key may be written again.
 function endInImages(store, realmId, key) {
   log.debug("Entering endInImages().");
-  if (store && store.tombstone === true) {
+  if (store && endsForGood(store, key)) {
     writeScope.rebase('m', demandId(store.handle, realmId, key),
                       function (image) {
       return image && image.present
@@ -2027,6 +2032,48 @@ function mergedWithHeld(store, realmId, key, value) {
              'it replaces it.');
     return value;
   }
+}
+
+// ---------------------------------------------------------------------------
+// A KEY ENDED HERE IS NOT PUT BACK BY A ROW READ BEFORE IT (#1590, a Shared
+// Signals stream deleted on a two-node PostgreSQL cluster). A tombstone
+// refuses the key IN THE STORE, and says nothing to this process's memory:
+// another node's older row, read before the delete committed and applied
+// after it, was restored, and this node alone went on serving what it had
+// deleted. So the keys this process ended are remembered, the latest
+// ENDED_KEYS_MAX of them: what matters is a page already read, and such a
+// key is never written again. A delete no save has taken yet is in the
+// journal, with nothing held under its key; a rollback that puts the row back
+// takes the key off (`undoMinted()`).
+// Hot paths, once per row: no Entering/Leaving pairs.
+// ---------------------------------------------------------------------------
+const endedKeys = new Set();
+
+function noteEnded(store, realmId, key) {
+  if (!store || !endsForGood(store, key)) {
+    return;
+  }
+  if (endedKeys.size >= PersistenceProperties.ENDED_KEYS_MAX) {
+    endedKeys.delete(endedKeys.values().next().value);
+  }
+  endedKeys.add(demandId(store.handle, realmId, key));
+}
+
+function endedHere(store, realmId, key) {
+  if (!store || !endsForGood(store, key) ||
+      typeof store.read !== 'function') {
+    return false;
+  }
+  const held = store.read(realmId, key);
+  if (held && held.present) {
+    return false;
+  }
+  if (endedKeys.has(demandId(store.handle, realmId, key))) {
+    return true;
+  }
+  const byRealm = journal.get(store.handle);
+  const keys = byRealm && byRealm.get(String(realmId));
+  return !!keys && keys.has(String(key));
 }
 
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
@@ -2454,6 +2501,7 @@ function rowsFrom(entries) {
         requeueRefused(handle, realmId, key);
         return;
       }
+      noteEnded(row, realmId, key);
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
                      takenAt: readAt, writer: writer,
@@ -2464,7 +2512,7 @@ function rowsFrom(entries) {
                      own: row.merge === 'own',
                      // An ENDED key leaves a tombstone. See
                      // ENDED ROWS below.
-                     tombstone: row.tombstone === true,
+                     tombstone: endsForGood(row, key),
                      // An on-demand store's index rows go with it (#820),
                      // its sort row among them (2026-10-22).
                      indexed: isIndexed(row) });
@@ -2548,7 +2596,7 @@ function rowsFrom(entries) {
                    // applied before it can answer. See the driver's
                    // recordChanges() and replication's syncNow().
                    own: row.merge === 'own',
-                   tombstone: row.tombstone === true,
+                   tombstone: endsForGood(row, key),
                    merge: undefined });
     if (row.mergeRow) {
       upsert.merge = mergerFor(row, handle, key, present.value, upsert,
@@ -3732,6 +3780,15 @@ function failing() {
 // back — through the scheduler job `persistence.tombstone-purge`. 0 keeps
 // them with everything else.
 // ---------------------------------------------------------------------------
+// Whether a deleted key of a store leaves a tombstone: `tombstone` is true, or
+// a function of the key (a Shared Signals stream's, whose own receivers are
+// made again under the id they had).
+// Hot path: every row of every save. No Entering/Leaving pair.
+function endsForGood(row, key) {
+  return typeof row.tombstone === 'function' ? row.tombstone(key) === true
+    : row.tombstone === true;
+}
+
 // THE TIER A ROW IS SEALED FOR (#98). A handle `tiers.js` has not classified
 // is sealed as CELL — the tier that keeps it where it was made — and the
 // refusal that makes an unclassified store an error is `tests/cell_tiers.js`,
@@ -4036,6 +4093,9 @@ function undoMinted(demand, image, nextOwner, journal, handedOver) {
   }
   if (typeof row.residentAdd === 'function') {
     residentIn(row, realmId, key, !!image.present);
+  }
+  if (image.present) {
+    endedKeys.delete(text);
   }
   if (!nextOwner) {
     writers.delete(text);
@@ -6294,6 +6354,7 @@ function reset() {
   inFlightDemand.clear();
   forgetWholeJournal();
   journal.clear();
+  endedKeys.clear();
   writers.clear();
   scheduler = null;
   flushAsked = false;

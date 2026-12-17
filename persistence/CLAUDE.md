@@ -1805,6 +1805,34 @@ have nothing to do with each other all write has to be.**
 `tests/unit_shared_counters.js` drives the whole stack and fails on a key
 two of one client's requests both write.
 
+**THE REST OF THE SHARED ROWS, THE SAME DAY**, found by recording which keys
+two units of one test both wrote, over every protocol family's tests:
+
+* **declared `independent`**: `admin_stats.nums`, `.accountCounts` and
+  `.artifacts`, `audit.nums`, `delegation.acts`, `passkey_report.changes`,
+  `federation.unmapped` and `vc_issuer.lastCredentialRequest`. Each is a
+  count, or a record of what was done whatever became of the request;
+* **the AuthZEN index of pending access requests** is written through
+  `writeScope.independent()`: a reader takes each id's task and skips one
+  that is not there, and the sweep rebuilds the list from the tasks;
+* **A ROW THAT IS ONLY USED IS TOUCHED** — `writeScope.touch(kind, id, fn)`.
+  A SCIM client's session, a GNAP client instance and an application's
+  sign-in counts on its directory entry (an `observation`, #878) are
+  written by every request that uses them, while creating or raising one
+  belongs to its operation. So the write runs outside the unit UNLESS an
+  open operation has written the row, when it goes into the caller's unit
+  and falls with that operation;
+* **a certificate issued or revoked on a realm's `pki:` row** is touched too
+  (`pki.recordOnRow()`): `undoPkiRow()` keeps both through a rollback, so
+  the unit held them for nothing, and one enrollment that failed after the
+  signature rolled back every other of the realm. An issuance under a
+  hierarchy an open operation is changing still depends on it.
+
+**What two requests may still share** is what one person, one session or one
+record owns: an authorization request's pages, one stream's queue, one
+person's consents. `tests/unit_shared_counters.js` holds ten families to it
+for two people at one application.
+
 **Independent BY CONSTRUCTION, and so not declared**: a claim
 (`cluster_claims.js`) and a counter (`cluster_counters.js`) — a TOTP step,
 an HOTP counter, a WebAuthn signature counter and challenge, a recovery
@@ -2014,6 +2042,15 @@ image, and nothing is put back. `noteRefreshRotated()` did, so a refresh
 that was rolled back left its token marked as redeemed, and the retry was a
 detected replay. Set a new object. The other stores that still edit in
 place are listed on #1590.
+
+**TWO LIMITS, STATED (the review of 2026-12-16).** An UNGUARDED write that
+replaced another node's change this node had not heard of, rolled back
+during its save or after it, ends at the value before both: the store kept
+ours over theirs, last writer wins, and nothing then says theirs had been
+there. A write that must not lose another node's is guarded. And a COMMIT
+whose reply is lost though the database kept it, with the unit rolled back
+in that window: the store can hold the rolled-back value while memory holds
+the old one, and the retry finds nothing to send.
 
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
@@ -2710,13 +2747,21 @@ declares two things at `realms.map()` (`common/realms.js`):
   (`openpgp.challenges`, `credential_expiry.due`), and the second write of a
   key was dropped at the save with nothing failing. `tests/tombstone_keys.js`
   now fails on a store with a tombstone until its `KEYS` says why its key
-  never comes back.
+  never comes back. A store where only SOME keys are random gives a function
+  of the key (`ssf_streams.streams`, #1590).
 * `mergeRow(mine, theirs)` — the driver reads the row `FOR UPDATE`, hands it to
   a closure `persistence_minted.js` builds (open, merge, seal: the driver never
   holds a key), writes the answer and reports it, and this process takes it
   unless a newer local write is already journalled. `authn/CLAUDE.md` carries
   the session rule; `oauth2_bcp.refreshTokens` keeps `rotated` moving forward
   only. A merge that cannot open the row writes this copy (`STS-STORE-0056`).
+* **A key ended here is not put back by a row read before it** (2026-12-16,
+  #1590). A tombstone refuses a key in the STORE and says nothing to memory:
+  another process's older row, read before a delete committed and applied
+  after it, was restored, and the process that had deleted the key alone went
+  on serving it. `endedHere()` skips such a row: the key is one of the last
+  20,000 ended here, or its delete is still in the journal. Every store with
+  a `tombstone` has it. Found by `sts_ssf_cluster_streams.js` on two nodes.
 * `mergeOnApply: true` (2026-11-17), beside `mergeRow` — another process's
   row is MERGED into the copy this process holds when it is applied
   (`applyLocally()`'s `mergedWithHeld()`), not put over it. **Until then
@@ -2732,11 +2777,15 @@ declares two things at `realms.map()` (`common/realms.js`):
   it — the selection ticket then names a session not live here
   (STS-AUTHN-0346). Found while chasing `sts_jar_admin_client` in the cells
   mode, whose cells are one process each. Declared by `authn.sessions`,
-  `authn.accountSets`, `oauth2.cibaRequests` and `oauth2.deviceCodes`
-  (the last two since 2026-12-16, `oauth-oidc/polled_request.ts`),
+  `authn.accountSets`, `ssf_streams.streams`, `oauth2.cibaRequests` and
+  `oauth2.deviceCodes` (the last two since 2026-12-16,
+  `oauth-oidc/polled_request.ts`),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
-  own decision stands for sessions. A merge that throws takes the arriving
+  own decision stands for sessions. The row is merged into an
+  open operation's undo image as well (#1590, `mergeIntoImages()`): put back
+  whole, a rollback took the other process's change out of this copy with its
+  own. A merge that throws takes the arriving
   row (`STS-STORE-0175`). **The other `mergeRow` stores still take the
   arriving row whole** — `oauth2_bcp.refreshTokens`, `admin_stats.tokenHolders`,
   `oauth2.opaqueAccessTokens`, the delivery queues

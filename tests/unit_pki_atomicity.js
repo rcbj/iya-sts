@@ -27,6 +27,9 @@
 //   6  CONCURRENCY: a unit issuing under a scope another open unit changed
 //      depends on it; when that one aborts, the issuer is rolled back too
 //      and answered 503, and its certificate's slot is gone with it.
+//   8  CONCURRENCY: ten certificates enrolled, and one revoked, while
+//      another enrollment of the realm is in flight: each is done at once,
+//      and stays when that one fails; its own serial stays in the register
 //   7  A realm created inside a unit that aborts is removed again; one
 //      whose unit commits stays.
 // ===========================================================================
@@ -38,6 +41,8 @@ const log = require('bunyan').createLogger({
   name: 'unit_pki_atomicity', level: process.env.LOG_LEVEL || 'info' });
 
 const USE = 'tls-client';
+// The Issuing CA the enrollments of 8 are signed by.
+const ENROLLED = 'acme';
 
 function keyPem() {
   log.debug("Entering keyPem().");
@@ -254,6 +259,79 @@ async function sections(t, realm) {
           '6. an issuer on top of a change that is rolled back is rolled ' +
           'back with it and answered 503, and its slot is gone',
           JSON.stringify(outcomes));
+
+  // 8. One enrollment in flight, and then failing.
+  const enrolled = async function (name) {
+    const pair = require('crypto').generateKeyPairSync('ec',
+      { namedCurve: 'P-256' });
+    return pki.issueEnrolled(realm, ENROLLED, {
+      profile: 'tls-client', subject: 'CN=' + name, identifier: name,
+      subjectKind: 'person', days: 1,
+      publicKeyPem: pair.publicKey.export({ type: 'spki', format: 'pem' }) });
+  };
+  let failNow = null;
+  const failGate = new Promise(function (resolve) {
+    failNow = resolve;
+  });
+  let doomed = null;
+  let signed = null;
+  const whenSigned = new Promise(function (resolve) {
+    signed = resolve;
+  });
+  const failed = failing(scope, '8 an enrollment that fails',
+    async function () {
+      doomed = await enrolled('p3-doomed');
+      signed();
+      await failGate;
+    });
+  await whenSigned;
+  const others = Array.from({ length: 10 }, function (_none, i) {
+    let made = null;
+    return scope.unit('8 another ' + i, async function () {
+      made = await enrolled('p3-other' + i);
+    }).then(function () {
+      return made && made.ok ? made.serialHex : 'not issued';
+    }, function (e) {
+      return 'refused ' + (e && e.status);
+    });
+  });
+  others.push(scope.unit('8 a revocation', async function () {
+    await revocation.revoke(realm, USE, { serialHex: '8a8a8a',
+      reason: 'superseded', subject: 'CN=p3', note: 'the test' });
+  }).then(function () {
+    return 'revoked';
+  }, function (e) {
+    return 'refused ' + (e && e.status);
+  }));
+  const early = await Promise.race([Promise.all(others),
+    new Promise(function (resolve) {
+      setTimeout(resolve, 5000, null);
+    })]);
+  failNow();
+  const ended = await failed;
+  const answers = await Promise.all(others);
+  const register = issuedSerials(pki.rawRowFor(realm));
+  t.check(!!early && ended === 'rolledBack' && answers[10] === 'revoked' &&
+          answers.slice(0, 10).every(function (serial) {
+            return register.indexOf(serialOf(serial)) >= 0;
+          }) && register.indexOf(serialOf(doomed.serialHex)) >= 0 &&
+          JSON.stringify(pki.rawRowFor(realm).revoked).toLowerCase()
+            .indexOf('8a8a8a') >= 0,
+          '8. an enrollment that fails neither holds nor rolls back the ' +
+          'others of its realm, and every serial signed is recorded',
+          JSON.stringify([!!early, ended, answers]));
+  // What was signed and never answered for can still be revoked.
+  const unanswered = (pki.rawRowFor(realm).issuedKeyPairs || []).find(
+    function (one) {
+      return serialOf(one.serialHex) === serialOf(doomed.serialHex);
+    });
+  await revocation.revoke(realm, ENROLLED, { serialHex: unanswered.serialHex,
+    reason: 'keyCompromise', subject: unanswered.subject, note: 'the test' });
+  t.check(unanswered.identifier === 'p3-doomed' && unanswered.notAfter &&
+          unanswered.useCase === ENROLLED &&
+          !!revocation.isRevoked(realm, ENROLLED, doomed.serialHex),
+          '8. and the certificate of the one that failed is listed with ' +
+          'whose it was, and can be revoked', JSON.stringify(unanswered));
   log.debug("Leaving sections().");
 }
 

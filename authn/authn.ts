@@ -234,6 +234,7 @@ import cells = require('../common/cells');
 import cellRouting = require('../common/cell_routing');
 import cellPlacement = require('../common/cell_placement');
 import sessionWindow = require('./session_window');
+import writeScope = require('../persistence/write_scope');
 // A BROWSER'S ACCOUNT SET (#561): the list of sign-on sessions one browser
 // holds while `authn.multipleAccounts` is on, and the selection tickets. A
 // LIBRARY that requires only `common/` leaves and nothing of this file, so
@@ -1561,7 +1562,7 @@ class Authn {
   // from being a write to a persisted store. Written back through the store at
   // most once a second, because `sessionOf()` is called several times per
   // request and the store's journal sees `set()` rather than a stamped field.
-  private noteSessionUsed(store, id, session) {
+  private noteSessionUsed(store, id, session, realmId?) {
     const { log } = this.deps;
     log.debug("Entering Authn.noteSessionUsed().");
     if (!session || !this.sessionIdleTimeoutMs()) {
@@ -1574,8 +1575,21 @@ class Authn {
       return;
     }
     session.lastSeenAt = now;
-    store.set(id, session);
+    this.touchStored(id, function () {
+      store.set(id, session);
+    }, realmId);
     log.debug("Leaving Authn.noteSessionUsed().");
+  }
+
+  // A session written because it was USED, and for nothing else (#1590): every
+  // request of one browser, SCIM client or agent writes that row, so it is no
+  // request's change. Starting, raising and ending a session are, and do not
+  // come here. `writeScope.touch()` says when it is the request's after all.
+  // Hot path: every honoured session. No Entering/Leaving pair.
+  private touchStored(id, write, realmId?): boolean {
+    return writeScope.touch('m', ['authn.sessions',
+                                  realmId || this.deps.realms.currentId(), id]
+      .join('\u0000'), write);
   }
 
   // ---------------------------------------------------------------------------
@@ -3803,7 +3817,9 @@ class Authn {
       log.debug("Leaving Authn.touchArrivalSession().");
       return;
     }
-    sessions.set(id, session);
+    this.touchStored(id, function () {
+      sessions.set(id, session);
+    });
     log.debug("Leaving Authn.touchArrivalSession().");
   }
 
@@ -4153,7 +4169,8 @@ class Authn {
     // session too. Inert with no idle timeout, which is the default.
     this.noteSessionUsed(store, id, session);
     if (session.derivedFrom && parent) {
-      this.noteSessionUsed(parentStore, session.derivedFrom, parent);
+      this.noteSessionUsed(parentStore, session.derivedFrom, parent,
+                           parentRealm);
     }
     log.debug("Leaving Authn.relyingPartySessionOf(). Signed in as " +
               session.user.username + ".");
@@ -9427,15 +9444,27 @@ class Authn {
         // SCIM client or SPIRE agent was actively using.
         // `touchArrivalSession()` records the same lesson one function up.
         // While the window is on, touches inside one second stay pinned.
+        let apart = true;
         if (!(this.windowOn() && sessionWindow.holdTouch(
             this.deps.realms.currentId(), found.id, found))) {
-          sessions.set(found.id, found);
+          apart = this.touchStored(found.id, function () {
+            sessions.set(found.id, found);
+          });
         }
         // The name may sharpen between calls — a scheme that authenticated
         // anonymously first and by name later — and the creation instant
         // deliberately does not move.
-        this.notifySession('presented', found, { via: via || found.via,
-                                                 req: null });
+        // The CAEP register's row is this session's too, so it is written as
+        // the touch was.
+        const tell = function () {
+          self.notifySession('presented', found, { via: via || found.via,
+                                                   req: null });
+        };
+        if (apart) {
+          writeScope.independent(tell);
+        } else {
+          tell();
+        }
         log.debug("Leaving Authn.startSessionHere(). The credential was " +
                   "presented " +
                   "again; session " + found.id +

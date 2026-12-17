@@ -448,8 +448,11 @@ const VCI_REQUEST_ENC_VALUES = IMPLEMENTED_ENC_VALUES;
 // type, a kid, an alg and an enc and never the request itself.
 const LAST_REQUEST_KEY = 'last';
 
+// `independent` (#1590): every credential request of the realm writes the one
+// row, and it is what was asked, whatever became of the request.
 const lastCredentialRequestStore = realms.map({
-  persist: 'vc_issuer.lastCredentialRequest', retain: 'age' });
+  persist: 'vc_issuer.lastCredentialRequest', retain: 'age',
+  independent: 'the last request is the last one asked' });
 
 // The three events the Notification Endpoint accepts (OID4VCI section 11).
 const NOTIFICATION_EVENTS = ['credential_accepted', 'credential_failure',

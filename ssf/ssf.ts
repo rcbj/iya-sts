@@ -1423,7 +1423,7 @@ class SharedSignals {
     log.debug('Entering SharedSignals.transmitterVerification(). ' +
               record.stream_id);
     record.lastTransmitterVerificationAt = Math.floor(Date.now() / 1000);
-    streams.touch(record);
+    streams.touchAside(record);
     log.debug('Leaving SharedSignals.transmitterVerification().');
     // An operator's send: the send is the operation, so it goes now and
     // its answer says whether it arrived (#1590 P6).
@@ -1703,7 +1703,8 @@ class SharedSignals {
     log.debug('Entering SharedSignals.probeDeadStream(). ' + record.stream_id);
     const timeout = Number(config.value('ssf.deadStreamTimeoutS')) * 1000;
     record.nextProbeAtMs = now + (timeout > 0 ? timeout : 300000);
-    streams.touch(record);
+    record.healthAtMs = now;
+    streams.touchAside(record);
     const oldest: Json = streams.deadLettersOf(record)[0];
     if (!oldest) {
       streams.halfOpen(record, now);
@@ -2974,7 +2975,7 @@ class SharedSignals {
       // Reported to the journal: `ssf.verificationRateLimit` reads it back,
       // and a worker that never learnt of it would let a receiver verify as
       // often as the pool had workers.
-      streams.touch(record);
+      streams.touchAside(record);
       // -------------------------------------------------------------------
       // 204 NOW, AND DELIVERY IS ASYNCHRONOUS (#144, SSF 1.0 section
       // 8.1.4.2): a successful response "does not indicate that the

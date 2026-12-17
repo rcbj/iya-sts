@@ -3533,6 +3533,26 @@ function undoPkiRow(id, image) {
 
 writeScope.setApplier('p', undoPkiRow);
 
+/**
+ * Saves a row whose only change is a certificate issued or revoked under it,
+ * outside the caller's unit (#1590). Both stay when the operation is rolled
+ * back (`undoPkiRow()`), so the unit has nothing to hold them for; and every
+ * enrollment of a realm writes this one row, so inside it one client whose
+ * requests failed after the signature rolled back every enrollment in
+ * flight. While an open operation is changing the hierarchy it is written in
+ * the caller's unit, which then depends on that operation, as before.
+ *
+ * @param realmId - the scope
+ * @param row - the row to store
+ */
+function recordOnRow(realmId, row) {
+  log.debug('Entering recordOnRow().');
+  writeScope.touch('p', realmIdOf(realmId), function () {
+    saveRow(realmId, row);
+  });
+  log.debug('Leaving recordOnRow().');
+}
+
 function saveRow(realmId, row) {
   log.debug('Entering saveRow().');
   const id = realmIdOf(realmId);
@@ -10286,7 +10306,7 @@ async function issueEnrolled(scopeId, useCaseId, spec) {
       issuedAt: new Date(nowMs).toISOString()
     }]);
   current.issuedCount = (current.issuedCount || 0) + 1;
-  saveRow(id, current);
+  recordOnRow(id, current);
   log.info('pki: a ' + asked.profile + ' certificate was issued from the "' +
            (id || 'default') + '" realm\'s ' + uc.label + ' Issuing CA for "' +
            String(asked.identifier || '') + '". serial=' + issued.serialHex +
@@ -19156,6 +19176,7 @@ module.exports = {
   // one reader too many, and the second is the one that goes stale.
   rawRowFor: rawRowFor,
   saveRow: saveRow,
+  recordOnRow: recordOnRow,
   knownScopes: knownScopes,
   objects: objects,
   objectFor: objectFor,

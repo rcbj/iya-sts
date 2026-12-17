@@ -67,6 +67,9 @@ const KEYS = {
   'oauth2_bcp.grantTokens': 'a refresh token\'s jti',
   'oauth2_bcp.refreshTokens': 'a refresh token\'s jti',
   'piv.supersedes': 'the serial number of a certificate just issued',
+  'ssf_streams.streams': 'a random id. This service\'s own receivers are ' +
+                         'made again under theirs, and its function of the ' +
+                         'key keeps no tombstone of those',
   'scheduler.runs': 'a run\'s id: its job, realm and time slot, or random. ' +
                     'The leader\'s and the processes\' rows are named, and ' +
                     'are never deleted'
@@ -79,7 +82,7 @@ function declarations(t) {
   require('../common/cell_deliveries');
   const realms = require('../common/realms');
   const kept = realms.handles().filter(function (row) {
-    return row.tombstone === true;
+    return !!row.tombstone;
   }).map(function (row) {
     return row.handle;
   }).sort();

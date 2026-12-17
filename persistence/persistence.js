@@ -1451,12 +1451,29 @@ function noteDirectoryAfter(key) {
   log.debug("Leaving noteDirectoryAfter().");
 }
 
+// A COUNTER IS NO REQUEST'S CHANGE (#1590, 2026-12-16). Every sign-in at one
+// application counts on that application's one entry, so inside the unit each
+// waited for the others in flight and one that failed rolled them all back.
+// `writeScope.touch()` writes it apart, unless an open operation has written
+// the entry itself.
 function directoryChanged(dn, how) {
   log.debug("Entering directoryChanged().");
   if (!enabled() || restoring) {
     log.debug("Leaving directoryChanged().");
     return;
   }
+  if (how && how.observation && dn && writeScope.current()) {
+    writeScope.touch('d', String(dn), function () {
+      noteDirectoryChange(dn, how);
+    });
+  } else {
+    noteDirectoryChange(dn, how);
+  }
+  log.debug("Leaving directoryChanged().");
+}
+
+function noteDirectoryChange(dn, how) {
+  log.debug("Entering noteDirectoryChange().");
   const named = !(dn === undefined || dn === null || dn === '');
   const key = named ? String(dn) : '';
   // The image is taken BEFORE wrote(), and it is the value this write
@@ -1485,7 +1502,8 @@ function directoryChanged(dn, how) {
     observationDns.add(key);
     noteDirectoryAfter(key);
     schedule();
-    log.debug("Leaving directoryChanged(). A counter, not a generation.");
+    log.debug("Leaving noteDirectoryChange(). A counter, not a " +
+              "generation.");
     return;
   }
   directoryDirty = true;
@@ -1505,7 +1523,7 @@ function directoryChanged(dn, how) {
     noteDirectoryAfter(key);
   }
   schedule();
-  log.debug("Leaving directoryChanged().");
+  log.debug("Leaving noteDirectoryChange().");
 }
 
 // Puts one DN back to the value the failed operation replaced. The image
