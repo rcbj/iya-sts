@@ -14549,33 +14549,75 @@ class Credentials {
   // store without the hook, no name — because a directory that does not exist
   // has disabled nobody; every door that authenticates in product mode has
   // already failed closed on the missing store for its own reason.
+  //
+  // **A DIRECTORY THAT EXISTS AND CANNOT BE READ IS ANOTHER MATTER (#2865,
+  // 2026-12-17), AND IT ANSWERS DISABLED.** Until then the throw was caught
+  // and answered false, so while the read failed every disabled account was
+  // enabled at every door: the sign-in screen, the grants, an LDAP bind, the
+  // KDC, which all ask this method or `AccountState.isDisabled()` over it.
+  // A door that cannot tell does not open, so `accountDisabled()` answers
+  // TRUE and the door gives its own disabled refusal; the read failure is
+  // logged under STS-AUTHN-0642 here, once per question, and never sent.
+  // **The cost is stated rather than hidden: while the directory cannot be
+  // read, everybody is refused at every door that asks, until it answers.**
+  //
+  // A caller for whom "disabled" is not a refusal but a reason to ACT — skip
+  // a write that is "already done", end a session for good, lift or impose a
+  // lock — must not read "could not tell" as "disabled". It asks
+  // `accountDisabledState()`, which keeps `unknown` apart; so do
+  // `AccountState.disabledState()` and the callers that need it.
   // ---------------------------------------------------------------------------
   /**
-   * Says whether a person's account is disabled (`pwdAccountLockedTime`).
+   * Says whether a person's account is disabled (`pwdAccountLockedTime`),
+   * failing closed.
    *
    * @param username - the person
-   * @returns true when disabled; false where nothing can be asked
+   * @returns true when disabled, or when the directory could not be read;
+   *   false where nothing can be asked
    */
   accountDisabled(username) {
     const { log } = this.deps;
-    const directory = this.directory;
     log.debug("Entering Credentials.accountDisabled().");
+    const disabled = this.accountDisabledState(username) !== 'enabled';
+    log.debug("Leaving Credentials.accountDisabled(). " + disabled);
+    return disabled;
+  }
+
+  /**
+   * Whether a person's account is disabled, with "could not tell" kept
+   * apart (#2865).
+   *
+   * @param username - the person
+   * @returns `disabled`; `enabled`, also where nothing can be asked; or
+   *   `unknown` when the directory's read threw (logged, STS-AUTHN-0642)
+   */
+  accountDisabledState(username): 'disabled' | 'enabled' | 'unknown' {
+    const { log, errorCodes } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.accountDisabledState().");
     const name = String(username == null ? '' : username).trim();
     if (!name || !directory ||
         typeof directory.readAccountDisabled !== 'function') {
-      log.debug("Leaving Credentials.accountDisabled(). Nothing to ask.");
-      return false;
+      log.debug("Leaving Credentials.accountDisabledState(). Nothing to " +
+                "ask.");
+      return 'enabled';
     }
     let disabled = false;
     try {
       disabled = !!directory.readAccountDisabled(name);
     } catch (e) {
-      log.debug("Caught in Credentials.accountDisabled(): " +
+      log.debug("Caught in Credentials.accountDisabledState(): " +
                 ((e && e.message) || e));
-      disabled = false;
+      log.error(errorCodes.tag('STS-AUTHN-0642') + 'credentials: whether ' +
+                'the account "' + name + '" is disabled could not be read ' +
+                'from the directory (' + ((e && e.message) || e) + '); it ' +
+                'is treated as disabled, and refused, until the directory ' +
+                'answers.');
+      log.debug("Leaving Credentials.accountDisabledState(). Unknown.");
+      return 'unknown';
     }
-    log.debug("Leaving Credentials.accountDisabled(). " + disabled);
-    return disabled;
+    log.debug("Leaving Credentials.accountDisabledState(). " + disabled);
+    return disabled ? 'disabled' : 'enabled';
   }
 
   // The refusal every door gives a disabled account, with its code. The detail
@@ -15066,6 +15108,7 @@ export = {
   passwordResetPending: slot.forward('passwordResetPending'),
   mfaRequirementFor: slot.forward('mfaRequirementFor'),
   accountDisabled: slot.forward('accountDisabled'),
+  accountDisabledState: slot.forward('accountDisabledState'),
   disabledRefusal: slot.forward('disabledRefusal'),
   setAccountDisabled: slot.forward('setAccountDisabled'),
   setMfaRequired: slot.forward('setMfaRequired'),

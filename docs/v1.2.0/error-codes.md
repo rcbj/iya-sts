@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **61** subsystems.
 
 ## Where a code appears
 
@@ -109,6 +109,7 @@ is an ordinary outcome.
 * [Audit export (`STS-AUDIT`)](#sts-audit)
 * [Data retention (`STS-RETAIN`)](#sts-retain)
 * [Transaction replay protection (`STS-TXN`)](#sts-txn)
+* [Conditional access (`STS-CA`)](#sts-ca)
 
 ## STS-HTTP
 
@@ -2009,6 +2010,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 | `STS-AUTHN-0641` | A password policy save was refused because its minimum length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored policy below 8 is read at the floor of 8 and its problem shown on Directory → Policies until it is saved again. | action result with the reason |
+| `STS-AUTHN-0642` | Whether an account is disabled (pwdAccountLockedTime) could not be read, because the directory's read threw. The account is treated as disabled and refused at every door that asks, until the directory answers (#2865); a session found while it cannot be read is not honoured for that request and is not ended. | none — the door gives its own disabled refusal (STS-AUTHN-0200, STS-AUTHN-0201) |
 
 ## STS-OAUTH
 
@@ -3667,6 +3669,7 @@ Raised from: kerberos/.
 | `STS-KRB-0269` | The grace for old-count Kerberos keys could not be recorded or read in a realm (the krb5.s2k-grace job, or the KDC asking it). Nothing is refused for the old count until it can be; the job runs again (#2618). | none (logged; the key is used) |
 | `STS-KRB-0270` | A Kerberos trust added, changed or rotated with a shared password was refused because krb5.allowPasswordTrustKeys is off, its product default (#2618). Give no key source, or keySource generate, for a generated key; turn the setting on only for a partner that can take nothing but a password. | none (a refused administrative change) |
 | `STS-KRB-0271` | A PKINIT AuthPack was signed with an RFC 10082 composite (ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while keys.postQuantumSigning is off in the realm, which refuses every composite signature in both directions (#2636). | RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082 |
+| `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
 
 ## STS-LDAP
 
@@ -6146,6 +6149,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0158` | A bulk access request carried a top-level denial, or an item without its own: this service issues no bundle denial (#1204). | the BULK companion's section 3.3; invalid_denial_binding |
 | `STS-AUTHZEN-0159` | A bulk access request's items named denials about different applications (#1204). | none — 400 problem+json |
 | `STS-AUTHZEN-0160` | A bulk access request carried a callback, which this service does not take on a bulk request (#1204). | none — 400 problem+json |
+| `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation, a bundle's included; the code is recorded, not sent |
 
 ## STS-FGA
 
@@ -6623,6 +6627,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1130` | A named authorization server's refresh_token_encryption_alg was refused: it is not a JWE key management algorithm oauth2.refreshTokenEncryptionAlg offers (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1131` | A named authorization server's refresh_token_encryption_enc was refused: it is not a JWE content encryption oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while crypto.allowCbcJwe is off (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 
 ## STS-API
 
@@ -7350,6 +7355,34 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
 | `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 | `STS-TXN-0028` | A POST under /admin-api/transactions named an action other than status, revoke, probe or probe-navigation. | HTTP 400 { ok: false, errors } |
+
+## STS-CA
+
+**Conditional access.** Realm-scoped conditional access over the XACML PDP: a policy document, a decision at issuance, a step-up, a restriction, and a reevaluation after a signal (#1396).
+
+Raised from: conditional-access/, common/issuance_gate.js.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-CA-0001` | A conditional access policy document was refused. Nothing was stored. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0002` | Conditional access threw while deciding. Development leaves the role answer and records the fault. Product refuses the issuance. The client sees the catalog sentence. | Audit row and log line. The client sees the catalog sentence, never the code. |
+| `STS-CA-0003` | An enforcing conditional access policy denied the issuance, or revoked the session. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0004` | Conditional access requires a step-up the sign-in can still ask for. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0005` | Conditional access requires a step-up this issuance cannot perform, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0006` | A report-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0007` | A conditional access condition was indeterminate because a signal it needs was missing, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0008` | A conditional access simulation was refused. Nothing was decided, recorded or changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0009` | A conditional access import was refused. The realm's policies were not cleared. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0010` | An ongoing conditional access reevaluation ended the subject's sessions. | Audit row. No client is waiting on this decision. |
+| `STS-CA-0011` | A conditional access condition was indeterminate for a reason other than a missing attribute, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0012` | A conditional access policy id is not in this realm. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0013` | POST /admin-api/conditional-access named an action other than save, remove, import, export, simulate or history. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0014` | The conditional access signal store could not be read, and a policy that asks about a signal fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0015` | The session is older than the cap conditional access stored for it, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0016` | An audit-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0017` | A management request to clear conditional access restrictions and signals named nobody this realm holds. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0018` | Saving or importing conditional access policies would put the realm past conditionalAccess.maxPolicies, so nothing changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0019` | The home cell of the person a shared signal names could not be found, so the conditional access signal was not recorded. | Log line. Nothing is sent to anybody. |
 
 ## Adding a code
 

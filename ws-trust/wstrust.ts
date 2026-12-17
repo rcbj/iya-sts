@@ -4847,7 +4847,12 @@ class WsTrust {
       kind: gate.ISSUANCE.WSTRUST_TOKEN,
       subject: { kind: 'user', name: String(subject || ''),
                  authenticated: subject !== 'anonymous' },
-      claims: null
+      claims: null,
+      // THE REQUESTER OF A VERIFIED OnBehalfOf OR ActAs (#1396):
+      // conditional access's delegation signal. None on a token a party
+      // asked about itself.
+      actor: auth.delegation
+        ? String(auth.delegation.requester || '') || undefined : undefined
     }, doorRisk));
     if (typeof options.onIssuanceAnswer === 'function') {
       options.onIssuanceAnswer(roleAnswer);

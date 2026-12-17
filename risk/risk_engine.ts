@@ -767,6 +767,11 @@ class RiskEngine {
       // tls-only. The level and the signal stay; the fact only tells the
       // issuance rules not to step up on the stack alone.
       tlsOnly: assessment.tlsOnly === true,
+      // THE COUNTRY THE SIGN-IN CAME FROM (#1396), the one dataset answer a
+      // session carries: conditional access's `network.country` condition
+      // reads it for every later issuance on the session, and a country is
+      // not an address. Empty where the address mapped to none.
+      country: String(assessment.country || ''),
       // THE DEVICE, AS A FAMILY (#62 P4): the browser and the operating
       // system without their versions, which is what continuous evaluation
       // compares a later request with. A browser updating itself mid-session
@@ -1004,7 +1009,10 @@ class RiskEngine {
       assessmentId: String(risk.assessmentId || ''),
       // Copied, never recomputed: a caller that built the risk by hand and
       // left the flag off is not tls-only, which is the old step-up.
-      tlsOnly: risk.tlsOnly === true
+      tlsOnly: risk.tlsOnly === true,
+      // The sign-in's country (#1396), for conditional access; empty when
+      // none was mapped.
+      country: String(risk.country || '')
     };
   }
 
@@ -2783,6 +2791,19 @@ class RiskEngine {
              (decided.reactions.join(', ') || 'nothing') +
              (observed.length ? ' (observed only: ' + observed.join(', ') +
                                 ')' : '') + '.');
+    // ONGOING EVALUATION (#1396). A risk change asks conditional access
+    // again. A throw here must not reject respond(): the reactions above
+    // already ran.
+    try {
+      lazy('../conditional-access/ca_service').reevaluate(change.username,
+        (change.signals || []).join(','));
+    } catch (e) {
+      log.debug("Caught in RiskEngine.respond(): " + ((e && e.message) || e));
+      // This class's logger has warn, not error. The code stays on the line.
+      log.warn(errorCodes.tag('STS-CA-0002') +
+        'risk: conditional access could not be reevaluated for ' +
+        change.username + ': ' + ((e && e.message) || e));
+    }
     log.debug("Leaving RiskEngine.respond().");
     return { reactions: decided.reactions, taken: taken, observed: observed,
              failed: failed, alreadySent: alreadySent };
