@@ -278,10 +278,12 @@ async function body(t, node) {
   // The ordinary path: a stream takes the event, the act's move is counted
   // once (`countOptMove()`), and each stream's SET comes back through
   // `noteTransmitted()` after signing.
+  let jtis = 0;
   const sent = function (due, streams) {
     for (let i = 0; i < streams; i += 1) {
+      jtis += 1;
       risc.noteTransmitted({ stream_id: 's' + i }, { iss: ISS,
-        jti: 'j' + Math.random(), sub_id: due.subject,
+        jti: 'j' + jtis, sub_id: due.subject,
         events: { [due.uri]: due.payload } });
     }
   };
