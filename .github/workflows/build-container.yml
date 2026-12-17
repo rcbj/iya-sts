@@ -13,7 +13,7 @@
 # 2026-12-17: "the ONLY human act per release is approving `release`").
 # A push to `main` or to a maintenance branch `M.N.x` whose diff changes
 # VERSION to a release that has no git tag v<M.N.O> yet IS the release run
-# (*Does this push start a release?*, below). The pull request that makes
+# (the `starts` job, below). The pull request that makes
 # that change is opened by tests/tools/prepare-release.sh LINE, which sets
 # VERSION and writes the release's notes and publishes nothing; merging it
 # is the push. A develop -> main merge changes VERSION as well, and starts
@@ -22,7 +22,9 @@
 # develop. A dispatch from `main` or `M.N.x` is the fallback (a release
 # whose push did not start it, or whose run was cancelled while it was
 # queued): it takes no input but the ref, and starts the release VERSION
-# names if v<M.N.O> does not exist, and is refused if it does.
+# names if v<M.N.O> does not exist, and is refused if it does. On main, a
+# VERSION below the newest release line any tag names is refused: an older
+# line is its maintenance branch's to release.
 #
 # A RELEASE goes, as PUBLIC images, to two registries with the same tags
 # from the same build — the parent project's arrangement for its api and
@@ -152,33 +154,76 @@ on:
         type: boolean
         default: false
 
-# ONE RUN PER RELEASE LINE AT A TIME (#2806): every push to and dispatch
-# from `main` or an `M.N.x` branch (a candidate excepted) is in the group
-# `release-<branch>`, never cancelled in progress, so two runs of one line
-# cannot both tag it, and two LINES release side by side. A release waiting
-# for its approval holds its line's group, which is why the group is per
-# line and NOT repository-wide: one waiting release must not hold another
-# line's release, or the floating-tag repair (release-published.yml), for
-# hours. While it waits, GitHub keeps ONE more run of that line pending and
-# cancels an older pending one when a newer one queues; a cancelled run is
-# shown as cancelled, publishes nothing, and a release lost that way is
-# started again by the dispatch fallback. The two lines' floats do not need
-# a shared group: publish-images.sh re-reads every floating tag immediately
-# before it copies, and never moves one lower. An expression has no regular
-# expression, so `.x` at the end is the test here; *Work out the release*
-# holds the name to `^[0-9]+\.[0-9]+\.x$`. Every other ref's group is the
-# run's own, so a develop build waits for nothing.
-concurrency:
-  group: ${{ (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x') && !(github.event_name == 'workflow_dispatch' && inputs.candidate))) && format('release-{0}', github.ref_name) || format('build-container-{0}', github.run_id) }}
-  cancel-in-progress: false
+# NO WORKFLOW-LEVEL CONCURRENCY (#2806; the merger's review of #2885). The
+# `starts` job decides, first and alone, whether this run starts a
+# release, and only such a run's `build` joins its line's group,
+# `release-<branch>`, never cancelled in progress: two release runs of one
+# line build one at a time, and two LINES build side by side. Every other
+# run, a push to main that does not change VERSION included, has a group
+# of its own. Until the review every push to main or M.N.x was in the
+# line's group, and GitHub keeps ONE pending run per group: an ordinary
+# push arriving while a VERSION bump waited cancelled the bump's run, and
+# nothing started it again; and every build of main waited behind a
+# release that might wait hours for its approval. The `release` job itself
+# is in no group (it would hold it while it waits): two releases of one
+# line may wait at once, their tags differ, and publish-images.sh re-reads
+# every floating tag immediately before it copies and never moves one
+# lower. tests/release_gate.js holds the `starts` job and the expression.
 
 # Each job asks for what it needs (#2806): `build` reads, and only the two
 # publishing jobs write.
 permissions: {}
 
 jobs:
-  build:
+  # DOES THIS RUN START A RELEASE? (#2806). tests/tools/release-start.js,
+  # and nothing else (tests/release_start.js holds its rule; release_gate.js
+  # holds that this job runs it alone):
+  #
+  #   * a PUSH to `main` or `M.N.x` starts one when its diff
+  #     (`github.event.before` .. the commit) changes the path VERSION, and
+  #     v<VERSION> is not a tag yet. A push that creates the branch (no
+  #     `before`) starts nothing. A push that changes VERSION to a release
+  #     already tagged builds and checks only, and says so;
+  #   * a DISPATCH from `main` or `M.N.x` (not a candidate) starts one when
+  #     v<VERSION> is not a tag, and is REFUSED when it is;
+  #   * on `main`, a VERSION whose M.N is below the newest release line any
+  #     tag names is REFUSED: main releases the newest line or a newer one
+  #     (release-number.js's rule 5), never racing a maintenance branch;
+  #   * a dispatch on `main` with `candidate` ticked is REFUSED;
+  #   * anything else starts nothing.
+  #
+  # Its answer is also `build`'s concurrency group, which is why it is a job
+  # of its own: a group is decided before its job starts.
+  starts:
+    name: Does this run start a release?
     runs-on: ubuntu-latest
+    permissions:
+      # The push's diff and the tags (`git ls-remote`), read.
+      contents: read
+    outputs:
+      starts: ${{ steps.starts.outputs.starts }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Does this run start a release?
+        id: starts
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          TICKED: ${{ inputs.candidate == true }}
+        run: node tests/tools/release-start.js
+
+  build:
+    needs: starts
+    runs-on: ubuntu-latest
+    # Only a run that starts a release is in its line's group (above).
+    concurrency:
+      group: ${{ needs.starts.outputs.starts == 'true' && format('release-{0}', github.ref_name) || format('build-container-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       # The tags (`git ls-remote`) and main's VERSION, read.
       contents: read
@@ -233,81 +278,6 @@ jobs:
           fi
           echo "node-ldapjs is present."
 
-      # DOES THIS PUSH START A RELEASE? (#2806). The paths filter, on
-      # exactly VERSION, and the tag check, decided once here:
-      #
-      #   * a PUSH to `main` or `M.N.x` starts one when its diff
-      #     (`github.event.before` .. the commit) changes the path VERSION,
-      #     and v<VERSION> is not a tag yet. A push that creates the branch
-      #     (no `before`) starts nothing: making a branch is not a release.
-      #     A push that changes VERSION to a release already tagged builds
-      #     and checks only, and says so;
-      #   * a DISPATCH from `main` or `M.N.x` (not a candidate) starts one
-      #     when v<VERSION> is not a tag, and is REFUSED when it is: the
-      #     release is made, and what is left to do with it is *Re-run
-      #     failed jobs* on its run or release-published.yml;
-      #   * anything else starts nothing.
-      #
-      # `git ls-remote` rather than the checkout's tags: the checkout is
-      # shallow and fetched none. `before`'s commit is fetched alone, at
-      # depth 1, for its tree. tests/release_gate.js holds the filter and
-      # the tag check word for word.
-      - name: Does this push start a release?
-        id: starts
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
-          BEFORE: ${{ github.event.before }}
-          SHA: ${{ github.sha }}
-          TICKED: ${{ inputs.candidate == true }}
-        run: |
-          set -euo pipefail
-          shopt -s inherit_errexit
-          starts=false
-          written="$(tr -d '[:space:]' < VERSION)"
-          # A dispatch on main IS the release fallback, so `candidate` ticked
-          # there is refused rather than ignored (it was ignored until #2806,
-          # when a dispatch on main did not release).
-          if [ "${EVENT}" = workflow_dispatch ] && [ "${TICKED}" = true ] &&
-             [ "${REF}" = refs/heads/main ]; then
-            echo "::error::A candidate is not published from main; a" \
-                 "dispatch on main starts its release. Nothing was built."
-            exit 1
-          fi
-          if [ "${CANDIDATE}" != true ] &&
-             { [ "${REF}" = refs/heads/main ] ||
-               [[ "${REF}" == refs/heads/* &&
-                  "${REF_NAME}" =~ ^[0-9]+\.[0-9]+\.x$ ]]; }; then
-            changed=""
-            if [ "${EVENT}" = push ] && [ -n "${BEFORE}" ] &&
-               ! [[ "${BEFORE}" =~ ^0+$ ]]; then
-              git fetch -q --depth=1 origin "${BEFORE}" ||
-                { echo "::error::${BEFORE} could not be fetched."; exit 1; }
-              changed="$(git diff --name-only "${BEFORE}" "${SHA}" -- VERSION)" ||
-                { echo "::error::the push's diff could not be read."; exit 1; }
-            fi
-            if [ "${EVENT}" = workflow_dispatch ] || [ "${changed}" = VERSION ]; then
-              tagged="$(git ls-remote --tags origin "refs/tags/v${written}" "refs/tags/v${written}^{}")" ||
-                { echo "::error::the tags could not be read."; exit 1; }
-              if [ -z "${tagged}" ]; then
-                starts=true
-              elif [ "${EVENT}" = workflow_dispatch ]; then
-                echo "::error::v${written} already exists: ${written} is" \
-                     "released, and nothing was built. To finish a failed" \
-                     "publish use Re-run failed jobs on its run; to move M.N" \
-                     "or latest, release-published.yml; to release again," \
-                     "set VERSION to the next release (prepare-release.sh)."
-                exit 1
-              else
-                echo "::notice::VERSION changed to ${written}, which is" \
-                     "already tagged v${written}: built and checked only."
-              fi
-            fi
-          fi
-          echo "starts=${starts}" >> "$GITHUB_OUTPUT"
-          echo "This run starts a release: ${starts} (VERSION ${written})."
-
       # THE RELEASE THIS RUN CARRIES, AND WHAT IT PUBLISHES. `release` is
       # VERSION as written, on every ref (#2806: no patch is worked out
       # from the tags any more; until then every build of main was the next
@@ -318,7 +288,9 @@ jobs:
       # A RELEASE IS REFUSED HERE, before anything is built, when:
       #   * VERSION is not above every vM.N.P tag of its line
       #     (tests/tools/release-number.js answers VERSION as written exactly
-      #     then; prepare-release.sh sets it so);
+      #     then; prepare-release.sh sets it so), or, on main, its line is
+      #     below the newest release line (`--main`, its rule 5: asked
+      #     again here, after the `starts` job, from the tags as they are);
       #   * on a maintenance branch, VERSION's M.N is not the branch's, or
       #     the line is not below the line of main's VERSION;
       #   * the `## M.N.O` section of docs/vM.N.0/release-notes.md on the
@@ -332,7 +304,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
-          STARTS: ${{ steps.starts.outputs.starts }}
+          STARTS: ${{ needs.starts.outputs.starts }}
         run: |
           set -euo pipefail
           shopt -s inherit_errexit
@@ -349,9 +321,14 @@ jobs:
           fi
           if [ "${kind}" = main ] || [ "${kind}" = maintenance ]; then
             line="${release%.*}"
+            on_main=""
+            if [ "${kind}" = main ]; then
+              # main never releases below the newest line (rule 5).
+              on_main=--main
+            fi
             next="$(git ls-remote --tags origin 'refs/tags/v*' |
               node tests/tools/release-number.js --commit "${SHA}" \
-                --version-file VERSION)" ||
+                --version-file VERSION ${on_main})" ||
               { echo "::error::release-number.js refused VERSION."; exit 1; }
             test "${next}" = "${release}" || {
               echo "::error::VERSION says ${release}, which is not above" \

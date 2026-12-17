@@ -13124,14 +13124,17 @@ the failure table; `docs/v1.2.0/branching.md` the contributor's. In short:
   moves `tests/version.js`'s pin and writes the `## M.N.O` section of
   `docs/vM.N.0/release-notes.md` (`tests/tools/release-prepare-notes.js`).
   It publishes nothing; `--dry-run` pushes nothing.
-* **Merging it starts the release**: `build-container.yml`'s *Does this push
-  start a release?* starts one on a push to `main` or `M.N.x` whose diff
-  changes `VERSION` to a version with no `v` tag, or on a dispatch there with
-  no input (the fallback). Every other push builds and checks only.
-  *Work out the release* then requires the release to be `VERSION` as
-  written (`release-number.js` must agree: no taken tag above it), a
-  maintenance line's M.N to be its branch's and below main's, and the
-  `## M.N.O` section to be text with entries. **Nothing works a release
+* **Merging it starts the release**: `build-container.yml`'s `starts` job
+  (`tests/tools/release-start.js`, alone) starts one on a push to `main` or
+  `M.N.x` whose diff changes `VERSION` to a version with no `v` tag, or on a
+  dispatch there with no input (the fallback), and refuses on `main` a
+  `VERSION` below the newest release line any tag names (main never races
+  a maintenance branch for an older line). Every other push builds and
+  checks only. *Work out the release* then requires the release to be
+  `VERSION` as written (`release-number.js` must agree: no taken tag above
+  it, and on main `--main`, its rule 5, the same floor), a maintenance
+  line's M.N to be its branch's and below main's, and the `## M.N.O`
+  section to be text with entries. **Nothing works a release
   number out any more**: "every build of main is the next patch" (below) is
   history, and `STS_VERSION_RELEASE` is passed by no workflow.
 * **One job in the environment publishes all of it**, in order: the images
@@ -13141,8 +13144,11 @@ the failure table; `docs/v1.2.0/branching.md` the contributor's. In short:
   before each copy), and the GitHub release marked the latest when `:latest`
   moved to it. `release-published.yml` is its dispatch-only repair path;
   `point-latest.yml` the approved override of `:latest`.
-* **Runs are one at a time per line** (`release-<branch>`), never cancelled
-  in progress; two lines run at once.
+* **Release builds are one at a time per line**: only a run `starts` calls
+  a release has `build` in `release-<branch>`, never cancelled in progress;
+  every other run's group is its own, so an ordinary push neither waits
+  behind a release nor cancels one (GitHub keeps one pending run per
+  group). Two lines run at once.
 
 **A RELEASE CANDIDATE (rcbj, 2026-11-19)**, the parent project's arrangement
 (its `dockerimage.yml`, ad5d2f03): `gh workflow run build-container.yml --ref

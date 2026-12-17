@@ -119,6 +119,35 @@ function run(t) {
   t.check(upper.ok === true && upper.release === '1.0.1',
           'VERSION\'s newline is trimmed and a commit compared without case',
           JSON.stringify(upper));
+  // Rule 5 (#2806 review): main never releases below the newest line.
+  const lines = [tag('v1.1.0', OTHER), tag('v1.2.0', OTHER),
+    tag('v1.2.0.20261214144905', OTHER), tag('v1.10.0-candidate', OTHER)];
+  [['1.1.9', 'an untagged 1.1.9, racing 1.1.x for line 1.1'],
+   ['0.9.0', 'a 0.9.0, an older major'],
+   ['1.0.5', 'a line with no tag of its own, still below']
+  ].forEach(function (c) {
+    const got = rn.releaseNumber({ version: c[0], tags: lines,
+      commit: HEAD, main: true });
+    t.check(got.ok === false && /below the newest release line 1\.2/.test(
+      got.problem), 'on main, ' + c[1] + ': refused', JSON.stringify(got));
+    const off = rn.releaseNumber({ version: c[0], tags: lines,
+      commit: HEAD });
+    t.check(off.ok === true, 'and without --main (a maintenance line) ' +
+            c[0] + ' is numbered as before', JSON.stringify(off));
+  });
+  [['1.2.0', '1.2.1', 'the newest line itself (its next patch)'],
+   ['1.3.0', '1.3.0', 'a newer minor'], ['2.0.0', '2.0.0', 'a newer major'],
+   ['1.10.0', '1.10.0', '1.10 above 1.2, compared as numbers (a candidate ' +
+    'tag is not a release line)']].forEach(function (c) {
+    const got = rn.releaseNumber({ version: c[0], tags: lines,
+      commit: HEAD, main: true });
+    t.check(got.ok === true && got.release === c[1],
+            'on main, ' + c[2] + ': ' + c[1], JSON.stringify(got));
+  });
+  t.check(rn.belowNewestLine('1.0.0', []) === '' &&
+          JSON.stringify(rn.newestLine(lines)) === '[1,2]',
+          'no release tag at all: nothing is below; the newest line of ' +
+          'the tags is 1.2', JSON.stringify(rn.newestLine(lines)));
   ['v1.0.0', '1.0', '1.0.0-rc.1', '', '01.0.0'].forEach(function (bad) {
     const got = rn.releaseNumber({ version: bad, tags: [], commit: HEAD });
     t.check(got.ok === false && /M\.N\.O/.test(got.problem),
@@ -188,6 +217,21 @@ function run(t) {
             /M\.N\.O/.test(bad.stderr),
             'a malformed VERSION exits non-zero, printing no release',
             'status ' + bad.status + ': ' + bad.stderr.trim());
+    fs.writeFileSync(versionFile, '0.9.0\n');
+    const older = cp.spawnSync(process.execPath,
+      [cli, '--commit', HEAD, '--version-file', versionFile, '--main'],
+      { input: lsRemote, encoding: 'utf8' });
+    t.check(older.status !== 0 && older.stdout === '' &&
+            /below the newest release line 1\.0/.test(older.stderr),
+            '--main with VERSION 0.9.0 beside v1.0.0 exits non-zero, ' +
+            'printing no release', 'status ' + older.status + ': ' +
+            older.stderr.trim());
+    const plainOlder = cp.spawnSync(process.execPath,
+      [cli, '--commit', HEAD, '--version-file', versionFile],
+      { input: lsRemote, encoding: 'utf8' });
+    t.check(plainOlder.status === 0 && plainOlder.stdout === '0.9.0\n',
+            'and without --main it is VERSION as written',
+            JSON.stringify(plainOlder.stdout));
     const missing = cp.spawnSync(process.execPath,
       [cli, '--commit', HEAD, '--version-file', path.join(dir, 'nope')],
       { input: lsRemote, encoding: 'utf8' });

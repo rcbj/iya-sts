@@ -224,7 +224,12 @@ already hold a different image as `1.1.1` or `1.1.1.<build>`. If a registry
 cannot be asked, the job fails rather than guessing.
 
 Releases of different lines (`1.1.x` and `main`) may run at the same time;
-releases of one line run one after the other.
+releases of one line are built one after the other. A push that does not
+start a release never waits for one, and never holds one up.
+
+`main` releases only the newest release line or a newer one. Lowering its
+`VERSION` to an older line (say `1.1.9` while `1.2.0` exists) is refused:
+an older line is released from its maintenance branch.
 
 ### Image tags with several release lines
 
