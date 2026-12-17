@@ -64,6 +64,8 @@ import authnApi = require('./authn_api');
 import authnTransactions = require('./authn_transactions');
 import transactions = require('../common/transactions');
 import websecurity = require('../common/websecurity');
+import CommonProperties = require('../common/properties');
+import RegistrationLock = require('../common/registration_lock');
 
 const { log } = helpers;
 
@@ -75,6 +77,26 @@ const FAILED = 'registration_failed';
 const OFF = 'registration_unavailable';
 const CLAIM_SCOPE = 'registration.create';
 const CLAIM_TTL_MS = 30000;
+// A USERNAME A DECOY ANSWERED (#1395's review, D2). decoy() creates nobody,
+// so without this the name stayed free, and registering it again with a
+// fresh address answered 201 where a real create would have answered 409:
+// [409, 201] said the first address was held. The name is reserved in the
+// claim registry under this scope, folded as usernameSkeleton() folds it,
+// and claimAll() reads the reservation as a taken name.
+//
+// WHY A CLAIM THAT EXPIRES, NOT A PLACEHOLDER ENTRY. A placeholder would be
+// a directory entry nobody owns, which every listing, export, SCIM read and
+// count would have to know to skip. A claim is invisible to all of them.
+// Its lifetime is what a real registration with that status is sure to
+// hold the name for: an unverified one is deleted by the expiry job after
+// `selfService.registrationExpiration` minutes, so the reservation lapses
+// then too, and the two cases stay alike. Where no expiry bounds the real
+// one (an `active`, `inactive` or `pending-approval` status, or an
+// expiration of 0), it is the registry's ceiling, thirty days: a name tried
+// again after that answers as free. That residue is recorded in
+// docs/v1.2.0/self-registration.md, *Not done*.
+const DECOY_SCOPE = 'registration.decoy-name';
+const DECOY_HOLD_MS = CommonProperties.REGISTRATION_DECOY_HOLD_MS;
 const PROVISIONAL = 'urn:iya:sts:registration:';
 
 const OP_NATIVE = 'postAuthnRegisterNative';
@@ -451,14 +473,29 @@ class Registration {
       log.debug("Leaving Registration.postVerify(). No mail.");
       return;
     }
+    // UNDER THE PERSON'S REGISTRATION LOCK (#1395's review, D6), the lock
+    // the expiry job deletes under. Without it a verify on one node could
+    // land after the job on another had read the person as unverified, and
+    // the job deleted somebody who had just proved the address. The lock
+    // is given back after the directory commit, and the job catches up
+    // with the store after taking it (registration_lock.ts).
     let done: Json = null;
     try {
-      done = await mail.completeVerification(username, token);
+      done = await RegistrationLock.withLock(username, function (): Json {
+        return mail.completeVerification(username, token);
+      });
     } catch (e) {
       // The token was not spent by a throw. The person is unchanged.
       log.debug("Caught in Registration.postVerify(): " +
         ((e && e.message) || e));
       done = null;
+    }
+    if (done && done.locked) {
+      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
+        ['Another change to this registration is in progress. Try ' +
+         'again.'], 'completeEmailVerification');
+      log.debug("Leaving Registration.postVerify(). Locked.");
+      return;
     }
     if (!done || done.ok !== true) {
       const code = errorCodes.codeOf(done) || 'STS-MAIL-0024';
@@ -821,19 +858,13 @@ class Registration {
     log.debug("Entering Registration.shapeNative().");
     const body = ready.body || {};
     const names = RegistrationPolicy.creatableNames();
-    const unknown = this.unknownField(body, names);
-    if (unknown) {
-      log.debug("Leaving Registration.shapeNative(). Unknown.");
+    const read = this.fieldsOf(body, names);
+    if (read.problem) {
+      log.debug("Leaving Registration.shapeNative(). Fields.");
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
-        'The field "' + unknown + '" is not accepted.');
+        read.problem.sentence);
     }
-    const twice = this.duplicateField(body);
-    if (twice) {
-      log.debug("Leaving Registration.shapeNative(). Twice.");
-      return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
-        'The field "' + twice + '" is given more than once.');
-    }
-    const attributes = this.attributeBag(body, names);
+    const attributes = read.attributes;
     const sn = String(DomainMap.fieldOf('User', 'familyName',
       attributes) || '').trim();
     const cnValues = DomainMap.fieldOf('User', 'cn', attributes);
@@ -874,7 +905,7 @@ class Registration {
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
         USERNAME_SHAPE);
     }
-    const mail = this.addressOf(body);
+    const mail = read.mail;
     if (mail && !this.emailSyntax(mail)) {
       log.debug("Leaving Registration.shapeNative(). Mail syntax.");
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
@@ -944,7 +975,14 @@ class Registration {
                          operation?: string, how?: string): boolean {
     const op = operation || 'registerNative';
     log.debug("Entering Registration.bodyPrivileges().");
-    const keys = body && typeof body === 'object' ? Object.keys(body) : [];
+    // BOTH LEVELS (#1395's review, D8): a forbidden name under
+    // `attributes` was skipped by the shape and never reached this loop,
+    // so `attributes: { userPassword }` answered 201 and dropped it.
+    const nested = body && body.attributes &&
+      typeof body.attributes === 'object' &&
+      !Array.isArray(body.attributes) ? Object.keys(body.attributes) : [];
+    const keys = (body && typeof body === 'object' ? Object.keys(body) :
+      []).concat(nested);
     for (let i = 0; i < keys.length; i++) {
       if (this.forbiddenKey(keys[i])) {
         this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010', FAILED,
@@ -1053,7 +1091,7 @@ class Registration {
    */
   private collisions(res: Json, username: string, mail: string,
                      link: string, operation?: string,
-                     how?: string): Json {
+                     how?: string, mailHeld?: boolean): Json {
     const op = operation || 'registerNative';
     const social = op === 'registerSocialFinish';
     log.debug("Entering Registration.collisions().");
@@ -1072,7 +1110,8 @@ class Registration {
     let holders: string[] = [];
     const reserved = RegistrationPolicy.usernameProblem(username) !== '';
     try {
-      userHit = !!dir.existingUserEntry(username);
+      userHit = !!dir.existingUserEntry(username) ||
+        this.lookalikeTaken(dir, username);
     } catch (e) {
       // A lookup that cannot be asked is not treated as "nobody".
       log.debug("Caught in Registration.collisions(): " +
@@ -1081,7 +1120,10 @@ class Registration {
     }
     if (mail) {
       const mailAnswer = this.mailTaken(dir, mail);
-      mailHit = mailAnswer.taken === true;
+      // An address another request has claimed is held too (claimAll()),
+      // and is answered as one, AFTER the name is checked: a taken name
+      // answers 409 whatever the address (#1395's review, D2).
+      mailHit = mailAnswer.taken === true || mailHeld === true;
       holders = mailAnswer.holders || [];
       if (mailAnswer.failed) {
         failed = true;
@@ -1158,8 +1200,13 @@ class Registration {
     log.debug("Entering Registration.claimAll().");
     const handles: Json[] = [];
     const social = op === 'registerSocialFinish';
+    // THE NAME FOLDED (#1395's review, D7): two lookalikes of one name
+    // (`alice`, `a1ice`) claim one value, so they cannot both be created
+    // at once on two nodes; collisions() refuses one an existing person's
+    // name folds to.
+    const userValue = 'user:' + RegistrationPolicy.usernameSkeleton(username);
     const wanted: { kind: string; value: string }[] = [
-      { kind: 'user', value: 'user:' + username.toLowerCase() }
+      { kind: 'user', value: userValue }
     ];
     if (mail) {
       wanted.push({ kind: 'mail', value: 'mail:' + mail.toLowerCase() });
@@ -1187,6 +1234,9 @@ class Registration {
       } else {
         lost = true;
       }
+    }
+    if (!lost && !used && await this.decoyReserved(userValue)) {
+      used = 'user';
     }
     if (lost || used) {
       let code = 'STS-SREG-0015';
@@ -1238,27 +1288,35 @@ class Registration {
    * registration-attempted security notice instead. The audit row keeps
    * STS-SREG-0003.
    *
+   * ALIKE IN WHAT FOLLOWS, NOT ONLY IN THE BODY (the review's second
+   * round). The username is reserved as a real create would hold it (D2,
+   * DECOY_SCOPE). The password is hashed exactly as the create hashes it,
+   * through Credentials.preparePassword() and the realm's password policy,
+   * because the hash is nearly all of a create's time and a 3 ms answer
+   * beside a 165 ms one said which was which (D3). A relay that cannot
+   * mail a link refused both before this is reached (verificationReady(),
+   * D4).
+   *
    * @param req - the request
    * @param res - the response
    * @param username - the submitted name
+   * @param password - the submitted password, or empty (social)
    * @param status - the status a new person would have been given
    * @param holders - the usernames holding the address, when known
    * @param op - the policy operation
    * @param how - json or redirect
    * @returns whether the uniform answer was sent
    */
-  private decoy(req: Json, res: Json, username: string, status: string,
-                holders: string[], op: string, how: string): boolean {
+  private async decoy(req: Json, res: Json, username: string,
+                      password: string, status: string, holders: string[],
+                      op: string, how: string): Promise<boolean> {
     log.debug("Entering Registration.decoy().");
     const needs = status === 'pending' || status === 'pending-verification';
     const mail = this.mailUses();
-    if (needs && !mail) {
-      // A new registration would have been refused here too.
-      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
-        [GENERIC], op, how);
-      log.debug("Leaving Registration.decoy(). No mail.");
-      return false;
+    if (password) {
+      this.decoyHash(username, password);
     }
+    await this.reserveDecoyName(username, status);
     this.note('registration.collision', 'STS-SREG-0003', 'refused',
       username, 'Registration could not be completed.',
       { code: 'STS-SREG-0003', answered: 'as a new registration',
@@ -1280,6 +1338,170 @@ class Registration {
     this.createdAnswer(res, how, status, needs ? 'mailed' : 'not-required');
     log.debug("Leaving Registration.decoy().");
     return true;
+  }
+
+  /**
+   * The password work a create does, done and thrown away: the policy
+   * profile, the breach verdict and the hash, through the same
+   * Credentials.preparePassword() setPassword() calls. Its answer is not
+   * read; a refusal there was already given by passwordShape().
+   *
+   * @param username - the submitted name
+   * @param password - the submitted password
+   * @returns nothing
+   */
+  private decoyHash(username: string, password: string): void {
+    log.debug("Entering Registration.decoyHash().");
+    const credentials = this.credentials();
+    try {
+      if (credentials && typeof credentials.preparePassword === 'function') {
+        credentials.preparePassword(username, password,
+          { current: '', history: [] });
+      }
+    } catch (e) {
+      // The work was the point, not the answer.
+      log.debug("Caught in Registration.decoyHash(): " +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving Registration.decoyHash().");
+  }
+
+  /**
+   * Reserves a name a decoy answered for as long as a real registration
+   * with that status is sure to hold it (DECOY_SCOPE's comment).
+   *
+   * @param username - the submitted name
+   * @param status - the status a new person would have been given
+   * @returns nothing
+   */
+  private async reserveDecoyName(username: string,
+                                 status: string): Promise<void> {
+    log.debug("Entering Registration.reserveDecoyName().");
+    const claims = this.claims();
+    if (!claims || typeof claims.claim !== 'function') {
+      log.debug("Leaving Registration.reserveDecoyName(). No registry.");
+      return;
+    }
+    const minutes = RegistrationPolicy.integer(
+      'selfService.registrationExpiration');
+    const expires = (status === 'pending' ||
+      status === 'pending-verification') && minutes > 0;
+    const ttlMs = expires ? Math.min(DECOY_HOLD_MS, minutes * 60000) :
+      DECOY_HOLD_MS;
+    try {
+      await claims.claim({
+        scope: DECOY_SCOPE,
+        value: 'user:' + RegistrationPolicy.usernameSkeleton(username),
+        ttlMs: ttlMs,
+        realm: this.deps.realms.currentId()
+      });
+    } catch (e) {
+      // claim() does not reject. Unreserved, the name answers as free
+      // again, which is the gap this closes and not a wrong answer now.
+      log.debug("Caught in Registration.reserveDecoyName(): " +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving Registration.reserveDecoyName().");
+  }
+
+  /**
+   * Whether a decoy reserved this folded name.
+   *
+   * @param userValue - `user:` and the folded name
+   * @returns whether the name is reserved
+   */
+  private async decoyReserved(userValue: string): Promise<boolean> {
+    log.debug("Entering Registration.decoyReserved().");
+    const claims = this.claims();
+    let held = false;
+    try {
+      held = !!claims && typeof claims.isClaimed === 'function' &&
+        await claims.isClaimed({ scope: DECOY_SCOPE, value: userValue,
+                                 realm: this.deps.realms.currentId() });
+    } catch (e) {
+      // A registry that cannot be asked reserves nothing; the claim the
+      // caller already holds keeps two requests apart.
+      log.debug("Caught in Registration.decoyReserved(): " +
+        ((e && e.message) || e));
+      held = false;
+    }
+    log.debug("Leaving Registration.decoyReserved(). " + held);
+    return held;
+  }
+
+  /**
+   * Whether a link could be mailed at all, asked of a create that needs
+   * one BEFORE it knows whether the address is held, so the real path and
+   * the decoy refuse alike when the relay cannot mail (#1395's review,
+   * D4). The refusal is the one the create gave after the fact.
+   *
+   * @param res - the response
+   * @param status - the status a new person would have been given
+   * @param op - the policy operation
+   * @param how - json or redirect
+   * @returns whether the create may go on
+   */
+  private verificationReady(res: Json, status: string, op: string,
+                            how: string): boolean {
+    log.debug("Entering Registration.verificationReady().");
+    if (status !== 'pending' && status !== 'pending-verification') {
+      log.debug("Leaving Registration.verificationReady(). Not needed.");
+      return true;
+    }
+    const mail = this.mailUses();
+    if (!mail) {
+      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
+        [GENERIC], op, how);
+      log.debug("Leaving Registration.verificationReady(). No mail.");
+      return false;
+    }
+    let blocked: Json = null;
+    try {
+      blocked = typeof mail.verificationBlocked === 'function' ?
+        mail.verificationBlocked() : null;
+    } catch (e) {
+      log.debug("Caught in Registration.verificationReady(): " +
+        ((e && e.message) || e));
+      blocked = errorCodes.mark({ ok: false, errors: [GENERIC] },
+        'STS-SREG-0015');
+    }
+    if (blocked) {
+      const code = errorCodes.codeOf(blocked) || 'STS-MAIL-0001';
+      const sentence = blocked.errors && blocked.errors[0] ?
+        String(blocked.errors[0]) : GENERIC;
+      this.refuse(res, HttpStatus.CONFLICT, code, FAILED, [sentence], op,
+        how);
+      log.debug("Leaving Registration.verificationReady(). Blocked.");
+      return false;
+    }
+    log.debug("Leaving Registration.verificationReady().");
+    return true;
+  }
+
+  /**
+   * Whether an existing person's username folds to the same skeleton as
+   * this one (#1395's review, D7): `a1ice` beside `alice`, `j.smith`
+   * beside `jsmith`. It reads every name in the realm, a list the
+   * directory keeps in memory and invalidates on a write to `ou=users`;
+   * registration is throttled per address and per identity before this.
+   *
+   * @param dir - the directory
+   * @param username - the submitted name
+   * @returns whether a lookalike exists
+   */
+  private lookalikeTaken(dir: Json, username: string): boolean {
+    log.debug("Entering Registration.lookalikeTaken().");
+    if (!dir || typeof dir.personNames !== 'function') {
+      log.debug("Leaving Registration.lookalikeTaken(). No list.");
+      return false;
+    }
+    const folded = RegistrationPolicy.usernameSkeleton(username);
+    const names: string[] = dir.personNames() || [];
+    const found = names.some(function (one: string) {
+      return RegistrationPolicy.usernameSkeleton(one) === folded;
+    });
+    log.debug("Leaving Registration.lookalikeTaken(). " + found);
+    return found;
   }
 
   /**
@@ -1312,15 +1534,19 @@ class Registration {
         return false;
       }
       const status = String(ready.decision.initialStatus || '');
-      const seen = held.mailHeld ? { verdict: 'mail', holders: [] } :
-        this.collisions(res, shaped.username, shaped.mail, '');
+      const seen = this.collisions(res, shaped.username, shaped.mail, '',
+        'registerNative', 'json', held.mailHeld);
       if (seen.verdict === 'sent') {
         log.debug("Leaving Registration.createNative(). Collision.");
         return false;
       }
+      if (!this.verificationReady(res, status, 'registerNative', 'json')) {
+        log.debug("Leaving Registration.createNative(). No relay.");
+        return false;
+      }
       if (seen.verdict === 'mail') {
-        const answered = this.decoy(req, res, shaped.username, status,
-          seen.holders, 'registerNative', 'json');
+        const answered = await this.decoy(req, res, shaped.username,
+          shaped.password, status, seen.holders, 'registerNative', 'json');
         log.debug("Leaving Registration.createNative(). Address held.");
         return answered;
       }
@@ -1481,16 +1707,22 @@ class Registration {
         log.debug("Leaving Registration.createSocial(). Claim.");
         return;
       }
-      const seen = held.mailHeld ? { verdict: 'mail', holders: [] } :
-        this.collisions(res, username, mail, String(link.value), op, how);
+      const seen = this.collisions(res, username, mail, String(link.value),
+        op, how, held.mailHeld);
       if (seen.verdict === 'sent') {
         log.debug("Leaving Registration.createSocial(). Collision.");
         return;
       }
+      const planned = RegistrationPolicy.initialStatus(
+        RegistrationPolicy.switches(), spec.proved === true,
+        RegistrationPolicy.accountStatus());
+      if (!this.verificationReady(res, planned, op, how)) {
+        log.debug("Leaving Registration.createSocial(). No relay.");
+        return;
+      }
       if (seen.verdict === 'mail') {
-        this.decoy(req, res, username, RegistrationPolicy.initialStatus(
-          RegistrationPolicy.switches(), spec.proved === true,
-          RegistrationPolicy.accountStatus()), seen.holders, op, how);
+        await this.decoy(req, res, username, '', planned, seen.holders, op,
+          how);
         log.debug("Leaving Registration.createSocial(). Address held.");
         return;
       }
@@ -1847,14 +2079,23 @@ class Registration {
       return 'satisfied';
     }
     if (!sent || sent.ok !== true) {
-      this.compensate(dn);
+      // A LINK THAT COULD NOT BE QUEUED FOR THIS ONE PERSON is recorded,
+      // and the answer is the one a held address gets (#1395's review,
+      // D4): a 409 here, where the decoy answers 201, said the address was
+      // free. What a whole realm cannot mail was refused for both before
+      // the address was looked at (verificationReady()). The person stays
+      // pending verification, cannot sign in, and the expiry job removes
+      // them; the operator finds the code on the audit row.
       const code = errorCodes.codeOf(sent) || 'STS-MAIL-0001';
-      const sentence = sent && sent.errors && sent.errors[0] ?
-        String(sent.errors[0]) : GENERIC;
-      this.refuse(res, HttpStatus.CONFLICT, code, FAILED, [sentence],
-        op, how);
+      log.warn(errorCodes.tag(code) + 'registration: the verification ' +
+               'link for ' + shaped.username + ' was not queued: ' +
+               String(sent && sent.errors && sent.errors[0] || 'refused') +
+               '. The registration stands, pending verification.');
+      this.note('registration.verify', code, 'refused',
+        shaped.username, 'The verification link was not sent.',
+        { code: code, status: status });
       log.debug("Leaving Registration.verificationOf(). Not sent.");
-      return '';
+      return 'mailed';
     }
     log.debug("Leaving Registration.verificationOf().");
     return 'mailed';
@@ -2637,85 +2878,174 @@ class Registration {
   }
 
   /**
-   * The address the body offered, from `mail` or `email` in ANY case, at
-   * the top level or under `attributes` (#1395's review, blocker 4). The
-   * per-address cap, the domain check, the existence check and the
-   * create all read this one value: a body that spelled it `MAIL` used to
-   * pass the cap and the domain check empty and still store the address.
-   * A body naming it twice is refused by duplicateField() first.
+   * The address the body offered: fieldsOf()'s, and so the one the
+   * per-address cap, the domain check, the existence check, the claim and
+   * the create all read (#1395's review, blocker 4 and its second round).
+   * A body fieldsOf() refuses offers no address here, and is refused by
+   * shapeNative() before anything reads one.
    *
    * @param body - the body
    * @returns the trimmed address, or empty
    */
   private addressOf(body: Json): string {
     log.debug("Entering Registration.addressOf().");
-    let found = '';
-    const look = function (source: Json): void {
-      if (found || !source || typeof source !== 'object' ||
-          Array.isArray(source)) {
-        return;
-      }
-      Object.keys(source).forEach(function (key) {
-        const lower = key.trim().toLowerCase();
-        if (found || (lower !== 'mail' && lower !== 'email')) {
-          return;
-        }
-        const value = source[key];
-        const first = Array.isArray(value) ? value[0] : value;
-        found = first == null ? '' : String(first).trim();
-      });
-    };
-    look(body);
-    look(body && body.attributes);
+    const read = this.fieldsOf(body, RegistrationPolicy.creatableNames());
+    const found = read.problem ? '' : read.mail;
     log.debug("Leaving Registration.addressOf().");
     return found;
   }
 
   /**
-   * The first attribute the body names more than once: two spellings of
-   * one name (`mail` and `MAIL`, `mail` and `email`), the same name at the
-   * top level and under `attributes`, or an address with several values.
-   * Which of two values the checks read and which one the create stored
-   * is exactly the gap blocker 4 was, so neither is chosen.
+   * THE ONE READING OF A REGISTRATION BODY'S ATTRIBUTES (#1395's review,
+   * round two, D1 and D8). addressOf(), the shape checks and the create
+   * used to read the body separately, and disagreed: `mail: ['', victim]`
+   * was an empty address to the checks and the victim's address to the
+   * create. Now every one of them reads this answer, so they cannot.
+   *
+   * The top level (less the ceremony controls) and `attributes` are read
+   * alike. A name the catalogue does not list, a name given twice in any
+   * spelling or at both levels, an `attributes` that is not an object, a
+   * `null`, a value that is neither text nor a number, an empty entry in a
+   * list, and an address that is anything but one string are each
+   * refused. A forbidden name (a role, `userPassword`, `memberOf`,
+   * `__proto__`) is not refused here; it is listed in `forbidden` and
+   * bodyPrivileges() refuses it, at either level, with its own code.
+   * An empty string is no value: the hosted form sends its empty boxes.
    *
    * @param body - the body
-   * @returns the canonical name, or empty
+   * @param names - the creatable catalogue, or null for any name
+   * @returns `{ problem, attributes, mail, forbidden }`; `problem` is
+   *   `{ field, sentence }` or null
    */
-  private duplicateField(body: Json): string {
-    log.debug("Entering Registration.duplicateField().");
+  private fieldsOf(body: Json, names: string[] | null): Json {
+    log.debug("Entering Registration.fieldsOf().");
+    const self = this;
+    const out: Json = { problem: null, attributes: {}, mail: '',
+                        forbidden: [] };
     const seen: { [name: string]: boolean } = {};
-    let found = '';
-    const look = function (source: Json): void {
-      if (found || !source || typeof source !== 'object' ||
-          Array.isArray(source)) {
+    const refuse = function (field: string, sentence: string): void {
+      if (!out.problem) {
+        out.problem = { field: field, sentence: sentence };
+      }
+    };
+    const nested = body ? body.attributes : undefined;
+    if (nested !== undefined && !Registration.plainObject(nested)) {
+      refuse('attributes', 'The field "attributes" must be an object.');
+    }
+    const read = function (source: Json, top: boolean): void {
+      if (out.problem || !Registration.plainObject(source)) {
         return;
       }
-      Object.keys(source).forEach(function (key) {
+      const keys = Object.keys(source);
+      for (let i = 0; i < keys.length && !out.problem; i++) {
+        const key = keys[i];
         const lower = key.trim().toLowerCase();
-        if (found || (CEREMONY[lower] === true && lower !== 'email')) {
-          return;
+        if (top && CEREMONY[lower] === true && lower !== 'email') {
+          continue;
+        }
+        if (self.forbiddenKey(key)) {
+          out.forbidden.push(key);
+          continue;
         }
         const name = lower === 'email' ? 'mail' :
-          (RegistrationPolicy.canonicalName(lower) || lower);
-        const value = source[key];
-        if (name === 'mail' && Array.isArray(value) && value.filter(
-          function (one) {
-            return String(one == null ? '' : one).trim() !== '';
-          }).length > 1) {
-          found = name;
+          (RegistrationPolicy.canonicalName(lower) || key);
+        if (Array.isArray(names) && !names.some(function (one) {
+          return String(one || '').trim().toLowerCase() ===
+            name.toLowerCase();
+        })) {
+          refuse(key, 'The field "' + key + '" is not accepted.');
           return;
         }
-        if (seen[name.toLowerCase()]) {
-          found = name;
+        if (seen[name.toLowerCase()] === true) {
+          refuse(name, 'The field "' + name + '" is given more than once.');
           return;
         }
         seen[name.toLowerCase()] = true;
-      });
+        const values = Registration.valuesOf(source[key], name === 'mail');
+        if (values === null) {
+          refuse(name, name === 'mail' ?
+            'The field "mail" must be one email address.' :
+            'The field "' + name + '" has a value that is empty or ' +
+            'not text.');
+          return;
+        }
+        if (!values.length) {
+          continue;
+        }
+        if (name === 'mail') {
+          out.mail = values[0];
+        }
+        out.attributes[name] = values;
+      }
     };
-    look(body);
-    look(body && body.attributes);
-    log.debug("Leaving Registration.duplicateField().");
-    return found;
+    read(body, true);
+    read(nested, false);
+    log.debug("Leaving Registration.fieldsOf(). " +
+      (out.problem ? 'Refused: ' + out.problem.field : 'Read.'));
+    return out;
+  }
+
+  /**
+   * Whether a value is an object made by a JSON object literal: not
+   * null, not an array, and with no prototype but Object's.
+   *
+   * @param value - the value
+   * @returns whether it is a plain object
+   */
+  private static plainObject(value: Json): boolean {
+    log.debug("Entering Registration.plainObject().");
+    const plain = !!value && typeof value === 'object' &&
+      !Array.isArray(value) &&
+      (Object.getPrototypeOf(value) === Object.prototype ||
+       Object.getPrototypeOf(value) === null);
+    log.debug("Leaving Registration.plainObject().");
+    return plain;
+  }
+
+  /**
+   * One field's values, trimmed. An empty string is no value. `null`, a
+   * boolean, an object, an empty list and a list holding an empty or
+   * non-text entry are refused (null). An address is one string only.
+   *
+   * @param value - the body's value
+   * @param address - whether the field is `mail`
+   * @returns the values, `[]` for none, or null when refused
+   */
+  private static valuesOf(value: Json, address: boolean): string[] | null {
+    log.debug("Entering Registration.valuesOf().");
+    const one = function (item: Json): string | null {
+      if (typeof item === 'string') {
+        return item.trim();
+      }
+      if (typeof item === 'number' && isFinite(item) && !address) {
+        return String(item);
+      }
+      return null;
+    };
+    if (Array.isArray(value)) {
+      if (address || !value.length) {
+        log.debug("Leaving Registration.valuesOf(). A list refused.");
+        return null;
+      }
+      const list: string[] = [];
+      for (let i = 0; i < value.length; i++) {
+        const text = one(value[i]);
+        if (!text) {
+          log.debug("Leaving Registration.valuesOf(). An empty entry.");
+          return null;
+        }
+        list.push(text);
+      }
+      log.debug("Leaving Registration.valuesOf(). A list.");
+      return list;
+    }
+    const text = one(value);
+    if (text === null) {
+      log.debug("Leaving Registration.valuesOf(). Not text.");
+      return null;
+    }
+    log.debug("Leaving Registration.valuesOf().");
+    return text ? [text] : [];
   }
 
   /**
@@ -2764,48 +3094,6 @@ class Registration {
   }
 
   /**
-   * The first body key that is neither a ceremony control, nor a
-   * creatable attribute, nor a forbidden name. Forbidden names are
-   * left for the privilege step.
-   *
-   * @param body - the body
-   * @param names - the creatable catalogue, or null
-   * @returns the field, or empty
-   */
-  private unknownField(body: Json, names: string[] | null): string {
-    log.debug("Entering Registration.unknownField().");
-    const bag = body && body.attributes;
-    const nested = bag && typeof bag === 'object' && !Array.isArray(bag) ?
-      Object.keys(bag) : [];
-    // `attributes` is held to the same list as the top level: a name the
-    // list leaves out (title, employeeType) was dropped silently there,
-    // and a person told nothing assumes it was stored.
-    const keys = Object.keys(body || {}).concat(nested);
-    let found = '';
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      const lower = key.toLowerCase();
-      const top = i < keys.length - nested.length;
-      if ((top && CEREMONY[lower] === true) ||
-          (!top && lower === 'email') || this.forbiddenKey(key)) {
-        continue;
-      }
-      if (!Array.isArray(names)) {
-        continue;
-      }
-      const listed = names.some(function (one) {
-        return String(one || '').trim().toLowerCase() === lower;
-      });
-      if (!listed) {
-        found = key;
-        break;
-      }
-    }
-    log.debug("Leaving Registration.unknownField().");
-    return found;
-  }
-
-  /**
    * Whether a key is one the body must not carry.
    *
    * @param key - the field name
@@ -2814,63 +3102,14 @@ class Registration {
   private forbiddenKey(key: string): boolean {
     log.debug("Entering Registration.forbiddenKey().");
     const lower = String(key || '').trim().toLowerCase();
-    const forbidden = HARD[lower] === true || lower.indexOf('sts') === 0;
+    // A NAME THAT REACHES AN OBJECT'S PROTOTYPE (#1395's review, D8) is
+    // refused here, at either level: copied, it set no attribute and
+    // changed the copy's prototype, and the request answered 201.
+    const forbidden = HARD[lower] === true || lower.indexOf('sts') === 0 ||
+      lower === '__proto__' || lower === 'constructor' ||
+      lower === 'prototype';
     log.debug("Leaving Registration.forbiddenKey().");
     return forbidden;
-  }
-
-  /**
-   * The creatable attributes the body sent, from the top level and from
-   * `attributes`. Ceremony controls are not copied. Forbidden names are
-   * not copied; the privilege step still sees the key on the body.
-   *
-   * @param body - the body
-   * @param names - the creatable catalogue, or null
-   * @returns the attribute map createUser accepts
-   */
-  private attributeBag(body: Json, names: string[] | null): Json {
-    log.debug("Entering Registration.attributeBag().");
-    const out: Json = {};
-    const take = function (source: Json): void {
-      if (!source || typeof source !== 'object' || Array.isArray(source)) {
-        return;
-      }
-      Object.keys(source).forEach(function (key) {
-        const lower = key.toLowerCase();
-        if (CEREMONY[lower] === true || HARD[lower] === true ||
-            lower.indexOf('sts') === 0) {
-          return;
-        }
-        if (Array.isArray(names)) {
-          const listed = names.some(function (one) {
-            return String(one || '').trim().toLowerCase() === lower;
-          });
-          if (!listed) {
-            return;
-          }
-        }
-        const value = source[key];
-        if (value == null) {
-          return;
-        }
-        const text = Array.isArray(value) ?
-          value.map(function (one) { return String(one).trim(); })
-            .filter(function (one) { return one !== ''; }) :
-          [String(value).trim()].filter(function (one) {
-            return one !== '';
-          });
-        // THE CATALOGUE'S SPELLING (#1395's review, blocker 4), so MAIL
-        // and mail are one key the checks and the create both read.
-        const canonical = RegistrationPolicy.canonicalName(lower) || key;
-        if (text.length) {
-          out[canonical] = text;
-        }
-      });
-    };
-    take(body);
-    take(body && body.attributes);
-    log.debug("Leaving Registration.attributeBag().");
-    return out;
   }
 
   /**

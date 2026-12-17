@@ -515,6 +515,12 @@ class RegistrationJobs {
       log.debug("Leaving RegistrationJobs.stillDue(). Unreadable.");
       return { yes: false };
     }
+    // ENABLED SINCE THE REQUEST IS NOT DUE, whichever door enabled it
+    // (#1395's review, D5): setDisabled() and a directory write through
+    // AccountState.directoryChanged() (SCIM, ldapmodify) both clear the
+    // request on an enable, so a request still present on a disabled
+    // account is one the account stayed disabled under. The lock's value
+    // is the draft's constant and carries no time to compare instead.
     log.debug("Leaving RegistrationJobs.stillDue(). " + disabled);
     return { yes: disabled, reenabled: !disabled };
   }

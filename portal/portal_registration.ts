@@ -41,6 +41,7 @@ import RegistrationPolicy = require('../common/registration_policy');
 import DomainMap = require('../common/domain_map');
 import RedirectNotice = require('../common/redirect_notice');
 import HttpStatus = require('../common/http_status');
+import RegistrationLock = require('../common/registration_lock');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -509,28 +510,41 @@ class PortalRegistration {
       wanted.push({ name: String(checked.name || name),
                     values: (checked.values || []).map(String) });
     }
-    const before = this.profileValues(who, wanted.map(function (one) {
-      return one.name;
-    }));
-    const done: { name: string; values: string[] }[] = [];
-    for (let k = 0; k < wanted.length; k += 1) {
-      let written: Json = null;
-      try {
-        written = await editor.replaceValues(who, wanted[k].name,
-          wanted[k].values, null,
-          { actor: who, via: 'the user portal' });
-      } catch (e) {
-        log.debug("Caught in PortalRegistration.updateProfile(): " +
-          ((e && e.message) || e));
-        written = null;
-      }
-      if (!written || written.ok === false) {
-        await this.putBack(who, done, before);
-        this.notStored(ctx, res, caller, 'registration.refuse');
-        log.debug("Leaving PortalRegistration.updateProfile(). Not stored.");
-        return;
-      }
-      done.push(wanted[k]);
+    // UNDER THE PERSON'S REGISTRATION LOCK (#1395's review, round two):
+    // the values read for a put-back and the writes are one act, so a
+    // put-back cannot restore over another self-service edit, an approve
+    // or a job that ran between them. The lock is given back after the
+    // directory commit.
+    const self = this;
+    const stored = await RegistrationLock.withLock(who,
+      async function (): Promise<Json> {
+        const before = self.profileValues(who, wanted.map(function (one) {
+          return one.name;
+        }));
+        const done: { name: string; values: string[] }[] = [];
+        for (let k = 0; k < wanted.length; k += 1) {
+          let written: Json = null;
+          try {
+            written = await editor.replaceValues(who, wanted[k].name,
+              wanted[k].values, null,
+              { actor: who, via: 'the user portal' });
+          } catch (e) {
+            log.debug("Caught in PortalRegistration.updateProfile(): " +
+              ((e && e.message) || e));
+            written = null;
+          }
+          if (!written || written.ok === false) {
+            await self.putBack(who, done, before);
+            return { ok: false };
+          }
+          done.push(wanted[k]);
+        }
+        return { ok: true };
+      });
+    if (!stored || stored.ok !== true) {
+      this.notStored(ctx, res, caller, 'registration.refuse');
+      log.debug("Leaving PortalRegistration.updateProfile(). Not stored.");
+      return;
     }
     ctx.json(res, HttpStatus.OK, { ok: true,
       message: 'Your profile was updated.' });

@@ -401,10 +401,19 @@ async function pendingDoors() {
   const passwordless = await authnSignin.submit(base, where2,
     { action: 'login', username: who, password: '', webauthn_only: '1' },
     {});
+  // In product a name with no passkey is answered with a decoy assertion
+  // ceremony before anything else is asked (ASVS 6.3.8), so there the
+  // check is that no session comes of it; in development the refusal is
+  // the registration status, which the control below shows.
   check('P2. a passwordless start for a pending person is refused',
     function () {
-      assert.strictEqual(passwordless.next, 'refused',
-        String(passwordless.text).slice(0, 400));
+      if (product) {
+        assert.ok(passwordless.next !== 'redirect' && !passwordless.location,
+          String(passwordless.text).slice(0, 400));
+      } else {
+        assert.strictEqual(passwordless.next, 'refused',
+          String(passwordless.text).slice(0, 400));
+      }
     });
   if (!product) {
     const grant = await tokenForm({ grant_type: 'password', username: who,
@@ -440,6 +449,21 @@ async function pendingDoors() {
   const after = product ? null : await tokenForm({ grant_type: 'password',
     username: who, password: PASSWORD, scope: 'openid' });
   const boundAfter = await ldapBind(dn, PASSWORD);
+  // P2'S CONTROL (#1395's review, D9): the same passwordless start for the
+  // same person, now approved, is not refused. It goes on to a passkey
+  // ceremony (an enrolment in development, an assertion in product), so
+  // P2's refusal was the registration status and not the missing passkey.
+  if (!product) {
+    const where3 = await authorizeAt();
+    const passwordlessAfter = await authnSignin.submit(base, where3,
+      { action: 'login', username: who, password: '', webauthn_only: '1' },
+      {});
+    check('P2 control. approved, the same passwordless start is not ' +
+      'refused', function () {
+        assert.notStrictEqual(passwordlessAfter.next, 'refused',
+          String(passwordlessAfter.text).slice(0, 400));
+      });
+  }
   check('P6. approved, the same person binds (and, where the mode offers ' +
     'the grant, is issued a token): the refusals above were the status',
     function () {

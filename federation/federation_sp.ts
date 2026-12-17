@@ -11624,6 +11624,11 @@ export = {
   // at request time. purpose stays inside the connect object.
   beginRegistration: slot.forward('beginRegistration'),
   registrationProviders: slot.forward('registrationProviders'),
+  // The provider's answer to a registration, after the protocol branch
+  // verified it: the binding cookie, then the registration module. For
+  // tests/registration_review.js (#1395's review), which drives it with a
+  // result it made, since no provider answers in process.
+  finishRegistration: slot.forward('finishRegistration'),
   // A peer cell's part of a provider's notification (#727): the inter-cell
   // operation's handler, and a test's way to call it.
   notificationForPeer: slot.forward('notificationForPeer'),

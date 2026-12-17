@@ -556,6 +556,37 @@ class MailUses {
   // `{ ok, message }` or a coded refusal.
   // -------------------------------------------------------------------------
   /**
+   * Why a verification link could not be mailed in this realm whoever it
+   * were for, or null: no transport, or no `global.publicBaseUrl` to build
+   * the link on. The refusal is the one `send()` and startVerification()
+   * give for the same reason, word for word.
+   *
+   * SELF-REGISTRATION ASKS IT ON BOTH OF ITS PATHS (#1395's review, D4):
+   * a registration naming an address nobody holds, and one naming an
+   * address somebody holds, which is answered as if it were new and mails
+   * nothing. Before, only the first could find the relay down, so a 409
+   * said the address was free.
+   *
+   * @returns a coded refusal, or null
+   */
+  verificationBlocked(): Json {
+    const { log, mail, errorCodes } = this.deps;
+    log.debug("Entering MailUses.verificationBlocked().");
+    if (!mail.available()) {
+      log.debug("Leaving MailUses.verificationBlocked(). No transport.");
+      return errorCodes.mark({ ok: false, errors: ['No verification link ' +
+        'was sent: no mail transport is configured.'] }, 'STS-MAIL-0001');
+    }
+    if (!mail.linkBase()) {
+      log.debug("Leaving MailUses.verificationBlocked(). No link base.");
+      return errorCodes.mark({ ok: false, errors: ['No verification link ' +
+        'was sent: global.publicBaseUrl is not set.'] }, 'STS-MAIL-0015');
+    }
+    log.debug("Leaving MailUses.verificationBlocked().");
+    return null;
+  }
+
+  /**
    * Mails a single-use verification link, bound to the address the account has
    * now, to that address.
    *
@@ -1893,6 +1924,7 @@ export = {
   requestReset: slot.forward('requestReset'),
   resetNeedsRecoveryCode: slot.forward('resetNeedsRecoveryCode'),
   startVerification: slot.forward('startVerification'),
+  verificationBlocked: slot.forward('verificationBlocked'),
   startAddressChange: slot.forward('startAddressChange'),
   checkVerification: slot.forward('checkVerification'),
   completeVerification: slot.forward('completeVerification'),

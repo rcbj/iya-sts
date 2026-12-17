@@ -657,15 +657,22 @@ class RegistrationPolicy {
       return 'shape';
     }
     const skeleton = RegistrationPolicy.usernameSkeleton(text);
+    // DIGITS AT EITHER EDGE ARE NOT A DIFFERENT NAME (#1395's review, D7):
+    // `0admin`, `root2`, `guest1` and `sts-admin2` are read as `admin`,
+    // `root`, `guest` and `sts-admin`. The digits are dropped before the
+    // lookalike folding, which would otherwise read a trailing 1 as an l.
+    const core = RegistrationPolicy.usernameSkeleton(text.toLowerCase()
+      .replace(/[._-]/g, '').replace(/^[0-9]+/, '').replace(/[0-9]+$/, ''));
+    const forms = core && core !== skeleton ? [skeleton, core] : [skeleton];
     const bootstrap = RegistrationPolicy.usernameSkeleton(
       RegistrationPolicy.text('admin.bootstrapUsername'));
-    const reserved = RESERVED_USERNAMES.some(function (one) {
-      const folded = RegistrationPolicy.usernameSkeleton(one);
-      return skeleton === folded;
-    }) || RESERVED_PREFIXES.some(function (one) {
-      const folded = RegistrationPolicy.usernameSkeleton(one);
-      return skeleton.indexOf(folded) === 0;
-    }) || (bootstrap !== '' && skeleton === bootstrap);
+    const reserved = forms.some(function (form) {
+      return RESERVED_USERNAMES.some(function (one) {
+        return form === RegistrationPolicy.usernameSkeleton(one);
+      }) || RESERVED_PREFIXES.some(function (one) {
+        return form.indexOf(RegistrationPolicy.usernameSkeleton(one)) === 0;
+      }) || (bootstrap !== '' && form === bootstrap);
+    });
     log.debug('Leaving RegistrationPolicy.usernameProblem(). ' +
       (reserved ? 'Reserved.' : 'None.'));
     return reserved ? 'reserved' : '';

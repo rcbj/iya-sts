@@ -45,6 +45,30 @@
 //   S5  approve and reject are in the management API's recent-sign-in
 //       families
 //
+// AND THE SECOND ROUND (D1 to D9), each a check that failed before its fix:
+//
+//   D1  an address given as a list (`['', victim]`, `[null, victim]`), and
+//       an empty or null value in any field, are refused, and the victim's
+//       address gains no holder
+//   D2  a username a held-address answer was given is reserved: using it
+//       again with a fresh address answers 409, as after a real create
+//   D3  the held-address answer hashes the password as a create does
+//   D4  a relay that cannot mail, and a link that could not be queued,
+//       answer a held address and a new one alike
+//   D5  an enable through SCIM cancels the deletion request, and a later
+//       disable does not let the retention job delete the account
+//   D6  a verify racing the expiry job is never deleted
+//   D7  a lookalike of an existing person's name, and a reserved word with
+//       digits at its edges, are refused
+//   D8  a forbidden name under `attributes`, `attributes` as a list, and a
+//       `__proto__` key are refused, not dropped
+//   D9  the address claim alone keeps six concurrent registrations to one
+//       holder (the directory lookup made blind, the claim held longer);
+//       approve's compare-and-set refuses a status changed under it; the
+//       provider finish refuses another browser, a context is spent once,
+//       and the link is the verified subject; isDisabled() fails closed;
+//       a profile write waits for the person's registration lock
+//
 // In a child process on a loopback port, as authorization_details_par.js
 // is, because the whole stack is loaded and its settings are changed.
 // ===========================================================================
@@ -77,10 +101,16 @@ function fakeRes() {
     type: function () {
       return this;
     },
-    set: function () {
+    headers: {},
+    set: function (name, value) {
+      this.headers[String(name).toLowerCase()] = value;
       return this;
     },
     append: function () {
+      return this;
+    },
+    end: function () {
+      this.headersSent = true;
       return this;
     },
     send: function (body) {
@@ -143,6 +173,9 @@ async function child() {
   const login = require('../authn/web_authn_login');
   const screen = require('./tools/authn_screen');
   const out = {};
+  const say0 = function (value) {
+    return JSON.stringify(value);
+  };
   const set = function (key, value) {
     config.setOverride(key, value);
   };
@@ -484,6 +517,293 @@ async function child() {
     return String(adminApi.AdminApi.recentSignInFamilyOf(row, ''));
   });
 
+
+  // ===== THE SECOND ROUND =====
+  const sleep = function (ms) {
+    return new Promise(function (r) {
+      setTimeout(r, ms);
+    });
+  };
+  const stsCrypto = require('../common/crypto');
+  const claims = require('../cluster/cluster_claims');
+  const credentials = require('../common/credentials');
+
+  // D1
+  ldap.createUser('victim', { invent: false, attributes: { sn: 'V',
+    cn: 'V', mail: 'victim@corp.example' } });
+  const d1 = [];
+  for (const extra of [{ mail: ['', 'victim@corp.example'] },
+                       { attributes: { mail: ['', 'victim@corp.example'] } },
+                       { mail: [' ', 'victim@corp.example'] },
+                       { mail: [null, 'victim@corp.example'] },
+                       { givenName: null }, { sn: ['S', ''] }]) {
+    const k = d1.length;
+    const r = await post(native, body('listy' + k, extra));
+    d1.push(r.status + (entry('listy' + k) ? '+created' : ''));
+  }
+  out.d1 = { statuses: d1,
+             holders: ldap.peopleByMail('victim@corp.example').length };
+
+  // D8
+  const d8 = [];
+  const d8bodies = [
+    body('hidden0', { attributes: { userPassword: 'x' } }),
+    body('hidden1', { attributes: { memberOf: 'cn=admins' } }),
+    body('hidden2', { attributes: ['sn', 'X'] }),
+    '{"username":"hidden3","password":"' + PASSWORD + '","sn":"S",' +
+      '"cn":"C S","__proto__":{"admin":true}}',
+    '{"username":"hidden4","password":"' + PASSWORD + '","sn":"S",' +
+      '"cn":"C S","attributes":{"__proto__":{"title":"CEO"}}}'];
+  for (let k = 0; k < d8bodies.length; k++) {
+    const r = await post(native, d8bodies[k]);
+    d8.push(r.status + (entry('hidden' + k) ? '+created' : ''));
+  }
+  out.d8 = d8;
+
+  // D2 and D3: a held address, then the same name with a fresh one; a
+  // new address, then the same name with a fresh one. The hash count.
+  const realHash = stsCrypto.hashPassword;
+  let hashes = 0;
+  stsCrypto.hashPassword = function () {
+    hashes += 1;
+    return realHash.apply(this, arguments);
+  };
+  hashes = 0;
+  const heldFirst = await post(native, body('reuser1',
+    { mail: 'mailone@x.example' }));
+  const heldHashes = hashes;
+  const heldAgain = await post(native, body('reuser1',
+    { mail: 'reuser1-b@x.example' }));
+  hashes = 0;
+  const newFirst = await post(native, body('reuser2',
+    { mail: 'reuser2-a@x.example' }));
+  const newHashes = hashes;
+  const newAgain = await post(native, body('reuser2',
+    { mail: 'reuser2-b@x.example' }));
+  stsCrypto.hashPassword = realHash;
+  out.d2 = { held: [heldFirst.status, heldAgain.status],
+             fresh: [newFirst.status, newAgain.status],
+             heldCreated: !!entry('reuser1') };
+  out.d3 = { held: heldHashes, fresh: newHashes };
+
+  // D4: emailVerificationRequired, and a link that could not be queued
+  set('selfService.emailVerificationRequired', true);
+  set('selfService.registrationExpiration', 0);
+  const realStart = mailUses.startVerification;
+  const realBlocked = mailUses.verificationBlocked;
+  const realNotice2 = mailUses.notice;
+  mailUses.notice = function () {
+    return { ok: true };
+  };
+  mailUses.verificationBlocked = function () {
+    return null;
+  };
+  mailUses.startVerification = function () {
+    return { ok: false, errors: ['No verification link was sent: the ' +
+      'relay is down.'] };
+  };
+  const relayNew = await post(native, body('relay1',
+    { mail: 'relay1@x.example' }));
+  const relayHeld = await post(native, body('relay2',
+    { mail: 'mailone@x.example' }));
+  mailUses.startVerification = realStart;
+  mailUses.verificationBlocked = function () {
+    return require('../common/error_codes').mark({ ok: false,
+      errors: ['No verification link was sent: no mail transport is ' +
+               'configured.'] }, 'STS-MAIL-0001');
+  };
+  const downNew = await post(native, body('relay3',
+    { mail: 'relay3@x.example' }));
+  const downHeld = await post(native, body('relay4',
+    { mail: 'mailone@x.example' }));
+  mailUses.verificationBlocked = realBlocked;
+  mailUses.notice = realNotice2;
+  set('selfService.emailVerificationRequired', false);
+  out.d4 = { queued: [relayNew.status + ' ' + say0(relayNew.json),
+                      relayHeld.status + ' ' + say0(relayHeld.json)],
+             down: [downNew.status + ' ' + say0(downNew.json),
+                    downHeld.status + ' ' + say0(downHeld.json)] };
+
+  // D7
+  ldap.createUser('alice', { invent: false, attributes: { sn: 'A',
+    cn: 'A' } });
+  const d7 = [];
+  for (const name of ['a1ice', 'A.lice', '0admin', 'root2', 'guest1',
+                      'sts-admin2', 'alice2']) {
+    const r = await post(native, body(name, {}));
+    d7.push(name + '=' + r.status);
+  }
+  out.d7 = d7;
+
+  // D9: the address claim alone. The directory is made blind to the
+  // address (another node's write not replicated yet), and every claim
+  // is held a second longer, so only the claim keeps them apart.
+  const realByMail = ldap.peopleByMail;
+  const realRelease = claims.release;
+  ldap.peopleByMail = function () {
+    return [];
+  };
+  claims.release = async function (handle) {
+    await sleep(1000);
+    return realRelease.call(this, handle);
+  };
+  const blindArrivals = await Promise.all([0, 1, 2, 3, 4, 5].map(
+    function () {
+      return arrive();
+    }));
+  const blind = await Promise.all(blindArrivals.map(function (a, k) {
+    return post(native, body('blind' + k, { mail: 'blind@x.example' }), a);
+  }));
+  ldap.peopleByMail = realByMail;
+  claims.release = realRelease;
+  out.d9claim = { statuses: blind.map(function (r) {
+    return r.status;
+  }), holders: ldap.peopleByMail('blind@x.example').length };
+
+  // D9: approve's compare-and-set, the status changed between its read
+  // and its write by something that did not take the lock.
+  ldap.createUser('casper', { invent: false,
+                              attributes: { sn: 'C', cn: 'C' } });
+  ldap.setRegistrationFacts('casper', { status: 'pending-approval' });
+  const realFacts = ldap.setRegistrationFacts;
+  let changedUnder = false;
+  ldap.setRegistrationFacts = function (who, _facts) {
+    if (who === 'casper' && !changedUnder) {
+      changedUnder = true;
+      realFacts.call(this, 'casper', { status: 'rejected' });
+    }
+    return realFacts.apply(this, arguments);
+  };
+  const casRes = fakeRes();
+  await api.approve(casRes, { username: 'casper' });
+  ldap.setRegistrationFacts = realFacts;
+  out.d9cas = { status: casRes.statusCode,
+                final: String((entry('casper').stsregistrationstatus ||
+                               [''])[0]) };
+
+  // D9: the provider finish
+  const fedSp = require('../federation/federation_sp');
+  const registration = require('../authn/registration');
+  const realProviders = fedSp.registrationProviders;
+  fedSp.registrationProviders = function () {
+    return [{ id: 'reg-idp', name: 'IdP', protocol: 'oidc' }];
+  };
+  const record = { fedId: 'reg-idp', fedProtocol: 'oidc',
+                   fedPeer: 'https://idp.example' };
+  const otherBrowser = fakeRes();
+  await fedSp.finishRegistration({ headers: {} }, otherBrowser, record,
+    { connect: { purpose: 'registration', bindingHash: 'not-this-one',
+                 username: 'socother', attributes: { sn: 'S', cn: 'C' } },
+      subject: 'sub-other', issuer: 'https://idp.example', bag: {} });
+  const handle = fedSp.putContext({ id: 'reg-idp', protocol: 'oidc',
+    connect: { purpose: 'registration', username: 'socspent' } });
+  const once = fedSp.takeContext(handle);
+  const twice2 = fedSp.takeContext(handle);
+  const finished = fakeRes();
+  await registration.finishFromProvider({ headers: {} }, finished, record,
+    { connect: { purpose: 'registration', username: 'socok',
+                 attributes: { sn: 'S', cn: 'C' }, mail: '',
+                 subject: 'forged-subject', issuer: 'https://evil.example' },
+      subject: 'verified-sub', issuer: 'https://idp.example', bag: {} });
+  fedSp.registrationProviders = realProviders;
+  const socEntry = entry('socok');
+  out.d9finish = {
+    other: otherBrowser.statusCode + ' ' +
+      String(otherBrowser.headers.location || ''),
+    otherCreated: !!entry('socother'),
+    spent: [!!once, !!twice2],
+    created: finished.statusCode + ' ' + !!socEntry,
+    verified: /verified-sub/.test(JSON.stringify(socEntry || {})),
+    forged: /forged-subject|evil\.example/.test(JSON.stringify(socEntry ||
+                                                              {}))
+  };
+
+  // D9: isDisabled() fails closed
+  const realDisabled = credentials.accountDisabled;
+  credentials.accountDisabled = function () {
+    throw new Error('the directory is down');
+  };
+  out.d9closed = accountState.isDisabled('eve');
+  credentials.accountDisabled = realDisabled;
+
+  // D9: a profile write waits for the person's lock
+  const profileSaid = [];
+  const held2 = await lock.acquire('eve');
+  await inst.updateProfile(fakeCtx(profileSaid), {}, {}, caller,
+    { attributes: { telephoneNumber: '+1 555 0199' } });
+  await lock.release(held2);
+  out.d9profile = { said: profileSaid.map(function (one) {
+    return one.status + (one.code ? ' ' + one.code : '');
+  }), phone: ((entry('eve').telephonenumber || [])[0]) || '' };
+
+  // D5: enabled through SCIM, then disabled again: the request is gone
+  ldap.createUser('scim-caller', { invent: false });
+  ldap.createUser('leaver2', { invent: false,
+                               attributes: { sn: 'L', cn: 'L' } });
+  inst.requestDeletion(fakeCtx([]), {}, { username: 'leaver2',
+                                          sessionId: 's' },
+                       { confirm: true });
+  const scimHeaders = { authorization: 'Basic ' +
+    Buffer.from('scim-caller:anything').toString('base64'),
+    'content-type': 'application/scim+json' };
+  const listed = await screen.call({ port: port, method: 'GET',
+    path: '/scim/v2/Users?filter=' + encodeURIComponent(
+      'userName eq "leaver2"'), headers: scimHeaders });
+  let scimId = '';
+  try {
+    scimId = JSON.parse(String(listed.text)).Resources[0].id;
+  } catch (e) {
+    log.debug("Caught in child(): " + ((e && e.message) || e));
+    scimId = '';
+  }
+  const scimPut = function (active) {
+    return screen.call({ port: port, method: 'PUT',
+      path: '/scim/v2/Users/' + scimId, headers: scimHeaders,
+      body: JSON.stringify({ schemas: [
+        'urn:ietf:params:scim:schemas:core:2.0:User'],
+        userName: 'leaver2', active: active }) });
+  };
+  const stampedBefore = !!(entry('leaver2').stsdeletionrequestedat ||
+                           []).length;
+  const on = await scimPut(true);
+  await sleep(300);
+  const clearedByScim = !(entry('leaver2').stsdeletionrequestedat ||
+                          []).length;
+  const off = await scimPut(false);
+  await sleep(300);
+  set('selfService.deletionRetentionDays', 0);
+  await job.deletionAsync();
+  out.d5 = { id: !!scimId, stampedBefore: stampedBefore,
+             put: [on.status, off.status], cleared: clearedByScim,
+             kept: !!entry('leaver2') };
+
+  // D6: a verify racing the expiry job
+  set('selfService.registrationExpiration', 1);
+  ldap.createUser('racer', { invent: false,
+                             attributes: { sn: 'R', cn: 'R',
+                                           mail: 'racer@x.example' } });
+  ldap.setRegistrationFacts('racer', { status: 'pending-verification' });
+  ldap.existingUserEntry('racer').attributes.createtimestamp = [old20];
+  const realComplete = mailUses.completeVerification;
+  let racedJob = null;
+  mailUses.completeVerification = async function (who) {
+    // The token is being spent, and before its write commits the expiry
+    // job runs (on another node, in production): it must not delete the
+    // person whose verification is in flight.
+    racedJob = await job.expireAsync();
+    ldap.setRegistrationFacts(who, { status: 'active',
+                                     mailVerified: '20261217000000Z' });
+    return { ok: true };
+  };
+  const verified = await post('/authn/register/verify',
+    { username: 'racer', token: 'a-token' });
+  mailUses.completeVerification = realComplete;
+  set('selfService.registrationExpiration', 0);
+  out.d6 = { verify: verified.status, acted: racedJob && racedJob.acted,
+             kept: !!entry('racer'),
+             status: String(((entry('racer') || {}).stsregistrationstatus ||
+                             [''])[0]) };
+
   server.close();
   process.stdout.write('RESULT ' + JSON.stringify(out) + '\n');
   log.debug("Leaving child().");
@@ -619,6 +939,63 @@ async function run(t) {
           got.s4.consentOf.provider === 'google',
           'S4. a provider start carries the boxes the person ticked',
           say(got.s4.consentOf));
+  t.check(got.d1.statuses.every(function (one) {
+    return one === '400';
+  }) && got.d1.holders === 1, 'D1. an address given as a list, and an ' +
+          'empty or null value, are refused; the victim\'s address gains ' +
+          'no holder', say(got.d1));
+  t.check(got.d8.every(function (one) {
+    return one === '400';
+  }), 'D8. userPassword or memberOf under attributes, attributes as a ' +
+          'list, and a __proto__ key are refused, not dropped', say(got.d8));
+  t.check(say(got.d2.held) === say([201, 409]) &&
+          say(got.d2.fresh) === say([201, 409]) && !got.d2.heldCreated,
+          'D2. a name a held-address answer was given answers 409 when ' +
+          'used again, as after a real create', say(got.d2));
+  t.check(got.d3.fresh >= 1 && got.d3.held === got.d3.fresh,
+          'D3. the held-address answer does the hash a create does',
+          say(got.d3));
+  t.check(got.d4.queued[0] === got.d4.queued[1] &&
+          /^201 /.test(got.d4.queued[0]),
+          'D4. a link that could not be queued answers a held address and ' +
+          'a new one alike', say(got.d4));
+  t.check(got.d4.down[0] === got.d4.down[1] && /^409 /.test(got.d4.down[0]),
+          'D4. a relay that cannot mail refuses a held address and a new ' +
+          'one alike', say(got.d4));
+  t.check(got.d5.id && got.d5.stampedBefore && got.d5.cleared &&
+          got.d5.kept && say(got.d5.put) === say([200, 200]),
+          'D5. an enable through SCIM cancels the deletion request, and a ' +
+          'later disable does not let the retention job delete', say(got.d5));
+  t.check(got.d6.kept && got.d6.status === 'active' && got.d6.verify === 200,
+          'D6. a verify racing the expiry job is never deleted', say(got.d6));
+  t.check(got.d7.slice(0, 6).every(function (one) {
+    return /=409$/.test(one);
+  }) && got.d7[6] === 'alice2=201', 'D7. a lookalike of an existing ' +
+          'name and a reserved word with digits at its edges are refused; ' +
+          'a name with its own digits is not', say(got.d7));
+  t.check(got.d9claim.holders === 1 && got.d9claim.statuses.every(
+    function (s) {
+      return s === 201;
+    }), 'D9. the address claim alone keeps six concurrent registrations ' +
+          'to one holder', say(got.d9claim));
+  t.check(got.d9cas.status === 409 && got.d9cas.final === 'rejected',
+          'D9. approve refuses a status changed between its read and its ' +
+          'write', say(got.d9cas));
+  t.check(/^303 \/authn\/register$/.test(got.d9finish.other) &&
+          !got.d9finish.otherCreated,
+          'D9. the provider finish refuses another browser\'s binding',
+          say(got.d9finish));
+  t.check(say(got.d9finish.spent) === say([true, false]),
+          'D9. a registration context is spent once', say(got.d9finish));
+  t.check(got.d9finish.verified && !got.d9finish.forged,
+          'D9. the link is the verified subject, never the connect\'s',
+          say(got.d9finish));
+  t.check(got.d9closed === true, 'D9. isDisabled() fails closed',
+          say(got.d9closed));
+  t.check(say(got.d9profile.said) === say(['409 STS-SREG-0015']) &&
+          got.d9profile.phone === '+1 555 0100',
+          'D9. a profile write waits for the person\'s registration lock',
+          say(got.d9profile));
   t.check(got.s5.length === 2 && got.s5.every(function (family) {
     return /^\/registration\/(approve|reject)$/.test(family);
   }), 'S5. approve and reject ask for a recent administrator sign-in',

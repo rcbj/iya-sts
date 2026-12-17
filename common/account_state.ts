@@ -223,9 +223,13 @@ class AccountState {
         (this.keyOf(raw) !== raw && credentials.accountDisabled(
           this.keyOf(raw)));
     } catch (e) {
+      // FAIL CLOSED (#1395's review, round two): a directory that cannot
+      // say whether the lock is set is not a door left open. The issuance
+      // path asks this beside RegistrationGate.blocks(), which already
+      // fails closed, and the two must not disagree.
       log.debug("Caught in AccountState.isDisabled(): " +
                 ((e && e.message) || e));
-      disabled = false;
+      disabled = true;
     }
     log.debug("Leaving AccountState.isDisabled(). " + disabled);
     return !!disabled;
@@ -497,6 +501,16 @@ class AccountState {
       realms.run(realm, function (): void {
         if (c.disabled) {
           self.mailNotice(name, '', false);
+        }
+        // AN ENABLE BY ANY DOOR CANCELS A DELETION REQUEST (#1395's
+        // review, D5): SCIM's `active: true` and an `ldapmodify` arrive
+        // here, not through setDisabled(), and left the request in place,
+        // so a later unrelated disable let the retention job delete the
+        // account.
+        if (!c.disabled && RegistrationGate.clearDeletionRequest(name)) {
+          log.info('account_state: ' + name + '\'s deletion request was ' +
+                   'cancelled: the account was enabled by a directory ' +
+                   'write.');
         }
         const ended = c.disabled
           ? self.endEverything(name, {
