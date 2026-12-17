@@ -75,6 +75,11 @@
       "text": "Isang account sa {{provider}} ang ikinonekta sa account na {{username}} noong {{when}}, at magagamit na ito para mag-sign in doon.\n\nKung hindi ikaw ito, i-disconnect ito sa Mga nakakonektang account at makipag-ugnayan ngayon sa namamahala ng iyong account.\n",
       "html": "<p>Isang account sa {{provider}} ang ikinonekta sa account na <strong>{{username}}</strong> noong {{when}}, at magagamit na ito para mag-sign in doon.</p><p>Kung hindi ikaw ito, i-disconnect ito sa Mga nakakonektang account at makipag-ugnayan ngayon sa namamahala ng iyong account.</p>"
     },
+    "registration-attempted": {
+      "subject": "May sumubok na magparehistro gamit ang iyong address sa {{service}}",
+      "text": "Noong {{when}}, may sumubok na gumawa ng bagong account gamit ang email address ng account na {{username}}. Walang account na nagawa at walang nagbago sa iyong account.\n\nKung ikaw ito, mag-sign in na lang gamit ang iyong kasalukuyang account. Kung hindi, wala kang kailangang gawin.\n",
+      "html": "<p>Noong {{when}}, may sumubok na gumawa ng bagong account gamit ang email address ng account na <strong>{{username}}</strong>. Walang account na nagawa at walang nagbago sa iyong account.</p><p>Kung ikaw ito, mag-sign in na lang gamit ang iyong kasalukuyang account. Kung hindi, wala kang kailangang gawin.</p>"
+    },
     "access-request": {
       "subject": "{{service}}: may application na humihingi ng access",
       "text": "Humihingi ang application na {{client}} ng access para sa account na {{username}}: {{rights}}.\n\nWalang papayagan hangga't hindi mo ito inaaprubahan. Para aprubahan o tanggihan ito, mag-sign in at buksan ang pahinang ito sa loob ng {{expiresMinutes}} minuto:\n\n{{link}}\n\nKung hindi mo kilala ang kahilingan, tanggihan ito roon o balewalain ang mensaheng ito: kusa itong mag-e-expire.\n",

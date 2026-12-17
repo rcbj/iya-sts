@@ -243,8 +243,13 @@ const JOBS = [
   { file: 'sts_debugger_signin.js',      browser: false, local: true },
   // REALM SELF-REGISTRATION (#1395). Discovery, a native create, a
   // collision, a poisoned body and a social start that names no
-  // provider. `local: true`: the routes and the switches are ours.
-  // The people it creates are deleted, and the switches are put back.
+  // provider; the security review's wire cases (no JSON social finish,
+  // one answer for a held address, a reserved name, a claim source), and
+  // a pending person refused at the sign-in screen, a passwordless start,
+  // the password grant, a management API token and an LDAP bind, then
+  // approved as the control. `local: true`: the routes and the switches
+  // are ours. The people and the client it creates are deleted, and the
+  // settings are put back.
   { file: 'registration.js',             browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.

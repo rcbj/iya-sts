@@ -533,7 +533,6 @@
   "endpoints.route./authn-api/register/discovery.name": "What self-registration offers",
   "endpoints.route./authn-api/register/native.name": "Register with a password",
   "endpoints.route./authn-api/register/social/start.name": "Start registration at a provider",
-  "endpoints.route./authn-api/register/social/finish.name": "Finish registration from a provider",
   "endpoints.route./authn/register/verify.name": "Follow a registration verification link",
   "endpoints.route./authn-api/register/status.name": "The registration status of this ceremony",
   "endpoints.route./authn-api/pending.name": "The sign-in shell with no pending id",

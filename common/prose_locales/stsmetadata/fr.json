@@ -3459,10 +3459,6 @@
     "en": "fdb629f2bad9694a",
     "text": "NON-SPEC (#1395). Returns the provider authorization URL when social registration is on. Anonymous."
   },
-  "stsmetadata.endpoints./authn-api/register/social/finish.what": {
-    "en": "33ac4d3a711adc83",
-    "text": "NON-SPEC (#1395). The JSON finish for a registration connect. The browser callback may be the existing ACS. Anonymous."
-  },
   "stsmetadata.endpoints./authn/register/verify.what": {
     "en": "f7b5438b23d68b04",
     "text": "NON-SPEC (#1395). Spends the same mail token the portal uses. Anonymous. Does not start a session."

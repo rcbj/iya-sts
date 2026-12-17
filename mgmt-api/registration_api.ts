@@ -31,6 +31,9 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import HttpStatus = require('../common/http_status');
 import DomainMap = require('../common/domain_map');
+// One registration act on one person at a time (#1395's review). A library:
+// it requires the claim registry and the store when an act asks.
+import RegistrationLock = require('../common/registration_lock');
 
 type Json = any;
 
@@ -45,6 +48,7 @@ interface RegistrationApiDeps {
   loadLinks(): Json;
   loadFederation(): Json;
   loadAdmin(): Json;
+  lock(): Json;
 }
 
 const BASE = '/admin-api/registration';
@@ -54,6 +58,8 @@ const NOT_WAITING = 'That registration is not awaiting this act.';
 const NO_PERSON = 'That person is not in the directory.';
 const NAME_THEM = 'Name the person.';
 const NOT_STORED = 'The directory did not store that change.';
+const BUSY = 'Another change to this registration is in progress. Try ' +
+  'again.';
 
 const LISTED: { [name: string]: boolean } = {
   pending: true,
@@ -106,6 +112,9 @@ class RegistrationApi {
       },
       loadAdmin: function (): Json {
         return require('../admin-ui/admin');
+      },
+      lock: function (): Json {
+        return RegistrationLock;
       }
     };
   }
@@ -479,13 +488,17 @@ class RegistrationApi {
   }
 
   /**
-   * Approves or activates one person, or refuses the act.
+   * Approves or activates one person, or refuses the act. The decision is
+   * made under the person's registration lock, on the entry read again
+   * there, and written compare-and-set (#1395's review, blocker 6): the
+   * expiry job, a mail proof or a second administrator may have changed
+   * the person since the page was drawn.
    *
    * @param res - the response
    * @param body - the parsed body
-   * @returns nothing
+   * @returns a promise settled once the answer is sent
    */
-  approve(res: Json, body: Json): void {
+  async approve(res: Json, body: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering RegistrationApi.approve().");
     const username = String(body && body.username || '').trim();
@@ -495,53 +508,25 @@ class RegistrationApi {
       log.debug("Leaving RegistrationApi.approve(). No name.");
       return;
     }
-    const entry = this.personOf(username);
-    if (!entry) {
-      this.refused(res, HttpStatus.NOT_FOUND, 'STS-LDAP-0013',
-        NO_PERSON, 'registration.approve', username, {});
-      log.debug("Leaving RegistrationApi.approve(). Missing.");
-      return;
-    }
-    const attrs = entry.attributes || {};
-    const status = String(DomainMap.fieldOf('PersonRecord',
-      'registrationStatus', attrs) || '');
-    const mail = String(DomainMap.fieldOf('PersonRecord', 'mailVerified',
-      attrs) || '').trim();
-    let next = '';
-    if (status === 'pending') {
-      next = mail ? 'active' : 'pending-verification';
-    } else if (status === 'pending-approval' || status === 'inactive') {
-      next = 'active';
-    }
-    if (!next) {
-      this.refused(res, HttpStatus.CONFLICT, 'STS-SREG-0028',
-        NOT_WAITING, 'registration.approve', username,
-        { status: status });
-      log.debug("Leaving RegistrationApi.approve(). Not waiting.");
-      return;
-    }
-    const written = this.writeStatus(username, next, true);
-    if (!written || written.ok === false) {
-      this.refused(res, HttpStatus.CONFLICT, 'STS-SREG-0015',
-        NOT_STORED, 'registration.approve', username, { status: next });
-      log.debug("Leaving RegistrationApi.approve(). Not stored.");
-      return;
-    }
-    this.note('registration.approve', '', 'success', username,
-      'The registration was approved.', { status: next });
-    this.sendJson(res, HttpStatus.OK, { ok: true,
-      message: 'The registration was approved.' });
+    const self = this;
+    const verdict = await this.deps.lock().withLock(username,
+      function (): Json {
+        return self.decide(username, 'approve');
+      });
+    this.answer(res, verdict, username, 'registration.approve',
+      'The registration was approved.');
     log.debug("Leaving RegistrationApi.approve().");
   }
 
   /**
-   * Rejects a non-terminal registration.
+   * Rejects a non-terminal registration, under the same lock and with the
+   * same compare-and-set as approve().
    *
    * @param res - the response
    * @param body - the parsed body
-   * @returns nothing
+   * @returns a promise settled once the answer is sent
    */
-  reject(res: Json, body: Json): void {
+  async reject(res: Json, body: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering RegistrationApi.reject().");
     const username = String(body && body.username || '').trim();
@@ -551,34 +536,104 @@ class RegistrationApi {
       log.debug("Leaving RegistrationApi.reject(). No name.");
       return;
     }
+    const self = this;
+    const verdict = await this.deps.lock().withLock(username,
+      function (): Json {
+        return self.decide(username, 'reject');
+      });
+    this.answer(res, verdict, username, 'registration.reject',
+      'The registration was rejected.');
+    log.debug("Leaving RegistrationApi.reject().");
+  }
+
+  /**
+   * The act, the lock held: read the person again, decide, write
+   * compare-and-set. Sends nothing.
+   *
+   * @param username - the person
+   * @param act - approve or reject
+   * @returns `{ ok: true, status }`, or `{ ok: false, http, code,
+   *   sentence, detail }`
+   */
+  decide(username: string, act: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering RegistrationApi.decide(). " + act);
     const entry = this.personOf(username);
     if (!entry) {
-      this.refused(res, HttpStatus.NOT_FOUND, 'STS-LDAP-0013',
-        NO_PERSON, 'registration.reject', username, {});
-      log.debug("Leaving RegistrationApi.reject(). Missing.");
-      return;
+      log.debug("Leaving RegistrationApi.decide(). Missing.");
+      return { ok: false, http: HttpStatus.NOT_FOUND, code: 'STS-LDAP-0013',
+               sentence: NO_PERSON, detail: {} };
     }
+    const attrs = entry.attributes || {};
     const status = String(DomainMap.fieldOf('PersonRecord',
-      'registrationStatus', entry.attributes || {}) || '');
-    if (LISTED[status] !== true) {
-      this.refused(res, HttpStatus.CONFLICT, 'STS-SREG-0028',
-        NOT_WAITING, 'registration.reject', username,
-        { status: status });
-      log.debug("Leaving RegistrationApi.reject(). Not waiting.");
-      return;
+      'registrationStatus', attrs) || '');
+    let next = '';
+    if (act === 'approve') {
+      const mail = String(DomainMap.fieldOf('PersonRecord', 'mailVerified',
+        attrs) || '').trim();
+      if (status === 'pending') {
+        next = mail ? 'active' : 'pending-verification';
+      } else if (status === 'pending-approval' || status === 'inactive') {
+        next = 'active';
+      }
+    } else if (LISTED[status] === true) {
+      next = 'rejected';
     }
-    const written = this.writeStatus(username, 'rejected', false);
+    if (!next) {
+      log.debug("Leaving RegistrationApi.decide(). Not waiting.");
+      return { ok: false, http: HttpStatus.CONFLICT, code: 'STS-SREG-0028',
+               sentence: NOT_WAITING, detail: { status: status } };
+    }
+    const written = this.writeStatus(username, next, act === 'approve',
+      status);
     if (!written || written.ok === false) {
-      this.refused(res, HttpStatus.CONFLICT, 'STS-SREG-0015',
-        NOT_STORED, 'registration.reject', username, {});
-      log.debug("Leaving RegistrationApi.reject(). Not stored.");
+      const changed = !!(written && written.changed);
+      log.debug("Leaving RegistrationApi.decide(). " +
+        (changed ? 'Changed meanwhile.' : 'Not stored.'));
+      return changed
+        ? { ok: false, http: HttpStatus.CONFLICT, code: 'STS-SREG-0028',
+            sentence: NOT_WAITING, detail: { status: written.status } }
+        : { ok: false, http: HttpStatus.CONFLICT, code: 'STS-SREG-0015',
+            sentence: NOT_STORED, detail: { status: next } };
+    }
+    log.debug("Leaving RegistrationApi.decide().");
+    return { ok: true, status: next };
+  }
+
+  /**
+   * Sends what decide() answered, or the lock's refusal.
+   *
+   * @param res - the response
+   * @param verdict - decide()'s answer, or withLock()'s `{ locked }`
+   * @param username - the person
+   * @param action - the audit action
+   * @param done - the success sentence
+   * @returns nothing
+   */
+  private answer(res: Json, verdict: Json, username: string,
+                 action: string, done: string): void {
+    const { log } = this.deps;
+    log.debug("Entering RegistrationApi.answer().");
+    const v = verdict || {};
+    if (v.locked) {
+      // Another act holds this person, or the claim store cannot be
+      // asked. Nothing was written.
+      this.refused(res, HttpStatus.CONFLICT, 'STS-SREG-0015', BUSY,
+        action, username, { lock: String(v.locked) });
+      log.debug("Leaving RegistrationApi.answer(). Locked.");
       return;
     }
-    this.note('registration.reject', '', 'success', username,
-      'The registration was rejected.', { status: 'rejected' });
-    this.sendJson(res, HttpStatus.OK, { ok: true,
-      message: 'The registration was rejected.' });
-    log.debug("Leaving RegistrationApi.reject().");
+    if (v.ok !== true) {
+      // error-code: none — refused() marks the code decide() chose
+      this.refused(res, v.http || HttpStatus.CONFLICT,
+        v.code || 'STS-SREG-0015', v.sentence || NOT_STORED, action,
+        username, v.detail || {});
+      log.debug("Leaving RegistrationApi.answer(). Refused.");
+      return;
+    }
+    this.note(action, '', 'success', username, done, { status: v.status });
+    this.sendJson(res, HttpStatus.OK, { ok: true, message: done });
+    log.debug("Leaving RegistrationApi.answer().");
   }
 
   /**
@@ -587,13 +642,14 @@ class RegistrationApi {
    * @param username - the person
    * @param status - the next status
    * @param approve - whether to stamp the approval time
+   * @param read - the status decide() read, compared before the write
    * @returns the directory's result, or null
    */
   private writeStatus(username: string, status: string,
-                      approve: boolean): Json {
+                      approve: boolean, read: string): Json {
     const { log } = this.deps;
     log.debug("Entering RegistrationApi.writeStatus().");
-    const facts: Json = { status: status };
+    const facts: Json = { status: status, expectStatus: read };
     if (approve) {
       facts.approvedAt = RegistrationApi.generalized(this.deps.now());
     }
@@ -708,7 +764,11 @@ class RegistrationApi {
           if (!self.writer(res)) {
             return;
           }
-          self.approve(res, parseBody(req) || {});
+          self.approve(res, parseBody(req) || {}).then(function (): void {
+            return;
+          }, function (e: Json): void {
+            failed(res, e);
+          });
         } },
       { method: 'POST', path: BASE + '/reject',
         tag: 'Directory', operationId: 'postRegistrationReject',
@@ -717,7 +777,11 @@ class RegistrationApi {
           if (!self.writer(res)) {
             return;
           }
-          self.reject(res, parseBody(req) || {});
+          self.reject(res, parseBody(req) || {}).then(function (): void {
+            return;
+          }, function (e: Json): void {
+            failed(res, e);
+          });
         } },
       { method: 'GET', path: BASE + '/links',
         tag: 'Directory', operationId: 'getRegistrationLinks',

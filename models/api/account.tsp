@@ -7638,7 +7638,7 @@ op `postSelfServiceProfile`(
     })
     `attributes`: {};
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7664,7 +7664,7 @@ op `postSelfServiceProfile`(
     `x-access`: "person"
   })
 op `getSelfServiceMechanisms`(
-  `responses/200/content/application~1json/schema`: SelfServiceMechanisms,
+  `responses/200/content/application~1json/schema`: SelfServiceMechanisms | AccountStepUpAnswer,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7702,7 +7702,7 @@ op `postSelfServiceMechanismsRemove`(
     `kind`: string;
     `id`?: string;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7741,7 +7741,7 @@ op `postSelfServiceLinksUnlink`(
     `relationship`: string;
     `subject`?: string;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7762,12 +7762,12 @@ op `postSelfServiceLinksUnlink`(
     `operationId`: "postSelfServiceLinksStart",
     `tags`: #["Self-service"],
     `summary`: "Start connecting a provider",
-    `description`: "Starts an authenticated link (#1395). The per-provider limit is applied when the provider answers, because the subject is not known yet.",
+    `description`: "Starts an authenticated link (#1395). It asks what connecting a provider on the portal asks: a sign-on session, a session risk scoring does not doubt (MEDIUM or HIGH is refused), and a sign-in within federation.connectRecentAuthMinutes (a step-up answer otherwise). The per-provider limit is applied when the provider answers, because the subject is not known yet.",
     `responses`: #{
-      `200`: #{`description`: "Where to send the browser.", `content`: #{`application/json`: #{`schema`: null}}},
-      `400`: #{`description`: "The provider or the return address was refused.", `content`: #{`application/json`: #{`schema`: null}}},
+      `200`: #{`description`: "Where to send the browser, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
+      `400`: #{`description`: "The provider or the return address was refused, or the token names no sign-on session.", `content`: #{`application/json`: #{`schema`: null}}},
       `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
-      `403`: #{`description`: "Identity linking is off, or the provider cannot be connected.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Identity linking is off, the provider cannot be connected, or risk scoring doubts the session.", `content`: #{`application/json`: #{`schema`: null}}},
       `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
     },
     `security`: #[#{`portal`: #["account:manage"]}],
@@ -7779,7 +7779,7 @@ op `postSelfServiceLinksStart`(
     `relationship`: string;
     `back`?: string;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceRedirect,
+  `responses/200/content/application~1json/schema`: SelfServiceRedirect | AccountStepUpAnswer,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7816,7 +7816,7 @@ op `postSelfServiceDeletion`(
   `requestBody/content/application~1json/schema`: {
     `confirm`: boolean;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7853,7 +7853,7 @@ op `postSelfServiceMarketingWithdraw`(
   `requestBody/content/application~1json/schema`: {
     `version`?: string;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7878,7 +7878,7 @@ op `postSelfServiceMarketingWithdraw`(
     `x-access`: "person"
   })
 op `getSelfServiceExport`(
-  `responses/200/content/application~1json/schema`: SelfServiceExport,
+  `responses/200/content/application~1json/schema`: SelfServiceExport | AccountStepUpAnswer,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7903,7 +7903,7 @@ op `getSelfServiceExport`(
     `x-access`: "person"
   })
 op `getSelfServiceSessions`(
-  `responses/200/content/application~1json/schema`: SelfServiceSessions,
+  `responses/200/content/application~1json/schema`: SelfServiceSessions | AccountStepUpAnswer,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7939,7 +7939,7 @@ op `postSelfServiceSessionsEnd`(
   `requestBody/content/application~1json/schema`: {
     `id`: string;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage,
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,

@@ -7347,7 +7347,7 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 |---|---|---|
 | `STS-SREG-0001` | A new self-service operation was refused because the master switch, or the child that operation needs, is off. | HTTP 403 "Registration is not available." |
 | `STS-SREG-0002` | A registration was refused because the username is already a person in this realm. The public body does not say which lookup hit. | HTTP 409 "Registration could not be completed." |
-| `STS-SREG-0003` | A registration was refused because the mail address is already held by a person in this realm. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0003` | A registration named a mail address already held by a person in this realm. Nobody was created; the holders were sent the registration-attempted notice. | The answer a new registration gets (HTTP 201), so the door does not say the address is held. Audit row only. |
 | `STS-SREG-0004` | A registration was refused because the external subject is already linked to a person in this realm. | HTTP 409 "Registration could not be completed." |
 | `STS-SREG-0005` | A registration body failed the shape check, or omitted an attribute the realm requires, before any existence lookup. | HTTP 400, naming the field |
 | `STS-SREG-0006` | Registration required a bot verifier and the hook is empty or the verifier did not pass. The door fails closed. | HTTP 200 is not sent; the generic completion sentence |
@@ -7359,7 +7359,7 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0012` | A settings write named an administrative role or group as a self-registration default. The console may draw this code. | The settings API's problem sentence |
 | `STS-SREG-0013` | The mail address's domain is not in the realm's allowed email domains. | HTTP 400, domain not accepted |
 | `STS-SREG-0014` | Authentication was refused because the person's registration status is not active. The account is not disabled. | The door's existing public failure. Audit row only. |
-| `STS-SREG-0015` | A registration claim was lost, or the directory refused the create for a reason that is not a collision or a missing name. | The generic completion sentence |
+| `STS-SREG-0015` | A registration claim was lost, a person's registration lock was held by another act or could not be taken, or the directory refused the create for a reason that is not a collision or a missing name. | The generic completion sentence |
 | `STS-SREG-0016` | The named relationship is not a registration provider for this realm. | HTTP 403 "Registration is not available." |
 | `STS-SREG-0017` | Social registration found the provider subject already linked. The existing person was not modified and no session started. | The generic completion sentence |
 | `STS-SREG-0018` | The new self-service API refused to remove the person's last usable authentication mechanism. | The portal's last-mechanism sentence, to the signed-in person |
@@ -7372,7 +7372,8 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0025` | selfService.defaultAccountStatus was neither inactive nor active, so the setting was not stored. | The settings API's problem sentence |
 | `STS-SREG-0026` | Mail was required and neither the person nor the provider offered an address. | HTTP 400 "An email address is required." |
 | `STS-SREG-0027` | A registration ceremony would have modified a person who already exists. Nobody was changed and no session started. | The generic completion sentence |
-| `STS-SREG-0028` | An administrator approved or rejected a person who is not awaiting that act. | The admin API's refusal |
+| `STS-SREG-0028` | An administrator approved or rejected a person who is not awaiting that act, or whose status changed between the read and the write. | The admin API's refusal |
+| `STS-SREG-0029` | A registration named a reserved username (an administrator's, the KDC's, a role mailbox's, the bootstrap administrator's) or a lookalike of one. | HTTP 409 "Registration could not be completed." |
 
 ## Adding a code
 

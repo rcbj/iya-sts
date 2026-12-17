@@ -18782,8 +18782,10 @@ const REGISTRATION_STATUSES = {
  *
  * @param username - the person's username
  * @param facts - status, approvedAt, consent lines to append,
- *   deletionRequestedAt, mailVerified
- * @returns `{ ok: true }`, or `{ ok: false }` when nothing was written
+ *   deletionRequestedAt, mailVerified, clearDeletionRequested, and
+ *   expectStatus (the status or statuses the caller read)
+ * @returns `{ ok: true, cleared }`, or `{ ok: false }` when nothing was
+ *   written (`changed: true` when expectStatus no longer held)
  */
 function setRegistrationFacts(username, facts) {
   log.debug('Entering setRegistrationFacts().');
@@ -18798,8 +18800,40 @@ function setRegistrationFacts(username, facts) {
     log.debug('Leaving setRegistrationFacts(). Status is not in the enum.');
     return { ok: false };
   }
-  const before = attributeSnapshot(stored);
+  // COMPARE AND SET (#1395's review, blocker 6): `expectStatus` names the
+  // status (or statuses) the caller read, and nothing is written when the
+  // entry holds another one now. In this process nothing yields between
+  // this read and the write below; across nodes the caller holds
+  // common/registration_lock.ts's claim and caught up first.
+  if (given.expectStatus !== undefined) {
+    const statuses = stored.attributes.stsregistrationstatus || [];
+    const held = String(statuses[0] || '');
+    const allowed = (Array.isArray(given.expectStatus)
+      ? given.expectStatus : [given.expectStatus]).map(String);
+    if (allowed.indexOf(held) < 0) {
+      log.debug('Leaving setRegistrationFacts(). The status changed.');
+      return { ok: false, changed: true, status: held };
+    }
+  }
   const attrs = stored.attributes;
+  // A DELETION REQUEST CANCELLED (#1395's review, blocker 7): an account
+  // enabled again keeps nothing that would have the retention job delete
+  // it. Asked alone, an entry with no request is left untouched.
+  const clearing = given.clearDeletionRequested === true &&
+    Array.isArray(attrs.stsdeletionrequestedat) &&
+    attrs.stsdeletionrequestedat.length > 0;
+  const writes = clearing || (given.status !== undefined &&
+    given.status !== null) || !!given.approvedAt ||
+    !!given.deletionRequestedAt || !!given.mailVerified ||
+    (Array.isArray(given.consent) && given.consent.length > 0);
+  if (!writes) {
+    log.debug('Leaving setRegistrationFacts(). Nothing to write.');
+    return { ok: true, cleared: false };
+  }
+  const before = attributeSnapshot(stored);
+  if (clearing) {
+    delete attrs.stsdeletionrequestedat;
+  }
   if (given.status !== undefined && given.status !== null) {
     attrs.stsregistrationstatus = [String(given.status)];
   }
@@ -18839,7 +18873,7 @@ function setRegistrationFacts(username, facts) {
   noteAccountChange('updated', stored.dn, toldBefore,
                     attributeSnapshot(stored));
   log.debug('Leaving setRegistrationFacts().');
-  return { ok: true };
+  return { ok: true, cleared: clearing };
 }
 
 // ---------------------------------------------------------------------------
@@ -35247,6 +35281,10 @@ module.exports = {
   writePseudonyms: writePseudonyms,
   // The only writer of the registration operational attributes (#1395).
   setRegistrationFacts: setRegistrationFacts,
+  // The people holding an address, case folded (#1395's review): the
+  // registration door asks it before it creates, and was calling a name
+  // this module did not export, so every address read as taken.
+  peopleByMail: peopleByMail,
   // The census's asynchronous resolution and the census itself (#621), for
   // tests/credential_census_async.js, which compares each with its
   // synchronous twin and counts what the store was asked.

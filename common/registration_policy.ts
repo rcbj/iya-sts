@@ -103,6 +103,60 @@ const HARD_ATTRIBUTES: { [name: string]: boolean } = {
   pwdaccountlockedtime: true
 };
 
+// THE ATTRIBUTES A PERSON ASSERTS ABOUT THEMSELVES (#1395's review), lower
+// case to the catalogue's spelling. A registration body may set these, and
+// requiredAttributes may name them. Everything else in the catalogue is a
+// claim source somebody else vouches for: employeeType, employeeNumber,
+// title, departmentNumber, o, ou, employeeStatus, uid. A relying party
+// authorizes on those, so a person setting their own is a privilege.
+const SELF_ASSERTED: { [lower: string]: string } = {
+  givenname: 'givenName',
+  sn: 'sn',
+  cn: 'cn',
+  displayname: 'displayName',
+  middlename: 'middleName',
+  mail: 'mail',
+  telephonenumber: 'telephoneNumber',
+  mobile: 'mobile',
+  preferredlanguage: 'preferredLanguage',
+  timezone: 'timeZone',
+  street: 'street',
+  l: 'l',
+  st: 'st',
+  postalcode: 'postalCode',
+  c: 'c',
+  postaladdress: 'postalAddress'
+};
+
+// Self-asserted at registration, and never changed by a profile write.
+const NOT_SELF_EDITED: { [lower: string]: boolean } = {
+  mail: true
+};
+
+// Names nobody may register, compared by usernameSkeleton(): the console's
+// and the KDC's principals, the mailboxes RFC 2142 reserves, and the
+// accounts a service ships with. A person registering one of these is
+// either a mistake or an impersonation, and neither is worth allowing.
+const RESERVED_USERNAMES = [
+  'admin', 'administrator', 'root', 'superuser', 'sysadmin', 'system',
+  'krbtgt', 'kadmin', 'changepw', 'host', 'ldap', 'kerberos',
+  'sts', 'sts-admin', 'security', 'support', 'help', 'info',
+  'postmaster', 'hostmaster', 'webmaster', 'abuse', 'noc', 'mailer-daemon',
+  'noreply', 'no-reply', 'nobody', 'anonymous', 'guest', 'operator',
+  'owner', 'service', 'daemon', 'everybody', 'everyone', 'staff', 'test'
+];
+
+// A skeleton that begins with one of these is reserved too: admin2,
+// administrators, krbtgt-acme.
+const RESERVED_PREFIXES = ['admin', 'krbtgt', 'kadmin', 'sysadmin',
+  'superuser'];
+
+// ASCII characters read as the letter they pass for.
+const LOOKALIKE: { [c: string]: string } = {
+  '0': 'o', '1': 'l', 'i': 'l', '3': 'e', '4': 'a', '5': 's', '7': 't',
+  '8': 'b', '9': 'g', '$': 's'
+};
+
 const REGISTRATION_OPERATIONS: { [name: string]: boolean } = {
   registerNative: true,
   registerSocialStart: true,
@@ -491,8 +545,11 @@ class RegistrationPolicy {
   /**
    * Person attributes self-registration may require, lower case.
    *
-   * Null when the catalogue cannot be loaded. The intersection is the
-   * catalogue minus every sts* name and the attributes a body must not set.
+   * Null when the catalogue cannot be loaded. The list is SELF_ASSERTED
+   * (below) intersected with the catalogue, never the whole catalogue:
+   * employeeType, employeeNumber, title, departmentNumber, o, ou and the
+   * rest are claim sources a relying party authorizes on, and uid names
+   * the entry (#1395's review).
    *
    * @returns the names, or null
    */
@@ -513,13 +570,105 @@ class RegistrationPolicy {
     const out: string[] = [];
     fields.forEach(function (row) {
       const name = String(row && row.ldap || '').trim().toLowerCase();
-      if (!name || HARD_ATTRIBUTES[name] || name.indexOf('sts') === 0) {
+      if (!name || HARD_ATTRIBUTES[name] || name.indexOf('sts') === 0 ||
+          !SELF_ASSERTED[name] || out.indexOf(name) >= 0) {
         return;
       }
       out.push(name);
     });
     log.debug('Leaving RegistrationPolicy.creatableNames().');
     return out;
+  }
+
+  /**
+   * The attributes a signed-in person may change on their own profile:
+   * creatableNames() without mail. An address changes through the
+   * portal's verified address change, never by a profile write.
+   *
+   * @returns the names, lower case, or null when the catalogue is missing
+   */
+  static selfEditableNames(): string[] | null {
+    log.debug('Entering RegistrationPolicy.selfEditableNames().');
+    const creatable = RegistrationPolicy.creatableNames();
+    if (!creatable) {
+      log.debug('Leaving RegistrationPolicy.selfEditableNames(). None.');
+      return null;
+    }
+    const out = creatable.filter(function (name) {
+      return NOT_SELF_EDITED[name] !== true;
+    });
+    log.debug('Leaving RegistrationPolicy.selfEditableNames().');
+    return out;
+  }
+
+  /**
+   * The spelling the directory's catalogue gives a self-asserted
+   * attribute, so a body's MAIL, Mail and mail are one key.
+   *
+   * @param name - any spelling
+   * @returns the canonical spelling, or empty when it is not one
+   */
+  static canonicalName(name: string): string {
+    log.debug('Entering RegistrationPolicy.canonicalName().');
+    const lower = String(name == null ? '' : name).trim().toLowerCase();
+    const found = SELF_ASSERTED[lower] || '';
+    log.debug('Leaving RegistrationPolicy.canonicalName().');
+    return found;
+  }
+
+  /**
+   * The folded form of a username a reserved name is compared in: lower
+   * case, the separators gone, and the ASCII digits that pass for letters
+   * read as those letters, so adm1n, ADMIN and a.d.m.i.n fold together.
+   *
+   * @param name - the username
+   * @returns the skeleton
+   */
+  static usernameSkeleton(name: string): string {
+    log.debug('Entering RegistrationPolicy.usernameSkeleton().');
+    const lower = String(name == null ? '' : name).toLowerCase()
+      .replace(/[._-]/g, '');
+    let out = '';
+    for (let i = 0; i < lower.length; i++) {
+      const c = lower.charAt(i);
+      out += LOOKALIKE[c] || c;
+    }
+    out = out.replace(/rn/g, 'm').replace(/vv/g, 'w');
+    log.debug('Leaving RegistrationPolicy.usernameSkeleton().');
+    return out;
+  }
+
+  /**
+   * Why a self-registered username is refused, or empty. Shape first:
+   * ASCII letters, digits, dot, hyphen and underscore, a letter or digit
+   * first, 2 to 64 characters, so a Cyrillic a, a zero-width space or an
+   * address cannot pass for somebody else's name. Then a reserved name
+   * (an administrator's, the KDC's, a mailbox's) or a lookalike of one,
+   * and the realm's bootstrap administrator.
+   *
+   * @param name - the submitted username
+   * @returns 'shape', 'reserved', or empty
+   */
+  static usernameProblem(name: string): string {
+    log.debug('Entering RegistrationPolicy.usernameProblem().');
+    const text = String(name == null ? '' : name);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/.test(text)) {
+      log.debug('Leaving RegistrationPolicy.usernameProblem(). Shape.');
+      return 'shape';
+    }
+    const skeleton = RegistrationPolicy.usernameSkeleton(text);
+    const bootstrap = RegistrationPolicy.usernameSkeleton(
+      RegistrationPolicy.text('admin.bootstrapUsername'));
+    const reserved = RESERVED_USERNAMES.some(function (one) {
+      const folded = RegistrationPolicy.usernameSkeleton(one);
+      return skeleton === folded;
+    }) || RESERVED_PREFIXES.some(function (one) {
+      const folded = RegistrationPolicy.usernameSkeleton(one);
+      return skeleton.indexOf(folded) === 0;
+    }) || (bootstrap !== '' && skeleton === bootstrap);
+    log.debug('Leaving RegistrationPolicy.usernameProblem(). ' +
+      (reserved ? 'Reserved.' : 'None.'));
+    return reserved ? 'reserved' : '';
   }
 
   /**

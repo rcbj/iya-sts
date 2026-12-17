@@ -775,6 +775,10 @@ class CommonProperties {
   static readonly FAILURE_DELAY_BASE_MS = 250;
   // common/websecurity.ts
   static readonly FAILURE_DELAY_CAP_MS = 4000;
+  // common/registration_lock.ts: one registration act on one person
+  static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
+  // common/registration_jobs.ts: the expiry job's fixed interval
+  static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

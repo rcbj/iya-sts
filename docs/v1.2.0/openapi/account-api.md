@@ -11689,8 +11689,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: confirm was not true.
 
@@ -11803,19 +11811,27 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `attributes` | map | yes |  |
-| `attributes.{key}` | list |  |  |
-| `attributes.{key}[]` | string |  |  |
-| `consent` | list | yes |  |
-| `consent[]` | string |  |  |
-| `links` | list | yes |  |
-| `links[].relationship` | string | yes |  |
-| `links[].subject` | string | yes |  |
-| `ok` | boolean | yes |  |
-| `provenance` | object | yes |  |
-| `provenance.origin` | string | yes |  |
-| `provenance.provisionedBy` | string | yes |  |
-| `status` | string | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).attributes` | map | yes |  |
+| `(shape 1).attributes.{key}` | list |  |  |
+| `(shape 1).attributes.{key}[]` | string |  |  |
+| `(shape 1).consent` | list | yes |  |
+| `(shape 1).consent[]` | string |  |  |
+| `(shape 1).links` | list | yes |  |
+| `(shape 1).links[].relationship` | string | yes |  |
+| `(shape 1).links[].subject` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).provenance` | object | yes |  |
+| `(shape 1).provenance.origin` | string | yes |  |
+| `(shape 1).provenance.provisionedBy` | string | yes |  |
+| `(shape 1).status` | string | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **401**: No access token.
 
@@ -11895,7 +11911,7 @@ Scope: `account:manage`.
 
 **Start connecting a provider**
 
-Starts an authenticated link (#1395). The per-provider limit is applied when the provider answers, because the subject is not known yet.
+Starts an authenticated link (#1395). It asks what connecting a provider on the portal asks: a sign-on session, a session risk scoring does not doubt (MEDIUM or HIGH is refused), and a sign-in within federation.connectRecentAuthMinutes (a step-up answer otherwise). The per-provider limit is applied when the provider answers, because the subject is not known yet.
 
 Scope: `account:manage`.
 
@@ -11914,15 +11930,23 @@ Scope: `account:manage`.
 | `back` | string |  |  |
 | `relationship` | string | yes |  |
 
-**200**: Where to send the browser.
+**200**: Where to send the browser, or a step-up when the sign-in is not recent enough.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `leaving` | boolean |  |  |
-| `location` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).leaving` | boolean |  |  |
+| `(shape 1).location` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
-**400**: The provider or the return address was refused.
+**400**: The provider or the return address was refused, or the token names no sign-on session.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -11958,7 +11982,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**403**: Identity linking is off, or the provider cannot be connected.
+**403**: Identity linking is off, the provider cannot be connected, or risk scoring doubts the session.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -12023,8 +12047,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The provider was not named.
 
@@ -12144,8 +12176,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **401**: No access token.
 
@@ -12240,15 +12280,23 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `keys` | list | yes |  |
-| `keys[].id` | string | yes |  |
-| `keys[].name` | string | yes |  |
-| `links` | list | yes |  |
-| `links[].relationship` | string | yes |  |
-| `links[].subject` | string | yes |  |
-| `ok` | boolean | yes |  |
-| `password` | boolean | yes |  |
-| `totp` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).keys` | list | yes |  |
+| `(shape 1).keys[].id` | string | yes |  |
+| `(shape 1).keys[].name` | string | yes |  |
+| `(shape 1).links` | list | yes |  |
+| `(shape 1).links[].relationship` | string | yes |  |
+| `(shape 1).links[].subject` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).password` | boolean | yes |  |
+| `(shape 1).totp` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **401**: No access token.
 
@@ -12351,8 +12399,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: The kind was not named.
 
@@ -12472,8 +12528,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **400**: A name was refused or the body was empty.
 
@@ -12586,12 +12650,20 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `ok` | boolean | yes |  |
-| `sessions` | list | yes |  |
-| `sessions[].current` | boolean | yes |  |
-| `sessions[].id` | string | yes |  |
-| `sessions[].lastSeen` | integer | yes |  |
-| `sessions[].started` | integer | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).sessions` | list | yes |  |
+| `(shape 1).sessions[].current` | boolean | yes |  |
+| `(shape 1).sessions[].id` | string | yes |  |
+| `(shape 1).sessions[].lastSeen` | integer | yes |  |
+| `(shape 1).sessions[].started` | integer | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **401**: No access token.
 
@@ -12693,8 +12765,16 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `message` | string | yes |  |
-| `ok` | boolean | yes |  |
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
 
 **401**: No access token.
 

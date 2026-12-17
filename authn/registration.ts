@@ -69,6 +69,8 @@ const { log } = helpers;
 
 const UNAVAILABLE = 'Registration is not available.';
 const GENERIC = 'Registration could not be completed.';
+const USERNAME_SHAPE = 'A username is 2 to 64 letters (a to z), digits, ' +
+  'dots, hyphens or underscores, and starts with a letter or a digit.';
 const FAILED = 'registration_failed';
 const OFF = 'registration_unavailable';
 const CLAIM_SCOPE = 'registration.create';
@@ -77,7 +79,6 @@ const PROVISIONAL = 'urn:iya:sts:registration:';
 
 const OP_NATIVE = 'postAuthnRegisterNative';
 const OP_SOCIAL_START = 'postAuthnRegisterSocialStart';
-const OP_SOCIAL_FINISH = 'postAuthnRegisterSocialFinish';
 const OP_VERIFY = 'postAuthnRegisterVerify';
 
 // Controls that are not directory attributes. `email` is the form's name
@@ -198,10 +199,13 @@ class Registration {
       function (req: Json, res: Json): void {
         self.settle(self.postSocialStart(req, res), res);
       });
-    app.post('/authn-api/register/social/finish',
-      function (req: Json, res: Json): void {
-        self.settle(self.postSocialFinish(req, res), res);
-      });
+    // THERE IS NO JSON SOCIAL FINISH (#1395's review, blocker 1). It took
+    // the provider, the subject and the issuer from an anonymous body, so
+    // anybody could register an account linked to somebody else's
+    // provider identity. A social registration finishes only at the
+    // federation callback, from the result the provider's own response
+    // proved, bound to this browser by the connect cookie
+    // (finishFromProvider, below).
     app.post('/authn/register/verify',
       function (req: Json, res: Json): void {
         self.settle(self.postVerify(req, res), res);
@@ -257,6 +261,11 @@ class Registration {
     let value = '';
     if (name) {
       value = this.storedStatus(name);
+    } else if (found && found.session &&
+               found.session.registrationDecoyStatus) {
+      // An address already held was answered as a new registration, and
+      // its poll answers the same (decoy()).
+      value = String(found.session.registrationDecoyStatus);
     }
     // The hosted page's POSTs are bound to this arrival session. The
     // token is not a failure and is not an STS-* code. A throw leaves
@@ -314,11 +323,7 @@ class Registration {
       log.debug("Leaving Registration.postNative(). Defaults.");
       return;
     }
-    const taken = this.collisions(res, shaped.username, shaped.mail, '');
-    if (taken) {
-      log.debug("Leaving Registration.postNative(). Collision.");
-      return;
-    }
+    // The existence checks run in createNative(), under the claims.
     const made = await this.createNative(req, res, shaped, defaults,
       ready);
     if (!made) {
@@ -412,64 +417,6 @@ class Registration {
   }
 
   /**
-   * The JSON finish. The browser callback is the federation ACS, which
-   * calls finishFromConnect. This door is the SPA's.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @returns nothing
-   */
-  async postSocialFinish(req: Json, res: Json): Promise<void> {
-    log.debug("Entering Registration.postSocialFinish().");
-    const ready = await this.prepare(req, res, OP_SOCIAL_FINISH,
-      'registerSocialFinish');
-    if (!ready) {
-      log.debug("Leaving Registration.postSocialFinish(). Prelude.");
-      return;
-    }
-    const shaped = this.shapeNative(ready, true);
-    if (!shaped.ok) {
-      // error-code: none — refuse() marks the code it is handed
-      this.refuse(res, shaped.status, shaped.code, shaped.error,
-        shaped.errors, 'registerSocialFinish');
-      log.debug("Leaving Registration.postSocialFinish(). Shape.");
-      return;
-    }
-    const mailOk = this.mailShape(shaped.mail);
-    if (!mailOk.ok) {
-      // error-code: none — refuse() marks the code it is handed
-      this.refuse(res, mailOk.status, mailOk.code, mailOk.error,
-        mailOk.errors, 'registerSocialFinish');
-      log.debug("Leaving Registration.postSocialFinish(). Mail.");
-      return;
-    }
-    const admitted = await this.admitAfter(req, res, ready,
-      'registerSocialFinish', shaped.username, shaped.mail);
-    if (!admitted) {
-      log.debug("Leaving Registration.postSocialFinish(). Not admitted.");
-      return;
-    }
-    if (!this.bodyPrivileges(res, ready.body, shaped.attributes,
-        'registerSocialFinish')) {
-      log.debug("Leaving Registration.postSocialFinish(). Body.");
-      return;
-    }
-    await this.finishFromConnect(req, res, {
-      purpose: 'registration',
-      username: shaped.username,
-      provider: this.textOf(ready.body, 'provider') ||
-        this.textOf(ready.body, 'id'),
-      binding: this.textOf(ready.body, 'binding'),
-      subject: this.textOf(ready.body, 'subject'),
-      issuer: this.textOf(ready.body, 'issuer'),
-      mail: shaped.mail,
-      attributes: shaped.attributes,
-      consent: shaped.consent
-    });
-    log.debug("Leaving Registration.postSocialFinish().");
-  }
-
-  /**
    * Spends a verification token the native door mailed. The same check
    * the portal uses. It does not start a session. Allowed whenever the
    * master is on, including when email verification is no longer required,
@@ -527,57 +474,6 @@ class Registration {
       ok: true, status: this.storedStatus(username)
     });
     log.debug("Leaving Registration.postVerify().");
-  }
-
-  /**
-   * The JSON finish. The browser callback is finishFromProvider. This
-   * door does not trust a body flag as proof the provider verified mail.
-   * It does not call connectDraft, finishConnect or autoCreateUser, and
-   * it does not start a session.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @param connect - purpose, username, provider and the subject
-   * @returns nothing
-   */
-  async finishFromConnect(req: Json, res: Json,
-                          connect: Json): Promise<void> {
-    log.debug("Entering Registration.finishFromConnect().");
-    const given = connect || {};
-    if (given.purpose !== 'registration') {
-      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0016', OFF,
-        [UNAVAILABLE], 'registerSocialFinish');
-      log.debug("Leaving Registration.finishFromConnect(). Purpose.");
-      return;
-    }
-    const provider = String(given.provider || '');
-    const record = this.providerRecord(provider);
-    if (!record) {
-      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0016', OFF,
-        [UNAVAILABLE], 'registerSocialFinish');
-      log.debug("Leaving Registration.finishFromConnect(). Provider.");
-      return;
-    }
-    const link = this.linkValueOf(record, {
-      subject: given.subject,
-      issuer: given.issuer || record.fedPeer
-    });
-    if (!link.ok) {
-      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
-        [GENERIC], 'registerSocialFinish');
-      log.debug("Leaving Registration.finishFromConnect(). Subject.");
-      return;
-    }
-    await this.createSocial(req, res, {
-      username: String(given.username || ''),
-      mail: String(given.mail || ''),
-      attributes: given.attributes || {},
-      consent: Array.isArray(given.consent) ? given.consent : [],
-      fedId: String(record.fedId || provider),
-      link: link,
-      proved: false
-    }, 'json');
-    log.debug("Leaving Registration.finishFromConnect().");
   }
 
   /**
@@ -931,6 +827,12 @@ class Registration {
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
         'The field "' + unknown + '" is not accepted.');
     }
+    const twice = this.duplicateField(body);
+    if (twice) {
+      log.debug("Leaving Registration.shapeNative(). Twice.");
+      return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
+        'The field "' + twice + '" is given more than once.');
+    }
     const attributes = this.attributeBag(body, names);
     const sn = String(DomainMap.fieldOf('User', 'familyName',
       attributes) || '').trim();
@@ -966,6 +868,11 @@ class Registration {
       log.debug("Leaving Registration.shapeNative(). No username.");
       return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
         'The field "username" is missing.');
+    }
+    if (RegistrationPolicy.usernameProblem(username) === 'shape') {
+      log.debug("Leaving Registration.shapeNative(). Username shape.");
+      return this.shapeRefusal('STS-SREG-0005', HttpStatus.BAD_REQUEST,
+        USERNAME_SHAPE);
     }
     const mail = this.addressOf(body);
     if (mail && !this.emailSyntax(mail)) {
@@ -1130,15 +1037,23 @@ class Registration {
    * Step 10. Every configured lookup runs, including after a hit, so
    * the answer does not say which one matched. One public body.
    *
+   * It runs UNDER THE CLAIMS (claimAll(), #1395's review, blocker 5):
+   * two requests for one name or one address cannot both find it free.
+   *
+   * AN ADDRESS ALREADY HELD IS NOT A REFUSAL (blocker 9). A request whose
+   * only hit is the address is answered `mail`, and the caller answers it
+   * as it answers a new registration, creates nobody, and tells the
+   * holders (decoy()). A reserved username is a hit like a taken one.
+   *
    * @param res - the response
    * @param username - the submitted name
    * @param mail - the submitted address, or empty
    * @param link - the external subject, or empty (social)
-   * @returns whether a collision was answered
+   * @returns `{ verdict: '' | 'sent' | 'mail', holders }`
    */
   private collisions(res: Json, username: string, mail: string,
                      link: string, operation?: string,
-                     how?: string): boolean {
+                     how?: string): Json {
     const op = operation || 'registerNative';
     const social = op === 'registerSocialFinish';
     log.debug("Entering Registration.collisions().");
@@ -1147,13 +1062,15 @@ class Registration {
       this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
         [GENERIC], op, how);
       log.debug("Leaving Registration.collisions(). No directory.");
-      return true;
+      return { verdict: 'sent', holders: [] };
     }
     const codes: string[] = [];
     let userHit = false;
     let mailHit = false;
     let linkHit = false;
     let failed = false;
+    let holders: string[] = [];
+    const reserved = RegistrationPolicy.usernameProblem(username) !== '';
     try {
       userHit = !!dir.existingUserEntry(username);
     } catch (e) {
@@ -1165,6 +1082,7 @@ class Registration {
     if (mail) {
       const mailAnswer = this.mailTaken(dir, mail);
       mailHit = mailAnswer.taken === true;
+      holders = mailAnswer.holders || [];
       if (mailAnswer.failed) {
         failed = true;
       }
@@ -1180,20 +1098,24 @@ class Registration {
       this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
         [GENERIC], op, how);
       log.debug("Leaving Registration.collisions(). Lookup.");
-      return true;
+      return { verdict: 'sent', holders: [] };
+    }
+    if (reserved) {
+      codes.push('STS-SREG-0029');
     }
     if (userHit) {
       codes.push(social ? 'STS-SREG-0027' : 'STS-SREG-0002');
-    }
-    if (mailHit) {
-      codes.push('STS-SREG-0003');
     }
     if (linkHit) {
       codes.push(social ? 'STS-SREG-0017' : 'STS-SREG-0004');
     }
     if (!codes.length) {
-      log.debug("Leaving Registration.collisions(). None.");
-      return false;
+      log.debug("Leaving Registration.collisions(). " +
+        (mailHit ? 'Address held.' : 'None.'));
+      return { verdict: mailHit ? 'mail' : '', holders: holders };
+    }
+    if (mailHit) {
+      codes.push('STS-SREG-0003');
     }
     for (let i = 0; i < codes.length; i++) {
       this.note('registration.collision', codes[i], 'refused', username,
@@ -1208,6 +1130,155 @@ class Registration {
       });
     }
     log.debug("Leaving Registration.collisions(). Taken.");
+    return { verdict: 'sent', holders: [] };
+  }
+
+  /**
+   * Claims the name, the address and the link this request would create,
+   * each one atomically across nodes, then catches up with the store so
+   * collisions() reads what the last holder of a claim wrote (#1395's
+   * review, blocker 5). The pattern is common/holder_lock.js's: claim,
+   * persistence.syncNow(), check again.
+   *
+   * A name or a link another request holds is refused like a taken one.
+   * An address another request holds is answered `mailHeld`, the uniform
+   * answer of blocker 9. A claim store that cannot be asked refuses.
+   *
+   * @param res - the response
+   * @param username - the submitted name
+   * @param mail - the submitted address, or empty
+   * @param link - the external subject, or empty
+   * @param op - the policy operation
+   * @param how - json or redirect
+   * @returns `{ handles, sent, mailHeld }`
+   */
+  private async claimAll(res: Json, username: string, mail: string,
+                         link: string, op: string,
+                         how?: string): Promise<Json> {
+    log.debug("Entering Registration.claimAll().");
+    const handles: Json[] = [];
+    const social = op === 'registerSocialFinish';
+    const wanted: { kind: string; value: string }[] = [
+      { kind: 'user', value: 'user:' + username.toLowerCase() }
+    ];
+    if (mail) {
+      wanted.push({ kind: 'mail', value: 'mail:' + mail.toLowerCase() });
+    }
+    if (link) {
+      wanted.push({ kind: 'link', value: 'link:' + link });
+    }
+    let lost = false;
+    let used = '';
+    let mailHeld = false;
+    for (let i = 0; i < wanted.length; i++) {
+      const claimed = await this.claimOne(wanted[i].value);
+      if (claimed && claimed.handle) {
+        handles.push(claimed.handle);
+      }
+      if (claimed && claimed.ok === true) {
+        continue;
+      }
+      if (claimed && claimed.reason === 'used') {
+        if (wanted[i].kind === 'mail') {
+          mailHeld = true;
+        } else if (!used) {
+          used = wanted[i].kind;
+        }
+      } else {
+        lost = true;
+      }
+    }
+    if (lost || used) {
+      let code = 'STS-SREG-0015';
+      if (!lost && used === 'user') {
+        code = social ? 'STS-SREG-0027' : 'STS-SREG-0002';
+      } else if (!lost && used === 'link') {
+        code = social ? 'STS-SREG-0017' : 'STS-SREG-0004';
+      }
+      if (code === 'STS-SREG-0015') {
+        this.refuse(res, HttpStatus.CONFLICT, code, FAILED, [GENERIC], op,
+          how);
+      } else {
+        this.note('registration.collision', code, 'refused', username,
+          GENERIC, { code: code, claim: used });
+        errorCodes.mark(res, code);
+        if (how === 'redirect') {
+          this.redirectRegister(res);
+        } else if (!res.headersSent) {
+          res.status(HttpStatus.CONFLICT).json({
+            ok: false, errors: [GENERIC], error: FAILED
+          });
+        }
+      }
+      log.debug("Leaving Registration.claimAll(). Not claimed.");
+      return { handles: handles, sent: true, mailHeld: false };
+    }
+    const store = this.persistence();
+    try {
+      if (store && typeof store.clusterStore === 'function' &&
+          store.clusterStore() && typeof store.syncNow === 'function') {
+        await store.syncNow();
+      }
+    } catch (e) {
+      // The lookups then read what has replicated so far. The claims
+      // still keep two requests on this name or address apart.
+      log.debug("Caught in Registration.claimAll(): " +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving Registration.claimAll().");
+    return { handles: handles, sent: false, mailHeld: mailHeld };
+  }
+
+  /**
+   * THE ANSWER AN ADDRESS ALREADY HELD GETS (#1395's review, blocker 9):
+   * the 201 (or the redirect) a new registration gets, with the status it
+   * would have been given, so the door cannot be asked whether somebody
+   * holds an address. Nobody is created and nothing is mailed to the
+   * address on this request's behalf; each person holding it is sent the
+   * registration-attempted security notice instead. The audit row keeps
+   * STS-SREG-0003.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param username - the submitted name
+   * @param status - the status a new person would have been given
+   * @param holders - the usernames holding the address, when known
+   * @param op - the policy operation
+   * @param how - json or redirect
+   * @returns whether the uniform answer was sent
+   */
+  private decoy(req: Json, res: Json, username: string, status: string,
+                holders: string[], op: string, how: string): boolean {
+    log.debug("Entering Registration.decoy().");
+    const needs = status === 'pending' || status === 'pending-verification';
+    const mail = this.mailUses();
+    if (needs && !mail) {
+      // A new registration would have been refused here too.
+      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
+        [GENERIC], op, how);
+      log.debug("Leaving Registration.decoy(). No mail.");
+      return false;
+    }
+    this.note('registration.collision', 'STS-SREG-0003', 'refused',
+      username, 'Registration could not be completed.',
+      { code: 'STS-SREG-0003', answered: 'as a new registration',
+        holdersTold: holders.length });
+    errorCodes.mark(res, 'STS-SREG-0003');
+    for (let i = 0; i < holders.length && mail; i++) {
+      try {
+        mail.notice('registration-attempted', holders[i], {
+          dedupKey: 'registration-attempted:' + holders[i],
+          via: 'self-registration'
+        });
+      } catch (e) {
+        // notice() does not throw. The answer stays the uniform one.
+        log.debug("Caught in Registration.decoy(): " +
+          ((e && e.message) || e));
+      }
+    }
+    this.rememberDecoy(req, status);
+    this.createdAnswer(res, how, status, needs ? 'mailed' : 'not-required');
+    log.debug("Leaving Registration.decoy().");
     return true;
   }
 
@@ -1231,15 +1302,27 @@ class Registration {
     let handed = false;
     let wrote = false;
     try {
-      const claimed = await this.claimOne(shaped.username.toLowerCase());
-      if (!claimed.ok) {
-        this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
-          [GENERIC], 'registerNative');
+      const held = await this.claimAll(res, shaped.username, shaped.mail,
+        '', 'registerNative');
+      held.handles.forEach(function (one: Json) {
+        handles.push(one);
+      });
+      if (held.sent) {
         log.debug("Leaving Registration.createNative(). Claim.");
         return false;
       }
-      if (claimed.handle) {
-        handles.push(claimed.handle);
+      const status = String(ready.decision.initialStatus || '');
+      const seen = held.mailHeld ? { verdict: 'mail', holders: [] } :
+        this.collisions(res, shaped.username, shaped.mail, '');
+      if (seen.verdict === 'sent') {
+        log.debug("Leaving Registration.createNative(). Collision.");
+        return false;
+      }
+      if (seen.verdict === 'mail') {
+        const answered = this.decoy(req, res, shaped.username, status,
+          seen.holders, 'registerNative', 'json');
+        log.debug("Leaving Registration.createNative(). Address held.");
+        return answered;
       }
       const dir = this.directory();
       const created = dir.createUser(shaped.username, {
@@ -1268,7 +1351,6 @@ class Registration {
         log.debug("Leaving Registration.createNative(). Defaults.");
         return false;
       }
-      const status = String(ready.decision.initialStatus || '');
       const stored = this.writeFacts(shaped.username, status,
         shaped.consent);
       if (!stored) {
@@ -1348,6 +1430,12 @@ class Registration {
       log.debug("Leaving Registration.createSocial(). Username.");
       return;
     }
+    if (RegistrationPolicy.usernameProblem(username) === 'shape') {
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', FAILED,
+        [USERNAME_SHAPE], op, how);
+      log.debug("Leaving Registration.createSocial(). Username shape.");
+      return;
+    }
     const profile = this.profileShape(attributes);
     if (!profile.ok) {
       // error-code: none — refuse() marks the code it is handed
@@ -1379,28 +1467,31 @@ class Registration {
       log.debug("Leaving Registration.createSocial(). Defaults.");
       return;
     }
-    if (this.collisions(res, username, mail, String(link.value), op,
-        how)) {
-      log.debug("Leaving Registration.createSocial(). Collision.");
-      return;
-    }
     const handles: Json[] = [];
     let dn = '';
     let handed = false;
     let wrote = false;
     try {
-      const claimedName = await this.claimOne(username.toLowerCase());
-      const claimedLink = await this.claimOne(String(link.value));
-      if (claimedName.handle) {
-        handles.push(claimedName.handle);
-      }
-      if (claimedLink.handle) {
-        handles.push(claimedLink.handle);
-      }
-      if (!claimedName.ok || !claimedLink.ok) {
-        this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
-          [GENERIC], op, how);
+      const held = await this.claimAll(res, username, mail,
+        String(link.value), op, how);
+      held.handles.forEach(function (one: Json) {
+        handles.push(one);
+      });
+      if (held.sent) {
         log.debug("Leaving Registration.createSocial(). Claim.");
+        return;
+      }
+      const seen = held.mailHeld ? { verdict: 'mail', holders: [] } :
+        this.collisions(res, username, mail, String(link.value), op, how);
+      if (seen.verdict === 'sent') {
+        log.debug("Leaving Registration.createSocial(). Collision.");
+        return;
+      }
+      if (seen.verdict === 'mail') {
+        this.decoy(req, res, username, RegistrationPolicy.initialStatus(
+          RegistrationPolicy.switches(), spec.proved === true,
+          RegistrationPolicy.accountStatus()), seen.holders, op, how);
+        log.debug("Leaving Registration.createSocial(). Address held.");
         return;
       }
       const fedId = String(spec.fedId || '');
@@ -1870,6 +1961,44 @@ class Registration {
   }
 
   /**
+   * Records, on the arrival session, the status a registration answered
+   * as new when its address was already held (decoy()), so the status
+   * poll answers what a new registration's would. No name is recorded:
+   * nobody was created.
+   *
+   * @param req - the request
+   * @param status - the status the answer named
+   * @returns nothing
+   */
+  private rememberDecoy(req: Json, status: string): void {
+    const { authn: door } = this.deps;
+    log.debug("Entering Registration.rememberDecoy().");
+    let found: Json = null;
+    try {
+      found = door.cookieSession(req, door.SESSION_COOKIE);
+    } catch (e) {
+      // The poll then answers empty, as it does with no session.
+      log.debug("Caught in Registration.rememberDecoy(): " +
+        ((e && e.message) || e));
+      found = null;
+    }
+    if (!found || !found.session) {
+      log.debug("Leaving Registration.rememberDecoy(). No session.");
+      return;
+    }
+    found.session.registrationUsername = '';
+    found.session.registrationDecoyStatus = String(status || '');
+    try {
+      door.noteSessionChanged(found.session);
+    } catch (e) {
+      // This process still answers the poll from the live row.
+      log.debug("Caught in Registration.rememberDecoy(): " +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving Registration.rememberDecoy().");
+  }
+
+  /**
    * Remembers the username on the arrival session so GET status can
    * answer without a query. This does not authenticate the session.
    *
@@ -1894,6 +2023,7 @@ class Registration {
       return;
     }
     found.session.registrationUsername = username;
+    found.session.registrationDecoyStatus = '';
     try {
       door.noteSessionChanged(found.session);
     } catch (e) {
@@ -2258,33 +2388,6 @@ class Registration {
   }
 
   /**
-   * The relationship, when it is still a registration provider.
-   *
-   * @param id - the relationship id
-   * @returns the record, or null
-   */
-  private providerRecord(id: string): Json {
-    log.debug("Entering Registration.providerRecord().");
-    if (!id || !this.providerListed({ fedId: id })) {
-      log.debug("Leaving Registration.providerRecord(). No.");
-      return null;
-    }
-    const fed = this.federation();
-    let record: Json = null;
-    try {
-      record = fed && typeof fed.get === 'function' ? fed.get(id) : null;
-    } catch (e) {
-      // A register that cannot be read is not a provider.
-      log.debug("Caught in Registration.providerRecord(): " +
-        ((e && e.message) || e));
-      record = null;
-    }
-    const found = record && record.fedId ? record : null;
-    log.debug("Leaving Registration.providerRecord().");
-    return found;
-  }
-
-  /**
    * Whether registrationProviders still names this relationship.
    *
    * @param record - the relationship, or an object with fedId
@@ -2534,18 +2637,85 @@ class Registration {
   }
 
   /**
-   * The address the body offered, from mail or email.
+   * The address the body offered, from `mail` or `email` in ANY case, at
+   * the top level or under `attributes` (#1395's review, blocker 4). The
+   * per-address cap, the domain check, the existence check and the
+   * create all read this one value: a body that spelled it `MAIL` used to
+   * pass the cap and the domain check empty and still store the address.
+   * A body naming it twice is refused by duplicateField() first.
    *
    * @param body - the body
    * @returns the trimmed address, or empty
    */
   private addressOf(body: Json): string {
     log.debug("Entering Registration.addressOf().");
-    const mail = this.textOf(body, 'mail') || this.textOf(body, 'email');
-    const bag = body && body.attributes;
-    const extra = bag && !Array.isArray(bag) ? this.textOf(bag, 'mail') : '';
+    let found = '';
+    const look = function (source: Json): void {
+      if (found || !source || typeof source !== 'object' ||
+          Array.isArray(source)) {
+        return;
+      }
+      Object.keys(source).forEach(function (key) {
+        const lower = key.trim().toLowerCase();
+        if (found || (lower !== 'mail' && lower !== 'email')) {
+          return;
+        }
+        const value = source[key];
+        const first = Array.isArray(value) ? value[0] : value;
+        found = first == null ? '' : String(first).trim();
+      });
+    };
+    look(body);
+    look(body && body.attributes);
     log.debug("Leaving Registration.addressOf().");
-    return mail || extra;
+    return found;
+  }
+
+  /**
+   * The first attribute the body names more than once: two spellings of
+   * one name (`mail` and `MAIL`, `mail` and `email`), the same name at the
+   * top level and under `attributes`, or an address with several values.
+   * Which of two values the checks read and which one the create stored
+   * is exactly the gap blocker 4 was, so neither is chosen.
+   *
+   * @param body - the body
+   * @returns the canonical name, or empty
+   */
+  private duplicateField(body: Json): string {
+    log.debug("Entering Registration.duplicateField().");
+    const seen: { [name: string]: boolean } = {};
+    let found = '';
+    const look = function (source: Json): void {
+      if (found || !source || typeof source !== 'object' ||
+          Array.isArray(source)) {
+        return;
+      }
+      Object.keys(source).forEach(function (key) {
+        const lower = key.trim().toLowerCase();
+        if (found || (CEREMONY[lower] === true && lower !== 'email')) {
+          return;
+        }
+        const name = lower === 'email' ? 'mail' :
+          (RegistrationPolicy.canonicalName(lower) || lower);
+        const value = source[key];
+        if (name === 'mail' && Array.isArray(value) && value.filter(
+          function (one) {
+            return String(one == null ? '' : one).trim() !== '';
+          }).length > 1) {
+          found = name;
+          return;
+        }
+        if (seen[name.toLowerCase()]) {
+          found = name;
+          return;
+        }
+        seen[name.toLowerCase()] = true;
+      });
+    };
+    look(body);
+    look(body && body.attributes);
+    log.debug("Leaving Registration.duplicateField().");
+    return found;
   }
 
   /**
@@ -2604,12 +2774,20 @@ class Registration {
    */
   private unknownField(body: Json, names: string[] | null): string {
     log.debug("Entering Registration.unknownField().");
-    const keys = Object.keys(body || {});
+    const bag = body && body.attributes;
+    const nested = bag && typeof bag === 'object' && !Array.isArray(bag) ?
+      Object.keys(bag) : [];
+    // `attributes` is held to the same list as the top level: a name the
+    // list leaves out (title, employeeType) was dropped silently there,
+    // and a person told nothing assumes it was stored.
+    const keys = Object.keys(body || {}).concat(nested);
     let found = '';
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
       const lower = key.toLowerCase();
-      if (CEREMONY[lower] === true || this.forbiddenKey(key)) {
+      const top = i < keys.length - nested.length;
+      if ((top && CEREMONY[lower] === true) ||
+          (!top && lower === 'email') || this.forbiddenKey(key)) {
         continue;
       }
       if (!Array.isArray(names)) {
@@ -2681,8 +2859,11 @@ class Registration {
           [String(value).trim()].filter(function (one) {
             return one !== '';
           });
+        // THE CATALOGUE'S SPELLING (#1395's review, blocker 4), so MAIL
+        // and mail are one key the checks and the create both read.
+        const canonical = RegistrationPolicy.canonicalName(lower) || key;
         if (text.length) {
-          out[key] = text;
+          out[canonical] = text;
         }
       });
     };
@@ -2829,49 +3010,40 @@ class Registration {
   }
 
   /**
-   * Whether either mail lookup already holds the address.
+   * Whether a person in this realm holds the address, compared without
+   * case, and who. The directory's own lookup (#1395's review, blocker
+   * 2): this asked a name the directory did not export, so every address
+   * read as a failed lookup and every registration with one was refused.
    *
    * @param dir - the directory
    * @param mail - the address
-   * @returns whether a person has it, and whether a lookup threw
+   * @returns whether a person has it, who, and whether the lookup failed
    */
   private mailTaken(dir: Json, mail: string):
-      { taken: boolean; failed: boolean } {
+      { taken: boolean; failed: boolean; holders: string[] } {
     log.debug("Entering Registration.mailTaken().");
-    let taken = false;
+    let holders: string[] = [];
     let failed = false;
     try {
-      if (typeof dir.peopleByMail !== 'function') {
+      if (!dir || typeof dir.peopleByMail !== 'function') {
         failed = true;
       } else {
-        const first = dir.peopleByMail(mail);
-        if (Array.isArray(first) && first.length > 0) {
-          taken = true;
-        }
+        const found = dir.peopleByMail(String(mail || '').toLowerCase());
+        holders = (Array.isArray(found) ? found : []).map(
+          function (one: Json): string {
+            return String((one && one.username) || '');
+          }).filter(function (one: string): boolean {
+          return one !== '';
+        });
       }
     } catch (e) {
-      // A thrown lookup is not "nobody". Both lookups still run.
-      log.debug("Caught in Registration.mailTaken(): " +
-        ((e && e.message) || e));
-      failed = true;
-    }
-    try {
-      const fed = this.federation();
-      if (!fed || typeof fed.peopleByMail !== 'function') {
-        failed = true;
-      } else {
-        const second = fed.peopleByMail(mail);
-        if (Array.isArray(second) && second.length > 0) {
-          taken = true;
-        }
-      }
-    } catch (e) {
+      // A thrown lookup is not "nobody".
       log.debug("Caught in Registration.mailTaken(): " +
         ((e && e.message) || e));
       failed = true;
     }
     log.debug("Leaving Registration.mailTaken().");
-    return { taken: taken, failed: failed };
+    return { taken: holders.length > 0, failed: failed, holders: holders };
   }
 
   /**
@@ -3123,6 +3295,5 @@ export = {
   },
   registerRoutes: slot.forward('registerRoutes'),
   registrationRisk: slot.forward('registrationRisk'),
-  finishFromConnect: slot.forward('finishFromConnect'),
   finishFromProvider: slot.forward('finishFromProvider')
 };

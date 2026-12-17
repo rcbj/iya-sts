@@ -352,6 +352,30 @@ const BUILT_IN: TemplateSpec[] = [
           'Connected accounts and contact whoever manages your account ' +
           'now.</p>' },
   // -------------------------------------------------------------------------
+  // #1395's review: SOMEBODY TRIED TO REGISTER AN ADDRESS THIS PERSON HOLDS.
+  // The registration door answers that attempt exactly as it answers a new
+  // address, so the address's holder is the only one told. A security
+  // notice, because it is the trace of somebody probing for the account.
+  // It names no detail of the attempt: the attempt's own values are the
+  // anonymous caller's, and the holder needs none of them to act.
+  // -------------------------------------------------------------------------
+  { id: 'registration-attempted', category: 'security',
+    title: 'Somebody tried to register your address',
+    values: ['username', 'when'],
+    links: [],
+    subject: 'Somebody tried to register with your {{service}} address',
+    text: 'At {{when}} somebody tried to create a new account with the ' +
+          'email address of the account {{username}}. No account was ' +
+          'created and nothing about your account changed.\n\nIf this ' +
+          'was you, sign in with your existing account instead. If it ' +
+          'was not, there is nothing you need to do.\n',
+    html: '<p>At {{when}} somebody tried to create a new account with the ' +
+          'email address of the account <strong>{{username}}</strong>. No ' +
+          'account was created and nothing about your account ' +
+          'changed.</p><p>If this was you, sign in with your existing ' +
+          'account instead. If it was not, there is nothing you need to ' +
+          'do.</p>' },
+  // -------------------------------------------------------------------------
   // #432 PHASE 6: A GNAP GRANT WAITING FOR ITS RESOURCE OWNER (RFC 9635
   // section 1.4). A NOTIFICATION, the one category a person may decline: the
   // request waits on /portal/ciba whether or not this is sent, nothing is

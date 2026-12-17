@@ -552,9 +552,9 @@ class AuthnSurface extends WebSurface {
     if (provider) {
       answer = await this.sendProtected(
         '/authn-api/register/social/start',
-        { provider: provider, username: typed.username,
-          sn: typed.sn, givenName: typed.givenName, cn: typed.cn,
-          mail: typed.mail },
+        this.consentOf(typed, { provider: provider,
+          username: typed.username, sn: typed.sn,
+          givenName: typed.givenName, cn: typed.cn, mail: typed.mail }),
         { operationId: 'postAuthnRegisterSocialStart', type: 'api' });
     } else {
       const body: Json = {
@@ -567,17 +567,9 @@ class AuthnSurface extends WebSurface {
       if (typed.mail) {
         body.mail = typed.mail;
       }
-      if (typed.termsVersion) {
-        body.termsVersion = typed.termsVersion;
-      }
-      if (typed.privacyVersion) {
-        body.privacyVersion = typed.privacyVersion;
-      }
-      if (typed.marketing) {
-        body.marketing = true;
-      }
       answer = await this.sendProtected('/authn-api/register/native',
-        body, { operationId: 'postAuthnRegisterNative', type: 'api' });
+        this.consentOf(typed, body),
+        { operationId: 'postAuthnRegisterNative', type: 'api' });
     }
     const json = answer && answer.json;
     if (json && json.location) {
@@ -590,6 +582,27 @@ class AuthnSurface extends WebSurface {
     }
     this.flash = { error: this.said(json || {}) };
     await this.route();
+  }
+
+  /**
+   * Adds the boxes the person ticked to a registration body: the native
+   * create and a provider start both carry them.
+   *
+   * @param typed - registrationInputs()
+   * @param body - the body so far
+   * @returns the body
+   */
+  consentOf(typed: Json, body: Json): Json {
+    if (typed.termsVersion) {
+      body.termsVersion = typed.termsVersion;
+    }
+    if (typed.privacyVersion) {
+      body.privacyVersion = typed.privacyVersion;
+    }
+    if (typed.marketing) {
+      body.marketing = true;
+    }
+    return body;
   }
 
   /**
@@ -606,6 +619,11 @@ class AuthnSurface extends WebSurface {
     };
     const box = doc && doc.getElementById &&
       doc.getElementById('reg-marketing');
+    // A consent box sends its value, the version, only when ticked.
+    const ticked = function (id: string): string {
+      const el = doc && doc.getElementById && doc.getElementById(id);
+      return el && el.checked && el.value ? String(el.value) : '';
+    };
     return {
       username: read('reg-username'),
       password: read('reg-password'),
@@ -613,8 +631,8 @@ class AuthnSurface extends WebSurface {
       givenName: read('reg-given'),
       cn: read('reg-cn'),
       mail: read('reg-mail'),
-      termsVersion: read('reg-terms'),
-      privacyVersion: read('reg-privacy'),
+      termsVersion: ticked('reg-terms'),
+      privacyVersion: ticked('reg-privacy'),
       marketing: !!(box && box.checked)
     };
   }

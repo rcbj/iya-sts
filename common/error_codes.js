@@ -34676,9 +34676,11 @@ const CODES = [
       'hit.',
     spec: 'HTTP 409 "Registration could not be completed."' },
   { code: 'STS-SREG-0003',
-    summary: 'A registration was refused because the mail address is ' +
-      'already held by a person in this realm.',
-    spec: 'HTTP 409 "Registration could not be completed."' },
+    summary: 'A registration named a mail address already held by a ' +
+      'person in this realm. Nobody was created; the holders were sent ' +
+      'the registration-attempted notice.',
+    spec: 'The answer a new registration gets (HTTP 201), so the door ' +
+      'does not say the address is held. Audit row only.' },
   { code: 'STS-SREG-0004',
     summary: 'A registration was refused because the external subject is ' +
       'already linked to a person in this realm.',
@@ -34724,8 +34726,10 @@ const CODES = [
       'registration status is not active. The account is not disabled.',
     spec: 'The door\'s existing public failure. Audit row only.' },
   { code: 'STS-SREG-0015',
-    summary: 'A registration claim was lost, or the directory refused ' +
-      'the create for a reason that is not a collision or a missing name.',
+    summary: 'A registration claim was lost, a person\'s registration ' +
+      'lock was held by another act or could not be taken, or the ' +
+      'directory refused the create for a reason that is not a ' +
+      'collision or a missing name.',
     spec: 'The generic completion sentence' },
   { code: 'STS-SREG-0016',
     summary: 'The named relationship is not a registration provider for ' +
@@ -34777,8 +34781,14 @@ const CODES = [
     spec: 'The generic completion sentence' },
   { code: 'STS-SREG-0028',
     summary: 'An administrator approved or rejected a person who is not ' +
-      'awaiting that act.',
-    spec: 'The admin API\'s refusal' }
+      'awaiting that act, or whose status changed between the read and ' +
+      'the write.',
+    spec: 'The admin API\'s refusal' },
+  { code: 'STS-SREG-0029',
+    summary: 'A registration named a reserved username (an ' +
+      'administrator\'s, the KDC\'s, a role mailbox\'s, the bootstrap ' +
+      'administrator\'s) or a lookalike of one.',
+    spec: 'HTTP 409 "Registration could not be completed."' }
   // ===== END ===============================================================
 ];
 

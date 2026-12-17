@@ -16,6 +16,16 @@
 // read with no token is refused. The anonymous JSON never carries an
 // STS- code.
 //
+// AND THE SECURITY REVIEW'S WIRE CASES (PR #2754): the anonymous JSON
+// social finish is not routed; an address already held and a new one get
+// the same answer, and the held one creates nobody; a reserved username is
+// refused; a claim source in the body is refused. And A PENDING PERSON IS
+// REFUSED AT EVERY DOOR THIS JOB CAN REACH: the sign-in screen with a
+// password, a passwordless start, the password grant, a management API
+// token, and an LDAP simple bind. The control is the same person after an
+// administrator approves: the password grant then issues, and the bind
+// succeeds.
+//
 // Not driven here. Each needs a second browser, a mail token, a real
 // provider, two realms or a scheduler run: social success, a provider
 // email verified or not, a provider with no email, duplicate mail and
@@ -34,6 +44,9 @@
 
 const assert = require('assert');
 const crypto = require('crypto');
+const ldapjs = require('ldapjs');
+const authnSignin = require('./authn_signin');
+const registry = require('./sts_applications.js');
 const HttpStatus = require('../../common/http_status');
 
 let appconfig;
@@ -65,10 +78,15 @@ const origin = new URL(base).origin;
 const STAMP = Date.now().toString(36) +
   crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Registration-Test-Passphrase-1395!';
+const APP = 'reg-app-' + STAMP;
+const REDIRECT = 'https://rp.example/' + APP + '/cb';
 
 let checks = 0;
 const created = [];
 const switched = [];
+// Settings that are not booleans, and the value each is put back to.
+const restore = {};
+let appMade = false;
 
 function check(what, fn) {
   log.debug('Entering check().');
@@ -146,6 +164,18 @@ async function call(method, path, payload, headers) {
   log.debug('Leaving call(). status=' + response.status);
   return { status: response.status, body: body, text: text,
     response: response };
+}
+
+async function setValue(key, value, back) {
+  log.debug('Entering setValue(). ' + key);
+  const answer = await call('POST', '/admin-api/config/set',
+    { key: key, value: value });
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    key + ' ' + answer.text.slice(0, 300));
+  if (!Object.prototype.hasOwnProperty.call(restore, key)) {
+    restore[key] = back;
+  }
+  log.debug('Leaving setValue().');
 }
 
 async function setSwitch(key, value) {
@@ -233,6 +263,254 @@ function closed(body) {
   assert.deepStrictEqual(body.providers, []);
   assert.ok(!Object.prototype.hasOwnProperty.call(body, 'ok'));
   log.debug('Leaving closed().');
+}
+
+// The public client the doors below are asked through: the code flow,
+// and the password grant where the mode offers it (product refuses that
+// grant to everybody, RFC 9700 section 2.4).
+async function makeApp() {
+  log.debug('Entering makeApp().');
+  const made = await call('POST', '/admin-api/applications/create', {
+    identifier: APP, name: APP, protocols: ['oauth2', 'oidc'],
+    fields: { oauthClientId: [APP], oauthRedirectUri: [REDIRECT],
+      oauthTokenEndpointAuthMethod: 'none',
+      oauthGrantType: ['authorization_code', 'password'],
+      oauthAllowedScope: ['openid', 'profile'],
+      oauthDelegatedPermission: ['urn:sts:admin-api:admin:read'] } });
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 400));
+  appMade = true;
+  const consent = await call('POST',
+    '/admin-api/consent/grant-global-consent',
+    { client: APP, scope: 'openid' });
+  assert.strictEqual(consent.status, HttpStatus.OK,
+    consent.text.slice(0, 300));
+  log.debug('Leaving makeApp().');
+}
+
+async function tokenForm(fields) {
+  log.debug('Entering tokenForm().');
+  const response = await fetch(base + '/oauth2/token', {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(Object.assign({ client_id: APP }, fields))
+      .toString() });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch (e) {
+    log.debug('Caught in tokenForm(): ' + ((e && e.message) || e));
+    // A token endpoint answers JSON; the status is what is read otherwise.
+    body = null;
+  }
+  log.debug('Leaving tokenForm(). ' + response.status);
+  return { status: response.status, body: body || {}, text: text };
+}
+
+async function authorizeAt() {
+  log.debug('Entering authorizeAt().');
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const response = await fetch(base + '/oauth2/authorize?' +
+    new URLSearchParams({ response_type: 'code', client_id: APP,
+      redirect_uri: REDIRECT, scope: 'openid', state: 's' + STAMP,
+      nonce: 'n' + STAMP,
+      code_challenge: crypto.createHash('sha256').update(verifier)
+        .digest('base64url'),
+      code_challenge_method: 'S256' }).toString(), { redirect: 'manual' });
+  await response.text();
+  const where = response.headers.get('location') || '';
+  log.debug('Leaving authorizeAt(). ' + response.status);
+  return where ? new URL(where, base).toString() : '';
+}
+
+function hostOf(url) {
+  log.debug('Entering hostOf().');
+  log.debug('Leaving hostOf().');
+  return new URL(url).hostname;
+}
+
+// One LDAP simple bind on a connection of its own: its result code.
+function ldapBind(dn, password) {
+  log.debug('Entering ldapBind().');
+  const url = process.env.STS_LDAPS_URL || ('ldaps://' + hostOf(base) +
+    ':' + (process.env.STS_LDAPS_PORT || 636));
+  const client = ldapjs.createClient({ url: url, reconnect: false,
+    timeout: 20000, connectTimeout: 15000,
+    tlsOptions: { rejectUnauthorized: true, servername: hostOf(url) } });
+  client.on('error', function (e) {
+    // The bind in flight reports the error; this only keeps it from
+    // being an unhandled event.
+    log.debug('The LDAP client emitted an error: ' + e.message);
+  });
+  log.debug('Leaving ldapBind().');
+  return new Promise(function (resolve) {
+    client.bind(dn, password, function (e) {
+      const code = e ? (e.code || -1) : 0;
+      try {
+        client.unbind(function () {
+          resolve(code);
+        });
+      } catch (u) {
+        log.debug('Caught in ldapBind(): ' + ((u && u.message) || u));
+        // A connection the server closed cannot be unbound.
+        resolve(code);
+      }
+    });
+  });
+}
+
+async function dnOf(name) {
+  log.debug('Entering dnOf(). ' + name);
+  const answer = await call('GET', '/admin-api/users?user=' +
+    encodeURIComponent(name));
+  const dn = String((((answer.body || {}).ldap || {}).entry || {}).dn || '');
+  assert.ok(dn, 'no DN for ' + name + ': ' + answer.text.slice(0, 300));
+  log.debug('Leaving dnOf().');
+  return dn;
+}
+
+// A PENDING PERSON IS REFUSED AT EVERY DOOR THIS JOB CAN REACH, and the
+// same person approved is not. Development mode checks no password, so a
+// refusal here is the registration status and nothing else.
+async function pendingDoors() {
+  log.debug('Entering pendingDoors().');
+  const product = await registry.isProduct(base);
+  await makeApp();
+  await setSwitch('selfService.administratorApprovalRequired', true);
+  const who = 'reg-pend-' + STAMP;
+  const made = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person(who));
+  created.push(who);
+  check('a registration that needs approval is created pending',
+    function () {
+      assert.strictEqual(made.status, HttpStatus.CREATED,
+        made.text.slice(0, 400));
+      assert.notStrictEqual(made.body.status, 'active',
+        made.text.slice(0, 400));
+    });
+  const where = await authorizeAt();
+  const screen = await authnSignin.submit(base, where,
+    { action: 'login', username: who, password: PASSWORD }, {});
+  check('P1. the sign-in screen refuses a pending person\'s password',
+    function () {
+      assert.strictEqual(screen.next, 'refused', String(screen.text)
+        .slice(0, 400));
+      assert.ok(noCode(screen.text), String(screen.text).slice(0, 400));
+    });
+  const where2 = await authorizeAt();
+  const passwordless = await authnSignin.submit(base, where2,
+    { action: 'login', username: who, password: '', webauthn_only: '1' },
+    {});
+  check('P2. a passwordless start for a pending person is refused',
+    function () {
+      assert.strictEqual(passwordless.next, 'refused',
+        String(passwordless.text).slice(0, 400));
+    });
+  if (!product) {
+    const grant = await tokenForm({ grant_type: 'password', username: who,
+      password: PASSWORD, scope: 'openid' });
+    check('P3. the password grant is invalid_grant for a pending person',
+      function () {
+        assert.strictEqual(grant.status, HttpStatus.BAD_REQUEST,
+          grant.text.slice(0, 300));
+        assert.strictEqual(grant.body.error, 'invalid_grant');
+      });
+    const apiToken = await tokenForm({ grant_type: 'password',
+      username: who, password: PASSWORD, scope: 'admin:read',
+      resource: base + '/admin-api' });
+    check('P4. no management API token is issued to a pending person',
+      function () {
+        assert.strictEqual(apiToken.status, HttpStatus.BAD_REQUEST,
+          apiToken.text.slice(0, 300));
+        assert.ok(!apiToken.body.access_token);
+      });
+  }
+  const dn = await dnOf(who);
+  const bound = await ldapBind(dn, PASSWORD);
+  check('P5. an LDAP simple bind as a pending person is refused',
+    function () {
+      assert.notStrictEqual(bound, 0, 'the bind succeeded');
+    });
+  const approved = await call('POST', '/admin-api/registration/approve',
+    { username: who });
+  check('the administrator approves the registration', function () {
+    assert.strictEqual(approved.status, HttpStatus.OK,
+      approved.text.slice(0, 300));
+  });
+  const after = product ? null : await tokenForm({ grant_type: 'password',
+    username: who, password: PASSWORD, scope: 'openid' });
+  const boundAfter = await ldapBind(dn, PASSWORD);
+  check('P6. approved, the same person binds (and, where the mode offers ' +
+    'the grant, is issued a token): the refusals above were the status',
+    function () {
+      if (after) {
+        assert.strictEqual(after.status, HttpStatus.OK,
+          after.text.slice(0, 300));
+      }
+      assert.strictEqual(boundAfter, 0, 'the bind answered ' + boundAfter);
+    });
+  await setSwitch('selfService.administratorApprovalRequired', false);
+  log.debug('Leaving pendingDoors().');
+}
+
+// THE REVIEW'S ANONYMOUS CASES (PR #2754).
+async function reviewCases() {
+  log.debug('Entering reviewCases().');
+  const forger = 'reg-forge-' + STAMP;
+  const forged = await act('postAuthnRegisterNative',
+    '/authn-api/register/social/finish', { username: forger, sn: 'F',
+      cn: 'F', provider: 'google', subject: '110169484474386276334' });
+  const forgedEntry = await call('GET', '/admin-api/users?user=' + forger);
+  check('R1. the anonymous JSON social finish is not routed, and makes ' +
+    'nobody', function () {
+      assert.ok(forged.status >= HttpStatus.BAD_REQUEST,
+        forged.status + ' ' + forged.text.slice(0, 300));
+      assert.ok(!(((forgedEntry.body || {}).ldap || {}).entry),
+        forgedEntry.text.slice(0, 300));
+    });
+  await setValue('selfService.defaultAccountStatus', 'active', 'inactive');
+  const owner = 'reg-mail-' + STAMP;
+  const address = owner + '@registration.test';
+  const first = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person(owner, { mail: address }));
+  created.push(owner);
+  check('R2. a registration naming a free address creates the person',
+    function () {
+      assert.strictEqual(first.status, HttpStatus.CREATED,
+        first.text.slice(0, 400));
+    });
+  const fresh = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person('reg-new-' + STAMP,
+      { mail: 'reg-new-' + STAMP + '@registration.test' }));
+  created.push('reg-new-' + STAMP);
+  const copy = 'reg-copy-' + STAMP;
+  const held = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person(copy,
+      { MAIL: address.toUpperCase() }));
+  const copyEntry = await call('GET', '/admin-api/users?user=' + copy);
+  check('R3. an address already held, in any case, gets the answer a new ' +
+    'one gets, and creates nobody', function () {
+      assert.strictEqual(held.status, fresh.status, held.text.slice(0, 300));
+      assert.deepStrictEqual(held.body, fresh.body);
+      assert.ok(!(((copyEntry.body || {}).ldap || {}).entry),
+        copyEntry.text.slice(0, 300));
+      assert.ok(noCode(held.text));
+    });
+  const reserved = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person('Adm1n'));
+  check('R4. a reserved username\'s lookalike is refused', function () {
+    assert.strictEqual(reserved.status, HttpStatus.CONFLICT,
+      reserved.text.slice(0, 300));
+    assert.ok(noCode(reserved.text));
+  });
+  const claimSource = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person('reg-title-' + STAMP,
+      { title: 'Chief Executive' }));
+  check('R5. a claim source in the body is refused', function () {
+    assert.strictEqual(claimSource.status, HttpStatus.BAD_REQUEST,
+      claimSource.text.slice(0, 300));
+  });
+  log.debug('Leaving reviewCases().');
 }
 
 async function main() {
@@ -325,6 +603,9 @@ async function main() {
   });
   created.push(poison);
 
+  await pendingDoors();
+  await reviewCases();
+
   await setSwitch('selfService.socialRegistration', true);
   const social = await act('postAuthnRegisterSocialStart',
     '/authn-api/register/social/start', {
@@ -363,6 +644,17 @@ async function cleanup() {
     const answer = await call('POST', '/admin-api/config/set',
       { key: switched[i], value: false });
     log.info('restored ' + switched[i] + ' (' + answer.status + ')');
+  }
+  const keys = Object.keys(restore);
+  for (let k = 0; k < keys.length; k += 1) {
+    const answer = await call('POST', '/admin-api/config/set',
+      { key: keys[k], value: restore[keys[k]] });
+    log.info('restored ' + keys[k] + ' (' + answer.status + ')');
+  }
+  if (appMade) {
+    const answer = await call('POST', '/admin-api/applications/forget',
+      { application: APP });
+    log.info('deleted ' + APP + ' (' + answer.status + ')');
   }
   for (let j = 0; j < created.length; j += 1) {
     const answer = await call('POST', '/admin-api/users/delete',

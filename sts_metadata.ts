@@ -10134,10 +10134,6 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'Start registration at a provider', specs: [],
     what: 'NON-SPEC (#1395). Returns the provider authorization URL when ' +
           'social registration is on. Anonymous.' },
-  { path: '/authn-api/register/social/finish', group: 'Authentication',
-    name: 'Finish registration from a provider', specs: [],
-    what: 'NON-SPEC (#1395). The JSON finish for a registration connect. ' +
-          'The browser callback may be the existing ACS. Anonymous.' },
   { path: '/authn/register/verify', group: 'Authentication',
     name: 'Follow a registration verification link', specs: [],
     what: 'NON-SPEC (#1395). Spends the same mail token the portal uses. ' +

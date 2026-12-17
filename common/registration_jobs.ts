@@ -40,10 +40,27 @@
 // deletes nobody, on a scheduled run and on a manual one. The age is
 // createTimestamp. A timestamp that cannot be parsed is not deleted.
 //
+// registration.expire runs every five minutes, a FIXED interval, and reads
+// each realm's own selfService.registrationExpiration inside the run
+// (#1395's review, blocker 8). Its interval used to be the setting read in
+// the default realm, so 0 there stopped the job in every realm, and a
+// realm asking for ten minutes was swept as often as the default realm's
+// day.
+//
 // registration.deletion runs daily. It deletes a person whose
-// stsDeletionRequestedAt is older than selfService.deletionRetentionDays.
-// 0 means this run deletes, still not inside the HTTP request. An
-// unparseable timestamp is not deleted.
+// stsDeletionRequestedAt is older than selfService.deletionRetentionDays
+// and whose account is STILL DISABLED. 0 means this run deletes, still not
+// inside the HTTP request. An unparseable timestamp is not deleted. An
+// account somebody enabled again keeps its entry, and the run clears the
+// stale request it finds on it (blocker 7).
+//
+// EVERY DELETE IS CHECKED AGAIN UNDER common/registration_lock.ts's claim
+// (blocker 6). The scan reads rows that may be stale by the time it acts:
+// the person may have verified the address, an administrator approved, or
+// the account been enabled on another node. So for each candidate the run
+// takes the person's lock, catches up with the store, reads the entry
+// again, and deletes only if the same test still holds. An administrator's
+// approve and reject take the same lock.
 //
 // Both deletes are AdminActions.usersAction({ action: 'delete' }) with
 // via: 'job'. Neither calls ldap.deletePerson. A service account (the
@@ -62,6 +79,8 @@ import entryObserver = require('./entry_observer');
 import DomainMap = require('./domain_map');
 import audit = require('./audit');
 import RegistrationPolicy = require('./registration_policy');
+import RegistrationLock = require('./registration_lock');
+import CommonProperties = require('./properties');
 
 type Json = any;
 
@@ -75,6 +94,8 @@ const DELETES_PER_RUN = 500;
 const MINUTE_MS = 60 * 1000;
 /** One day, the deletion job's interval and the retention unit. */
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The expiry job's interval, the same in every realm. */
+const EXPIRE_EVERY_MS = CommonProperties.REGISTRATION_EXPIRE_EVERY_MS;
 
 /** Incomplete registrations whose mail was never verified. */
 const EXPIRE_JOB = 'registration.expire';
@@ -90,6 +111,8 @@ interface JobDeps {
   directory: () => Json;
   actions: () => Json;
   scheduler: () => Json;
+  accountState: () => Json;
+  lock: () => Json;
 }
 
 /**
@@ -132,6 +155,12 @@ class RegistrationJobs {
       },
       scheduler: function (): Json {
         return require('../cluster/scheduler');
+      },
+      accountState: function (): Json {
+        return require('./account_state');
+      },
+      lock: function (): Json {
+        return RegistrationLock;
       }
     };
   }
@@ -420,60 +449,170 @@ class RegistrationJobs {
   }
 
   /**
-   * Deletes one registered person through the administrator's delete.
+   * The person's entry as the directory holds it now, or null.
    *
-   * A service account is skipped before that act. A refusal is returned
-   * with the code the act already recorded. Nothing here calls
-   * ldap.deletePerson.
-   *
-   * @param name - the person's username
-   * @param jobId - registration.expire or registration.deletion
-   * @returns `{ ok: true }`, or `{ ok: false, code, skipped }`
+   * @param directory - the directory module
+   * @param who - the username
+   * @returns the stored entry, or null
    */
-  deleteRegistered(name: string, jobId: string): Json {
-    const { log, errorCodes } = this.deps;
-    log.debug("Entering RegistrationJobs.deleteRegistered(). " + jobId);
-    const who = String(name || '').trim();
-    const action = RegistrationJobs.auditAction(jobId);
-    if (!who) {
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). No name.");
-      return { ok: false };
-    }
-    const directory = this.directoryOf();
-    if (!directory || typeof directory.locateEntry !== 'function') {
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). " +
-                "No directory.");
-      return { ok: false };
-    }
+  storedNow(directory: Json, who: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering RegistrationJobs.storedNow().");
     let located: Json = null;
     try {
       located = directory.locateEntry(who);
     } catch (e) {
-      log.debug("Caught in RegistrationJobs.deleteRegistered(): " +
+      // A lookup that throws is not a person this run may delete.
+      log.debug("Caught in RegistrationJobs.storedNow(): " +
                 ((e && e.message) || e));
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). " +
-                "Lookup failed.");
-      return { ok: false };
+      located = null;
     }
     // locateEntry answers { dn, stored }. A stub that returns the entry
     // itself still has attributes on that object.
     const stored = located && located.attributes ? located
       : (located ? located.stored : null);
-    const subject = RegistrationJobs.subjectOf(
-      stored && stored.attributes);
-    if (stored && this.serviceAccount(stored, subject)) {
+    log.debug("Leaving RegistrationJobs.storedNow().");
+    return stored || null;
+  }
+
+  /**
+   * Whether the entry, as read UNDER THE LOCK, is still one this job
+   * deletes. The scan's row was read earlier and may be stale.
+   *
+   * @param directory - the directory module
+   * @param stored - the entry read now
+   * @param jobId - registration.expire or registration.deletion
+   * @returns `{ yes }`, and `reenabled` when a deletion request sits on an
+   *   account that is no longer disabled
+   */
+  stillDue(directory: Json, stored: Json, jobId: string): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering RegistrationJobs.stillDue(). " + jobId);
+    const row = RegistrationJobs.holderRow(directory, stored);
+    const nowMs = now();
+    if (jobId === EXPIRE_JOB) {
+      const minutes = RegistrationPolicy.integer(
+        'selfService.registrationExpiration');
+      const yes = minutes > 0 &&
+        RegistrationJobs.unverifiedExpired(row, minutes, nowMs);
+      log.debug("Leaving RegistrationJobs.stillDue(). " + yes);
+      return { yes: yes };
+    }
+    const days = RegistrationPolicy.integer(
+      'selfService.deletionRetentionDays');
+    if (!RegistrationJobs.deletionDue(row, days, nowMs)) {
+      log.debug("Leaving RegistrationJobs.stillDue(). Not due.");
+      return { yes: false };
+    }
+    let disabled = false;
+    try {
+      disabled = this.deps.accountState().isDisabled(row.id) === true;
+    } catch (e) {
+      // Whether the account is still disabled cannot be told, so it is
+      // not deleted. The next run asks again.
+      log.debug("Caught in RegistrationJobs.stillDue(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving RegistrationJobs.stillDue(). Unreadable.");
+      return { yes: false };
+    }
+    log.debug("Leaving RegistrationJobs.stillDue(). " + disabled);
+    return { yes: disabled, reenabled: !disabled };
+  }
+
+  /**
+   * Deletes one registered person through the administrator's delete,
+   * under the person's lock, after reading them again.
+   *
+   * A service account is skipped before that act. A person who no longer
+   * meets the job's test is skipped, and a deletion request on an account
+   * enabled again is cleared. A refusal is returned with the code the act
+   * already recorded. Nothing here calls ldap.deletePerson.
+   *
+   * @param name - the person's username
+   * @param jobId - registration.expire or registration.deletion
+   * @returns a promise of `{ ok: true }`, or `{ ok: false, code, skipped }`
+   */
+  async deleteRegistered(name: string, jobId: string): Promise<Json> {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering RegistrationJobs.deleteRegistered(). " + jobId);
+    const who = String(name || '').trim();
+    if (!who) {
+      log.debug("Leaving RegistrationJobs.deleteRegistered(). No name.");
+      return { ok: false };
+    }
+    const self = this;
+    const answer = await this.deps.lock().withLock(who, function (): Json {
+      return self.deleteLocked(who, jobId);
+    });
+    if (answer && answer.locked) {
+      // Another act holds this person, or the claim store cannot be
+      // asked. Nobody is deleted now; the next run reads them again.
+      log.info(errorCodes.tag('STS-SREG-0015') + 'registration: ' + jobId +
+               ' did not act on ' + who + ': the person\'s registration ' +
+               'lock was ' + (answer.locked === 'busy' ? 'held by another ' +
+               'act' : 'not available') + '.');
+      log.debug("Leaving RegistrationJobs.deleteRegistered(). Locked.");
+      return { ok: false, skipped: 'locked' };
+    }
+    log.debug("Leaving RegistrationJobs.deleteRegistered().");
+    return answer || { ok: false };
+  }
+
+  /**
+   * The delete itself, the lock held.
+   *
+   * @param who - the person's username
+   * @param jobId - registration.expire or registration.deletion
+   * @returns `{ ok: true }`, or `{ ok: false, code, skipped }`
+   */
+  deleteLocked(who: string, jobId: string): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering RegistrationJobs.deleteLocked(). " + jobId);
+    const action = RegistrationJobs.auditAction(jobId);
+    const directory = this.directoryOf();
+    if (!directory || typeof directory.locateEntry !== 'function') {
+      log.debug("Leaving RegistrationJobs.deleteLocked(). No directory.");
+      return { ok: false };
+    }
+    const stored = this.storedNow(directory, who);
+    if (!stored) {
+      log.debug("Leaving RegistrationJobs.deleteLocked(). Gone.");
+      return { ok: false, skipped: 'gone' };
+    }
+    const due = this.stillDue(directory, stored, jobId);
+    if (!due.yes) {
+      if (due.reenabled && typeof directory.setRegistrationFacts ===
+          'function') {
+        try {
+          directory.setRegistrationFacts(who,
+            { clearDeletionRequested: true });
+        } catch (e) {
+          // The account stays either way: it is enabled. The next run
+          // finds the stale request and asks again.
+          log.debug("Caught in RegistrationJobs.deleteLocked(): " +
+                    ((e && e.message) || e));
+        }
+        this.note(action, who, '', 'success',
+                  who + ' was not deleted by ' + jobId + ': the account ' +
+                  'was enabled again, and its deletion request was cleared',
+                  { job: jobId, skipped: 'enabled again' });
+      }
+      log.debug("Leaving RegistrationJobs.deleteLocked(). No longer due.");
+      return { ok: false, skipped: 'changed' };
+    }
+    const subject = RegistrationJobs.subjectOf(stored.attributes);
+    if (this.serviceAccount(stored, subject)) {
       this.note(action, who, '', 'success',
                 who + ' was not deleted by ' + jobId +
                 ': the account is a service account',
                 { job: jobId, skipped: 'service account' });
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). " +
+      log.debug("Leaving RegistrationJobs.deleteLocked(). " +
                 "Service account.");
       return { ok: false, skipped: 'service account' };
     }
     const actions = this.actionsOf();
     if (!actions || typeof actions.usersAction !== 'function') {
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). " +
-                "No actions.");
+      log.debug("Leaving RegistrationJobs.deleteLocked(). No actions.");
       return { ok: false };
     }
     let answer: Json = null;
@@ -485,9 +624,9 @@ class RegistrationJobs {
     } catch (e) {
       // The act threw rather than refusing. No new STS-SREG code: the
       // throw is not one of the directory's recorded refusals.
-      log.debug("Caught in RegistrationJobs.deleteRegistered(): " +
+      log.debug("Caught in RegistrationJobs.deleteLocked(): " +
                 ((e && e.message) || e));
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). Threw.");
+      log.debug("Leaving RegistrationJobs.deleteLocked(). Threw.");
       return { ok: false };
     }
     const code = String(errorCodes.codeOf(answer) || '');
@@ -496,13 +635,13 @@ class RegistrationJobs {
       this.note(action, who, successCode, 'success',
                 who + ' was deleted by ' + jobId,
                 { job: jobId });
-      log.debug("Leaving RegistrationJobs.deleteRegistered(). Deleted.");
+      log.debug("Leaving RegistrationJobs.deleteLocked(). Deleted.");
       return { ok: true };
     }
     this.note(action, who, code, 'refused',
               who + ' was not deleted by ' + jobId,
               { job: jobId, code: code });
-    log.debug("Leaving RegistrationJobs.deleteRegistered(). Refused.");
+    log.debug("Leaving RegistrationJobs.deleteLocked(). Refused.");
     return { ok: false, code: code };
   }
 
@@ -587,20 +726,18 @@ class RegistrationJobs {
       return { ok: true, seen: 0, acted: 0, skipped: 'off' };
     }
     const nowMs = now();
-    const self = this;
-    let acted = 0;
+    const candidates: string[] = [];
     const seen = await this.scanHolders('stsregistrationstatus',
       function (row: Json): boolean {
-        if (acted >= DELETES_PER_RUN) {
+        if (candidates.length >= DELETES_PER_RUN) {
           return false;
         }
-        if (!RegistrationJobs.unverifiedExpired(row, minutes, nowMs)) {
-          return true;
+        if (RegistrationJobs.unverifiedExpired(row, minutes, nowMs)) {
+          candidates.push(String(row.id || ''));
         }
-        self.deleteRegistered(String(row.id || ''), EXPIRE_JOB);
-        acted += 1;
-        return acted < DELETES_PER_RUN;
+        return candidates.length < DELETES_PER_RUN;
       });
+    const acted = await this.deleteEach(candidates, EXPIRE_JOB);
     log.debug("Leaving RegistrationJobs.expireAsync(). " + acted);
     return { ok: true, seen: seen, acted: acted };
   }
@@ -617,22 +754,42 @@ class RegistrationJobs {
     const days = RegistrationPolicy.integer(
       'selfService.deletionRetentionDays');
     const nowMs = now();
-    const self = this;
-    let acted = 0;
+    const candidates: string[] = [];
     const seen = await this.scanHolders('stsdeletionrequestedat',
       function (row: Json): boolean {
-        if (acted >= DELETES_PER_RUN) {
+        if (candidates.length >= DELETES_PER_RUN) {
           return false;
         }
-        if (!RegistrationJobs.deletionDue(row, days, nowMs)) {
-          return true;
+        if (RegistrationJobs.deletionDue(row, days, nowMs)) {
+          candidates.push(String(row.id || ''));
         }
-        self.deleteRegistered(String(row.id || ''), DELETE_JOB);
-        acted += 1;
-        return acted < DELETES_PER_RUN;
+        return candidates.length < DELETES_PER_RUN;
       });
+    const acted = await this.deleteEach(candidates, DELETE_JOB);
     log.debug("Leaving RegistrationJobs.deletionAsync(). " + acted);
     return { ok: true, seen: seen, acted: acted };
+  }
+
+  /**
+   * Hands each candidate the scan found to deleteRegistered(), one at a
+   * time, each under its own lock and read again there.
+   *
+   * @param names - the candidates, in scan order
+   * @param jobId - registration.expire or registration.deletion
+   * @returns a promise of how many were deleted
+   */
+  async deleteEach(names: string[], jobId: string): Promise<number> {
+    const { log } = this.deps;
+    log.debug("Entering RegistrationJobs.deleteEach(). " + names.length);
+    let deleted = 0;
+    for (let i = 0; i < names.length; i += 1) {
+      const answer = await this.deleteRegistered(names[i], jobId);
+      if (answer && answer.ok === true) {
+        deleted += 1;
+      }
+    }
+    log.debug("Leaving RegistrationJobs.deleteEach(). " + deleted);
+    return deleted;
   }
 
   /**
@@ -688,8 +845,11 @@ class RegistrationJobs {
     }
     let written: Json = null;
     try {
+      // Compare and set: an administrator's reject, or another node's
+      // advance, may have changed the status since the observer fired.
       written = directory.setRegistrationFacts(username,
-                                                { status: next });
+                                                { status: next,
+                                                  expectStatus: from });
     } catch (e) {
       // The proof is already stored. A status write that throws leaves
       // the person pending; the next observation tries again.
@@ -835,10 +995,10 @@ class RegistrationJobs {
                   'account. Pages holders of stsRegistrationStatus.',
         owner: 'common/registration_jobs.ts',
         kind: 'cluster', scope: 'realm',
+        // FIXED (blocker 8): the setting is read per realm inside the
+        // run, never here, where the ambient realm is the default one.
         everyMs: function (): number {
-          const minutes = RegistrationPolicy.integer(
-            'selfService.registrationExpiration');
-          return minutes * MINUTE_MS;
+          return EXPIRE_EVERY_MS;
         },
         manual: true,
         timeoutS: 900,

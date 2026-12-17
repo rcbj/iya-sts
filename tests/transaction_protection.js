@@ -65,7 +65,7 @@ function run(t) {
       'answerConsent', 'changePassword', 'checkCode', 'checkEmailedCode',
       'checkFactorPassword', 'chooseRoles', 'chooseSignOutAccount',
       'confirmAppEnrolment', 'finishPasskeyStep',
-      'postAuthnRegisterNative', 'postAuthnRegisterSocialFinish',
+      'postAuthnRegisterNative',
       'postAuthnRegisterSocialStart', 'postAuthnRegisterVerify',
       'postAuthnTransactionsProbe',
       'postAuthnTransactionsProbeNavigation', 'signInWithPasskey',

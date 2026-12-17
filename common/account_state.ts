@@ -64,6 +64,9 @@ import stats = require('./admin_stats');
 // Where a disabled account is SAID, so a refresh grant waits for it (the
 // review of #879). A leaf over `helpers`.
 import RevokingWrites = require('./revoking_writes');
+// A self-service deletion request is cleared by an enable (#1395). A leaf
+// over the registration policy that reads the directory from the cache.
+import RegistrationGate = require('./registration_gate');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 
@@ -396,6 +399,13 @@ class AccountState {
     // that has not yet seen the lock (the review of #879).
     if (disabled) {
       RevokingWrites.note('an account disabled');
+    }
+    // AN ENABLE CANCELS A SELF-SERVICE DELETION REQUEST (#1395's review,
+    // blocker 7). The request disabled the account; whoever enables it
+    // again has decided it stays, so the retention job must not delete it.
+    if (!disabled && RegistrationGate.clearDeletionRequest(name)) {
+      log.info('account state: enabling ' + name + ' cancelled the ' +
+               'deletion the person had asked for.');
     }
     const ended = disabled
       ? this.endEverything(name, {

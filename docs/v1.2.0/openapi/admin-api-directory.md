@@ -3952,6 +3952,19 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+**401**: The caller signed in longer ago than account.recentAuthMinutes allows (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
 **403**: The caller does not hold admin:write.
 
 | Member | Type | Required | What it is |
@@ -3978,7 +3991,7 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
-**409**: The person is not awaiting this act, or the write was not stored.
+**409**: The person is not awaiting this act (their status changed meanwhile included), another change to the registration holds it, or the write was not stored.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -4226,6 +4239,19 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+**401**: The caller signed in longer ago than account.recentAuthMinutes allows (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
 **403**: The caller does not hold admin:write.
 
 | Member | Type | Required | What it is |
@@ -4252,7 +4278,7 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
-**409**: The person is not awaiting this act, or the write was not stored.
+**409**: The person is not awaiting this act (their status changed meanwhile included), another change to the registration holds it, or the write was not stored.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

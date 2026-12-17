@@ -13332,7 +13332,7 @@ op `deleteRiskDatasetVersion`(@js(#{`examples`:#[#{`dataset`:"asn",`version`:"20
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message",
+op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message",
   @js(#{`examples`:#["fr"]}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
@@ -13483,7 +13483,7 @@ op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders 
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag.",`pattern`:"^\\s*[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*\\s*$",`x-handler-refuses`:#["pattern"]}) `lang`: string;
     @js(#{`description`:"One line.",`pattern`:"^[^\\r\\n]+$",`minLength`:1,`maxLength`:250,`x-handler-refuses`:#["pattern","minLength","maxLength"]}) `subject`: string;
     @js(#{`description`:"The text part.",`minLength`:1,`maxLength`:20000,`x-handler-refuses`:#["minLength","maxLength"]}) `text`: string;
@@ -13519,7 +13519,7 @@ op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders 
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `resetMailTemplate`(@js(#{`examples`:#[#{`template`:"test-message",`lang`:"de"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag."}) `lang`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors9`,
@@ -52031,10 +52031,11 @@ op `getRegistrationPending`(
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The registration was approved.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"The caller signed in longer ago than account.recentAuthMinutes allows (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The person was not named.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
-      `409`:#{`description`:"The person is not awaiting this act, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The person is not awaiting this act (their status changed meanwhile included), another change to the registration holds it, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
@@ -52043,6 +52044,7 @@ op `getRegistrationPending`(
   })
 op `postRegistrationApprove`(`requestBody/content/application~1json/schema`: `RegistrationPersonBody`,
   `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: `RefusalFailure`,
@@ -52059,10 +52061,11 @@ op `postRegistrationApprove`(`requestBody/content/application~1json/schema`: `Re
     `parameters`:#[],
     `responses`:#{
       `200`:#{`description`:"The registration was rejected.",`content`:#{`application/json`:#{`schema`:null}}},
+      `401`:#{`description`:"The caller signed in longer ago than account.recentAuthMinutes allows (RFC 9470 `insufficient_user_authentication`, with `max_age`): sign in again and resend.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The person was not named.",`content`:#{`application/json`:#{`schema`:null}}},
       `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"That person is not in the directory.",`content`:#{`application/json`:#{`schema`:null}}},
-      `409`:#{`description`:"The person is not awaiting this act, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `409`:#{`description`:"The person is not awaiting this act (their status changed meanwhile included), another change to the registration holds it, or the write was not stored.",`content`:#{`application/json`:#{`schema`:null}}},
       `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
     },
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
@@ -52071,6 +52074,7 @@ op `postRegistrationApprove`(`requestBody/content/application~1json/schema`: `Re
   })
 op `postRegistrationReject`(`requestBody/content/application~1json/schema`: `RegistrationPersonBody`,
   `responses/200/content/application~1json/schema`: `RegistrationActBody`,
+  `responses/401/content/application~1json/schema`: `RefusalFailure`,
   `responses/400/content/application~1json/schema`: `RefusalFailure`,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
   `responses/404/content/application~1json/schema`: `RefusalFailure`,

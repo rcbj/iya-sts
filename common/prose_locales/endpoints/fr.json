@@ -2135,10 +2135,6 @@
     "en": "e7f9698b3d46e12f",
     "text": "Start registration at a provider"
   },
-  "endpoints.route./authn-api/register/social/finish.name": {
-    "en": "6e1d3bd504c6bdfd",
-    "text": "Finish registration from a provider"
-  },
   "endpoints.route./authn/register/verify.name": {
     "en": "d218864f7c8f2e6c",
     "text": "Follow a registration verification link"

@@ -17190,6 +17190,18 @@ class Authn {
       return this.screenRefused(res, record,
         Sentence.say('refusals.authn.failedFor', { username: username }));
     }
+    // A REGISTRATION STATUS THAT BLOCKS (#1395's review), asked for the
+    // same reason and with the same sentence: a pending person is not
+    // walked through a ceremony whose session would be refused.
+    if (RegistrationGate.blocks(username)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'authn: a sign-in for "' +
+               username + '" was refused: the registration status blocks ' +
+               'authentication.');
+      errorCodes.mark(res, 'STS-SREG-0014');
+      log.debug("Leaving Authn.finishPasswordSignIn(). Registration.");
+      return this.screenRefused(res, record,
+        Sentence.say('refusals.authn.failedFor', { username: username }));
+    }
 
     // THE ROLE GATE, AND IT IS ASKED BEFORE THE SECOND FACTOR RATHER THAN AFTER
     // IT. A person who holds none of the roles this application requires is not

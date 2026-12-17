@@ -602,12 +602,17 @@ class WebAuthnLogin {
     const names = nativeOn || socialOn
       ? WebAuthnLogin.registerNames(t) : '';
     const native = nativeOn ? WebAuthnLogin.registerForm(v, t) : '';
+    // THE CONSENT BOXES ARE SHARED (#1395's review): a provider button
+    // sends them as the native form does, so a realm that requires terms
+    // or privacy consent can be registered with at a provider at all.
+    const consent = nativeOn || socialOn
+      ? WebAuthnLogin.registerConsent(v, t) : '';
     const providers = socialOn
       ? WebAuthnLogin.registerProviders(v, t) : '';
     const off = names ? '' : '<p class="sub">' +
       t.html('authn.register.unavailable') + '</p>';
     return '<h1>' + t.html('authn.register.heading') + '</h1>' + status +
-      off + names + native + providers + '<noscript><p>' +
+      off + names + consent + native + providers + '<noscript><p>' +
       t.html('authn.register.needsScript') + '</p></noscript>';
   }
 
@@ -619,26 +624,49 @@ class WebAuthnLogin {
    * @returns the form
    */
   static registerForm(v: Json, t: Json): string {
-    const terms = v.terms && v.terms.required === true
-      ? '<label for="reg-terms">' + t.html('authn.register.terms') +
-        '</label><input type="text" id="reg-terms" name="termsVersion">'
-      : '';
-    const privacy = v.privacy && v.privacy.required === true
-      ? '<label for="reg-privacy">' + t.html('authn.register.privacy') +
-        '</label><input type="text" id="reg-privacy" ' +
-        'name="privacyVersion">'
-      : '';
+    void v;
+    return '<form method="post" action="/authn/register" id="reg-native">' +
+      '<label for="reg-password">' + t.html('authn.login.password') +
+      '</label><input type="password" id="reg-password" name="password" ' +
+      'autocomplete="new-password">' +
+      '<div class="row"><button type="submit" id="reg-submit">' +
+      t.html('authn.register.submit') + '</button></div></form>';
+  }
+
+  /**
+   * The terms, privacy and marketing boxes, above both the native form
+   * and the provider buttons. A box's value is the version it accepts,
+   * so accepting a notice the realm has since changed is refused.
+   *
+   * @param v - the view
+   * @param t - the translator
+   * @returns the boxes
+   */
+  static registerConsent(v: Json, t: Json): string {
+    const esc = WebAuthnLogin.esc;
+    const box = function (id: string, name: string, notice: Json,
+                         key: string): string {
+      if (!notice || notice.required !== true) {
+        return '';
+      }
+      const url = String(notice.url || '');
+      const link = /^https?:\/\//i.test(url)
+        ? ' <a href="' + esc(url) + '" rel="noopener noreferrer" ' +
+          'target="_blank">' + esc(url) + '</a>'
+        : '';
+      return '<label class="chk"><input type="checkbox" id="' + id +
+        '" name="' + name + '" value="' + esc(notice.version || '') +
+        '"> ' + t.html(key) + link + '</label>';
+    };
     const marketing = v.marketingOffered === true
       ? '<label class="chk"><input type="checkbox" id="reg-marketing" ' +
         'name="marketing" value="1"> ' +
         t.html('authn.register.marketing') + '</label>'
       : '';
-    return '<form method="post" action="/authn/register" id="reg-native">' +
-      '<label for="reg-password">' + t.html('authn.login.password') +
-      '</label><input type="password" id="reg-password" name="password" ' +
-      'autocomplete="new-password">' + terms + privacy + marketing +
-      '<div class="row"><button type="submit" id="reg-submit">' +
-      t.html('authn.register.submit') + '</button></div></form>';
+    return box('reg-terms', 'termsVersion', v.terms,
+               'authn.register.terms') +
+      box('reg-privacy', 'privacyVersion', v.privacy,
+          'authn.register.privacy') + marketing;
   }
 
   /**

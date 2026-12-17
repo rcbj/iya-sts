@@ -16,8 +16,10 @@
 // logout. This file does not require ldap/ldap_server.js. That module
 // registers its routes when it is required, and a miss here is not a block:
 // no request is served before the directory is loaded, and an in-process
-// test with no directory has no registrant. locateEntry resolves a
-// urn:uuid: subject, a DN and a username. The status is the first value of
+// test with no directory has no registrant. A LOOKUP THAT THROWS IS A BLOCK
+// (#1395's review): the directory is loaded and could not say, and an
+// authentication that cannot be told the status must not go ahead.
+// locateEntry resolves a urn:uuid: subject, a DN and a username. The status is the first value of
 // stsregistrationstatus, the lower-case name the directory stores.
 // ===========================================================================
 
@@ -79,12 +81,13 @@ class RegistrationGate {
     try {
       located = directory.locateEntry(key);
     } catch (e) {
-      // A thrown lookup is the same answer as no entry. The disability
-      // door still runs, and this question must not become the crash.
+      // FAIL CLOSED. The directory is loaded and could not answer, so the
+      // status is unknown, and an unknown status is not a sign-in. The
+      // throw itself is not passed on: the door refuses in its own words.
       log.debug('Caught in RegistrationGate.blocks(): ' +
         ((e && e.message) || e));
       log.debug('Leaving RegistrationGate.blocks(). Lookup failed.');
-      return false;
+      return true;
     }
     // locateEntry answers { dn, stored }. A stub that returns the entry
     // itself still has attributes on that object.
@@ -96,6 +99,39 @@ class RegistrationGate {
     const blocked = RegistrationPolicy.statusBlocks(value);
     log.debug('Leaving RegistrationGate.blocks(). ' + blocked);
     return blocked;
+  }
+
+  /**
+   * Clears a person's deletion request, when an account that asked to be
+   * deleted is enabled again (#1395's review, blocker 7). A no-op when the
+   * directory is not loaded or the person asked for nothing.
+   *
+   * @param who - the person's username
+   * @returns true when a request was cleared
+   */
+  static clearDeletionRequest(who: string): boolean {
+    log.debug('Entering RegistrationGate.clearDeletionRequest().');
+    const directory = RegistrationGate.directory();
+    if (!directory ||
+        typeof directory.setRegistrationFacts !== 'function') {
+      log.debug('Leaving RegistrationGate.clearDeletionRequest(). ' +
+        'No directory.');
+      return false;
+    }
+    let answer: any = null;
+    try {
+      answer = directory.setRegistrationFacts(String(who || ''),
+        { clearDeletionRequested: true });
+    } catch (e) {
+      // The enable itself already happened. The retention job checks
+      // again that the account is still disabled before it deletes.
+      log.debug('Caught in RegistrationGate.clearDeletionRequest(): ' +
+        ((e && e.message) || e));
+      answer = null;
+    }
+    const cleared = !!(answer && answer.ok === true && answer.cleared);
+    log.debug('Leaving RegistrationGate.clearDeletionRequest(). ' + cleared);
+    return cleared;
   }
 }
 

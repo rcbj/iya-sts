@@ -410,7 +410,15 @@ class PortalRegistration {
   }
 
   /**
-   * Writes one profile attribute the allowlist names.
+   * Writes the profile attributes the person may edit, all or none.
+   *
+   * The list is RegistrationPolicy.selfEditableNames(): what a person
+   * asserts about themselves. employeeType, employeeNumber, title,
+   * departmentNumber and the rest are claim sources a relying party
+   * authorizes on, so they are refused here (#1395's review). Every value
+   * is checked by the editor's rules BEFORE the first write, and a write
+   * that fails puts back what the earlier ones replaced, so a refusal
+   * leaves the profile as it was.
    *
    * @param ctx - the account API helpers
    * @param req - the request
@@ -429,7 +437,7 @@ class PortalRegistration {
       return;
     }
     const who = caller.username;
-    const allow = this.deps.policy.creatableNames();
+    const allow = this.deps.policy.selfEditableNames();
     const bag = body && body.attributes;
     if (!allow || !bag || typeof bag !== 'object' || Array.isArray(bag)) {
       this.note('registration.refuse', 'STS-SREG-0010', 'refused', who,
@@ -445,7 +453,9 @@ class PortalRegistration {
       log.debug("Leaving PortalRegistration.updateProfile(). Empty.");
       return;
     }
+    const editor = this.deps.editor();
     const wanted: { name: string; values: string[] }[] = [];
+    const seenNames: { [lower: string]: boolean } = {};
     for (let i = 0; i < names.length; i += 1) {
       const name = String(names[i] || '').trim().toLowerCase();
       if (!name || allow.indexOf(name) < 0) {
@@ -455,6 +465,13 @@ class PortalRegistration {
         log.debug("Leaving PortalRegistration.updateProfile(). Forbidden.");
         return;
       }
+      if (seenNames[name]) {
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+          'The field "' + name + '" is named twice.');
+        log.debug("Leaving PortalRegistration.updateProfile(). Twice.");
+        return;
+      }
+      seenNames[name] = true;
       const raw = bag[names[i]];
       const list = Array.isArray(raw) ? raw : [raw];
       const values: string[] = [];
@@ -465,11 +482,37 @@ class PortalRegistration {
           log.debug("Leaving PortalRegistration.updateProfile(). Shape.");
           return;
         }
-        values.push(String(list[j]));
+        if (String(list[j]).trim() !== '') {
+          values.push(String(list[j]));
+        }
       }
-      wanted.push({ name: name, values: values });
+      // EVERY VALUE IS CHECKED BEFORE ANY IS WRITTEN: a refusal of the
+      // third attribute must not leave the first two changed.
+      let checked: Json = null;
+      try {
+        checked = editor.checkCreateValues(name, values);
+      } catch (e) {
+        // A check that throws refuses the whole change, as a bad value.
+        log.debug("Caught in PortalRegistration.updateProfile(): " +
+          ((e && e.message) || e));
+        checked = { error: 'The field "' + name + '" could not be checked.' };
+      }
+      if (!checked || checked.error !== undefined) {
+        const sentence = checked && checked.error
+          ? String(checked.error) : FIELD;
+        this.note('registration.refuse', 'STS-SREG-0005', 'refused', who,
+          sentence, { attribute: name });
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', sentence);
+        log.debug("Leaving PortalRegistration.updateProfile(). Value.");
+        return;
+      }
+      wanted.push({ name: String(checked.name || name),
+                    values: (checked.values || []).map(String) });
     }
-    const editor = this.deps.editor();
+    const before = this.profileValues(who, wanted.map(function (one) {
+      return one.name;
+    }));
+    const done: { name: string; values: string[] }[] = [];
     for (let k = 0; k < wanted.length; k += 1) {
       let written: Json = null;
       try {
@@ -482,14 +525,77 @@ class PortalRegistration {
         written = null;
       }
       if (!written || written.ok === false) {
+        await this.putBack(who, done, before);
         this.notStored(ctx, res, caller, 'registration.refuse');
         log.debug("Leaving PortalRegistration.updateProfile(). Not stored.");
         return;
       }
+      done.push(wanted[k]);
     }
     ctx.json(res, HttpStatus.OK, { ok: true,
       message: 'Your profile was updated.' });
     log.debug("Leaving PortalRegistration.updateProfile().");
+  }
+
+  /**
+   * The values the named attributes hold now, by their editor spelling.
+   *
+   * @param who - the person
+   * @param names - the attributes
+   * @returns name → values; an attribute not held maps to []
+   */
+  private profileValues(who: string, names: string[]):
+      { [name: string]: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.profileValues().");
+    const out: { [name: string]: string[] } = {};
+    let attrs: Json = {};
+    try {
+      const located = this.deps.directory().locateEntry(who);
+      attrs = (located && located.stored && located.stored.attributes) || {};
+    } catch (e) {
+      // Nothing read means nothing to put back but emptiness. The write
+      // itself still checks the entry.
+      log.debug("Caught in PortalRegistration.profileValues(): " +
+        ((e && e.message) || e));
+      attrs = {};
+    }
+    names.forEach(function (name) {
+      const held = attrs[name.toLowerCase()];
+      out[name] = Array.isArray(held) ? held.map(String) : [];
+    });
+    log.debug("Leaving PortalRegistration.profileValues().");
+    return out;
+  }
+
+  /**
+   * Puts back what an incomplete profile write replaced. Best effort: a
+   * put-back that fails is logged, and the person is told nothing was
+   * stored either way.
+   *
+   * @param who - the person
+   * @param done - the attributes already written
+   * @param before - their values before the write
+   * @returns a promise settled once every put-back has been tried
+   */
+  private async putBack(who: string, done: { name: string }[],
+                        before: { [name: string]: string[] }): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.putBack(). " + done.length);
+    const editor = this.deps.editor();
+    for (let i = done.length - 1; i >= 0; i -= 1) {
+      const name = done[i].name;
+      try {
+        await editor.replaceValues(who, name, before[name] || [], null,
+          { actor: who, via: 'the user portal' });
+      } catch (e) {
+        // The earlier value could not be restored. Recorded; the answer is
+        // the refusal already chosen.
+        log.debug("Caught in PortalRegistration.putBack(): " +
+          ((e && e.message) || e));
+      }
+    }
+    log.debug("Leaving PortalRegistration.putBack().");
   }
 
   /**
@@ -708,10 +814,51 @@ class PortalRegistration {
     }
     const who = caller.username;
     const relationship = String(body.relationship || '').trim();
-    if (!relationship || !caller.sessionId) {
+    if (!relationship) {
       ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+        'Name the provider to connect.');
+      log.debug("Leaving PortalRegistration.linkStart(). No provider.");
+      return undefined;
+    }
+    // THE SAME THREE REFUSALS AS /portal/connected-accounts' connect
+    // (#1395's review): linking an outside identity is the takeover path,
+    // so it needs a sign-on session, a session risk scoring does not
+    // doubt, and a sign-in recent enough for federation.connectRecent-
+    // AuthMinutes. A stale one is a step-up, as connectAccount answers it.
+    const signOn = caller.signOn;
+    if (!caller.sessionId || !signOn) {
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-PORTAL-0610',
         'Sign in again and name the provider to connect.');
       log.debug("Leaving PortalRegistration.linkStart(). No session.");
+      return undefined;
+    }
+    const level = String((signOn.risk && signOn.risk.level) ||
+      (caller.session && caller.session.risk &&
+       caller.session.risk.level) || '');
+    if (level === 'MEDIUM' || level === 'HIGH') {
+      this.note('registration.refuse', 'STS-PORTAL-0611', 'refused', who,
+        'A provider connection was refused for the session\'s risk.',
+        { relationship: relationship, risk: level });
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-PORTAL-0611',
+        'Sign in again before you connect a provider.');
+      log.debug("Leaving PortalRegistration.linkStart(). Risk " + level);
+      return undefined;
+    }
+    let recent = false;
+    try {
+      recent = this.deps.connected().recentEnough(signOn) === true;
+    } catch (e) {
+      // Not known to be recent is not recent: the person signs in again.
+      log.debug("Caught in PortalRegistration.linkStart(): " +
+        ((e && e.message) || e));
+      recent = false;
+    }
+    if (!recent) {
+      ctx.json(res, HttpStatus.OK, { ok: false, stepUp: {
+        prompt: 'login',
+        maxAge: this.deps.policy.integer(
+          'federation.connectRecentAuthMinutes') * 60 } });
+      log.debug("Leaving PortalRegistration.linkStart(). Sign in again.");
       return undefined;
     }
     const asked = String(body.back || '').trim();
@@ -1064,9 +1211,14 @@ class PortalRegistration {
     const self = this;
     log.debug("Entering PortalRegistration.accountOperations().");
     const base = ctx.BASE + '/self-service';
+    // EVERY OPERATION ASKS FOR A RECENT SIGN-IN (#1395's review), as the
+    // portal operations they mirror do: a profile, a mechanism, a link, a
+    // deletion, the export of everything held and the list of sessions are
+    // each what a token lifted from a browser would be used for.
     const rows: any[] = [
       { method: 'POST', path: base + '/profile',
         operationId: 'postSelfServiceProfile', access: 'person',
+        recentAuth: true,
         body: PROFILE_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -1074,6 +1226,7 @@ class PortalRegistration {
         } },
       { method: 'GET', path: base + '/mechanisms',
         operationId: 'getSelfServiceMechanisms', access: 'person',
+        recentAuth: true,
         handler: function (req, res, caller: AccountCaller): unknown {
           void req;
           self.listMechanisms(ctx, res, caller);
@@ -1081,6 +1234,7 @@ class PortalRegistration {
         } },
       { method: 'POST', path: base + '/mechanisms/remove',
         operationId: 'postSelfServiceMechanismsRemove', access: 'person',
+        recentAuth: true,
         body: REMOVE_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -1090,6 +1244,7 @@ class PortalRegistration {
         } },
       { method: 'POST', path: base + '/links/unlink',
         operationId: 'postSelfServiceLinksUnlink', access: 'person',
+        recentAuth: true,
         body: UNLINK_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -1099,6 +1254,7 @@ class PortalRegistration {
         } },
       { method: 'POST', path: base + '/links/start',
         operationId: 'postSelfServiceLinksStart', access: 'person',
+        recentAuth: true,
         body: LINK_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -1106,6 +1262,7 @@ class PortalRegistration {
         } },
       { method: 'POST', path: base + '/deletion',
         operationId: 'postSelfServiceDeletion', access: 'person',
+        recentAuth: true,
         body: DELETE_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -1115,6 +1272,7 @@ class PortalRegistration {
         } },
       { method: 'POST', path: base + '/marketing/withdraw',
         operationId: 'postSelfServiceMarketingWithdraw', access: 'person',
+        recentAuth: true,
         body: MARKET_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
@@ -1124,6 +1282,7 @@ class PortalRegistration {
         } },
       { method: 'GET', path: base + '/export',
         operationId: 'getSelfServiceExport', access: 'person',
+        recentAuth: true,
         handler: function (req, res, caller: AccountCaller): unknown {
           void req;
           self.exportAccount(ctx, res, caller);
@@ -1131,6 +1290,7 @@ class PortalRegistration {
         } },
       { method: 'GET', path: base + '/sessions',
         operationId: 'getSelfServiceSessions', access: 'person',
+        recentAuth: true,
         handler: function (req, res, caller: AccountCaller): unknown {
           void req;
           self.listSessions(ctx, res, caller);
@@ -1138,6 +1298,7 @@ class PortalRegistration {
         } },
       { method: 'POST', path: base + '/sessions/end',
         operationId: 'postSelfServiceSessionsEnd', access: 'person',
+        recentAuth: true,
         body: SESSION_BODY,
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
