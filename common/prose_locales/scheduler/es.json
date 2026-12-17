@@ -20,8 +20,8 @@
     "text": "Caducidad de las aprobaciones de dos personas"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, elimina un acto terminado una semana después de terminar y repara la lista de los pendientes. Una lectura aplica el plazo por sí misma, así que esto es el registro y la limpieza, nunca lo que decide."
+    "en": "09aece75f51ba3f5",
+    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, da por fallido el acto cuyo nodo se detuvo mientras se ejecutaba y elimina un acto terminado una semana después de terminar. Una lectura aplica el plazo por sí misma, así que un acto caducado nunca se ejecuta entre dos ejecuciones."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
