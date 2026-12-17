@@ -373,8 +373,13 @@ const IDENTIFIER_KINDS = [
 // and at the apply (`mergeRows()`): the opt state from the copy with more opt
 // moves, so only the holder's own later move undoes an opt-out, and the rest
 // from the copy changed last.
+//
+// EDITED IN PLACE (#1590): every write edits the held row and `touch()`es
+// it, so without `editedInPlace` a unit's undo image was the edited row
+// itself and a rolled-back act kept its counted opt move and its counts.
 const register = realms.map({
   persist: 'risc.register',
+  editedInPlace: true,
   mergeRow: function (mine: RiscRow, theirs: RiscRow): RiscRow {
     return RiscRegister.mergeRows(mine, theirs);
   },

@@ -26,6 +26,8 @@
 //      same state (P2); an opt event sent by hand is not counted (P4); the
 //      job's own SET after a cancel won does not undo it (P6); an act on
 //      three streams is one counted move (P7)
+//   E2E the same through `ssf.emitRiscAccountAct()` and three poll streams
+//   RB  an opt move counted inside a rolled-back unit is undone
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -34,7 +36,7 @@ const log = require('bunyan').createLogger({ name: 'risc_opt_out_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'risc.register';
-const ASSERTIONS = 14;
+const ASSERTIONS = 16;
 const ISS = 'https://sts.example';
 
 function row(fields) {
@@ -322,6 +324,74 @@ async function body(t, node) {
           risc.get('p7').total === 3,
           'P7. an act sent on three streams is one counted move',
           JSON.stringify(risc.get('p7')));
+  // E2E: the same through `ssf.emitRiscAccountAct()` and three real poll
+  // streams, so the count is made by `sendOneRiscEvent()` itself. While the
+  // SETs are signed the row is moved, as the merge does when another node's
+  // move wins; the SETs coming back must not move it again.
+  config.setOverride('ssf.enabled', 'true');
+  const ssfStreams = require('../ssf/ssf_streams');
+  const ssf = require('../ssf/ssf');
+  const setEvents = require('../ssf/ssf_events');
+  const optTypes = ['opt-out-initiated', 'opt-out-cancelled',
+                    'opt-out-effective', 'opt-in'].map(function (name) {
+    return setEvents.RISC_PREFIX + name;
+  });
+  const made = [0, 1, 2].map(function (i) {
+    return ssfStreams.createStream({ delivery: { method:
+      ssfStreams.DELIVERY_POLL }, events_requested: optTypes },
+    { issuer: ISS, principal: 'e2e-' + i,
+      audience: 'https://receiver.test/' + i });
+  });
+  const realSign = setEvents.signSet;
+  let signed = 0;
+  setEvents.signSet = function (claims, options) {
+    signed += 1;
+    const held = risc.get('e2e');
+    if (held && held.optOut !== 'opt-in') {
+      held.optOut = 'opt-in';
+      held.optOutInitiatedAt = '';
+      held.optMark = 'opt-in';
+    }
+    return realSign.call(setEvents, claims, options);
+  };
+  let e2e;
+  try {
+    e2e = await ssf.emitRiscAccountAct({ username: 'e2e',
+      act: 'optOutInitiated', initiatingEntity: 'user' });
+  } finally {
+    setEvents.signSet = realSign;
+  }
+  const after = risc.get('e2e') || {};
+  // RB: an opt move counted inside a unit that is rolled back.
+  const scope = require('../persistence/write_scope');
+  act('rb', 'credentialChangeRequired');
+  await node.minted.flush();
+  const rbGen = Number(risc.get('rb').optGen) || 0;
+  const unit = scope.begin('risc_opt_out_nodes', null);
+  await scope.run(unit, function () {
+    viaStreams('rb', 'optOutInitiated');
+    return Promise.resolve();
+  });
+  scope.end(unit, 'abort', 'the test');
+  await node.minted.flush();
+  const rolled = risc.get('rb');
+  t.check(rolled.optOut === 'opt-in' &&
+          (Number(rolled.optGen) || 0) === rbGen &&
+          node.stored(HANDLE, 'rb').optOut === 'opt-in' &&
+          (Number(node.stored(HANDLE, 'rb').optGen) || 0) === rbGen,
+          'RB. an opt move counted inside a unit that is rolled back is ' +
+          'undone, here and in the store', JSON.stringify(rolled));
+  // Every stream that takes the type is sent one: the three made here and
+  // the service's own.
+  const sentTo = (e2e && e2e.sent) || 0;
+  t.check(made.every(function (one) { return one.ok; }) && sentTo >= 3 &&
+          signed === sentTo && Number(after.optGen) === 1 &&
+          after.optOut === 'opt-in' && after.total === sentTo,
+          'E2E. an act through three poll streams is counted once by the ' +
+          'emitter, and the SETs signed after the row moved do not move it ' +
+          'back', JSON.stringify({ e2e: e2e, signed: signed,
+            optGen: after.optGen, optOut: after.optOut, total: after.total,
+            made: made.map(function (one) { return one.errors; }) }));
   log.debug("Leaving body().");
 }
 

@@ -463,7 +463,16 @@ each fall out of that and none of them is a preference:
   job's own SET that way. A SET that reports the state already held changes
   nothing. Only one an administrator sent by hand that changes the state
   moves it, uncounted, so it does not undo at another node an opt-out the
-  holder made there. At the same
+  holder made there.
+* **So the register follows the ACT for the holder's moves and the job's,
+  and what was SENT only for a SET sent by hand.** A holder's or the job's
+  move is recorded whether or not any SET of it is signed or sent: a signing
+  failure or a refused push leaves the move recorded (and the portal answers
+  200), exactly as when no stream takes the type (`applyDue()`). Until this
+  change a signing failure on every stream left the state where it was. A
+  hand-sent SET moves the state only once it is signed. A unit of work that
+  is rolled back undoes the move with the rest of its writes: the register
+  is `editedInPlace`, because every write edits the held row. At the same
   count, the holder's move stands over the job's (`optBy: 'job'`), so a
   cancel the holder was told had worked is not lost to an opt-out-effective
   the job made from the same state; then an opt-out the job has taken stays
@@ -480,7 +489,8 @@ each fall out of that and none of them is a preference:
   holder's cancel stands over the job's opt-out-effective, the receivers
   were sent both, in whichever order they arrived. An opt-in sent by hand
   after the holder's opt-out has reached that node does undo it, as it
-  does on one node: the register follows what the receivers were told. A
+  does on one node: for a hand-sent SET the register follows what the
+  receivers were told. A
   move made at a node of an older build is dated by that node's clock, so
   skew between the two can lose it — finish upgrading first. A deleted row is
   not merged: `clear()`, `trim()` and a rename at one node delete what another
