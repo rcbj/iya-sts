@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "APROVISIONAMIENTO DINÁMICO: crear una entrada de directorio la primera vez que este socio inicia la sesión de alguien. Se escribe TRUE cuando se crea una relación en desarrollo y FALSE en producto (mode.defaultsFederatedAutocreate()); una relación que no almacena ninguno de los dos se lee igual. DESACTIVADO significa que la persona YA debe tener una entrada aquí — aprovisionada de antemano, por SCIM o a mano — y un inicio de sesión de alguien que no la tiene se rechaza, porque una sesión necesita una entrada de la que ser sujeto. (Hasta el 2026-09-14, DESACTIVADO daba una sesión sin entrada; un sujeto estable hizo imposible ese estado.)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "Actualizar los atributos de directorio de la persona en CADA inicio de sesión a partir de la aserción o el token más reciente. ACTIVADO de forma predeterminada, que es lo que este servicio hizo siempre. DESACTIVADO escribe los atributos del socio solo cuando este inicio de sesión CREÓ la entrada, así que una persona aprovisionada previamente — o una que alguien editó después — conserva lo que dice el directorio. En cualquier caso se registra por qué relación y emisor llegó una persona."

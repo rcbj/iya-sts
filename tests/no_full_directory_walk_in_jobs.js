@@ -123,6 +123,13 @@ const EXEMPT = {
     'page — reached only where the directory offers no peoplePage(); the ' +
     'job asks peoplePage(), one page() statement after a key cursor ' +
     '(#615\'s audit)' },
+  'registration.expire|eachEntryInRealm': { fallback:
+    'usersAction() also rebuilds the certificate index through ' +
+    'certificateHolders(); this job only passes action delete and pages ' +
+    'holders of stsRegistrationStatus' },
+  'registration.deletion|eachEntryInRealm': { fallback:
+    'the same usersAction() branch; this job only passes action delete ' +
+    'and pages holders of stsDeletionRequestedAt' },
   'scim-client.reconcile|allPersons': { inherent:
     'a reconciliation compares every person in a client\'s scope with what ' +
     'the service provider holds, to find who must be deprovisioned, so it ' +

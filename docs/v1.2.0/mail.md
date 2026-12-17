@@ -481,6 +481,13 @@ the password cannot fill the mailbox. The sign-in's answer is the same whether
 a message was sent or not. In development mode, where the first factor is not
 checked, nothing is sent: anybody could otherwise alarm anybody.
 
+**Somebody tried to register your address** (#1395) is a security notice
+too, under the same switch. When a realm's self-registration is given an
+address somebody in the realm already holds, the registration is answered
+as a new one would be and nobody is created, and each holder of the address
+is told that an attempt was made, and nothing more. See
+[Self-registration](self-registration.md#security-behaviour).
+
 **A credential that expires soon** (#2247) is a security notice too,
 `mail.expiryReminders` (on by default, per realm). A person is reminded
 before any of these of theirs expires:

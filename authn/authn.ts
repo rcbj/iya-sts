@@ -227,6 +227,7 @@ import errorCodes = require('../common/error_codes');
 // signs somebody in — and by sessionOf(), so a session that was live when the
 // account was disabled is not honoured again.
 import accountState = require('../common/account_state');
+import RegistrationGate = require('../common/registration_gate');
 // A SERVICE DEPLOYED AS CELLS (#98): which cell this is, where a person is
 // homed, and the browser's pin — all LIBRARIES with no route, so a require
 // here moves nothing. The sign-in screen is where D9's restart happens.
@@ -859,6 +860,9 @@ const ARRIVAL_PATHS = [
   '/authn/login',
   '/authn/select-idp',
   '/authn/password-change',
+  // AND SELF-REGISTRATION (#1395). The shell and the mailed link are
+  // bound to this cookie. `/authn/register` covers `/authn/register/verify`.
+  '/authn/register',
   // AND THE ACCOUNT PICKER (#561), whose acts are bound to the same cookie.
   '/authn/accounts',
   // AND THE STEPS AFTER IT (#572, #573), for the same reason: each is a
@@ -3571,10 +3575,14 @@ class Authn {
       log.debug("Leaving Authn.sessionDisabledState(). Not a person's.");
       return 'enabled';
     }
-    const state = accountState.disabledState(session.user.sub ||
-                                             session.user.username);
-    log.debug("Leaving Authn.sessionDisabledState(). " + state);
-    return state;
+    const who = session.user.sub || session.user.username;
+    const state = accountState.disabledState(who);
+    // A registration not yet approved or verified (#1395) blocks the
+    // session like a disabled account.
+    const out = state === 'enabled' && RegistrationGate.blocks(who)
+      ? 'disabled' : state;
+    log.debug("Leaving Authn.sessionDisabledState(). " + out);
+    return out;
   }
 
   // Whether a signed-in session's person has no directory entry any more
@@ -8663,6 +8671,29 @@ class Authn {
       });
       extra.refusedWith = 'STS-AUTHN-0201';
       log.debug("Leaving Authn.startSessionHere(). The account is disabled.");
+      return null;
+    }
+    // A REGISTRATION STATUS (#1395), beside the disability test. The
+    // caller already turns null into "Authentication failed."
+    if (extra.authenticated !== false &&
+        RegistrationGate.blocks(username)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'authn: a session for "' +
+               username + '" was REFUSED at the ' + (via || 'sign-in') +
+               ' door: the registration status blocks authentication.');
+      audit.audit({
+        action: 'session.refuse', actor: String(username || ''),
+        errorCode: 'STS-SREG-0014',
+        protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+        summary: 'a session for ' + username + ' was refused at the ' +
+                 (via || 'sign-in') + ' door: the registration status ' +
+                 'blocks authentication',
+        detail: Object.assign(this.attemptFacts(extra.application,
+          attemptMethod), {
+          why: 'stsRegistrationStatus blocks authentication'
+        })
+      });
+      extra.refusedWith = 'STS-SREG-0014';
+      log.debug("Leaving Authn.startSessionHere(). Registration status.");
       return null;
     }
     // -------------------------------------------------------------------------
@@ -17301,6 +17332,18 @@ class Authn {
                'account is disabled.');
       errorCodes.mark(res, 'STS-AUTHN-0201');
       log.debug("Leaving Authn.finishPasswordSignIn(). Disabled.");
+      return this.screenRefused(res, record,
+        Sentence.say('refusals.authn.failedFor', { username: username }));
+    }
+    // A REGISTRATION STATUS THAT BLOCKS (#1395's review), asked for the
+    // same reason and with the same sentence: a pending person is not
+    // walked through a ceremony whose session would be refused.
+    if (RegistrationGate.blocks(username)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'authn: a sign-in for "' +
+               username + '" was refused: the registration status blocks ' +
+               'authentication.');
+      errorCodes.mark(res, 'STS-SREG-0014');
+      log.debug("Leaving Authn.finishPasswordSignIn(). Registration.");
       return this.screenRefused(res, record,
         Sentence.say('refusals.authn.failedFor', { username: username }));
     }

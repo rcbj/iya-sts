@@ -325,7 +325,11 @@ class PortalMail {
     if (!checked.ok) {
       log.debug("Leaving PortalMail.verify(). Refused.");
       const sentence = (checked.errors || [''])[0];
-      return ctx.refuse(res, 400, 'STS-MAIL-0024', sentence,
+      // A link not spent because the person's registration lock was held
+      // keeps its own code (#1395); the answer is the same 400 page.
+      const code = checked.locked === true ? 'STS-MAIL-0251' :
+        'STS-MAIL-0024';
+      return ctx.refuse(res, 400, code, sentence,
                         { view: { refused: sentence } });
     }
     if (spend) {
