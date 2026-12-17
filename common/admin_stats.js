@@ -1401,6 +1401,19 @@ function restore(jti) {
 }
 
 /**
+ * The token register's record of one jti, in the ambient realm (#2863).
+ *
+ * @param jti - the token's jti
+ * @returns the record, or null
+ */
+function tokenRecordOf(jti) {
+  log.debug("Entering tokenRecordOf().");
+  const record = jti ? tokens.get(String(jti)) : null;
+  log.debug("Leaving tokenRecordOf(). " + (record ? 'Held.' : 'None.'));
+  return record || null;
+}
+
+/**
  * Says whether a jti is revoked.
  *
  * @param jti - the token's jti
@@ -8579,6 +8592,7 @@ module.exports = {
   artifactRevokedByKey: artifactRevokedByKey,
   revokedArtifactKeys: revokedArtifactKeys,
   isRevoked: isRevoked,
+  tokenRecordOf: tokenRecordOf,
   revokedCount: revokedCount,
   claimSet: claimSet,
   attributeClaimRows: attributeClaimRows,

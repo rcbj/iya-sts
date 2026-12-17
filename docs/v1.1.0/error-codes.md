@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5772** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5773** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -91,7 +91,7 @@ is an ordinary outcome.
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 98
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 301
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 302
 * [Management API (`STS-API`)](#sts-api) — 97
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 23
@@ -5915,6 +5915,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0950` | An application's WS-Trust decryption key pair was asked to be issued, uploaded or removed and the realm's registry holds no such application, or a remove found no key pair on it, or an uploaded certificate is already another application's. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0989` | A change of a named authorization server was not made: other changes of it kept coming first, at this node or another (#1590). | HTTP 409 { ok: false, errors } |
 | `STS-ADMIN-0990` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
+| `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the value was neither kept nor logged (#2863). | HTTP 400 (API) or a 303 with error= |
 
 ## STS-API
 

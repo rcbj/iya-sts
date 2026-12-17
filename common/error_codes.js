@@ -27451,6 +27451,13 @@ const CODES = [
     summary: 'A change of a named authorization server was not made, ' +
       'because the claim store could not be asked (#1590).',
     spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-ADMIN-1133',
+    summary: 'A token revoke or restore was given a value that is not a jti ' +
+      'this realm knows, nor a token it can read a jti out of (an opaque ' +
+      'handle it did not issue, an encrypted token that will not open, a ' +
+      'JWT with no jti). Nothing was changed, and the value was neither ' +
+      'kept nor logged (#2863).',
+    spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
