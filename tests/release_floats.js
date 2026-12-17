@@ -32,6 +32,16 @@
 // run and push nothing, and a release's tags must hold THIS build's image
 // config, so a full re-run's different image under the same version is
 // refused.
+//
+// AND THE OPERATOR'S OVERRIDE (rcbj, 2026-12-17): `publish-images.sh
+// point-latest SOURCE`, which point-latest.yml runs behind the `release`
+// approval, points `latest` at an existing tag outside a published release.
+// `pointLatest()` is rule 4 alone (never lower, equal allowed, a build number
+// ignored), and the stub registry holds the rest: the same image in both
+// registries goes through, copied from the digest read; different images,
+// SOURCE absent in one registry, a lower M.N.O than `latest`, and a 503, a
+// 401 or a refused token anywhere each fail and move nothing; and no `gh`
+// is ever called (no git tag, no release).
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -148,9 +158,13 @@ function stubbed(args, state, env) {
     }, env || {})
   });
   const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8');
+  const summaryFile = path.join(dir, 'summary');
+  const summary = fs.existsSync(summaryFile) ?
+    fs.readFileSync(summaryFile, 'utf8') : '';
   fs.rmSync(dir, { recursive: true, force: true });
   log.debug("Leaving stubbed().");
-  return { status: r.status, calls: calls, stderr: r.stderr };
+  return { status: r.status, calls: calls, stderr: r.stderr,
+    summary: summary };
 }
 
 /**
@@ -282,7 +296,143 @@ function stubSections(t) {
     Object.assign({ TOKEN_FAIL: 'auth.docker.io' }, held));
   t.check(tokenless.status !== 0,
           'check-held, the token fetch failing: refuses', tokenless.stderr);
+  pointSections(t);
   log.debug("Leaving stubSections().");
+}
+
+/**
+ * `publish-images.sh point-latest`, the operator's override, against the
+ * stub registry: 2026-12-17's state is ghcr.io's `latest` on the 1.2.0
+ * candidate and docker.io's on main's 27 November build.
+ */
+function pointSections(t) {
+  log.debug("Entering pointSections().");
+  t.log.info('=== publish-images.sh point-latest: the operator\'s ' +
+             'override ===');
+  const MAIN_1127 = '1.2.0.20261127085500';
+  function cand(reg, name) {
+    return CANDIDATE_120 + ':' + (name === 'iya-sts' ? cfg('c') : cfg('d'));
+  }
+  function today(reg, name) {
+    return reg === 'ghcr.io/rcbj' ? cand(reg, name) :
+      MAIN_1127 + ':' + (name === 'iya-sts' ? cfg('7') : cfg('8'));
+  }
+  function pointMoves(calls) {
+    return imagetoolsCalls(calls).filter(function (l) {
+      return /:latest /.test(l);
+    });
+  }
+  const ok = stubbed(['point-latest', '1.2.0-candidate'],
+    registry({ '1.2.0-candidate': cand, latest: today }));
+  const okMoves = pointMoves(ok.calls);
+  const okAll = imagetoolsCalls(ok.calls);
+  t.check(ok.status === 0 && okMoves.length === 4 &&
+          okAll.length === 4 && okMoves.every(function (l) {
+            return /--prefer-index=false/.test(l) &&
+              /@sha256:[0-9a-f]{64}$/.test(l);
+          }) && ['ghcr.io/rcbj', 'docker.io/iyasec'].every(function (reg) {
+            return ['iya-sts', 'iya-sts-xacml-pep'].every(function (name) {
+              return okMoves.some(function (l) {
+                return l.indexOf('--tag ' + reg + '/' + name + ':latest ' +
+                  reg + '/' + name + '@sha256:') >= 0;
+              });
+            });
+          }),
+  'the same image in both registries: `latest` of both images moves in ' +
+  'both, each copied from the digest it checked',
+  'status ' + ok.status + '; ' + okAll.join('\n') + '; ' +
+  ok.stderr.slice(-300));
+  t.check(!/^gh /m.test(ok.calls),
+          'point-latest calls no gh: no git tag, no release', ok.calls);
+  t.check(/operator override/.test(ok.summary) &&
+          ok.summary.indexOf(CANDIDATE_120) >= 0 &&
+          ok.summary.indexOf(MAIN_1127) < 0 &&
+          /\| `docker\.io\/iyasec\/iya-sts-xacml-pep:latest` \|/.test(
+            ok.summary),
+  'point-latest writes its summary: the override, the version and each ' +
+  'image', ok.summary);
+  const pinned = stubbed(['point-latest', CANDIDATE_120],
+    registry({ [CANDIDATE_120]: cand, latest: cand }));
+  t.check(pinned.status === 0 && pointMoves(pinned.calls).length === 4,
+          'a full version as SOURCE, and `latest` already on it (a ' +
+          're-run): goes through', pinned.stderr.slice(-300));
+  const none = stubbed(['point-latest', '1.2.0-candidate'],
+    registry({ '1.2.0-candidate': cand }));
+  t.check(none.status === 0 && pointMoves(none.calls).length === 4,
+          'no `latest` yet in either registry: goes through',
+          none.stderr.slice(-300));
+  const sameRelease = stubbed(['point-latest', '1.2.0-candidate'],
+    registry({ '1.2.0-candidate': cand,
+      latest: '1.2.0.20991231000000:' + cfg('9') }));
+  t.check(sameRelease.status === 0 &&
+          pointMoves(sameRelease.calls).length === 4,
+          '`latest` on a later build of the same M.N.O: goes through (the ' +
+          'build number is ignored)', sameRelease.stderr.slice(-300));
+  [
+    ['the service image differs between the registries (config digest)',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'docker.io/iyasec' && name === 'iya-sts' ?
+          CANDIDATE_120 + ':' + cfg('e') : cand(reg, name);
+      }, latest: today }, {}],
+    ['the PEP image differs between the registries',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' && name !== 'iya-sts' ?
+          CANDIDATE_120 + ':' + cfg('e') : cand(reg, name);
+      }, latest: today }, {}],
+    ['SOURCE absent in docker.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'docker.io/iyasec' ? null : cand(reg, name);
+      }, latest: today }, {}],
+    ['SOURCE absent for the PEP in ghcr.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' && name !== 'iya-sts' ? null :
+          cand(reg, name);
+      }, latest: today }, {}],
+    ['a lower M.N.O than `latest` holds in one registry',
+      { '1.2.0-candidate': cand, latest: function (reg, name) {
+        return reg === 'docker.io/iyasec' ? '1.3.0.0:' + cfg('9') :
+          today(reg, name);
+      } }, {}],
+    ['SOURCE answering 503 in ghcr.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'ghcr.io/rcbj' ? '503' : cand(reg, name);
+      }, latest: today }, {}],
+    ['SOURCE answering 401 in docker.io',
+      { '1.2.0-candidate': function (reg, name) {
+        return reg === 'docker.io/iyasec' ? '401' : cand(reg, name);
+      }, latest: today }, {}],
+    ['`latest` answering 503 in docker.io',
+      { '1.2.0-candidate': cand, latest: function (reg, name) {
+        return reg === 'docker.io/iyasec' ? '503' : today(reg, name);
+      } }, {}],
+    ['`latest` answering 401 in ghcr.io',
+      { '1.2.0-candidate': cand, latest: function (reg, name) {
+        return reg === 'ghcr.io/rcbj' ? '401' : today(reg, name);
+      } }, {}],
+    ['the token fetch failing for ghcr.io',
+      { '1.2.0-candidate': cand, latest: today },
+      { TOKEN_FAIL: 'ghcr.io/token' }],
+    ['the token fetch failing for docker.io',
+      { '1.2.0-candidate': cand, latest: today },
+      { TOKEN_FAIL: 'auth.docker.io' }]
+  ].forEach(function (c) {
+    const r = stubbed(['point-latest', '1.2.0-candidate'], registry(c[1]),
+      c[2]);
+    t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
+            'point-latest, ' + c[0] + ': fails and moves nothing',
+            'status ' + r.status + '; ' +
+            imagetoolsCalls(r.calls).join('; ') + '; ' +
+            r.stderr.slice(-300));
+  });
+  [['latest', 'SOURCE `latest` itself'], ['', 'no SOURCE'],
+   ['a b', 'a SOURCE that is not a tag'],
+   ['-x', 'a SOURCE that starts with a dash']].forEach(function (c) {
+    const r = stubbed(['point-latest', c[0]],
+      registry({ '1.2.0-candidate': cand, latest: today }));
+    t.check(r.status !== 0 && imagetoolsCalls(r.calls).length === 0,
+            'point-latest, ' + c[1] + ': refused', r.stderr.slice(-300));
+  });
+  log.debug("Leaving pointSections().");
 }
 
 function run(t) {
@@ -424,6 +574,28 @@ function run(t) {
           'the registry holds `latest` even when the releases list is ' +
           'missing the higher one', JSON.stringify(registryOnly));
 
+  t.log.info('=== rule 4 alone, for the operator\'s override ===');
+  [
+    ['the 1.2.0 candidate over main\'s earlier 1.2.0 build', CANDIDATE_120,
+      '1.2.0.20261127085500', true],
+    ['a lower build of the same M.N.O (the build ignored)',
+      '1.2.0.20261127085500', CANDIDATE_120, true],
+    ['no `latest` yet', CANDIDATE_120, '', true],
+    ['above `latest`', CANDIDATE_120, '1.1.0.20261120072409', true],
+    ['below `latest`', CANDIDATE_120, '1.3.0.0', false],
+    ['below `latest` as numbers (1.9 under 1.10)', '1.9.9.5', '1.10.0', false]
+  ].forEach(function (c) {
+    const got = rf.pointLatest(String(c[1]), String(c[2]));
+    t.check(got.ok === true && got.latest === c[3],
+            'pointLatest: ' + c[0] + ' -> ' + c[3], JSON.stringify(got));
+  });
+  [['1.2.0', ''], ['v1.2.0.1', ''], ['1.2.0-candidate', ''],
+   [CANDIDATE_120, 'latest']].forEach(function (c) {
+    const got = rf.pointLatest(c[0], c[1]);
+    t.check(got.ok === false, 'pointLatest refuses ' + JSON.stringify(c),
+            JSON.stringify(got));
+  });
+
   t.log.info('=== a maintenance line is below main\'s ===');
   [['1.1', '1.2.0', true], ['1.1', '2.0.0', true], ['1.9', '1.10.3', true],
    ['1.2', '1.2.0', false], ['1.2', '1.2.7', false], ['3.0', '2.0.0', false],
@@ -481,6 +653,18 @@ function run(t) {
     [cli, '--line', '1.2', '--main-version', '1.2.0'], { encoding: 'utf8' });
   t.check(notBelow.status === 1 && notBelow.stdout === 'below=false\n',
           '--line at main\'s line exits 1', JSON.stringify(notBelow.stdout));
+  const point = cp.spawnSync(process.execPath, [cli, '--point',
+    CANDIDATE_120, '--current-latest', '1.2.0.20261127085500'],
+  { input: '', encoding: 'utf8' });
+  t.check(point.status === 0 && point.stdout === 'latest=true\n',
+          '--point at or above `latest` prints latest=true and exits 0',
+          JSON.stringify(point.stdout));
+  const pointLow = cp.spawnSync(process.execPath, [cli, '--point',
+    CANDIDATE_120, '--current-latest', '1.3.0.0'],
+  { input: '', encoding: 'utf8' });
+  t.check(pointLow.status === 1 && pointLow.stdout === 'latest=false\n',
+          '--point below `latest` prints latest=false and exits 1',
+          JSON.stringify(pointLow.stdout));
   stubSections(t);
   log.debug("Leaving run().");
 }
