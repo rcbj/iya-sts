@@ -431,6 +431,104 @@ async function keysSection(t, kek) {
   log.debug("Leaving keysSection().");
 }
 
+// TWO NODES MINT ONE SET'S NEXT KEY AT ONCE (#1392). Every set is now made
+// with a next key for each unit, wherever it is first made or a unit is
+// added lazily, so two nodes can each write generation N+1 of the same set.
+// `replaceKeySet()` installed and published each node's own next key before
+// the store chose, and each node certified its own; the loser then adopted
+// the winner's and left a certificate over a key nobody holds. The mint
+// offers its generation through `keystore.proposeKeySet()` instead: the
+// store chooses first, and only what it took is published. The control
+// shows the old door publishing both.
+function withNext(base, kid) {
+  log.debug("Entering withNext().");
+  log.debug("Leaving withNext().");
+  return Object.assign({}, base, {
+    generations: { generation: 1, rotated: {}, parentCerts: [],
+                   standby: [{ unit: 'jose:RS256', role: 'next', kid: kid,
+                               kind: 'rsa', alg: 'RS256',
+                               privateKeyPem: 'private-' + kid,
+                               createdAt: Date.now() }] } });
+}
+
+function nextKidIn(blob) {
+  log.debug("Entering nextKidIn().");
+  const one = ((blob && blob.generations && blob.generations.standby) || [])
+    .filter(function (row) {
+      return row.role === 'next';
+    })[0];
+  log.debug("Leaving nextKidIn().");
+  return one ? one.kid : null;
+}
+
+async function mintRaceSection(t, kek) {
+  log.debug("Entering mintRaceSection().");
+  t.log.info('=== 5c. two nodes mint one set\'s next key at once ' +
+             '(#1392) ===');
+  const race = async function (realm, offer) {
+    const store = sharedStore(5);
+    const spiesA = { adopted: [], published: [] };
+    const spiesB = { adopted: [], published: [] };
+    const a = await startNode(store, spiesA);
+    const base = keySet('mint-' + realm);
+    a.remember(realm, base);
+    await a.settleAll();
+    const b = await startNode(store, spiesB);
+    await b.applyStoredChange(realm);
+    const publishedA = [];
+    const publishedB = [];
+    a.setKeyPublisher(function (realmId, blob) {
+      publishedA.push(nextKidIn(blob));
+    });
+    b.setKeyPublisher(function (realmId, blob) {
+      publishedB.push(nextKidIn(blob));
+    });
+    const answers = await Promise.all([
+      offer(a, realm, withNext(base, 'next-a')),
+      offer(b, realm, withNext(base, 'next-b'))]);
+    await Promise.all([a.settleAll(), b.settleAll()]);
+    const row = opened(kek, store.rows.get(realm));
+    return { a: a, b: b, answers: answers, row: row,
+             heldA: nextKidIn(a.sharedBlobFor(realm)),
+             heldB: nextKidIn(b.sharedBlobFor(realm)),
+             publishedA: publishedA, publishedB: publishedB };
+  };
+  // THE CONTROL: the old door publishes each node's own next key.
+  const old = await race('mint-old', function (node, realm, blob) {
+    return Promise.resolve(node.replaceKeySet(realm, blob, 'a next key'));
+  });
+  t.check(old.publishedA.indexOf('next-a') >= 0 &&
+          old.publishedB.indexOf('next-b') >= 0,
+          'THE CONTROL: through replaceKeySet() each node publishes a next ' +
+          'key of its own before the store has chosen',
+          JSON.stringify({ a: old.publishedA, b: old.publishedB }));
+  const agreed = await race('mint-agreed', function (node, realm, blob) {
+    return node.proposeKeySet(realm, blob, 'a next key');
+  });
+  const won = agreed.answers.filter(function (one) {
+    return one && one.ok;
+  });
+  const lost = agreed.answers.filter(function (one) {
+    return one && !one.ok && one.reason === 'lost' && one.adopted;
+  });
+  t.check(won.length === 1 && lost.length === 1,
+          'two nodes offering generation 1 of one set at once: one is ' +
+          'taken, the other loses and adopts', JSON.stringify(agreed.answers));
+  const winner = agreed.answers[0].ok ? 'next-a' : 'next-b';
+  const loser = winner === 'next-a' ? 'next-b' : 'next-a';
+  t.check(nextKidIn(agreed.row) === winner && agreed.heldA === winner &&
+          agreed.heldB === winner,
+          'the row and both nodes hold the winner\'s next key',
+          JSON.stringify({ row: nextKidIn(agreed.row), a: agreed.heldA,
+                           b: agreed.heldB }));
+  t.check(agreed.publishedA.concat(agreed.publishedB).indexOf(loser) < 0,
+          'AND THE LOSER\'S NEXT KEY WAS NEVER PUBLISHED, by either node: ' +
+          'so nothing certified it either (helpers.js certifies only what ' +
+          'proposeKeySet() took)',
+          JSON.stringify({ a: agreed.publishedA, b: agreed.publishedB }));
+  log.debug("Leaving mintRaceSection().");
+}
+
 // A generation minted from a set that already lost must not become the row.
 // Single-node does not merge (`cluster.mode=off`); the request pool adopts a
 // confirmed publish, and `replaceKeySet()` marks every generation confirmed.
@@ -1475,6 +1573,7 @@ async function run(t) {
     await resealSection(t);
     await keysSection(t, kek);
     await lineageSection(t, kek);
+    await mintRaceSection(t, kek);
     await mergeSection(t, kek);
     await publishedNotRevokedSection(t, kek);
     await unadoptedMergeSection(t, kek);

@@ -839,6 +839,24 @@ for good. In one process the wait is decided before any claim
 `nice`, the cap and the takeover are unchanged. `tests/scheduler.js`
 section T holds it, on one node and two, both ways round.
 
+**SEVERAL JOBS MAY SHARE THAT HOLD (#1392): `exclusiveGroup`.** A job that
+names a group takes `exclusive|group:<group>|<realm>` instead of its own id,
+so a run of any job of the group waits while another is going in that realm,
+on this node or any other. It is the #1757 hold rather than a claim taken
+inside the bodies because that hold is already what this table is for: it
+lapses with the run's own claim (a crashed node's hold ends when its run can
+be taken over), a waiting run is recorded and runs when the other ends, and
+a body that took its own claim would either fail a run an operator asked
+for or have to invent a wait. `signing.rotate`, `signing.rotate-now` and
+`signing.retire` are the group `signing-keys.realm` (`common/CLAUDE.md`, *A
+revoked live signing certificate rotates*): each writes the realm's key
+generation, and a revocation now queues `signing.rotate-now` while the
+hourly job may be going on another request worker. A job with no group is
+held as before, under the same claim value, so a node of an earlier build
+still sees it; a group is new, so during a rolling upgrade an old node's run
+of one of those jobs does not hold a new node's run of another.
+`tests/scheduler.js` section U holds it across two nodes.
+
 **A TICK READS THE PENDING ROWS, NOT THE HISTORY (#623).** Finding the
 queued manual runs read every row of `scheduler.runs` in every realm, and
 the step-down commands the default realm's whole partition, at every tick:

@@ -12316,6 +12316,21 @@ Issuing CA's list** (`revokedNextUnits()`): `rotate()` replaces it first and
 promotes the fresh key, and `signing.rotate` replaces it and does not
 promote that unit in the same run. `tests/signing_rotation.js` K5–K8.
 
+**Across processes and nodes (#1392).** The three signing jobs share one
+scheduler hold per realm (`exclusiveGroup`, `cluster/CLAUDE.md`), so no two
+of them write a realm's generation at once anywhere. **The next-key mint
+asks the store before any process uses it**: `ensureNextGenerationsNow()`
+offers its generation through `keystore.proposeKeySet()`, which merges it
+under the row's lock FIRST and installs whatever the row then holds. Two
+nodes minting one set's next key at once: one is taken, the other adopts it
+and asks again of the adopted set, and its own keys are never published,
+certified or written. `replaceKeySet()` had installed and published each
+node's own next key, and certified it, before the store chose, leaving a
+certificate over a key the loser then dropped. In one process a promotion
+and a next-key replace take the mint's queue (`afterNextMint()`), as the
+mint and the encryption-key rotation already did.
+`tests/cluster_key_pki_agreement.js` section 5c.
+
 A next-key replace copies each credential-signer row with its certificate,
 so an mdoc issuing authority and its document signer keep the certificate
 that chains them. Signer groups are joined onto the set the realm holds

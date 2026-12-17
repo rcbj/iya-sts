@@ -3027,6 +3027,110 @@ function replaceKeySet(realmId, keys, why) {
   return { ok: true, generation: generationOf(blob) };
 }
 
+// ---------------------------------------------------------------------------
+// A NEW GENERATION THE STORE DECIDES BEFORE ANY PROCESS USES IT (#1392).
+//
+// `replaceKeySet()` installs a generation here, publishes it to this node's
+// processes and only then queues the row's merge. Two nodes minting the next
+// key of one set at once each did that: both published a next key of their
+// own, and each certified it, until the merge told the loser to adopt the
+// winner's — whose next key is another key, so the loser's certificate was
+// left issued over a key nobody holds. Here the merge comes FIRST: the
+// generation is offered to the store under the row's lock, and this process
+// installs whatever the store then holds. The winner installs its own; the
+// loser adopts the winner's set and its own keys are never published,
+// certified or written. Where the store does not arbitrate (one node) this
+// is `replaceKeySet()`.
+// ---------------------------------------------------------------------------
+/**
+ * Offers a newer generation of a realm's key set to the store, and installs
+ * what the store then holds.
+ *
+ * Where the store does not arbitrate, the same as `replaceKeySet()`.
+ *
+ * @param realmId - the realm
+ * @param keys - the new key set
+ * @param why - the reason, for the log
+ * @returns a promise of `{ ok, generation }` when this generation was taken,
+ *   or `{ ok: false, reason }` (`not-newer`, `lost` with `adopted: true`,
+ *   `store`, `serialise`)
+ */
+async function proposeKeySet(realmId, keys, why) {
+  log.debug("Entering proposeKeySet(). realm=" + realmId);
+  const id = String(realmId || '');
+  if (!arbitrates()) {
+    log.debug("Leaving proposeKeySet(). No arbitrating store.");
+    return replaceKeySet(id, keys, why);
+  }
+  let blob;
+  try {
+    blob = serialise(keys);
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KEYS-0031') + 'keystore: the "' + id +
+              '" realm\'s new key generation could not be serialised: ' +
+              e.message + '. Nothing was changed.');
+    log.debug("Leaving proposeKeySet(). Unserialisable.");
+    return { ok: false, reason: 'serialise', why: e.message };
+  }
+  const held = shared.get(id) || null;
+  if (held && generationOf(held) >= generationOf(blob)) {
+    log.debug("Leaving proposeKeySet(). Not newer.");
+    return { ok: false, reason: 'not-newer', held: generationOf(held),
+             offered: generationOf(blob) };
+  }
+  // A write of this realm already queued here lands first, so the merge
+  // below is not decided against a row this process is about to change.
+  await settle(id);
+  const cipher = sealRow(JSON.stringify(blob), 'signing-keys', id);
+  let decided = null;
+  let result = null;
+  try {
+    result = await store.mergeKeys(id, cipher, function (current) {
+      log.debug("Entering the proposed key-set merge. realm=" + id);
+      decided = decideKeys(current ? openBlob(current, 'signing-keys') : null,
+                           blob);
+      log.debug("Leaving the proposed key-set merge. " + decided.outcome);
+      if (!decided.write) {
+        return null;
+      }
+      return decided.blob === blob
+        ? cipher
+        : sealRow(JSON.stringify(decided.blob), 'signing-keys', id);
+    });
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KEYS-0035') + 'keystore: the "' + id +
+              '" realm\'s new key generation could not be offered to the ' +
+              'store: ' + ((e && e.message) || e) + '. Nothing was changed.');
+    log.debug("Leaving proposeKeySet(). The store failed.");
+    return { ok: false, reason: 'store', why: (e && e.message) || String(e) };
+  }
+  const stored = result && result.material;
+  if (!decided || !stored) {
+    // A driver that did not ask, or a row that vanished: nothing this
+    // process can reason about, so nothing is installed.
+    log.debug("Leaving proposeKeySet(). Undecided.");
+    return { ok: false, reason: 'store', why: 'the merge did not decide' };
+  }
+  // What the store holds is what every node uses, this one included: the
+  // generation offered (perhaps joined with members the row already had),
+  // or another node's.
+  adoptStoredKeys(id, decided.blob, stored, { publish: true });
+  if (decided.outcome !== 'won') {
+    log.warn('keystore: the "' + id + '" realm\'s new key generation (' +
+             (why || 'rotated') + ') lost to one another node wrote first; ' +
+             'this process adopted that one, and its own keys were never ' +
+             'used.');
+    log.debug("Leaving proposeKeySet(). Lost.");
+    return { ok: false, reason: 'lost', adopted: true,
+             generation: generationOf(decided.blob) };
+  }
+  log.info('keystore: the "' + (id || 'default') + '" realm\'s signing keys ' +
+           'moved to generation ' + generationOf(decided.blob) + ' (' +
+           (why || 'rotated') + '), agreed with the store first.');
+  log.debug("Leaving proposeKeySet().");
+  return { ok: true, generation: generationOf(decided.blob) };
+}
+
 // The half of `remember()` that takes an ALREADY SERIALISED blob: seal it,
 // hold it as this process's material for that realm, and queue the write.
 // Split out for `adoptShared()`, which has a blob and must never re-serialise
@@ -10240,6 +10344,7 @@ module.exports = {
   onOrphanedCertificates: onOrphanedCertificates,
   // THE KEY GENERATIONS (2026-09-22, #42).
   replaceKeySet: replaceKeySet,
+  proposeKeySet: proposeKeySet,
   generationOf: generationOf,
   supersedes: supersedes,
   strangerGeneration: strangerGeneration,

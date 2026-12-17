@@ -96,6 +96,13 @@ const ROTATE_NOW_JOB = 'signing.rotate-now';
  * The hourly job's id that drops retired keys past their grace.
  */
 const RETIRE_JOB = 'signing.retire';
+// THE THREE JOBS ABOVE NEVER RUN AT ONCE IN ONE REALM (#1392). Each
+// replaces the realm's key generation, and a cluster job's body runs on a
+// request worker of the leading node: a revocation's rotate-now and the
+// hourly rotate, in two workers, would each write generation N+1 of the
+// set. The scheduler's per-realm hold (#1757) is shared by the group, so
+// one waits for the other on this node and on every other.
+const SIGNING_KEYS_GROUP = 'signing-keys.realm';
 const SECRET_EXPIRY_JOB = 'oauth2.client-secret-expiry';
 import CommonProperties = require('./properties');
 const CHECK_EVERY_MS = CommonProperties.CHECK_EVERY_MS;
@@ -1613,7 +1620,7 @@ class SigningRotation {
                 '(signing.rotationIntervalDays); the key it replaces goes on ' +
                 'verifying through its grace.',
       owner: 'common/signing_rotation.ts',
-      kind: 'cluster', scope: 'realm',
+      kind: 'cluster', scope: 'realm', exclusiveGroup: SIGNING_KEYS_GROUP,
       everyMs: function (): number {
         return CHECK_EVERY_MS;
       },
@@ -1638,7 +1645,8 @@ class SigningRotation {
                 'one — now: each next key becomes current and the key it ' +
                 'replaces is retired, verifying through its grace.',
       owner: 'common/signing_rotation.ts',
-      kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      kind: 'cluster', scope: 'realm', exclusiveGroup: SIGNING_KEYS_GROUP,
+      manualOnly: true, manual: true,
       run: function (ctx: Json): Promise<Json> {
         const p = ctx.params || {};
         const units = Array.isArray(p.units) && p.units.length ? p.units
@@ -1675,7 +1683,7 @@ class SigningRotation {
       describe: 'Drops every retired signing key whose grace has passed and ' +
                 'supersedes its certificate on its Issuing CA\'s list.',
       owner: 'common/signing_rotation.ts',
-      kind: 'cluster', scope: 'realm',
+      kind: 'cluster', scope: 'realm', exclusiveGroup: SIGNING_KEYS_GROUP,
       everyMs: function (): number {
         return CHECK_EVERY_MS;
       },

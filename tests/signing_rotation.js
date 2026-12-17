@@ -119,6 +119,15 @@ function childMain() {
          'A2a. signing.rotate-now is manual only and ON in development mode, ' +
          'so a rotation can be asked for there',
          now && scheduler.scheduler.offReason(now, REALM));
+    note(rotate && now && retire && rotate.exclusiveGroup &&
+         rotate.exclusiveGroup === now.exclusiveGroup &&
+         retire.exclusiveGroup === now.exclusiveGroup,
+         'A2b. signing.rotate, signing.rotate-now and signing.retire share ' +
+         'one exclusive group, so no two of them run at once in a realm, on ' +
+         'any node (#1392)',
+         JSON.stringify([rotate && rotate.exclusiveGroup,
+                         now && now.exclusiveGroup,
+                         retire && retire.exclusiveGroup]));
 
     // A SigningRotation of the test's own: product mode, a clock it moves,
     // and a Shared Signals stand-in that records the notice.
