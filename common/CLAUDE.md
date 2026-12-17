@@ -16141,3 +16141,22 @@ accepts an id in the path, for a program.
 `scep.allowInProduct`, `oauth2.allowUndeclaredGrants`,
 `admin.allowDefaultUsername`, `crypto.allowLegacyHashes`. So those defaults are held by in-process tests
 (`tests/asvs_product_limits.js`), not by a product run of the protocol half.
+
+## `cloud_metadata.ts`: EVERY CLOUD METADATA ADDRESS, ONCE (#2480, ported to 1.1.x)
+
+**The one list of cloud metadata names and addresses**, each with the
+provider documentation that names it in the module's header, and the one
+test of a host against it, `CloudMetadata.isMetadata()`.
+`federation/federation_http.ts`'s `vetHost()` and `internalAddressProblem()`
+and `audit_export.ts`'s `isMetadata()` all read it; until #2480 audit export
+held its own copy of one address and four names, and `vetHost()` relied on
+the private ranges alone, which miss the Azure WireServer (a public
+address) and Tencent's name. **A new provider's address goes in this
+module's list, with its source, and nowhere else.**
+
+**Every spelling is one address**: brackets, a zone id, a trailing dot, case,
+the IPv4 address inside an IPv6 one (mapped in any spelling, SIIT,
+compatible, NAT64's well-known prefix, 6to4) and the IPv4 shorthands.
+`internalAddressProblem()` judges the IPv4 inside a compatible, SIIT or 6to4
+address against the private ranges too. A leaf and a static utility class:
+`net` and `bunyan`, no state.
