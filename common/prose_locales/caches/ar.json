@@ -1255,6 +1255,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 دقائق"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "مُطبَّق: selfService.maxSignupsPerHour لكل نطاق وselfService.maxSignupsPerHourPerClient لكل عميل في أي ساعة، أي الحد الساعي لكل ساعة يعيشها الرابط؛ يُرفض عند الإدراج بعد ذلك؛ ثلاثة لكل عنوان."
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "شهادات المُصدِرين المجلوبة"
@@ -1563,6 +1579,22 @@
     "en": "33e19c1540ed3a70",
     "text": "بلا انتهاء: يُعاد العدّ عند كل مسح للرسائل الميتة، قيد واحد لكل تدفّق."
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "شهادات مستخدم SSH الصادرة"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "صف واحد لكل شهادة مستخدم OpenSSH أصدرتها جهة SSH للمستخدمين في هذا النطاق، حسب الرقم التسلسلي: لمن هي (urn:uuid)، وبصمة المفتاح، وأسماؤها الرئيسية، ومدة صلاحيتها، وما إذا أُبطلت. لا يحوي مفتاحًا أبدًا."
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "مُطبَّق: الصفوف التي تحتفظ بها العملية نافذة تُملأ عند الطلب من 5,000 لكل نطاق؛ ويغادر الصف المخزن عندما تنتهي صلاحية شهادته."
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "حتى تنتهي صلاحية الشهادة."
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "هويات شهادات العميل"
@@ -1786,21 +1818,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "بائت: تم التنصّل من بيانات الاعتماد"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "شهادات مستخدم SSH الصادرة"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "صف واحد لكل شهادة مستخدم OpenSSH أصدرتها جهة SSH للمستخدمين في هذا النطاق، حسب الرقم التسلسلي: لمن هي (urn:uuid)، وبصمة المفتاح، وأسماؤها الرئيسية، ومدة صلاحيتها، وما إذا أُبطلت. لا يحوي مفتاحًا أبدًا."
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "مُطبَّق: الصفوف التي تحتفظ بها العملية نافذة تُملأ عند الطلب من 5,000 لكل نطاق؛ ويغادر الصف المخزن عندما تنتهي صلاحية شهادته."
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "حتى تنتهي صلاحية الشهادة."
   }
 }

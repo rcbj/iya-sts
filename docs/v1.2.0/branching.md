@@ -100,8 +100,37 @@ release is being put together.
   release notes. When the fault is in the old code but the fix cannot be
   carried over, the reason goes in the issue, and the note says
   `none —` and that reason.
+* **A port names the `develop` pull request it ports**, on a line of its
+  own, and writes its release note for the branch, not for a patch. The
+  template `.github/PULL_REQUEST_TEMPLATE/port.md` has both (add
+  `?template=port.md` to the compare URL; GitHub reads templates from the
+  default branch, `main`, so until 1.2.0 is released copy it from
+  `develop`):
+
+  ```markdown
+  ports: #2801
+
+  ## 1.1.x release note
+
+  ### Security: an approval covers only what was shown
+
+  When a client changes a GNAP request ...
+  ```
+
+  `ports:` names the pull request that added the note to `develop`, not
+  the issue: one issue can have many ports. Write `## 1.1.x release note`
+  rather than `## 1.1.1 release note`, because nobody knows which patch a
+  port will ship in when it is written. Write `None` and the reason when
+  there is nothing for the notes.
 * **Before a patch release is tagged**, every security note on `develop`
-  that names the branch is matched to a merged pull request into it.
+  that names the branch is matched to a merged pull request into it: one
+  that names, as `#N`, the `develop` pull request that added the note.
+  Mentioning the issue is not enough. A note whose `develop` pull request
+  cannot be found counts as not ported. Preparing the release stops while
+  a backport is owed, and stops when a pull request merged since the last
+  release carries a note for an older patch (`## 1.1.1 release note` while
+  preparing 1.1.2): change it to `## 1.1.x release note` and prepare
+  again.
 * **A fix that is not a security fix** is ported only when it is asked for.
 * **Dependencies:** a security advisory for a package that a maintained
   release uses is fixed on that release's branch as well.
@@ -128,62 +157,142 @@ GitHub reads the workflow from there.
 
 The file `VERSION` on each branch holds the release that branch builds, and
 `package.json` holds the same number. Every surface reports it with a build
-number after it.
+number after it: the moment the image was built, in UTC
+(`1.2.0.20261127085500`).
 
-* **From `main`.** Merging `develop` into `main` builds the next release,
-  creates its tag (`v1.2.0`) and a draft GitHub release, and publishes its
-  images, once the release is approved (below).
-* **From a maintenance branch.** When every fix for the patch is in, set
-  `VERSION` to the patch (`1.1.1`), run
-  `node common/version.js --sync-manifests`, make sure
-  `docs/v1.1.0/release-notes.md` has a `## 1.1.1` section first (above
-  `## 1.1.0`), and run the whole test suite on the branch. You may tag that commit `v1.1.1` yourself; a tag never moves
-  once it names a published release. Then start the **Build container**
-  workflow on the branch with `release` ticked and a build number:
+**A release is started by merging a pull request that changes `VERSION`,
+and published once one person approves it.** Nobody types a version into a
+workflow, and nothing is pushed from a workstation.
 
-  ```bash
-  gh workflow run build-container.yml --ref 1.1.x \
-    -f release=true -f build_number=0
-  ```
+### Making a release, step by step
 
-  It publishes the release that `VERSION` names, with the same images,
-  registries and tags as a release from `main`. It refuses to start when
-  `VERSION` is not a release of the branch's line, when the line is not
-  older than the one `main` is on, when `v1.1.1` is on another commit, or
-  when `docs/v1.1.0/release-notes.md` on the branch has no `## 1.1.1`
-  section. That section becomes the GitHub release's notes.
+1. **Prepare it.** From any clean checkout, with the GitHub CLI signed in:
 
-Pushing to a maintenance branch, or starting the workflow there without
-`release`, builds and checks the images and publishes nothing. Started by
-hand on another branch with `candidate` ticked, the workflow publishes that
-branch as a release candidate, such as `1.1.1-candidate`. Ticking both
-`candidate` and `release` is refused: the candidate would take the names
-the release needs. A candidate goes to Docker Hub only when its job can
-read the Docker Hub secrets; otherwise it goes to `ghcr.io` alone and its
-run summary says so. A release always goes to both, and fails without
-them.
+   ```bash
+   bash tests/tools/prepare-release.sh 1.1.x --dry-run   # look first
+   bash tests/tools/prepare-release.sh 1.1.x             # then for real
+   ```
+
+   For a maintenance branch it takes the next patch (`1.1.1` after
+   `v1.1.0`). For `main` it merges `develop` and takes `develop`'s
+   `VERSION`. It sets `VERSION` and the files that carry the same number,
+   writes the release's section (`## 1.1.1`) of the line's release notes
+   page, pushes a branch `release/prepare-1.1.1` and opens a pull request
+   into the line. It publishes nothing. The dry run prints the change and
+   the pull request's text and pushes nothing.
+
+   The notes of a patch come from the pull requests merged into the line
+   since its last release (each one's `## 1.1.x release note` section, so
+   write one in every pull request into a maintenance branch; `None` adds
+   nothing) and from the `develop` release notes that name the line in
+   `backport`. If a note names the line and no merged pull request names
+   the `develop` pull request that added it, the backport is still owed,
+   and the tool stops and says so (see
+   [Security fixes and older releases](#security-fixes-and-older-releases)).
+   The notes of a release from `main` are `develop`'s release notes,
+   written into the page as text.
+
+   For a maintenance branch it also opens a second pull request, into
+   `develop`, from a branch `release/notes-1.1.1`. It puts the same section
+   on `develop`'s release notes page for the line, which is the page the
+   website shows, with this line under the heading:
+
+   ```markdown
+   *Prerelease: not yet published.*
+   ```
+
+   Merge it whenever you like; it publishes nothing. Once `v1.1.1` is a
+   published GitHub release, the workflow **Release notes published**
+   (`.github/workflows/release-notes-published.yml`, hourly) opens a pull
+   request from `release/notes-published-1.1.1` that removes that line. It
+   is opened with the workflow's own token, so CI does not start on it by
+   itself: close and reopen it, then merge it. GitHub runs a scheduled
+   workflow from the default branch, `main`, so this one starts running
+   once it reaches `main`, and the repository has to allow GitHub Actions
+   to open pull requests (Settings, Actions, General).
+
+   It refuses when the checkout has uncommitted changes, when the release's
+   tag exists, when the line is neither `main` nor `M.N.x`, when there
+   is nothing to put in the notes, and when `release/prepare-1.1.1` or
+   `release/notes-1.1.1` is already on GitHub.
+2. **Review and merge the pull request.** The notes in it are exactly what
+   the GitHub release will print, so this is where they are corrected.
+   Merging it is what starts the release: a push to `main` or a maintenance
+   branch that changes `VERSION` to a version with no tag yet. For `main`,
+   this pull request is the merge of `develop` into `main`, so merging
+   `develop` into `main` this way starts the release by itself. Any other
+   push to those branches builds and checks the images and publishes
+   nothing.
+3. **Approve it.** The **Build container** run builds and checks the
+   images, then waits at **Publish the release**. GitHub notifies the
+   approver, **rcbjLevvel**, by mail and in GitHub Mobile. Open the run and
+   read its summary, *What this run publishes*: the release, both image
+   versions, the commit, both image IDs and the release notes as they will
+   be printed. Then **Review deployments**, tick `release`, **Approve and
+   deploy**. The person who merged the pull request cannot approve it.
+4. **That is all.** The one approved job pushes the images to `ghcr.io` and
+   Docker Hub, makes the git tags `v1.1.1` and `v1.1.1.<build>`, publishes
+   the GitHub release with the notes, moves the image tags `1.1` and, when
+   this is the newest release, `latest`, and marks the GitHub release the
+   latest when `latest` moved to it. After a release from `main`, merge
+   `main` back into `develop` and set `develop`'s `VERSION` to the next
+   minor release.
+
+**If a step fails**, open the run and choose **Re-run failed jobs**. It asks
+for the approval again and publishes the same build: whatever an earlier
+attempt made is kept, and anything that is not this build's is refused.
+The build is kept for seven days. After that, a release whose images were
+all pushed still re-runs. Otherwise start the workflow on the line, with no
+inputs, which builds again under a new build number:
+
+```bash
+gh workflow run build-container.yml --ref 1.1.x
+```
+
+Do not use **Re-run all jobs** once anything was published: it builds a new
+image, and a release's image tags are made once, so it is refused.
+
+Started by hand on another branch with `candidate` ticked, the workflow
+publishes that branch as a release candidate, such as `1.2.0-candidate`,
+without an approval. **Candidates are published to `ghcr.io` only, by
+decision**: never to Docker Hub, and no Docker Hub credential is ever given
+to the job that publishes them. A release always goes to both registries,
+and fails without the Docker Hub credentials.
 
 ### The approval gate
 
 A release cannot be taken back once it is in the registries, so every
-release waits for a person. The repository's `release` environment has one
-required reviewer, **rcbjLevvel**, who may not be the person who started the
-run, and it admits only `main` and the maintenance branches. The workflow
-builds and checks the images first, without waiting. The job that pushes
-them, tags the release in git and creates the draft GitHub release then
-waits in the Actions tab for **Review deployments**, and publishes exactly
-the images that were checked. The build's run summary lists what the
-approval covers: the release, both image versions, the commit and both
-image IDs. Develop builds and release candidates never wait.
+release waits for a person, once. The repository's `release` environment has
+one required reviewer, **rcbjLevvel**, who may not be the person who started
+the run, and it admits only `main` and the maintenance branches. Nothing
+approves it automatically. The workflow builds and checks the images first,
+without waiting. Develop builds and release candidates never wait.
 
 Before it pushes anything, the approved job checks again that the release
 is still its own: neither `v1.1.1` nor the build's own tag
 (`v1.1.1.<build>`) may name another commit, and neither registry may
-already hold a different image as `1.1.1` or `1.1.1.<build>`. A release's
-image tags are made once. If a registry cannot be asked, the job fails
-rather than guessing, and so does the move of `M.N` and `latest`. If the job fails after the approval, use **Re-run failed jobs**,
-which publishes the same build; re-running every job builds a new one, which
-is refused.
+already hold a different image as `1.1.1` or `1.1.1.<build>`. If a registry
+cannot be asked, the job fails rather than guessing.
+
+It also refuses a run that has gone stale while it waited: one whose
+branch has had `VERSION` changed again since the run's commit, or has had
+a pull request merged since then with a release note for the release (a
+`## 1.1.1 release note` or `## 1.1.x release note` that is not `None`, or a
+change to the release notes page). Approving such a run would publish
+`1.1.1` without what merged after it. Prepare the release again instead
+(the tool adds the newer notes; merged, its pull request starts a new run,
+or start the workflow on the line after the merge), and cancel the old run.
+A release that is already partly published is finished by a re-run whatever
+merged since. The check is in the workflow, so it covers runs started after
+it was added, not a run that was already waiting then.
+
+Releases of different lines (`1.1.x` and `main`) may run at the same time;
+releases of one line are built one after the other. A push that does not
+start a release never waits for one, and never holds one up.
+
+`main` releases only the newest release line or a newer one. Lowering its
+`VERSION` to an older line (say `1.1.9` while `1.2.0` exists) is refused:
+an older line is released from its maintenance branch.
 
 ### Image tags with several release lines
 
@@ -194,21 +303,17 @@ images (`iya-sts` and `iya-sts-xacml-pep`, on `ghcr.io/rcbj` and
 * **`M.N`** (`1.1`, `1.2`) is the newest published release of that line.
 * **`latest`** is the newest published release of all.
 
-Both move when a release's draft is **published** on the Releases page, not
-when it is built, and that move waits for the same approval. Neither ever
-moves to a lower version than the one it names. While `latest` names a
-1.2.0 candidate, publishing 1.1.1 moves `1.1` and leaves `latest` alone;
-publishing 1.2.0 then moves both. A later 1.1.2 moves only `1.1`.
+Both move in the release's own approved job, after its GitHub release is
+published, never when an image is only built. Neither ever moves to a
+lower version than the one it names, and each is read again just before it
+is moved, so two lines released at once cannot take one lower. While
+`latest` names a 1.2.0 candidate, releasing 1.1.1 moves `1.1` and leaves
+`latest` alone; releasing 1.2.0 then moves both. A later 1.1.2 moves only
+`1.1`. Each move looks at every release line, not only the one released, so
+a later run also finishes the work of an earlier one.
 
-Each move looks at every release line, not only the one just published,
-so a later run also finishes the work of an earlier one. That matters
-because GitHub keeps only one waiting run: if a third release is published
-while one move runs and another waits, the waiting one is cancelled, and
-the newest run does its work.
-
-The move starts by itself when a draft is published, or when a pre-release
-is changed into a release, but only if the tag's commit has the workflow.
-Otherwise, or after a failed run, start it from the line's branch:
+If the move failed and cannot be re-run, start it again from the line's
+branch (it waits for the same approval):
 
 ```bash
 gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1
@@ -235,24 +340,23 @@ the tag exists in both registries for both images and names the same image
 in both, and it refuses to move `latest` to a lower version than the one
 it names now (equal versions are allowed). It may name an unreleased
 candidate only because the approver agreed to it. It changes no git tag
-and no GitHub release. The next published release moves `latest` again by
-the usual rule.
+and no GitHub release. The next release moves `latest` again by the usual
+rule.
 
 ### The first release of 1.2.0
 
 The tag `v1.2.0`, with a draft release, was made on a `develop` commit
-before these workflows existed. `main`'s build treats a release tag on
-another commit as taken and would number its release `1.2.1`. So delete
-that tag and its draft before `develop` is merged into `main` for 1.2.0.
-`main`'s build then makes `v1.2.0` on its own commit, which contains these
-workflows.
-
-Publishing the new draft starts the move of `1.2` and `latest` only if the
-tag's commit has `release-published.yml`. If it does not start, run:
+before these workflows existed, and `main`'s `VERSION` already reads
+`1.2.0`, so merging `develop` into `main` does not change `VERSION` and does
+not start the release. Delete that tag and its draft first (the tag
+protection's bypass), merge the pull request
+`prepare-release.sh main` opens, and then start the release once by hand:
 
 ```bash
-gh workflow run release-published.yml --ref main -f tag=v1.2.0
+gh workflow run build-container.yml --ref main
 ```
+
+It waits for the approval like any other release.
 
 ## Related
 

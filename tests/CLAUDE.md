@@ -1257,6 +1257,8 @@ Three rules that are not optional here:
 | `unit_shared_counters.js` | **REQUESTS THAT HAVE NOTHING TO DO WITH EACH OTHER WRITE NO KEY IN COMMON** (#1590): over the whole stack, two token, PAR, introspection, revocation and registration requests of one client share no key of a unit; a client's request that fails with a 500 leaves another in flight alone; twenty at once, half failing. And over an ldif store, so that the directory's entries count: two DIFFERENT people at one application share none over SCIM, WS-Trust, SAML, CIBA, the device grant, GNAP, OpenID4VCI, a KDC's two exchanges and an LDAP add; and a use of a row falls with the operation creating it |
 | `grant_revocation_nodes.js` | **A REVOKED OAUTH GRANT STAYS REVOKED ON EVERY NODE** (#1590), with the tokens minted under it, over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side; the mark kept longer than the two token lifetimes' `max`; a refresh here behind a revocation there; a token another node minted meanwhile, refused when its row arrives and listed at the job's next run by no node's clock, however late the row and while it is inside the clock skew past its `exp`, and one recorded under a grant known to be revoked listed at once; a token whose grant has not arrived, or expired, NOT revoked; an older build's whole copy; a merge of a revoked grant; a token of a revoked grant not restored, by the console or `restore()`, alone or in a set, here or in a cell that cannot see the grant (what its revocation recorded, kept when a plain revocation of the token is written at once at the other node, in either order); twenty at once |
 | `acme_account_nodes.js` | **WHAT TWO NODES CHANGE ON ONE ACME ACCOUNT ALL STANDS** (#1590), over `tools/two_node_store.js` (this process and another node over one store of minted rows). The merge from either side, clocks that disagree and an account written before it included; an order here beside a change there; an older build's whole copy; a replaced key finding no account; a rollback here after a deactivation arrived; one binding key, one account; twenty at once |
+| `account_activity_nodes.js` | **ONE PERSON'S ACCOUNT-REVIEW ACTIVITY, FILED AT TWO NODES** (#1590, ASVS 5.0.0 14.2.7): two `AccountReview` instances with their own copies of the store. A sign-in at one node and a lock filed at the other on an older copy both stand, merged either way; a lock lifted and a rename made later stand; a seeded fuzz of 20,000 triples holds the merge associative and commutative; and the store merges a person's row both ways round and takes a hint row as it arrives |
+| `failure_delay_nodes.js` | **THE GROWING WAIT AFTER A REFUSED PASSWORD, ON EVERY NODE** (#1590, ASVS 5.0.0 6.3.1): two `WebSecurity` instances with their own bucket tables over one shared window store with postgres's semantics. Failures alternating between the nodes wait for all of them, twenty at once reach the cap at both, a success at either clears the shared count, no shared store leaves the bucket alone as before, and the prune at the table's cap keeps the name being guessed under a spray of fresh names |
 | `unit_atomicity.js` | **ONE BUSINESS OPERATION IS ONE UNIT OF WORK** (#1590 P1). A: `write_scope.js` alone, with a store of its own: disjoint keys both commit; one key waits; a cycle dooms the later writer (0195) and spares the other; a cascade rolls back the dependant in one pass (0194); writer 0 pins a key (0197); a rollback across an `await`; a wait past its bound (0196); savepoints; `afterCommit()`; a write after the end (0193); an abort after a committed save re-journals; the switch off. B: in a child over the ldif store and the whole stack, `writeScope.wrote` wrapped so the N-th write in the unit throws, for every N of a SCIM create, a service-account create and a person's `update-fields`: every 5xx leaves the realm's stores, directory and settings as they were |
 | `runner_flushes_output.js` | **THE RUNNER EXITS ONLY ONCE ITS OUTPUT IS WRITTEN** (#2381, 2026-12-01): `run.js` called `process.exit()` straight after its summary, and a write to a PIPE is asynchronous in node, so what was still queued was lost. `xacml_alfa.js` logs two lines of over 100 KB per template, so under `./docker-npm-test.sh` the run ended inside it with no summary line and exit 0, and CI's report counted the 7 assertions that got through, of 92, and called the file passed. Every exit now waits for an empty write to stdout and stderr to be called back (`exitWhenFlushed()`, bounded at 30 s). The test runs `run.js --only=xacml_alfa` with its stdout a pipe left unread for two seconds and requires the summary and all 92 assertion lines. Before the fix it read 8 and no summary |
 | `tombstone_keys.js` | **A STORE THAT KEEPS TOMBSTONES NEVER WRITES A KEY AGAIN** (#2787): every `tombstone: true` store the whole stack declares is named in the file's `KEYS` with why its key never returns, so a new one whose key names a person or a certificate fails until it uses `mergeRow` and a mark instead. Then the two that did: a person's second OpenPGP challenge, and a certificate taken off and put back, are there after the save; a row from a node that had not heard of the removal does not bring it back. In a child over `cluster_lww_stores.js`'s double. With the old declarations, A1, B1 and B2 fail |
@@ -1328,10 +1330,12 @@ Three rules that are not optional here:
 | `oid_register_append_only.js` | **THE OID REGISTER IS APPEND-ONLY** (#1579's review): `models/directory/oid_register.json` against its frozen copy `oid_register.released.json` (v1.0.0's numbers and 746–749) — a released name renumbered or gone, the root moved, one number on two names (two branches both took 746), a new name at or below a released number, each refused; and, on a checkout with history, the frozen copy against the `v1.0.0` tag's register. Mutants: the duplicate check off, a new name renumbered into a released one, a released one renumbered — all caught |
 | `upgrade_script_release.js` | **AN UPGRADE SCRIPT IS NEVER A PATCH RELEASE** (rcbj, 2026-11-13): every `postgres/upgrade-X.Y.Z.sql` and `mariadb/upgrade-X.Y.Z.sql` upgrades from X.Y.Z, so VERSION's major.minor must be above X.Y; a VERSION left at the patch line would ship the script as X.Y.(Z+1). Mutant: VERSION back to 1.0.0 fails both scripts' checks |
 | `release_changelog.js` | **THE CHANGELOG A RELEASE PRINTS** (rcbj, 2026-11-20): `tools/release-changelog.js` rewrites GitHub's generated release notes so that each entry starts with its pull request as a linked `#NNNN` and names one ticket: a bracket of ticket numbers in the title, `(#1668)` or `(#1878, #1880)`, is dropped, and a ticket named inside the sentence is linked where it stands. Covered: those cases, a bracket with words kept, a `#` inside a word or an entity left alone, the *Full Changelog* and *New Contributors* lines, another repository's pull request untouched, a malformed `--repo` refused, and the command line rewriting stdin to stdout. |
-| `release_notes.js` | **RELEASE NOTES ARE ONE FILE PER CHANGE** (#2218, rcbj 2026-11-25): every `docs/_release_notes/v1.2.0/<issue>-<slug>.md` has front matter of `title`, a `kind` of `added`, `changed`, `behaviour-change`, `fixed` or `security`, the `issue` its name starts with and nothing else but an optional `heading`; a body with no heading at the page's levels and every relative link naming a page of `docs/v1.2.0/`; no two fragments drawing one heading and no slug used for two issues; the page's Liquid loop over that folder with the same kinds and labels, and no 1.2.0 entry left inline; and `_config.yml`'s collection, never output. It reads files only: the gathering itself is Jekyll's, checked by building the site (`docs/CLAUDE.md`, *Release notes*). |
-| `release_gate.js` | **NOTHING IRREVERSIBLE FOR A RELEASE WITHOUT AN APPROVAL** (#2806, rcbj 2026-12-17: "since we can't undo a release on several platforms, let's have control gates"): EVERY workflow parsed as YAML and every step's `run`, `uses` and `with` read (`tests/tools/shell-commands.js` for the shell). A job outside `environment: release` publishes only its allow-list (`candidate`: `M.N.O.<build>`, `M.N.O-candidate`, `v<M.N.O>.<build>` once, `v<M.N.O>-candidate` moved); a job that could publish runs nothing that cannot be judged; `secrets: inherit` and unjudgeable reusable calls refused; `release`'s, `candidate`'s, `floats`'s and `point`'s `if` and environment exact, their Docker Hub logins required, optional, required, required; `point-latest.yml` (the operator's override) one job, `contents: read` and `packages: write` exactly, `floats`' concurrency group, and its one publish its allow-list entry, never a git tag, ref or release; `publish-images.sh` publishes in its own functions only and `point-latest` reaches its own publish alone. Fifty-eight mutants caught, sixteen of them the override's (its environment, `if`, optional login, a git tag by script or API, a release, `floats` beside it, wider permissions, a second job with a secret, another concurrency group, its function calling `cmd_git_tag` or `cmd_push`), among them the candidate pushing `latest`, moving `v<M.N.O>` or making a release, `build` pushing by `docker image push`, `buildx --push`, `build-push-action` with an expression, github-script, crane or skopeo, a command in a variable, a reusable workflow with `secrets: inherit`, a flow-mapping job, `if: ${{ true }}`. **Rule 7 (the merger's review of #2905)**: build-container.yml's PEP build names the prebuilt cargo image only through a step whose `if` is exactly a push to develop that publishes nothing, and its args and contexts carry no other expression or fetch name; seven mutants. The section *THE RELEASE APPROVAL GATE* below |
-| `release_floats.js` | **WHICH FLOATING IMAGE TAGS A PUBLISHED RELEASE MAY MOVE** (#2806, rcbj 2026-12-17): `tools/release-floats.js`'s rule for `release-published.yml`, with several release lines patched at once. Only a PUBLISHED GitHub release (`vX.Y.Z`, drafts and pre-releases left out) moves anything; `latest` only when it is at least every published release, `M.N` only when it is at least every published release of its line, and NEITHER to a lower M.N.O than the image it names now, released or not (a build number ignored). Cases: a draft moves nothing; 1.1.1 published while `latest` is the 1.2.0 candidate 1.2.0.20261214144905 moves `1.1` and leaves `latest`; 1.2.0 then published moves both (equal M.N.O); 1.1.2 after 1.2.0 and 1.2.1 after 2.0.0 move their line only; 2.0.0 itself; a re-run equal moves both; a re-run of an OLDER run moves neither back; a `M.N` holding a higher unreleased patch is not taken back; another line's image under `M.N` holds nothing; numbers not text; build, candidate and malformed tags ignored; **1.1.2 and 1.2.1 published at once in either order** ending with `latest` and `1.2` at 1.2.1 and `1.1` at 1.1.2; the registry holding `latest` even when the releases list misses the higher one. And `lineBelowMain()`: 1.1.x beside main 1.2 or 2.0 may release, 1.2.x beside main 1.2 and 3.0.x beside main 2.0 may not. Malformed input refused; the command line prints its outputs alone on stdout. And `pointLatest()`, rule 4 alone for the operator's override (`--point`), and `publish-images.sh point-latest` against the stub registry: the same image in both goes through, copied by digest, with no `gh` call; different config digests, SOURCE absent in one registry, a lower M.N.O than `latest`, and a 503, 401 or refused token anywhere each fail and move nothing |
-| `release_number.js` | **THE NEXT PATCH FOR A BUILD OF main** (rcbj, 2026-11-11): `tools/release-number.js`'s rule over chosen tags — no tags is VERSION as written, the published `v1.0.0` elsewhere is `1.0.1`, the highest patch compared as a number, VERSION ahead (a patch, a minor, a major) as written, a re-run of a tagged commit reusing its (highest) tag, four-component build tags, malformed tags and other M.N lines ignored, a malformed VERSION refused — `ls-remote`'s output read with an annotated tag's `^{}` line winning, and the command line printing the release alone on stdout. `version.js` holds the stamp's half, `STS_VERSION_RELEASE` (accepted M.N.O stamped, anything else `STS-CORE-0175` writing nothing, unset or empty VERSION's). Mutants: build tags counted, no re-run reuse, `>=` for `>`, other lines counted, the peeled line ignored, a noisy stdout, the first re-run tag not the highest — all caught; the no-tags branch and a textual patch are equivalent |
+| `release_notes.js` | **RELEASE NOTES ARE ONE FILE PER CHANGE** (#2218, rcbj 2026-11-25): every `docs/_release_notes/v1.2.0/<issue>-<slug>.md` has front matter of `title`, a `kind` of `added`, `changed`, `behaviour-change`, `fixed` or `security`, the `issue` its name starts with and nothing else but an optional `heading`; a body with no heading at the page's levels and every relative link naming a page of `docs/v1.2.0/`; no two fragments drawing one heading and no slug used for two issues; the page's Liquid loop over that folder with the same kinds and labels, and no 1.2.0 entry left inline; and `_config.yml`'s collection, never output. It reads files only: the gathering itself is Jekyll's, checked by building the site (`docs/CLAUDE.md`, *Release notes*). Folding the page (`tests/tools/release-prepare-notes.js fold`, what `prepare-release.sh main` does) draws every fragment under the loop's heading, by kind, with no Liquid left; and once the page IS folded (the prepare pull request, where the folder is gone) the `## 1.2.0` section is held to being text with entries instead (#2806). |
+| `prepare_release.js` | **`tests/tools/prepare-release.sh` --dry-run, against a temporary git repository** (#2806, rcbj 2026-12-17): a bare `origin` with `main` (1.1.0, tagged `v1.1.0`), `1.1.x` and `develop` (1.2.0, the page's loop and fragments, one `backport: "1.1.x"`), and a stub `gh` answering merged pull requests. `1.1.x` becomes 1.1.1: `VERSION`, the manifests' sync, the `tests/version.js` pin (its literal alone: the message beside it names no release, and the tool refuses one that does), and a `## 1.1.1` section holding a body note, the backported fragment, and nothing from a pull request merged before the tag or one saying `None`; `main` merges develop and folds the loop into text with the folder removed; and it refuses an unclean tree, `develop` or `1.1` as a line, an existing tag, `main` below the newest release line (`release-number.js --main`), an empty section, an owed backport (and `--allow-owed` releases without it), never pushing, tagging or opening a pull request in a dry run (the stub records every `gh` call and `origin`'s refs are compared before and after). `release-prepare-notes.js`'s `fold`, `gather` and `section` are driven directly too. **#2908's four gaps**: a `## 1.1.x release note` body is gathered, and a `## 1.1.1 release note` merged after `v1.1.1` refuses the 1.1.2 prepare and names the pull request; a develop note is answered only by a port naming its DEVELOP pull request (`ports: #2801`; the note's merge on develop's first-parent history names it), so a port naming only the issue leaves it OWED, as does a note committed straight to develop, and a port released in an earlier patch answers it; the 1.1.x dry run prints develop's pull request from `release/notes-1.1.1`, the section under the prerelease marker on `docs/v1.1.x/`, and refuses that branch already on origin; `prerelease` is idempotent; `stale` refuses a pull request merged after the run's commit with a note or a page change, and passes one saying `None` and one that only touches CI ; and `tests/tools/release-notes-published.js`, the logic of `release-notes-published.yml`: the markers on every `docs/v*/` page, unmarked only for a published (not draft) release with no branch or open pull request yet, and the line removed and nothing else. The tests image has no `git`, so there it runs the sections that need none and says so; the git half runs on a host |
+| `release_gate.js` | **NOTHING IRREVERSIBLE FOR A RELEASE WITHOUT AN APPROVAL** (#2806, rcbj 2026-12-17: "since we can't undo a release on several platforms, let's have control gates"): EVERY workflow parsed as YAML and every step's `run`, `uses` and `with` read (`tests/tools/shell-commands.js` for the shell). A job outside `environment: release` publishes only its allow-list (`candidate`: `M.N.O.<build>`, `M.N.O-candidate`, `v<M.N.O>.<build>` once, `v<M.N.O>-candidate` moved); a job that could publish runs nothing that cannot be judged; `secrets: inherit` and unjudgeable reusable calls refused; `release`'s, `candidate`'s, `floats`'s and `point`'s `if` and environment exact, the Docker Hub logins of `release`, `floats` and `point` required and the candidate's absent; `point-latest.yml` (the operator's override) one job, `contents: read` and `packages: write` exactly, `floats`' concurrency group, and its one publish its allow-list entry, never a git tag, ref or release; `publish-images.sh` publishes in its own functions only and `point-latest` reaches its own publish alone. **And rule 7, one approval per release (#2806, 2026-12-17)**: exactly `release`, `floats` and `point` in the environment with exactly their tokens; in `release`, push, git tags, published GitHub release, then floats, nothing letting floats follow a failure; the push trigger and the dispatch's one input; `build` needing the `starts` job and its concurrency group `release-<branch>` only for a run that starts a release (the expression evaluated for both answers), no workflow-level group; the repair and the override on dispatch alone; floats, Artifact Hub, a GitHub release and a bare `M.N.O` nowhere outside `release`; and rule 2a, no `actions/checkout` with `repository:` or `ref:` in a job that could publish. **Rule 4b**, candidates ghcr.io only by decision: no Docker Hub login, no `DOCKERHUB` anywhere in the job, no `docker.io` name, `push-candidate` and never `push`, and `cmd_push_candidate` exactly one call naming ghcr.io. Eighty-three mutants caught (five of them rule 4b's: an optional or a required login re-added, a `docker.io` push, a secret in the job's env, the release's `push`; and two of the script's: `cmd_push_candidate` naming docker.io or going through `cmd_push`; nineteen rule 7's and 2a's: a fourth gated job, the repair job writing contents, floats before the push or the tags or after `always()`, a push with `continue-on-error`, the filter on another file, no tag check, a `paths` trigger, `build_number` back, a kind not from the start step, the group cancelled or repository-wide, a job-level group, the candidate running floats or creating a release, checkouts of another ref or repository), sixteen of them the override's (its environment, `if`, optional login, a git tag by script or API, a release, `floats` beside it, wider permissions, a second job with a secret, another concurrency group, its function calling `cmd_git_tag` or `cmd_push`), among them the candidate pushing `latest`, moving `v<M.N.O>` or making a release, `build` pushing by `docker image push`, `buildx --push`, `build-push-action` with an expression, github-script, crane or skopeo, a command in a variable, a reusable workflow with `secrets: inherit`, a flow-mapping job, `if: ${{ true }}`. **Rule 8 (the merger's review)**: every step of a gated job a listed script call, a FIXED step matching its digest, or a listed action (downloads only under `${{ runner.temp }}`), the job's keys and env names listed; `FIXED_JOBS` pins `starts`, `FIXED_STEPS` *Work out the release*; after the re-review, each script call's exact arguments, each action's version or full SHA, the job env's values, the step `if`s (`GATED_IFS`), `release`'s group `publish-<branch>`, no workflow-level `env` or `defaults` beside a gated job, no `..` in a download path; and **rule 9**, no `secrets[…]` or `toJSON(secrets)` outside `release`. Twenty-four more mutants for the re-review (the publish group removed, cancelled or per run; workflow `env` BASH_ENV, a workflow shell, a workflow working directory; a `..` download; `push` with `latest` or `1.0.0`; the override at a constant; the repair floats with a second tag; SHA from `github.event.before`; TAG a constant; SOURCE missing; `if: false` or no `if` on *Publish the images*; an `if` on the Artifact Hub step; `checkout@main`, a download at another version, Buildx at `@master`; the candidate given `toJSON(secrets)` or `secrets[format(…)]`, the build job with `tojson( secrets )`, a workflow env with every secret), and a full commit SHA accepted. Twenty-eight mutants for these (four of them replacing the old start-step and group ones): `starts=true` hard-coded, another start script, `build` not needing `starts`, line-below-main or `--main` removed, the group cancelled, repository-wide, holding every run, or workflow-level; check-held or the tag guard removed, `--latest`, the latest mark unconditional or fed a constant, `release:` back on the repair job; and the rule-2a bypasses: the script checked out of FETCH_HEAD, FETCH_HEAD checked out whole, curl or cp over the script, an artifact into tests/tools, `git apply` as a step or inside a fixed step, a script call with a second command or PATH in its env, BASH_ENV on the job, a script call the job may not make, `defaults` on the repair job, a step added to the override. **#2908**: `release`'s token also has `pull-requests: read` (never write), for the stale-run half of *Check the release is still this run's*, whose pin covers it (three more mutants: each half of the stale check removed, and `pull-requests: write`); and `release-notes-published.yml`'s `unmark` is judged like any job that could publish, its allow-list exactly the push of `release/notes-published-${release}` and its pull request into develop (four mutants: a push to develop, a git tag, a GitHub release, a secret). **Rule 10 (the merger's review of #2905)**: build-container.yml's PEP build names the prebuilt cargo image only through a step whose `if` is exactly a push to develop that publishes nothing, and its args and contexts carry no other expression or fetch name; seven mutants. The section *THE RELEASE APPROVAL GATE* below |
+| `release_floats.js` | **WHICH FLOATING IMAGE TAGS A PUBLISHED RELEASE MAY MOVE** (#2806, rcbj 2026-12-17): `tools/release-floats.js`'s rule for the release job's floats step (and `release-published.yml`, its repair path), with several release lines patched at once. Only a PUBLISHED GitHub release (`vX.Y.Z`, drafts and pre-releases left out) moves anything; `latest` only when it is at least every published release, `M.N` only when it is at least every published release of its line, and NEITHER to a lower M.N.O than the image it names now, released or not (a build number ignored). Cases: a draft moves nothing; 1.1.1 published while `latest` is the 1.2.0 candidate 1.2.0.20261214144905 moves `1.1` and leaves `latest`; 1.2.0 then published moves both (equal M.N.O); 1.1.2 after 1.2.0 and 1.2.1 after 2.0.0 move their line only; 2.0.0 itself; a re-run equal moves both; a re-run of an OLDER run moves neither back; a `M.N` holding a higher unreleased patch is not taken back; another line's image under `M.N` holds nothing; numbers not text; build, candidate and malformed tags ignored; **1.1.2 and 1.2.1 published at once in either order** ending with `latest` and `1.2` at 1.2.1 and `1.1` at 1.1.2; the registry holding `latest` even when the releases list misses the higher one. And `lineBelowMain()`: 1.1.x beside main 1.2 or 2.0 may release, 1.2.x beside main 1.2 and 3.0.x beside main 2.0 may not. Malformed input refused; the command line prints its outputs alone on stdout. And `pointLatest()`, rule 4 alone for the operator's override (`--point`), and `publish-images.sh point-latest` against the stub registry: the same image in both goes through, copied by digest, with no `gh` call; different config digests, SOURCE absent in one registry, a lower M.N.O than `latest`, and a 503, 401 or refused token anywhere each fail and move nothing. And the one-approval job's (#2806): `check-held` writes `pushed=true` and the digest table only when all eight tags hold this build (a half-pushed release pushes again); `floats` says `latest_moved`, and re-reads each tag immediately before copying it, leaving `latest` that another line's run moved higher meanwhile while `1.1` still moves; a malformed `point-latest` SOURCE (`latest`, empty, a space, a dash, a slash, a colon, 129 characters) is refused with no `curl` or `docker` call at all. And the pushes: `push-candidate` reaches ghcr.io only even with Docker Hub's secrets and login in its environment (eight `docker tag`/`push` calls, none naming docker.io, no `docker login`); a release's `push` reaches both; `push` refuses with no login or `DOCKERHUB_PUSH=false`; `docker-hub-login optional` and a login without the secrets are refused |
+| `release_number.js` | **THE NEXT PATCH FOR A BUILD OF main** (rcbj, 2026-11-11): `tools/release-number.js`'s rule over chosen tags — no tags is VERSION as written, the published `v1.0.0` elsewhere is `1.0.1`, the highest patch compared as a number, VERSION ahead (a patch, a minor, a major) as written, a re-run of a tagged commit reusing its (highest) tag, four-component build tags, malformed tags and other M.N lines ignored, a malformed VERSION refused — `ls-remote`'s output read with an annotated tag's `^{}` line winning, and the command line printing the release alone on stdout. `version.js` holds the stamp's half, `STS_VERSION_RELEASE` (accepted M.N.O stamped, anything else `STS-CORE-0175` writing nothing, unset or empty VERSION's). Mutants: build tags counted, no re-run reuse, `>=` for `>`, other lines counted, the peeled line ignored, a noisy stdout, the first re-run tag not the highest — all caught; the no-tags branch and a textual patch are equivalent. **And `--main` (rule 5, the merger's review of #2885)**: main never releases below the newest release line a tag names — 1.1.9, 0.9.0 and an untagged 1.0.5 beside v1.2.0 refused, the same numbered as before without `--main`; 1.2.0 (its next patch), 1.3.0, 2.0.0 and 1.10.0 allowed; a candidate tag is not a line; the command line exits non-zero printing nothing |
+| `release_start.js` | **WHICH RUN STARTS A RELEASE** (#2806; the merger's review of #2885): `tools/release-start.js`, the whole of build-container.yml's `starts` job, whose answer is also `build`'s concurrency group. `decide()`: a push to main or `1.1.x` changing `VERSION` to an untagged version starts one; the same push not changing it, develop, `1.1.y`, a tag ref named like a line, a version already tagged (built only), and a candidate dispatch do not; a dispatch on a line starts one; main at 1.2.1 and 1.10.0 starts; `1.1.x` may release an older line; and refused: main lowered (pushed or dispatched) to 1.1.9 or 0.9.0, a candidate dispatch on main, a dispatch of a released version, a malformed `VERSION`. The command line against a temporary bare origin, reading the diff and the tags with git: no change, a bump, a lowering refused with nothing written, a new branch (zero BEFORE), a dispatch, a BEFORE that cannot be fetched failing rather than reading as no change, a push changing `docs/VERSION` alone (starts=false: a file that merely ends in VERSION is not it), and a failed `git ls-remote` refused with nothing written rather than read as no tags. The tests image has no git, so there only `decide()` runs |
 | `directory_indexes.js` | that the two caches over the directory never cost the property they exist beside: a write is visible to the very next read, however many kept-index writes surround it. The username index across creates, `invent: true`, and the TWO-WRITE shape a SCIM create actually is; the group index across a group create, a membership write and person writes on either side of it; and that the two answer separately, since one shared "is it current" flag is the tidy-looking mistake |
 | `readme_ports.js` | **the README's *The ports* table, against the table that decides the ports.** It exists because that section is the exact shape this repository has been bitten by twice — the root CLAUDE.md's *a number written here as well went stale twice* — and because **the one mechanism this service already has for keeping a list honest cannot see any of it**: `/admin/sts-metadata` walks the live Express router, and a raw socket registers no route, so nine of the ten bindings are invisible to it. So it is held to `config.js`'s `SETTINGS` instead, in BOTH directions: a binding with no row (the failure people expect) and **a row naming no setting** (what a RENAME produces, and the one that goes unnoticed, because the table still looks complete). Defaults are compared too — a row naming the right setting and the wrong number is worse than a missing row, because a reader acts on it. Plus the COUNT in the prose above the table, asserted as *port settings + 1* rather than against a constant, so the KDC's second socket stays accounted for; and the Dockerfile's `EXPOSE` set against the same list, `88/udp` named separately. **In process because every claim is a comparison between two FILES in this repository** — the same shape as `postgres_schema.js` and `xacml_pep.js`'s COPY-set check. **It found two things on its first run**: the Dockerfile had never `EXPOSE`d 8888, the Kerberos test service, and neither had the comment above that list enumerating "the listeners that are NOT HTTP"; and a table row cited `spiffe.authRequired`, which stopped existing on 2026-09-06 when `global.mode` replaced it. Mutation-tested against a renamed setting, a wrong default, a bumped count and a deleted EXPOSE |
 | `readme_settings.js` | **the SETTINGS tables in `docs/v1.2.0/configuration.md` (README.md's until it became a landing page), against the table that declares the settings — `readme_ports.js`'s check pointed at the other two hundred rows.** It exists because of what that file caught and could not reach. On 2026-09-06 `common/mode.js` took over *is authentication required here*, a question that had had four answers, and `admin.authRequired`, `scim.authRequired`, `spiffe.authRequired` and `ssf.authRequired` stopped existing; the code was swept and the prose was not. Four days later this repository still documented all four as live, **three of them as ROWS in the settings table** — a default, an environment variable, a Change-while-running column — in the one document a reader consults to find out what they can configure. `readme_ports.js` had already caught the fifth instance of exactly this in its own ten rows and reported it the day it was written, which is the argument for this file in one sentence: **the check worked and was pointed at ten rows out of two hundred and ten.** It asserts the direction that goes unnoticed — **a row naming no setting**, what a RENAME and a REMOVAL both produce, because the table still looks complete — and the environment variable on every row that does name one. **It deliberately does NOT assert the other direction**, that every setting has a row: 102 of 304 had none when it was written, most of them recent (`keys.*`, `backupCodes.*`, `workers.*`, and `global.mode` itself), so asserting it would make the file red on arrival and disabled within a day. The count is LOGGED every run instead, so the gap is visible and can be closed deliberately — and when it reaches zero, make it an assertion. **In process because every claim is a comparison between two FILES in this repository**, `readme_ports.js`'s shape exactly |
@@ -6103,27 +6107,139 @@ apt STAGES* is the mechanism; what differs is said here.
 
 ## THE RELEASE APPROVAL GATE, AND WHAT NEVER WAITS FOR IT (#2806, 2026-12-17)
 
-**A release waits for a person; a develop build and a candidate never do.**
-The repository environment `release` (required reviewer rcbjLevvel,
-`prevent_self_review` on, deployment branches `main` and `*.x`) holds
-`build-container.yml`'s `release` job and `release-published.yml`'s
-`floats` job until it is approved, and those are the only jobs that push an
-image, move a registry tag, make a git tag or create a release, apart from
-the candidate's. How the others stay out of it:
+**A release waits for ONE person, ONCE; a develop build and a candidate
+never wait** (rcbj, 2026-12-17: the only human act per release is approving
+the environment `release`, as rcbjLevvel, on the web or in GitHub Mobile).
+**Nothing automates that approval, with any token: the gate exists so that
+no agent can approve.** The environment (required reviewer rcbjLevvel,
+`prevent_self_review` on, deployment branches `main` and `*.x`) holds three
+jobs, and each asks its own approval:
 
-* **A develop build, and any push** (develop, main, `M.N.x`), runs `build`
-  only, which has no environment: it builds, smoke-tests and, for a
-  release or a candidate, saves the images as an artifact. A push to
-  develop or `M.N.x`, or a dispatch there without `release` or `candidate`,
-  decides `kind=none`, so neither publishing job is even scheduled.
-* **A candidate** publishes from `candidate`, which has NO environment, so
-  it never waits; its `if` admits `kind == 'candidate'` and nothing else.
-* **A release** (main's, or a maintenance branch dispatched with `release`)
-  builds unapproved and then waits at `release`, which loads the very images
-  `build` checked (their image IDs) before it pushes anything.
+| Job | When it runs |
+|---|---|
+| `build-container.yml`'s `release` | every release: images, git tags, the PUBLISHED GitHub release, then `M.N` and `latest` |
+| `release-published.yml`'s `floats` | dispatched by hand: the repair path for `M.N` and `latest` |
+| `point-latest.yml`'s `point` | dispatched by hand: the operator's override of `latest` |
 
-`tests/release_gate.js` holds all three. A new job or step that publishes
-belongs in a gated job, or the test fails.
+### A release, end to end, for whoever does it first
+
+Nothing is pushed from a workstation, and nobody types a version into a
+workflow.
+
+1. **Prepare.** `bash tests/tools/prepare-release.sh 1.1.x` (or `main`), from
+   any clean checkout, with `gh` signed in. It branches
+   `release/prepare-M.N.O` from `origin/LINE` in a temporary worktree, sets
+   `VERSION` (a maintenance line: the next patch after its highest `v*`
+   tag; `main`: develop's `VERSION`, with develop merged in), runs
+   `node common/version.js --sync-manifests`, moves the pin in
+   `tests/version.js`, writes the `## M.N.O` section of
+   `docs/vM.N.0/release-notes.md`, pushes the branch and opens a pull
+   request into LINE. It publishes nothing. Run it with `--dry-run` first:
+   that prints the diff and the pull request's body and pushes nothing.
+   * **The notes of a maintenance line** are gathered from the merged pull
+     requests into LINE since the last `v<M.N>.*` tag (each one's
+     `## M.N.O release note` section; `None` adds nothing), and from
+     develop's `docs/_release_notes/v1.2.0/*.md` fragments whose `backport`
+     names the line (`security` ones, `docs/CLAUDE.md`). A
+     fragment whose DEVELOP pull request (the one that added it) no merged
+     pull request into LINE names as `#N` is a backport still OWED, and the
+     tool stops and names it (`--allow-owed` releases without it, on
+     purpose). A port is written `ports: #N` with a `## M.N.x release
+     note` (`.github/PULL_REQUEST_TEMPLATE/port.md`); a merged
+     `## M.N.P release note` for another patch refuses (#2908).
+   * **A maintenance line's section also goes to develop** (#2908): a
+     second branch, `release/notes-M.N.O` from `origin/develop`, puts it on
+     develop's page of the line under `*Prerelease: not yet published.*`,
+     with its own pull request into develop; develop's
+     `release-notes-published.yml` (hourly, from the default branch's copy,
+     so only once it is on `main`) opens the pull request that removes the
+     marker once `vM.N.O` is published.
+   * **The notes of `main`** are develop's fragments, folded into the page
+     as text (`tests/tools/release-prepare-notes.js fold`, the loop's own
+     order) with the folder removed: `docs/CLAUDE.md`, *Release notes*.
+   * **It refuses** an unclean tree, a line that is neither `main` nor
+     `M.N.x`, a `vM.N.O` tag that exists, an empty notes section, and a
+     `release/prepare-M.N.O` (or, on `M.N.x`, `release/notes-M.N.O`)
+     branch that exists.
+2. **Merge** the pull request (the merger, through the line's ruleset; for
+   `main`, this IS develop going into main). The push that changes
+   `VERSION` to a version with no `v` tag starts the release (the `starts`
+   job, `tests/tools/release-start.js`): `build` builds, smoke-tests, reads
+   the `## M.N.O` section and saves the images. Any other push to `main`
+   or `M.N.x` builds and checks only. **`main` never releases below the
+   newest release line** any tag names: lowering its `VERSION` to an
+   untagged 1.1.9 (or 0.9.0) would race `1.1.x` for line 1.1, and is
+   refused, by `release-start.js` and again by `release-number.js --main`
+   (and by `prepare-release.sh main`).
+3. **Approve.** The run waits at *Publish the release*; GitHub notifies the
+   reviewer. **A run gone stale while it waited is refused** before
+   anything is published (#2908, *Check the release is still this run's*):
+   `VERSION` changed on the branch after its commit, or a pull request with
+   a note for the release (or a change to its page) merged after it. Prepare
+   again and cancel it; a release already begun is finished by a re-run.
+   It covers runs started after it landed, not one already waiting. The run's summary, *What this run publishes*, is what is
+   approved: the version, the commit, both image IDs, and the release notes
+   as they will be printed. Approve as rcbjLevvel. **The person who merged
+   (who started the run) cannot approve it**, so the merger is never
+   rcbjLevvel.
+4. **Done.** The one job pushes `M.N.O.<build>` and `M.N.O` of both images
+   to ghcr.io and Docker Hub, Artifact Hub's metadata, the git tags
+   `v<M.N.O>.<build>` and `v<M.N.O>`, PUBLISHES the GitHub release
+   `v<M.N.O>` with the notes, moves `M.N` and (when it is the newest)
+   `latest`, never lower, and marks the GitHub release the latest when
+   `latest` moved to it. After a `main` release, merge `main` back into
+   `develop` (the folded page, and `VERSION` bumped for the next minor).
+
+**When a step fails**: open the run and use **Re-run failed jobs** (it asks
+the approval again). It re-runs with the approved build, kept seven days as
+an artifact; every step keeps what an earlier attempt made and refuses
+anything that is not this build's. After seven days, a release whose images
+were all pushed still re-runs (nothing is downloaded); otherwise dispatch
+the fallback, `gh workflow run build-container.yml --ref LINE` (no inputs;
+it builds again under a new build number, refused once any `:M.N.O` holds
+another image). **Never "Re-run all jobs"** after anything was pushed: it
+builds a new image, and the release's tags are made once. If only `M.N` or
+`latest` is wrong: `gh workflow run release-published.yml --ref LINE -f
+tag=vM.N.O`.
+
+| What happens | What it does | Safe because |
+|---|---|---|
+| Two lines release at once | each line's run is in its own group (`release-<branch>`), so neither waits on the other's approval | their tags differ; `floats` re-reads each floating tag immediately before it copies it and leaves one that is higher now; a later run sets every line again |
+| Two release pushes to one line | only a run that starts a release is in `release-<branch>`; the second waits for the first's build (`cancel-in-progress: false`) | the second finds `v<M.N.O>` and only builds, or is the next version |
+| A push and the dispatch fallback for one untagged `VERSION`, approved together | `release` is in `publish-<branch>` (`cancel-in-progress: false`, the re-review of #2885), so the second waits for the first's publish | the second's `check-held` then finds `:M.N.O` holding the first's build and refuses; a third waiting run cancels the second, which has pushed nothing |
+| An ordinary push beside a waiting release | it is in a group of its own run, so it neither waits nor cancels the release run (GitHub keeps one pending run per group, which is why ordinary pushes are kept out) | `starts` decides the group before `build` starts |
+| A failed push, half-way | re-run failed jobs | `check-held`: a tag holding this build is kept, one holding another refused |
+| A failed tag or release step | re-run failed jobs | `git-tag ... once` keeps a tag on this commit, refuses one elsewhere; a published release is left, a draft refused |
+| A failed `floats` | re-run failed jobs, or the repair dispatch | `floats` sets every line from the published releases, never lower |
+| Somebody moves a `v*` tag | refused by the tag ruleset | `v*-candidate` alone is excluded from it |
+| A push straight to `M.N.x` | refused by the maintenance-branch ruleset | a line changes only by pull request |
+
+### How the others stay out of it
+
+* **A develop build, and any push that starts no release**, runs `build`
+  only, which has no environment: it builds and smoke-tests. `kind=none`,
+  so no publishing job is even scheduled.
+* **A candidate** (a dispatch with `candidate` ticked) publishes from
+  `candidate`, which has NO environment, so it never waits; its `if`
+  admits `kind == 'candidate'` and nothing else, and it makes no release,
+  no bare `M.N.O` and no `latest`. **Candidates are ghcr.io-only by
+  decision** (rcbj, 2026-12-17, relayed by the merger): never Docker Hub,
+  whatever secrets exist, and there will never be a repository-wide Docker
+  Hub token for them. The job references no `DOCKERHUB_*` secret, logs in
+  to no Docker Hub, and pushes through `publish-images.sh push-candidate`,
+  which names ghcr.io alone (rule 4b).
+* **A release** is decided only by the `starts` job, which runs
+  `tests/tools/release-start.js` and nothing else: a push to `main` or
+  `M.N.x` whose diff changes `VERSION` (`git diff --name-only BEFORE SHA
+  -- VERSION`), or a dispatch there with no input, and `v<VERSION>`
+  absent; on `main`, never a line below the newest. Its answer is also
+  `build`'s concurrency group (`release-<branch>` only for a release), so
+  an ordinary push never waits behind, or cancels, a release run. A
+  trigger-level `paths: [VERSION]` filter could not be used: a workflow
+  has one push trigger, and it would stop every other push from building.
+
+`tests/release_gate.js` holds all of it. A new job or step that publishes
+belongs in the `release` job, or the test fails.
 
 **`release_gate.js` IS A REGRESSION GUARD, NOT A SECURITY BOUNDARY (#2806,
 third review).** The boundary is the `release` environment (its required
@@ -6146,9 +6262,11 @@ header; the ones that change what you may write:
   (`ALLOWED`, keyed `file/job`, with the reason). `candidate`'s is the
   images' `M.N.O.<build>` and `M.N.O-candidate` and the git tags
   `v<M.N.O>.<build>` (once) and `v<M.N.O>-candidate` (moved): no bare
-  release tag, no `latest`, no Artifact Hub push. The ECR pushes of
-  `aws-cluster.yml` and `testidp-deploy.yml` are listed; the private mirror
-  jobs are listed by the scripts they run. An entry nothing uses fails too.
+  release tag, no `latest`, no Artifact Hub push, no GitHub release
+  (rule 7e holds those to `release` whatever an allow-list says). The ECR
+  pushes of `aws-cluster.yml` and `testidp-deploy.yml` are listed; the
+  private mirror jobs are listed by the scripts they run. An entry nothing
+  uses fails too.
 * **A job that could publish** (a token writing contents, packages or
   actions, the default token, a secret other than GITHUB_TOKEN and the AWS
   key, or secrets passed to a called workflow) **runs nothing the gate
@@ -6158,13 +6276,65 @@ header; the ones that change what you may write:
   and actions in `SAFE_ACTIONS`. A new command there is either added to
   `SAFE` with the certainty that it publishes nothing, or to the job's
   list. Text that cannot be judged is refused, not evaluated.
+* **A job that could publish checks out THIS commit** (rule 2a): an
+  `actions/checkout` with `repository:` or `ref:` is refused, except the
+  two private-mirror jobs `CHECKOUT_ELSEWHERE` names with their reasons.
 * **`secrets: inherit` is refused** anywhere, and so is a call to a
   reusable workflow that is not in `.github/workflows`.
+* **One approval per release** (rule 7): exactly the three jobs above in
+  the environment, with exactly their tokens (only `release` writes
+  contents); in `release`, the push, then the git tags, then the GitHub
+  release, then `floats`, with no `continue-on-error`, `always()` or `if`
+  that would let `floats` follow a failure; `release`'s own group exactly
+  `publish-<branch>`, `cancel-in-progress: false` (rule 8's
+  `GATED_CONCURRENCY`: it holds that group while it waits for approval,
+  which holds back only a second publish of the same branch, never a
+  build); the push trigger the three
+  branches alone, the dispatch `candidate` alone; `build` needs `starts`
+  and decides its kind from it alone; no workflow-level group, and
+  `build`'s group exactly `release-<branch>` when `starts` says so and the
+  run's own otherwise (the expression evaluated for both answers),
+  `cancel-in-progress: false`; `release-published.yml` and
+  `point-latest.yml` on `workflow_dispatch` alone.
+* **What a gated job runs is listed, step by step** (rule 8, the merger's
+  review): in `release`, `floats` and `point` every step is a script call
+  (`bash tests/tools/publish-images.sh SUB ARGS` alone, SUB one the job
+  may call with EXACTLY its argument list in `GATED_SCRIPTS`, so neither
+  `push "${RELEASE_TAG}" latest` nor `push 1.0.0` passes, its env only the
+  Docker Hub secrets), a FIXED step whose digest of its whole text
+  `FIXED_STEPS` names, or an action of `GATED_ACTIONS` at a full commit
+  SHA or exactly its listed version (never `@main`) with only its listed
+  inputs (a download only into `${{ runner.temp }}`, no `.` or `..`
+  segment); a step's `if` exactly `GATED_IFS`'s for its name or none (so
+  `if: false` on *Publish the images*, which would still tag and spend the
+  number, is refused); the job carries only the listed keys, its env
+  exactly `GATED_ENV`'s names AND values (`SHA: ${{ github.event.before
+  }}` is refused) and its concurrency exactly `GATED_CONCURRENCY`'s; and
+  a workflow holding a gated job has no workflow-level `env` (BASH_ENV
+  would run code in every bash step) or `defaults`. So a step that fetches another ref and checks the script out of
+  it, curls or copies over it, applies a patch or lands an artifact in
+  `tests/tools` is refused, and so is any edit of a fixed step (the
+  check-held call, the tag guard, `--latest=false`, the conditional
+  latest mark). `FIXED_JOBS` pins the `starts` job whole and
+  `FIXED_STEPS` *Work out the release* (line-below-main, `--main`, the
+  notes). Changing one of them means re-reading it and changing its pin,
+  which the failure prints, in the same commit.
 * **The release path is held exactly**: `release`'s, `floats`'s and
   `point`'s `if` strings and environment, `candidate`'s `if` and lack of
-  one, the required Docker Hub login of `release`, `floats` and `point` and
-  the `optional` one of `candidate`; and `point-latest.yml`'s permissions,
-  single job, concurrency group and one publish (below).
+  one, the required Docker Hub login of `release`, `floats` and `point`;
+  and `point-latest.yml`'s permissions, single job, concurrency group and
+  one publish (below).
+* **No job outside `release` reads the secrets as a whole** (rule 9, the
+  re-review of #2885): `secrets[…]` and `toJSON(secrets)`, in any case
+  and spacing, anywhere in such a job or in a workflow's own `env`, are
+  refused outright; before, they only made the job one that could
+  publish. The candidate is the job it is for.
+* **A candidate is ghcr.io only** (rule 4b): `candidate` has no Docker
+  Hub login, no `DOCKERHUB` anywhere in the job (a secret in its `env`
+  included), no `docker.io` name, and calls `push-candidate`, never the
+  release's two-registry `push`; `cmd_push_candidate` is exactly one call
+  of `push_images ghcr.io/rcbj "$@"`. `docker-hub-login` takes no
+  argument (`optional` is gone), and `push` refuses unless the login ran.
 * **`tests/tools/publish-images.sh` is judged too, by its call graph**
   (third review): each publishing command in one function only; a
   publishing function called only by the dispatcher (one call per branch,
@@ -6188,40 +6358,35 @@ such tag", and the run moved `:1.1` and `:latest`. `publish-images.sh` sets
 `shopt -s inherit_errexit` and follows every decisive `$( … )` with an
 explicit `|| die`; `cmd_tag_commit` tells a 404 from any other error. And
 `:M.N.O` and `:M.N.O.<build>` are made once by IMAGE CONFIG DIGEST
-(`check-held`, against `STS_ID` and `PEP_ID`), because a release build's
-full re-run stamps the same version on a different image. It assumes the
-classic image store (`.Id` is the config digest), which the runners use;
-on the containerd store it would refuse a re-run, never overwrite.
-`tests/release_floats.js` runs `floats` and `check-held` against stub
-`curl`, `docker` and `gh`: 503, 401 and a refused token each fail and move
-nothing (each moved before the fix), and a different image under the same
-version is refused.
+(`check-held`, against `STS_ID` and `PEP_ID`), because a full re-run builds
+a different image under the same release. It assumes the classic image
+store (`.Id` is the config digest), which the runners use; on the
+containerd store it would refuse a re-run, never overwrite.
+`tests/release_floats.js` runs `floats`, `check-held` and `point-latest`
+against stub `curl`, `docker` and `gh`: 503, 401 and a refused token each
+fail and move nothing (each moved before the fix), a different image under
+the same version is refused, a tag moved higher between the read and the
+copy is left, and a malformed `point-latest` SOURCE makes no registry read
+at all.
 
 So `.dockerignore` admits all of `.github/workflows/` to the tests image.
 
-**OPERATIONS THAT THE WORKFLOWS CANNOT DO FOR THEMSELVES** (#2806; the
-user-facing steps are `docs/v1.2.0/branching.md`, *Versions and tags*):
+**OPERATIONS THAT THE WORKFLOWS CANNOT DO FOR THEMSELVES** (#2806):
 
-* **1.2.0.** The `v1.2.0` tag and draft on a `develop` commit (899c08fd)
-  predate the gate. `main`'s build counts a release tag on another commit
-  as taken (`tests/tools/release-number.js`) and would number its release
-  1.2.1, so the tag and draft are deleted before `develop` goes into
-  `main`; `main`'s build then makes `v1.2.0` on its own commit, which has
-  `release-published.yml`. If publishing the draft starts no move:
-  `gh workflow run release-published.yml --ref main -f tag=v1.2.0`.
-* **1.1.1, on `1.1.x`.** `VERSION` (and the manifests,
-  `node common/version.js --sync-manifests`) is bumped to 1.1.1, with the
-  `## 1.1.1` section first in `docs/v1.1.0/release-notes.md`, before the
-  dispatch with `release`.
-* **The `release` environment** must also admit the tags `v*`, or the
-  automatic `release: released` run is refused and every move is a
-  dispatch.
-* **A failed `release` job** is re-run with *Re-run failed jobs* (the
-  approved build, kept seven days as an artifact); a full re-run builds a
-  new build and is refused at `:M.N.O`, which is made once.
-* **Docker Hub's secrets** may move into the `release` environment: a
-  candidate then publishes to ghcr.io alone and says so in its summary,
-  and a release still fails without them.
+* **Docker Hub's secrets** go into the `release` environment
+  (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`) and are deleted from the
+  repository: while they are the repository's, any job could read them.
+  Nothing else needs them: a candidate is ghcr.io only by decision, and a
+  release fails without them.
+* **1.2.0.** The `v1.2.0` tag and draft release on a `develop` commit
+  (899c08fd) predate the automation, and `main`'s `VERSION` is already
+  1.2.0, so develop going into main changes no `VERSION` and starts
+  nothing. rcbj deletes the tag (the tag ruleset's bypass) and the draft,
+  and then, after `prepare-release.sh main` is merged, dispatches
+  `gh workflow run build-container.yml --ref main` once. The pull request
+  says so when `VERSION` does not change.
+* **The environment's `v*` tag policy** is no longer needed: nothing runs
+  on a tag or a published release any more.
 
 **`point-latest.yml`: THE OPERATOR'S OVERRIDE OF `latest` (rcbj,
 2026-12-17).** Every push to ghcr.io and Docker Hub goes through a
@@ -6237,12 +6402,12 @@ gh workflow run point-latest.yml --ref 1.1.x -f source=1.2.0-candidate
 ```
 
 * **It moves `latest` outside a published release, still never lower, and
-  each run is approved.** Releasing what `latest` means stays
-  `release-published.yml`'s job; this is the explicit override. Its one
-  job, `point`, waits in `release` for the required reviewer (rcbjLevvel,
-  not the one who started it), and it may name an unreleased candidate
-  only because that person approved it. A later published release moves
-  `latest` again by the usual rule (equal M.N.O counts).
+  each run is approved.** Releasing what `latest` means stays the release
+  job's; this is the explicit override. Its one job, `point`, waits in
+  `release` for the required reviewer (rcbjLevvel, not the one who started
+  it), and it may name an unreleased candidate only because that person
+  approved it. A later release moves `latest` again by the usual rule
+  (equal M.N.O counts).
 * **What it checks** (`publish-images.sh point-latest`, argued above
   `cmd_point_latest`): SOURCE in both registries for both images, the same
   image config digest in both, the service image's `version.json` at that
@@ -6255,8 +6420,11 @@ gh workflow run point-latest.yml --ref 1.1.x -f source=1.2.0-candidate
   `contents: read`, and `release_gate.js` holds that (rule 4a), with its
   one publish as an allow-list entry although the job is gated.
 * **Runnable from `main` and `*.x` only** (the environment's branches), so
-  develop's copy is for parity, and it shares `floats`' concurrency group
-  (`image-floating-tags`), so it never interleaves with a release's move.
+  develop's copy is for parity, and it shares the repair job's concurrency
+  group (`image-floating-tags`). The release job's own move is not in that
+  group (it would hold it while waiting for its approval; its own group is
+  `publish-<branch>`); the re-read
+  before each copy keeps the two from taking a tag lower.
 
 ## CI: `.github/workflows/tests.yml` (2026-11-14)
 
