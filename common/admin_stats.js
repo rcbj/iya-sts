@@ -1393,6 +1393,16 @@ const revokedJtis = realms.map({
   // #1590 P2: a revocation stands whatever else the operation did.
   independent: 'a revoked token stays revoked',
   onDemand: { maxEntries: 20000, keysResident: true },
+  // TWO NODES' REVOCATIONS OF ONE TOKEN ARE MERGED (#1590): a grant's
+  // revocation at one node and an administrator's at another, before either
+  // has heard of the other, would otherwise leave whichever flushed last, and
+  // the later plain one would take the grant's `byGrant` off the revocation
+  // every cell reads. Merged on apply as well, so a plain row arriving does
+  // not take it off the copy held here.
+  mergeRow: function (mine, theirs) {
+    return mergeRevocations(mine, theirs);
+  },
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (value) {
     const exp = revokedExpOf(value);
@@ -1413,6 +1423,21 @@ function revokedExpOf(value) {
   // no Entering/Leaving pair — one would drown the log.
   const exp = Number(value && typeof value === 'object' ? value.exp : 0);
   return isFinite(exp) && exp > 0 ? exp : 0;
+}
+
+/**
+ * Merges two copies of one token's revocation: the later `exp`, and
+ * `byGrant` when either says it. Pure, and the same from either side.
+ *
+ * @param mine - this process's copy
+ * @param theirs - the stored copy
+ * @returns the revocation both make
+ */
+function mergeRevocations(mine, theirs) {
+  // A HOT PATH (every flush of a revocation): no Entering/Leaving pair.
+  const exp = Math.max(revokedExpOf(mine), revokedExpOf(theirs));
+  return revokedByGrantOf(mine) || revokedByGrantOf(theirs)
+    ? { exp: exp, byGrant: true } : { exp: exp };
 }
 
 /**
@@ -9384,6 +9409,7 @@ module.exports = {
   setRevocationObserver: setRevocationObserver,
   restore: restore,
   revokedByGrant: revokedByGrant,
+  mergeRevocations: mergeRevocations,
   onRevokedList: onRevokedList,
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
