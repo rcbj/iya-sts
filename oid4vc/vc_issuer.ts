@@ -2459,6 +2459,19 @@ class VcIssuer {
                   "compatibility mode.");
         throw refused;
       }
+      // THE REALM'S SIGNING LIST (#2771), of both: the algorithm the offer
+      // chose, and the configured one whatever the offer chose, because it
+      // signs the status list this credential names and a verifier could
+      // not read the status of a credential whose list is refused.
+      const unlisted = (chosen ? VcAlgorithms.credentialRefusal(chosen,
+        'the offer\'s signingAlg') : null) ||
+        VcAlgorithms.credentialRefusal(VcAlgorithms.credentialAlg(),
+          'oid4vci.credentialSigningAlgorithm');
+      if (unlisted) {
+        log.debug("Leaving VcIssuer.buildCredentialFor(). Not a listed " +
+                  "algorithm.");
+        throw unlisted;
+      }
     }
     if (chosen && vciSigningAlgsFor(configId).indexOf(chosen) < 0) {
       throw new Error('the offer chose ' + chosen + ', which ' + configId +

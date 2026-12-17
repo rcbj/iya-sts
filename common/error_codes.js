@@ -4173,9 +4173,14 @@ const CODES = [
       'Provider Commands token) was asked of a realm whose ' +
       'keys.signingAlgorithms does not list its algorithm — a client ' +
       'registered for it before the list was set, or a setting naming it — ' +
-      'and was refused (#1348).',
+      'and was refused (#1348). Or a verifiable credential, its status list ' +
+      'or the Domain Linkage Credential was, because ' +
+      'oid4vci.credentialSigningAlgorithm or a portal offer names an ' +
+      'unlisted algorithm (#2771).',
     spec: 'the caller\'s: the response that needed the signature fails as ' +
-      'it does for an algorithm this realm holds no key for' },
+      'it does for an algorithm this realm holds no key for. OID4VCI: ' +
+      'HTTP 400 {error: credential_request_denied}; a status list: HTTP ' +
+      '500; the DID Configuration: HTTP 404' },
   { code: 'STS-KEYS-0167',
     summary: 'keys.signingAlgorithms was not changed: a list that is not ' +
       'empty must include RS256, which OpenID Connect Discovery requires ' +
@@ -18965,6 +18970,14 @@ const CODES = [
       'deprovision setting says. Recorded once per change of the decision, ' +
       'and listed on the client\'s page.',
     spec: 'none — nothing is sent; audit row scim-client.kept-out' },
+  // #2767 (2026-12-16): not knowing is not a decision.
+  { code: 'STS-SCIMC-0038',
+    summary: 'An outbound SCIM client could not read whether a person ' +
+      'administers the realm, or whether a group confers one of this ' +
+      'service\'s own roles. Nothing is sent and nothing is deprovisioned: ' +
+      'the delivery is retried, the service provider is not paused, and a ' +
+      'cell asked for its share of such a group refuses to answer.',
+    spec: 'none — nothing is sent' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',

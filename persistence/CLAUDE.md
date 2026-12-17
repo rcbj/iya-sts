@@ -1739,6 +1739,15 @@ node is the store's business, as before.
 * **AN ABORT RESTORES A KEY A SAVE IN FLIGHT HOLDS**, and re-journals it:
   that save stores the unit's value and the next one the restored value.
   STS-STORE-0188's "left as that save will store it" is #2454's drop only.
+* **AN ABORT DOES NOT PUT BACK WHAT ANOTHER PROCESS ENDED MEANWHILE.** The
+  image of a session was taken while it was live, so a sign-out that arrived
+  from another node during the operation was undone with it: this process
+  honoured the session until its next save was refused (STS-STORE-0054),
+  10 to 13 ms on two nodes over a healthy PostgreSQL, and 5 s with saves to
+  `sts_minted` blocked, when a request was answered with the session live. `applyLocally()` makes the image absent
+  (`endInImages()`), for a store whose keys leave a tombstone; another
+  store's key may be written again, and is left as it was.
+  `tests/cluster_lww_stores.js`, section E.
 * **A MINTED ROW IS A UNIT'S IN EVERY MODE.** With no store holding minted
   rows (memory, ldif) nothing journalled a write, so a unit kept the image
   and never owned the key, and its abort passed over it. `realms.js`'s

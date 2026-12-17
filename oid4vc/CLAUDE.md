@@ -1607,6 +1607,19 @@ second catalogue. What is more than a number, and what
   Credential uses it (and `/did/generate` did, until #594), and the Verifier's
   `verifyIssuerSignature()` finds the realm's key by `alg` and `kid` — plus
   anything in `oid4vp.trustedIssuerCertificates`, used as keys and nothing more.
+  **NEVER ONE `keys.signingAlgorithms` LEAVES OUT** (#2771, rcbj,
+  2026-12-16): `VcAlgorithms.credentialRefusal()`, `STS-KEYS-0166`, asked in
+  `buildCredentialFor()` before a status index is taken, in
+  `vc_status.ts`'s `signerAsync()` and in `didSigner()`. Refused, never
+  replaced, though the other settings #2529 moved to ES384 fall back
+  (`usableSigningAlg()`). The CONFIGURED algorithm is asked even where an
+  offer chose a listed one, because it signs the status list. A write of the
+  LIST is not refused for leaving it out: a realm that issues no credential
+  narrows its tokens without touching this setting, and #2533 says a rule
+  judges the field written. The DID document KEEPS the key, which
+  credentials already issued are verified with; the DID Configuration is
+  404. An `ldp_vc` is bbs-2023 and is not
+  asked. `tests/credential_signing_list.js`.
   **A PORTAL OFFER MAY CHOOSE ANOTHER** (rcbj, 2026-10-16): `/portal/wallet`'s
   `signingAlg`, one of `vc_configs.ts`'s `vciSigningAlgsFor(configId)` — every
   value the setting allows for a JOSE configuration, the configured one and

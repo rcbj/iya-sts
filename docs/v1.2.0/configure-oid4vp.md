@@ -281,6 +281,12 @@ refused in product mode (`STS-CORE-0103`). A foreign issuer's status list is
 fetched, verified against the certificate that verified the credential, and
 kept no longer than `oid4vp.statusListMaxCacheS` (3600 s).
 
+A status list signed with ML-DSA or a composite algorithm is read only while
+`keys.postQuantumSigning` is on in the realm (the default). With it off, the
+list cannot be read and the presentation is refused;
+`oid4vp.requireStatusReference` does not change that, because it covers only
+a credential that names no status list.
+
 ## Accept an ISO mdoc
 
 The Verifier verifies an ISO/IEC 18013-5 mdoc presented through OpenID4VP
