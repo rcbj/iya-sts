@@ -58,7 +58,8 @@ const compiledTree = require('../common/compiled_tree');
 // are this service's own since #1280; the list is this check's exemption.
 const CHECKED_DIRS = ['account-api', 'acme', 'admin-core', 'admin-ui',
                       'attribute-sources', 'authn', 'authzen', 'cluster',
-                      'common', 'debugger', 'est', 'federation', 'gnap',
+                      'common', 'conditional-access', 'debugger', 'est',
+                      'federation', 'gnap',
                       'home', 'kerberos', 'ldap', 'logout', 'mgmt-api',
                       'oauth-oidc', 'oid4vc', 'oidfed', 'persistence', 'pki',
                       'portal', 'report', 'risk', 'saml', 'scep', 'scim',

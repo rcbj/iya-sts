@@ -8558,6 +8558,40 @@ class Authn {
     return null;
   }
 
+  // CONDITIONAL ACCESS REFUSED THE SESSION (#1396). The screen says the
+  // catalog sentence. A step-up a browser door can ask for is named on
+  // `conditionalAccessStepUp`; the code is the finding's, so a missing
+  // signal and an indeterminate decision stay distinct from a plain deny.
+  private refuseOnConditionalAccess(extra, username, via, answer, method) {
+    const { log, audit } = this.deps;
+    log.debug("Entering Authn.refuseOnConditionalAccess().");
+    const ca = answer.conditionalAccess || {};
+    const code = ca.action === 'step-up' ? 'STS-CA-0004'
+      : (ca.action === 'unsupported-step-up' ? 'STS-CA-0005'
+        : (ca.code || 'STS-CA-0003'));
+    log.info('authn: a session for "' + username + '" was REFUSED by ' +
+             'conditional access at the ' + (via || 'sign-in') + ' door (' +
+             (ca.action || 'deny') + ').');
+    audit.audit({
+      action: 'session.refuse', actor: username, errorCode: code,
+      protocol: via || 'OAuth 2.0 / OIDC', channel: 'http', target: '',
+      summary: 'a session for ' + username + ' was refused by conditional ' +
+               'access at the ' + (via || 'sign-in') + ' door',
+      detail: Object.assign(this.attemptFacts(extra.application, method), {
+        action: ca.action || '',
+        factor: ca.factor || '',
+        policy: (ca.policies && ca.policies[0] && ca.policies[0].id) || ''
+      })
+    });
+    extra.refusedWith = code;
+    extra.refusedWhy = answer.said || answer.why;
+    if (ca.action === 'step-up') {
+      extra.conditionalAccessStepUp = ca.factor || 'mfa';
+    }
+    log.debug("Leaving Authn.refuseOnConditionalAccess().");
+    return null;
+  }
+
   private startSessionHere(res, username, amr, acr, via, detail) {
     const { log, randomId, userFor, helpers, stats, gate, audit,
       errorCodes } = this.deps;
@@ -9120,6 +9154,13 @@ class Authn {
         return this.refuseOnMechanism(extra, username, via, mechanismAnswer,
                                       attemptMethod);
       }
+      if (!mechanismAnswer.allowed && mechanismAnswer.conditionalAccess &&
+          mechanismAnswer.conditionalAccess.enforced) {
+        log.debug("Leaving Authn.startSessionHere(). Refused by " +
+                  "conditional access.");
+        return this.refuseOnConditionalAccess(extra, username, via,
+          mechanismAnswer, attemptMethod);
+      }
     }
     if (extra.gated !== true) {
       // THE APPLICATION IS THE CALLER'S TO NAME, and every screen's finisher
@@ -9141,7 +9182,11 @@ class Authn {
               kinds: extra.credential && extra.credential.kind
                 ? [String(extra.credential.kind)] : [] },
         // The authentication as an event (#457), built above.
-        authenticationEvent: mechanismEvent
+        authenticationEvent: mechanismEvent,
+        // WHETHER THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396):
+        // only one that sends the browser back for the factor and asks
+        // again says so. Every other door is answered `unsupported-step-up`.
+        caStepUp: extra.conditionalAccessCanStepUp === true
       }, extra.key
         // A KEYED API CALLER (SCIM, SPIRE, the management API) is asked no
         // device question here (#164 phase 6): its credential is presented
@@ -9202,6 +9247,18 @@ class Authn {
                   "not allow that mechanism.");
         return this.refuseOnMechanism(extra, username, via, sessionAnswer,
                                       attemptMethod);
+      }
+      // AFTER THE MECHANISM BRANCH (#1396 review): a mechanism the
+      // application does not allow is a sign-in again with one it does, and
+      // must not be reported as a conditional access refusal because a
+      // policy also matched. The finding is `enforced` only when
+      // conditional access itself refused (`issuance_gate.js`).
+      if (!sessionAnswer.allowed && sessionAnswer.conditionalAccess &&
+          sessionAnswer.conditionalAccess.enforced) {
+        log.debug("Leaving Authn.startSessionHere(). Refused by " +
+                  "conditional access.");
+        return this.refuseOnConditionalAccess(extra, username, via,
+          sessionAnswer, attemptMethod);
       }
       if (!sessionAnswer.allowed) {
         log.info('authn: a session for "' + username + '" was REFUSED by the ' +

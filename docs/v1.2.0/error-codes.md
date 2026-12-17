@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **60** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **61** subsystems.
 
 ## Where a code appears
 
@@ -109,6 +109,7 @@ is an ordinary outcome.
 * [Audit export (`STS-AUDIT`)](#sts-audit)
 * [Data retention (`STS-RETAIN`)](#sts-retain)
 * [Transaction replay protection (`STS-TXN`)](#sts-txn)
+* [Conditional access (`STS-CA`)](#sts-ca)
 
 ## STS-HTTP
 
@@ -7354,6 +7355,34 @@ Raised from: common/transactions.ts, persistence/transactions_portable.js, accou
 | `STS-TXN-0026` | A redeemed transaction's connection closed before its response finished, so its outcome is not known: the row was settled UNKNOWN rather than left pending. The identifier stays redeemed; the status handle answers UNKNOWN (#2482). | Audit row |
 | `STS-TXN-0027` | A marked operation ran without a transaction identifier because its realm's transactions.enforce is warn. Nothing was refused; the audit row names the operation so the caller sending no Iya-Transaction-ID can be found before the realm is set to on (#2491). | Audit row |
 | `STS-TXN-0028` | A POST under /admin-api/transactions named an action other than status, revoke, probe or probe-navigation. | HTTP 400 { ok: false, errors } |
+
+## STS-CA
+
+**Conditional access.** Realm-scoped conditional access over the XACML PDP: a policy document, a decision at issuance, a step-up, a restriction, and a reevaluation after a signal (#1396).
+
+Raised from: conditional-access/, common/issuance_gate.js.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-CA-0001` | A conditional access policy document was refused. Nothing was stored. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0002` | Conditional access threw while deciding. Development leaves the role answer and records the fault. Product refuses the issuance. The client sees the catalog sentence. | Audit row and log line. The client sees the catalog sentence, never the code. |
+| `STS-CA-0003` | An enforcing conditional access policy denied the issuance, or revoked the session. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0004` | Conditional access requires a step-up the sign-in can still ask for. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0005` | Conditional access requires a step-up this issuance cannot perform, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0006` | A report-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0007` | A conditional access condition was indeterminate because a signal it needs was missing, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0008` | A conditional access simulation was refused. Nothing was decided, recorded or changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0009` | A conditional access import was refused. The realm's policies were not cleared. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0010` | An ongoing conditional access reevaluation ended the subject's sessions. | Audit row. No client is waiting on this decision. |
+| `STS-CA-0011` | A conditional access condition was indeterminate for a reason other than a missing attribute, and the policy fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0012` | A conditional access policy id is not in this realm. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0013` | POST /admin-api/conditional-access named an action other than save, remove, import, export, simulate or history. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0014` | The conditional access signal store could not be read, and a policy that asks about a signal fails closed. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0015` | The session is older than the cap conditional access stored for it, so the issuance is refused. | Audit row. The client sees the catalog sentence, never the code. |
+| `STS-CA-0016` | An audit-only conditional access policy would have denied. The issuance is allowed and the decision is recorded. | Audit row on an allow. |
+| `STS-CA-0017` | A management request to clear conditional access restrictions and signals named nobody this realm holds. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0018` | Saving or importing conditional access policies would put the realm past conditionalAccess.maxPolicies, so nothing changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
+| `STS-CA-0019` | The home cell of the person a shared signal names could not be found, so the conditional access signal was not recorded. | Log line. Nothing is sent to anybody. |
 
 ## Adding a code
 

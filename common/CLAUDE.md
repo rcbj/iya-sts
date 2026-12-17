@@ -2094,7 +2094,7 @@ request worker possible at all.
 | 23b-iii-c | `common/xml_rsa_grandfathered` | FIRST LOADED at 18-core by `admin-core/admin_views.ts`, whose require fills `crypto.js`'s `setXmlRsaGrandfathered()` slot; its load also marks a realm created on 1.2.0 empty; here its install registers the one-time per-realm job, after `ldap/ldap_server` (21) and the federation register, read lazily (#2404). | `common/CLAUDE.md` |
 | 23b-iii-d | `kerberos/krb5_keytab_backfill` | Beside 23b-iii-c, for a reader: a library, one scheduler job, no route; the audit log and the person-key register reached lazily (#2404). | `kerberos/CLAUDE.md` |
 | 23b-iii-e | `kerberos/krb5_s2k_grace` | Beside 23b-iii-d, for a reader (#2618): a library, one scheduler job (the grace for old-count Kerberos keys, recorded once per realm), no route; the person-key register and the claims reached lazily. | `kerberos/CLAUDE.md` |
-| 23c | `xacml/xacml` | After `admin-ui/admin`, whose slots this family fills; one require, two `register()` calls — `xacml_admin`, then `xacml`. **This REQUIRE arms every issuance site** (a load-time effect): before it, `issuance_gate.js` answers "allowed". `xacml/fga_policies` is built here too, filling `applications.setFgaLifecycle()` (#564), and then `xacml/fga_pep`, filling `common/fga_gate.ts`'s decider: before it an enforcing application's every detail is refused (#564 P3). Then `xacml/role_eligibility` and `authn/role_selection`, whose wire step fills `roles.setSelectionReader()`: before it no token carries a dynamic role (#1072). | `xacml/CLAUDE.md`, `authn/CLAUDE.md` |
+| 23c | `xacml/xacml` | After `admin-ui/admin`, whose slots this family fills; one require, two `register()` calls — `xacml_admin`, then `xacml`. **This REQUIRE arms every issuance site** (a load-time effect): before it, `issuance_gate.js` answers "allowed". `xacml/fga_policies` is built here too, filling `applications.setFgaLifecycle()` (#564), and then `xacml/fga_pep`, filling `common/fga_gate.ts`'s decider: before it an enforcing application's every detail is refused (#564 P3). Then `xacml/role_eligibility` and `authn/role_selection`, whose wire step fills `roles.setSelectionReader()`: before it no token carries a dynamic role (#1072). Then `conditional-access/ca_service` is built, and its wire fills `issuance_gate.js`'s `setConditionalAccess`: before it a role answer is unchanged (#1396). | `xacml/CLAUDE.md`, `authn/CLAUDE.md`, `conditional-access/CLAUDE.md` |
 | 23c-ii | `authzen/authzen_access_request`, then `authzen/authzen` | The library first (#1180), whose install registers its scheduler job; then the surface after `xacml/xacml` (23c), whose surface's `decide()`, `enforce()` and `callerIdentity()` it calls lazily; requires no route module. `/access/v1/*` collides with nothing. | `authzen/CLAUDE.md` |
 | 23d | `gnap/gnap` | After `admin-ui/admin` and `ssf/ssf`; one require for the family, and three `register()` calls — `gnap`, `gnap_interact`, `gnap_admin`. | `gnap/CLAUDE.md` |
 | 23e–g | `acme/acme`, `est/est`, `scep/scep` | After `admin-ui/admin` (18), whose shell each `_admin.ts` draws with, and after `ldap/ldap_server` (21), whose slot `common/cert_enrollment.ts` reads entries through. Each one require, then two `register()` calls (the family, then its `_admin`). No constraint between the three. | `acme/CLAUDE.md`, `est/CLAUDE.md`, `scep/CLAUDE.md` |
@@ -2260,6 +2260,7 @@ made that collision harmless.
 | `common/passkey_report.ts` | `setDirectory` (the holder scan, a group population, the people count), filled by `ldap/ldap_server.js` (#942) | `common/CLAUDE.md` (3cs) |
 | `common/applications.js` | `setFgaLifecycle` (an application's fine-grained policy created, retired, and discarded on an undone create), filled by `xacml/fga_policies.ts` at 23c (#564) | `common/CLAUDE.md` |
 | `common/fga_gate.ts` | `setDecider` (one RFC 9396 detail of an application that enforces fine-grained authorization; EMPTY REFUSES), filled by `xacml/fga_pep.ts` at 23c (#564 P3) | `common/CLAUDE.md`, `xacml/CLAUDE.md` |
+| `common/issuance_gate.js` | `setConditionalAccess` (asked on the three role shortcuts, a development PEP throw, and the PEP answer; EMPTY IS THE ROLE ANSWER UNCHANGED; a preview is not asked; it only narrows an allow), filled by `conditional-access/ca_service.ts`'s wire at 23c (#1396) | `conditional-access/CLAUDE.md` |
 | `common/signer_truststore.ts` | `setDirectory` (a realm's signer truststore entries listed, written and removed), filled by `ldap/ldap_server.js` (#1360) | `common/CLAUDE.md` (3dd) |
 | `common/truststores.ts` | `setDirectory` (a realm's named truststores, their certificates and its use-case assignments under `ou=truststores`), filled by `ldap/ldap_server.js` (#2118) | `common/CLAUDE.md` (*Named truststores*) |
 | `authzen/authzen_admin.ts` | `setDirectory` (an entry located, a group's members, a person's `stsAuthzenApplication` written), filled by `ldap/ldap_server.js` (#563) | `authzen/CLAUDE.md` |
@@ -7388,6 +7389,12 @@ never loaded the XACML family has no decider installed and every call answers
 `allowed`, which is what keeps `npm test`, the parent project's in-process
 Kerberos jobs and the remote PEP container a SMALLER service rather than a
 broken one.
+
+A second slot on the same leaf, `setConditionalAccess`, is filled by
+`conditional-access/ca_service.ts` at that same point (#1396). Empty, the
+role answer is unchanged. It is asked on the three role shortcuts, on a
+development-mode throw from the role PEP, and on the PEP's own answer. A
+preview is not asked. It only narrows an allow.
 
 ### It is the one register a USER, a GROUP and an APPLICATION are all in
 

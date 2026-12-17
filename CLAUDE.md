@@ -98,6 +98,7 @@ directory's `CLAUDE.md` is the documentation of what is in it.
 | `mgmt-api/` | `/admin-api`, every console control reachable by a machine. `mgmt-api/CLAUDE.md`. |
 | `tests/` | **The only test directory.** `tests/CLAUDE.md`. |
 | `xacml/` | XACML 3.0 and ALFA, the embedded PEPs, the PDP. `xacml/CLAUDE.md`. |
+| `conditional-access/` | Realm-scoped conditional access over the XACML PDP (#1396). `conditional-access/CLAUDE.md`. |
 | `authzen/` | AuthZEN Authorization API 1.0, an adapter over the XACML engine (#563). `authzen/CLAUDE.md`. |
 | `gnap/` | GNAP (RFC 9635, RFC 9767). `gnap/CLAUDE.md`. |
 | `attribute-sources/` | Operators' SQL databases a realm reads attributes from. `attribute-sources/CLAUDE.md`. |

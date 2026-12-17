@@ -369,6 +369,8 @@
   "endpoints.route./admin-api/branding.name": "Sign-in appearance",
   "endpoints.route./admin-api/branding/logo.name": "Upload the sign-in logo",
   "endpoints.route./admin-api/branding/:action.name": "Change the sign-in appearance",
+  "endpoints.route./admin-api/conditional-access.name": "Conditional access policies",
+  "endpoints.route./admin-api/conditional-access/:action.name": "Change conditional access",
   "endpoints.route./admin-api/audit/integrity.name": "Check the audit log's integrity",
   "endpoints.route./admin-api/audit.name": "Audit log",
   "endpoints.route./admin-api/realms.name": "Trust realms",
