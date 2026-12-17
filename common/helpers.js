@@ -1857,6 +1857,20 @@ const certifying = new Map();   // realm id -> promise of the certification
 // what keeps a mint from waiting on itself.
 const nextMinting = new Map();  // realm id -> promise of the latest mint
 
+// An empty id and `default` are the same realm (`realms.get`). Filing a
+// mint under '' writes a second keystore row and waits on a queue the
+// realm's own mint is not on (#1392).
+function realmKeyId(realmId) {
+  log.debug("Entering realmKeyId().");
+  const raw = String(realmId || '');
+  if (!raw || raw === realms.DEFAULT_ID) {
+    log.debug("Leaving realmKeyId().");
+    return realms.DEFAULT_ID;
+  }
+  log.debug("Leaving realmKeyId().");
+  return raw;
+}
+
 // Runs `fn` after every mint, drop and encryption-key rotation already
 // queued for this realm, and holds the queue until `fn` settles. A previous
 // failure still runs `fn`: the chain is a queue, not a fuse. The map entry
@@ -1864,7 +1878,7 @@ const nextMinting = new Map();  // realm id -> promise of the latest mint
 // chained behind it.
 function afterNextMint(realmId, fn) {
   log.debug("Entering afterNextMint().");
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const prev = nextMinting.get(id) || Promise.resolve();
   const run = prev.then(function () {
     return fn();
@@ -7320,9 +7334,16 @@ function plainCopyOf(keys, overrides) {
     // VC-API keys do: a credential outlives the realm's token keys, and the
     // key that signed it is the one its certificate names.
     credentialSigners: credentialSigner.membersOf(keys).map(function (one) {
-      return { group: one.group, slot: one.slot, alg: one.alg,
-               kind: one.kind, pairedSlot: null,
-               privateKey: one.privateKey, publicJwk: one.publicJwk };
+      const copy = { group: one.group, slot: one.slot, alg: one.alg,
+                     kind: one.kind, pairedSlot: null,
+                     privateKey: one.privateKey, publicJwk: one.publicJwk };
+      // An mdoc row's certificate (#1862). A next-key replace that
+      // dropped it minted a second IACA, and a status list signed
+      // under the first no longer chained (#1392).
+      if (one.certPem) {
+        copy.certPem = one.certPem;
+      }
+      return copy;
     }),
     generations: {
       generation: Number(keys.generations && keys.generations.generation) || 0,
@@ -7433,7 +7454,7 @@ function unitsWanted(keys, units) {
  */
 async function ensureNextGenerations(realmId, options) {
   log.debug("Entering ensureNextGenerations(). realm=" + realmId);
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   try {
     const answer = await afterNextMint(id, function () {
       return ensureNextGenerationsNow(id, options);
@@ -7484,7 +7505,7 @@ function pinnedSigningUnits(realmId) {
 async function ensureNextGenerationsNow(realmId, options) {
   log.debug("Entering ensureNextGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
   const pinned = pinnedSigningUnits(id);
   const lacking = unitsWanted(keys, o.units).filter(function (row) {
@@ -7565,7 +7586,7 @@ function scheduleNextGenerations(realmId, options) {
 async function replaceNextGenerations(realmId, options) {
   log.debug("Entering replaceNextGenerations(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
   const rows = unitsWanted(keys, o.units);
   const wanted = {};
@@ -7627,7 +7648,7 @@ async function replaceNextGenerations(realmId, options) {
  */
 async function dropNextGenerations(realmId, options) {
   log.debug("Entering dropNextGenerations(). realm=" + realmId);
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   try {
     const answer = await afterNextMint(id, function () {
       return dropNextGenerationsNow(id, options);
@@ -7645,7 +7666,7 @@ async function dropNextGenerations(realmId, options) {
 async function dropNextGenerationsNow(realmId, options) {
   log.debug("Entering dropNextGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
   const wanted = {};
   unitsWanted(keys, o.units).forEach(function (row) {
@@ -8161,7 +8182,7 @@ function encryptionKeysHeld(keySet) {
 async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   log.debug("Entering rotateEncryptionKeys(). realm=" + realmId + " " +
             (kinds || []).join(','));
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   // On the mint's queue, and the set is read inside it. A next-key mint
   // and this rotation both replace the generation; the one that copied
   // the set first is refused as not newer (#1392).
@@ -8182,7 +8203,7 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
 
 async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why) {
   log.debug("Entering rotateEncryptionKeysNow(). realm=" + realmId);
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
   const wanted = (kinds || []).filter(function (one) {
     return ENCRYPTION_KEY_KINDS.indexOf(one) >= 0;
@@ -9568,6 +9589,47 @@ async function mintOrAwaitSignerGroups(keys) {
   return made;
 }
 
+// Puts groups on the set the realm holds NOW. A mint already in flight
+// adopts that set out from under the caller, so assigning onto the object
+// this call started from leaves the live set without groups (#1392).
+// Never calls `afterNextMint` or `scheduleNextGenerations`: the caller is
+// already inside the mint queue, and scheduling from here would wait on
+// itself.
+function installSignerGroups(keys, made, started) {
+  log.debug("Entering installSignerGroups().");
+  const id = realmKeyId(keys.realm);
+  let live = keys;
+  try {
+    live = stsKeysFor.of(id);
+  } catch (e) {
+    log.debug("Caught in installSignerGroups(): " +
+              ((e && e.message) || e));
+    live = keys;
+  }
+  if (!(live.signerGroups || []).length) {
+    live.signerGroups = made;
+  }
+  if (live !== keys) {
+    keys.signerGroups = live.signerGroups;
+  }
+  // Shared, written down and certified under the rules
+  // pqKeysForAsync() gives at length, and only by the winner.
+  // JOINED to the held set rather than published as this process's
+  // whole view of it — see keystore.joinSignerGroups() for the failure
+  // that made the difference.
+  const took = keystore.joinSignerGroups(id, live);
+  if (took !== false) {
+    certifySignerGroupsLater(keys.realm, made);
+    log.info('The signer-group keys were generated for the "' +
+             keys.realm + '" realm: ' + made.length + ' key(s) in ' +
+             signerGroups.GROUPS.length + ' group(s), in ' +
+             (Date.now() - started) + 'ms (keys.signerModel=' +
+             signerGroups.HYBRID_MODEL + ').');
+  }
+  log.debug("Leaving installSignerGroups(). took=" + took);
+  return took;
+}
+
 /**
  * Returns a key set's signer-group keys, making them on libuv's thread pool
  * where they do not exist yet; concurrent callers share one generation.
@@ -9592,35 +9654,35 @@ function signerGroupsForAsync(keys) {
       // Another node or worker minted them, and they are held now.
       return keys.signerGroups;
     }
-    if (!(keys.signerGroups || []).length) {
+    if ((keys.signerGroups || []).length) {
+      return keys.signerGroups;
+    }
+    // A set with no realm is not filed under `default`: that id is a
+    // realm, and this object is not its key set (#1392).
+    if (keys.realm === undefined) {
       keys.signerGroups = made;
-      // Shared, written down and certified under the rules
-      // pqKeysForAsync() gives at length, and only by the winner.
-      // JOINED to the held set rather than published as this process's
-      // whole view of it — see keystore.joinSignerGroups() for the failure
-      // that made the difference.
-      let took;
-      if (keys.realm !== undefined) {
-        took = keystore.joinSignerGroups(keys.realm, keys);
-      }
-      if (took !== false) {
-        certifySignerGroupsLater(keys.realm, made);
-      }
+      certifySignerGroupsLater(keys.realm, made);
       log.info('The signer-group keys were generated for the "' +
                keys.realm + '" realm: ' + made.length + ' key(s) in ' +
                signerGroups.GROUPS.length + ' group(s), in ' +
                (Date.now() - started) + 'ms (keys.signerModel=' +
                signerGroups.HYBRID_MODEL + ').');
-      // A next key for each group just made, in every mode (#1392). The
-      // caller's promise waits, so the first group signature publishes
-      // current and next together. A loser adopts the winner's keys.
-      if (took !== false) {
-        return scheduleNextGenerations(keys.realm).then(function () {
-          return keys.signerGroups;
-        });
-      }
+      return keys.signerGroups;
     }
-    return keys.signerGroups;
+    const id = realmKeyId(keys.realm);
+    // After any mint already replacing this realm's set. The next mint
+    // of the new units is scheduled once this join has returned, never
+    // from inside it: that call would wait on itself (#1392).
+    return afterNextMint(id, function () {
+      return installSignerGroups(keys, made, started);
+    }).then(function (took) {
+      if (took === false) {
+        return keys.signerGroups;
+      }
+      return scheduleNextGenerations(id).then(function () {
+        return keys.signerGroups;
+      });
+    });
   }).catch(function (err) {
     keys.signerGroupsPromise = null;
     throw err;

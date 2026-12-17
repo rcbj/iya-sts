@@ -868,18 +868,44 @@ class MdocAuthority {
     log.debug("Entering MdocAuthority.keep().");
     // ONLY THE SLOTS MADE HERE ARE REPLACED (#2687): a post-quantum signer
     // minted beside the classical pair, or another algorithm's, stays.
+    // The set a generation replace adopted is the one the realm holds.
+    // Remembering the object this mint started from would publish a
+    // partial list over that set (#1392).
     const slots = made.map(function (one: any) {
       return one.slot;
     });
-    const kept = ((keys && keys.credentialSigners) || [])
+    let target = keys;
+    if (keys && keys.realm !== undefined) {
+      try {
+        target = helpers.stsKeysFor.of(String(keys.realm));
+      } catch (e) {
+        log.debug("Caught in MdocAuthority.keep(): " +
+                  ((e && e.message) || e));
+        target = keys;
+      }
+    }
+    const kept = ((target && target.credentialSigners) || [])
       .filter(function (one: any) {
         return one && slots.indexOf(one.slot) < 0;
       });
-    keys.credentialSigners = kept.concat(made);
-    if (keys && keys.realm !== undefined) {
+    const have = kept.map(function (one: any) {
+      return one.slot;
+    });
+    let also: any[] = [];
+    if (keys && keys !== target) {
+      also = ((keys.credentialSigners) || []).filter(function (one: any) {
+        return one && slots.indexOf(one.slot) < 0 &&
+               have.indexOf(one.slot) < 0;
+      });
+    }
+    target.credentialSigners = kept.concat(also).concat(made);
+    if (keys && keys !== target) {
+      keys.credentialSigners = target.credentialSigners;
+    }
+    if (target && target.realm !== undefined) {
       const keystore = require('../common/keystore');
-      keystore.remember(String(keys.realm), keys);
-      keystore.publishShared(String(keys.realm), keys);
+      keystore.remember(String(target.realm), target);
+      keystore.publishShared(String(target.realm), target);
     }
     log.debug("Leaving MdocAuthority.keep().");
   }

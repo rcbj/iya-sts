@@ -12292,6 +12292,15 @@ and again by `signing.rotate`. `common/signing_rotation.ts` and
 `common/helpers.js` hold it. The act is `admin-ui/pki_admin.ts`'s
 `revoke-certificate`, after the CRL write, and only when that write is new.
 
+A next-key replace copies each credential-signer row with its certificate,
+so an mdoc issuing authority and its document signer keep the certificate
+that chains them. Signer groups are joined onto the set the realm holds
+after any mint already in flight, and the next mint of those units is
+scheduled after that join. A keystore write clears the purge timer of the
+entry it replaces, so a key decrypted afterwards is not dropped on the old
+entry's clock. The default realm's mint is filed under `default`, and an
+empty id is that same realm.
+
 ## `signing_history.ts`: THE RECORD THAT OUTLIVES THE KEY (2026-09-22)
 
 #42 gave a realm's signing keys GENERATIONS and #42's `signing.retire` job

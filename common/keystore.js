@@ -3034,6 +3034,14 @@ function replaceKeySet(realmId, keys, why) {
 function hold(id, blob, why) {
   log.debug('Entering hold(). realm=' + id + ' why=' + why);
   const cipher = sealRow(JSON.stringify(blob), 'signing-keys', id);
+  // The timer closes over the realm and drops whatever that realm
+  // holds when it fires. This write replaces the entry, so a key
+  // decrypted afterwards would go on the old clock (#1392).
+  const previous = material.get(id);
+  if (previous && previous.timer) {
+    clearTimeout(previous.timer);
+    previous.timer = null;
+  }
   // The blob is NOT kept as `plain` (ASVS 11.7.2): `privateMaterialFor()`
   // decrypts and parses what it needs at first use, as after a restart.
   material.set(id, { cipher: cipher, createdAt: blob.createdAt || Date.now(),
