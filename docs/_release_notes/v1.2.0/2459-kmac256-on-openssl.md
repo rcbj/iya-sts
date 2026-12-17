@@ -2,6 +2,7 @@
 title: "ML-KEM JOSE key derivation uses OpenSSL KMAC256"
 kind: security
 issue: 2459
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The KMAC256 step that derives a content-encryption key from an ML-KEM
 shared secret (draft-ietf-jose-pqc-kem-05) now runs in node's OpenSSL,

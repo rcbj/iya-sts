@@ -830,6 +830,14 @@ release flag, the patch-per-build of `main` and how to bump a release are in
 1.2.0**: the page gathers the files when the site is built.
 `docs/CLAUDE.md`, *Release notes*, has the format and the fold at release.
 
+## Maintenance branches: `M.N.x` (rcbj, 2026-12-16)
+
+**A released line that still gets patches has a branch, `1.1.x`, cut from its
+tag**, tested by its own copy of `tests.yml`. A security fix is decided for
+every such branch when it is written: its release note's `backport` names the
+branches, and each one gets its own pull request, one commit, with its entry
+in that branch's release notes. `docs/v1.2.0/branching.md` is the process.
+
 ## Who merges, and how agents share this repository (2026-11-23)
 
 **One session is THE MERGER, and only it merges into `develop`** (rcbj,

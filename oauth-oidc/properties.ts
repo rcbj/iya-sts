@@ -134,5 +134,15 @@ class OauthOidcProperties {
   static readonly MAX_CACHED_REQUEST_URIS = 256;
   // oauth-oidc/step_up.ts
   static readonly MAX_AGE_LIMIT = 315360000;
+  // oauth-oidc/authorization_servers.ts: one change of a profile is claimed
+  // for longer than another node can take to read it, and who comes second
+  // waits for it CHANGE_READS times CHANGE_READ_MS.
+  static readonly PROFILE_CHANGE_CLAIM_MS = 5 * 60 * 1000;
+  static readonly PROFILE_CHANGE_READS = 20;
+  static readonly PROFILE_CHANGE_READ_MS = 100;
+  // A deleted profile's marker, kept past any copy older than the deletion.
+  static readonly PROFILE_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
+  // How often a client asking for a deleted name refreshes its marker.
+  static readonly PROFILE_MARKER_ASKED_MS = 60 * 60 * 1000;
 }
 export = OauthOidcProperties;

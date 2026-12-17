@@ -2,6 +2,7 @@
 title: "The classical half of a composite ML-DSA key is made and signed by OpenSSL"
 kind: security
 issue: 2321
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 A composite ML-DSA certificate or key from the PKI workbench (an ML-DSA key
 paired with ECDSA P-256, P-384 or P-521, or with Ed25519 or Ed448) had its

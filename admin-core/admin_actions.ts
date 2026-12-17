@@ -9823,7 +9823,7 @@ class AdminActions {
    * @returns `{ ok, errors, … }`; an unknown action is refused with the
    *   sentence naming every action
    */
-  asAction(body: IyaApi.AdminActionBody<
+  async asAction(body: IyaApi.AdminActionBody<
     '/admin-api/authorization-servers'>) {
     const { log, authorizationServers } = this.deps;
     log.debug("Entering AdminActions.asAction(). action=" + (body.action ||
@@ -9832,9 +9832,11 @@ class AdminActions {
     const id = String(body.profile || body.id || '').trim();
 
     if (action === 'create') {
-      const result = authorizationServers.create({
-        id: id, label: String(body.label || ''),
-        description: String(body.description || '')
+      const result = await authorizationServers.change(id, function () {
+        return authorizationServers.create({
+          id: id, label: String(body.label || ''),
+          description: String(body.description || '')
+        });
       });
       log.debug("Leaving AdminActions.asAction(). create " + (result.ok ? 'ok' :
                                                               'refused') +
@@ -9856,29 +9858,36 @@ class AdminActions {
                         'is the right place to start from.' };
     }
     if (action === 'set') {
-      const result = authorizationServers.setMember(id, body.member,
-                                                    body.value);
+      const result = await authorizationServers.change(id, function () {
+        return authorizationServers.setMember(id, body.member, body.value);
+      });
       log.debug("Leaving AdminActions.asAction(). set " + (result.ok ? 'ok' :
                                                            'refused') +
                 ".");
       return this.refusedBy('STS-ADMIN-0536', result);
     }
     if (action === 'remove') {
-      const result = authorizationServers.removeMember(id, body.member);
+      const result = await authorizationServers.change(id, function () {
+        return authorizationServers.removeMember(id, body.member);
+      });
       log.debug("Leaving AdminActions.asAction(). remove " + (result.ok ? 'ok' :
                                                               'refused') +
                 ".");
       return this.refusedBy('STS-ADMIN-0536', result);
     }
     if (action === 'reset') {
-      const result = authorizationServers.resetMember(id, body.member);
+      const result = await authorizationServers.change(id, function () {
+        return authorizationServers.resetMember(id, body.member);
+      });
       log.debug("Leaving AdminActions.asAction(). reset " + (result.ok ? 'ok' :
                                                              'refused') +
                 ".");
       return this.refusedBy('STS-ADMIN-0536', result);
     }
     if (action === 'delete') {
-      const result = authorizationServers.remove(id);
+      const result = await authorizationServers.change(id, function () {
+        return authorizationServers.remove(id);
+      });
       log.debug("Leaving AdminActions.asAction(). delete " + (result.ok ? 'ok' :
                                                               'refused') +
                 ".");

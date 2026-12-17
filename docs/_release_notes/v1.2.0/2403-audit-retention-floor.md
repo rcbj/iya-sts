@@ -2,6 +2,7 @@
 title: "no audit row younger than thirty days can be removed"
 kind: security
 issue: 2403
+backport: "none — the feature is new in 1.2.0"
 ---
 The two database functions audit rows leave `sts_audit` through,
 `sts_audit_retain` and `sts_audit_purge_realm` (procedures on MariaDB), now

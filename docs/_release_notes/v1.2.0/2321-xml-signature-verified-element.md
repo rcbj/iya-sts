@@ -2,6 +2,7 @@
 title: "An XML signature vouches only for the element that is read"
 kind: security
 issue: 2321
+backport: "1.1.x"
 ---
 
 Where this service accepts a signed SAML assertion, it now reads the subject,

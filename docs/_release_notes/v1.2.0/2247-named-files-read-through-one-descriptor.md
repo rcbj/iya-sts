@@ -2,6 +2,7 @@
 title: "A file an administrator names is checked on the descriptor it is read through"
 kind: security
 issue: 2247
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 In product mode a file a setting or an administrator names (a CA file, a
