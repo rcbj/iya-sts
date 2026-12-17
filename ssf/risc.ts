@@ -1139,11 +1139,83 @@ class RiscRegister {
   // OPTED-IN row goes first (never the one just added), and when nothing
   // else is left to drop the register stays over its cap and says so
   // (STS-SSF-0130) rather than choosing whose choice to lose.
+  //
+  // MARKERS COUNT (#2841): the cap is on what the store holds, markers
+  // included, read in O(1) (`registerRows.size`). Over it, an opted-in
+  // marker past `RISC_MARKER_SETTLE_MS` goes first, oldest first: every
+  // other node's copy has long been merged into it. Then the oldest opted-in
+  // rows become markers, which leave at the next trim past that window, so
+  // the store holds the cap and at most the markers of the last few minutes.
   private trim(): number {
     const { log, config, errorCodes } = this.deps;
     log.debug("Entering RiscRegister.trim().");
-    // An opted-in marker a day old has had every other node's row merged
-    // into it long since: it goes for good (#2841).
+    const cap = Number(config.value('risc.maxAccountsTracked')) || 200;
+    if (registerRows.size <= cap) {
+      log.debug("Leaving RiscRegister.trim(). Under the cap.");
+      return 0;
+    }
+    const settled = Date.now() - SsfProperties.RISC_MARKER_SETTLE_MS;
+    const markers: Array<[string, number]> = [];
+    const ids: string[] = [];
+    const evictable: string[] = [];
+    registerRows.forEach(function (row: RiscRow, id: string): void {
+      if (row && row.dropped && !shown(row)) {
+        const at = Date.parse(String(row.dropped));
+        if (at < settled) {
+          markers.push([id, at]);
+        }
+        return;
+      }
+      if (shown(row)) {
+        ids.push(id);
+        if (!row.optOut || row.optOut === 'opt-in') {
+          evictable.push(id);
+        }
+      }
+    });
+    markers.sort(function (a: [string, number], b: [string, number]) {
+      return a[1] - b[1] || (a[0] < b[0] ? -1 : 1);
+    });
+    let purged = 0;
+    while (registerRows.size > cap && purged < markers.length) {
+      registerRows.delete(markers[purged][0]);
+      purged += 1;
+    }
+    // Never the NEWEST row either: every caller has just put it there and
+    // goes on writing to it, so evicting it would hand back a row the
+    // register no longer holds (the old trim, oldest first, never did).
+    const newest = ids[ids.length - 1];
+    if (evictable[evictable.length - 1] === newest) {
+      evictable.pop();
+    }
+    let dropped = 0;
+    let rows = ids.length;
+    while (rows > cap && dropped < evictable.length) {
+      this.dropRow(evictable[dropped], true);
+      dropped += 1;
+      rows -= 1;
+    }
+    if (rows > cap) {
+      log.warn(errorCodes.tag('STS-SSF-0130') + 'risc: the account ' +
+               'register holds ' + rows + ' rows over its cap ' +
+               'of ' + cap + ' (risc.maxAccountsTracked), and every row ' +
+               'left is an account holder\'s opt-out, which is never ' +
+               'dropped. Raise the cap.');
+    }
+    log.debug("Leaving RiscRegister.trim(). " + dropped + ' dropped, ' +
+              purged + ' marker(s) gone.');
+    return dropped;
+  }
+
+  /**
+   * Deletes for good every opted-in marker a day old (#2841): every other
+   * node's copy has been merged into it long since. The scheduler job's.
+   *
+   * @returns how many went
+   */
+  purgeMarkers(): number {
+    const { log } = this.deps;
+    log.debug("Entering RiscRegister.purgeMarkers().");
     const before = Date.now() - SsfProperties.RISC_MARKER_KEEP_MS;
     const old: string[] = [];
     registerRows.forEach(function (row: RiscRow, id: string): void {
@@ -1155,41 +1227,10 @@ class RiscRegister {
     old.forEach(function (id: string): void {
       registerRows.delete(id);
     });
-    const cap = Number(config.value('risc.maxAccountsTracked')) || 200;
-    let dropped = 0;
-    if (register.size > cap) {
-      // Never the NEWEST row either: every caller has just put it there and
-      // goes on writing to it, so evicting it would hand back a row the
-      // register no longer holds (the old trim, oldest first, never did).
-      const ids: string[] = [];
-      const evictable: string[] = [];
-      register.forEach(function (row: RiscRow, id: string) {
-        ids.push(id);
-        if (!row.optOut || row.optOut === 'opt-in') {
-          evictable.push(id);
-        }
-      });
-      const newest = ids[ids.length - 1];
-      if (evictable[evictable.length - 1] === newest) {
-        evictable.pop();
-      }
-      let held = ids.length;
-      while (held > cap && dropped < evictable.length) {
-        this.dropRow(evictable[dropped], true);
-        dropped += 1;
-        held -= 1;
-      }
-      if (register.size > cap) {
-        log.warn(errorCodes.tag('STS-SSF-0130') + 'risc: the account ' +
-                 'register holds ' + register.size + ' rows over its cap ' +
-                 'of ' + cap + ' (risc.maxAccountsTracked), and every row ' +
-                 'left is an account holder\'s opt-out, which is never ' +
-                 'dropped. Raise the cap.');
-      }
-    }
-    log.debug("Leaving RiscRegister.trim(). " + dropped + ' dropped.');
-    return dropped;
+    log.debug("Leaving RiscRegister.purgeMarkers(). " + old.length);
+    return old.length;
   }
+
 
   // Find the row, or make one. A RISC event emitted by hand about an account
   // this service never held is legitimate — a debugger pointing at this
@@ -3306,6 +3347,7 @@ export = {
   gate: slot.forward('gate'),
   applyToState: slot.forward('applyToState'),
   retireNamesake: slot.forward('retireNamesake'),
+  purgeMarkers: slot.forward('purgeMarkers'),
   applyDue: slot.forward('applyDue'),
   countOptMove: slot.forward('countOptMove'),
   refusals: slot.forward('refusals'),
