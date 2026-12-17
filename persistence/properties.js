@@ -161,6 +161,15 @@ class PersistenceProperties {
   static COMMIT_RESOLVE_TRIES = 5;
   // persistence/persistence_postgres.js
   static COMMIT_RESOLVE_PAUSE_MS = 200;
+  // persistence/persistence_postgres.js: a transaction number is a random
+  // epoch drawn at start (this many) times the epoch's size, plus a count
+  // (#1590 P5); the product stays below 2^53
+  static TXN_EPOCHS = 1048576;
+  // persistence/persistence_replication.js: the shortest change-log
+  // retention a trim honours, above the read-back of a COMMIT whose answer
+  // was lost (#1590 P5), which looks for that transaction's row in the log
+  static CHANGE_LOG_RETENTION_FLOOR_MS = 60000;
+  static TXN_EPOCH_SIZE = 4294967296;
   // persistence/persistence_postgres.js
   static SEALED_FLUSH_RETRIES = 5;
   // persistence/persistence_postgres.js

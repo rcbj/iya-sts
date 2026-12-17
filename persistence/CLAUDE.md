@@ -2115,17 +2115,29 @@ operation that told its caller it had failed.
 
 * **Every transaction has a number**, written as `sts_changes.txn` (schema
   version 35, nullable, on both engines) on each change row it records. It
-  is origin-local: a counter from the process's start time in microseconds,
-  so it does not repeat under one origin across restarts. No engine
-  transaction id is needed, which is why MariaDB takes the same column.
+  is origin-local: a random epoch drawn at each start (`TXN_EPOCHS`, in
+  the high bits) and a count below it. A stable origin is taken back after
+  a restart, and a clock-based start could repeat a number still in the
+  log on a host whose clock went back, settling a lost COMMIT on the
+  earlier run's row (review of #2906). No engine transaction id is needed,
+  which is why MariaDB takes the same column. **A set
+  `persistence.changeLogRetentionS` is never under 60 s**
+  (`CHANGE_LOG_RETENTION_FLOOR_MS`), so the trim cannot remove the row
+  before it is read back.
 * **Only a failure with no rollback SQLSTATE is asked about**
   (`commitOutcomeUnknown()`). That covers no SQLSTATE at all (the socket
   failed), class 08, 57P01–57P03, 57014 and MariaDB's `fatal`. A serialization
   failure or a deferred constraint at COMMIT is the server saying it rolled
   back, and goes on as before.
-* **`commitOutcome()` reads it back** on another connection. It asks for
-  the transaction's change row and for whether the server process that ran
-  it (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there:
+* **`commitOutcome()` reads it back** on the pool, in TWO autocommit
+  statements: first whether the server process that ran it
+  (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there,
+  then the transaction's change row. One statement read the log in a
+  snapshot from its start and the process list later, so a COMMIT that
+  finished and whose process left in between read "not found, gone":
+  rolled back, for a transaction that committed (review of #2906,
+  `tests/commit_outcome.js` B2). Read after the process is seen gone, the
+  row's absence is the answer:
   * Found means it committed (STS-STORE-0204). It is settled exactly as a
     commit: counted, announced, and the save resolves. The broken
     connection is discarded.
@@ -2137,7 +2149,18 @@ operation that told its caller it had failed.
   * Unreadable, still undecided, or a transaction that recorded no change
     row is **in doubt** (STS-STORE-0203). The error is marked `inDoubt`
     and the flush keeps its rows and writes them again (#351), which is
-    rcbj's Q2 answer for this case.
+    rcbj's Q2 answer for this case. **A unit is not rolled back over it**:
+    the unit committed in memory, and only a permanent data error drops a
+    unit's writes; an in-doubt error is never one (`commit_outcome.js` D).
+* **A connection pooler or proxy between this service and the database
+  (PgBouncer, RDS Proxy, MaxScale) is not supported for this**: the
+  server process the driver names is the pooler's, so "still there" means
+  nothing, and a rolled-back COMMIT could read as in doubt or worse.
+* **A store at version 34 is brought to 35 BEFORE the first 35 node
+  starts** when the application role may not ALTER (the least-privileged
+  arrangement): the owner runs `upgrade-1.1.0.sql` (or `schema.sql` again)
+  first. A role that may ALTER adds the column at open; older nodes ignore
+  it, and their rows carry no number.
 * **Not yet covered**: the minted flush's single statement outside a
   transaction writes its change rows with `txn` NULL (choice (b) brings
   it inside), and the applier does not group by `txn` yet (P6 part 2).

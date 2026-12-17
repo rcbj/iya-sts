@@ -599,6 +599,21 @@ only once the delete is actually in the database. **Clients should retry a
 create, as success. Reads are still answered from memory while the database is
 unavailable, and the status turns red with the reason.
 
+**A commit whose answer was lost is checked, not assumed.** When the
+connection drops or the server stops between a COMMIT and its answer, the
+service asks the database whether that transaction's rows are there. If
+they are, the write is a success. If they are not and the server process
+that ran it is gone, it failed. If that cannot be told, it is treated as
+failed and written again (`STS-STORE-0203`). This needs the service to talk
+to the database server directly: **a connection pooler or proxy in between
+(PgBouncer, RDS Proxy, MaxScale) is not supported**, because the server
+process the service sees is the pooler's.
+
+**Upgrading a store from schema 34 to 35** adds one column. Where the
+application role may not change the schema (the recommended arrangement),
+have the owner run `postgres/upgrade-1.1.0.sql` or `mariadb/upgrade-1.1.0.sql`
+(or the schema script again) **before the first node of this build starts**.
+
 **A request's rows in one save stand or fall together.** If one value a
 request wrote can never be stored (a number out of range, a NUL character, a
 value that cannot be serialised), none of that request's rows in the same save
