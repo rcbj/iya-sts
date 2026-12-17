@@ -1911,7 +1911,6 @@ function applyLocally(store, realmId, key, value, remove) {
       return true;
     }
     if (decision === 'restore' && endedHere(store, realmId, key)) {
-      mergeIntoImages(store, realmId, key, value);
       log.debug("Leaving applyLocally(). Its key was ended here.");
       return true;
     }
@@ -1919,7 +1918,6 @@ function applyLocally(store, realmId, key, value, remove) {
       store.restore(realmId, key,
                     windowDecided ? value
                                   : mergedWithHeld(store, realmId, key, value));
-      mergeIntoImages(store, realmId, key, value);
     }
     log.debug("Leaving applyLocally().");
     return true;
@@ -2076,32 +2074,6 @@ function endedHere(store, realmId, key) {
   const byRealm = journal.get(store.handle);
   const keys = byRealm && byRealm.get(String(realmId));
   return !!keys && keys.has(String(key));
-}
-
-// The same merge into what a rollback would put back (#1590): an operation
-// still open when the row arrived took its image before it, and undone whole
-// it took another process's change out of this one's copy with its own. Hot
-// path (every row applied): no Entering/Leaving pair.
-function mergeIntoImages(store, realmId, key, value) {
-  if (!store || !store.mergeOnApply || typeof store.mergeRow !== 'function' ||
-      !value || typeof value !== 'object') {
-    return;
-  }
-  writeScope.rebase('m', demandId(store.handle, realmId, key),
-                    function (image) {
-    if (!image || !image.present || image.unknown || !image.value ||
-        typeof image.value !== 'object') {
-      return image;
-    }
-    try {
-      return Object.assign({}, image,
-                           { value: store.mergeRow(image.value, value) });
-    } catch (e) {
-      log.debug("Caught in mergeIntoImages(): " + ((e && e.message) || e));
-      // mergedWithHeld() has said it, under STS-STORE-0175.
-      return image;
-    }
-  });
 }
 
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
