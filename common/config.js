@@ -14714,6 +14714,44 @@ const SETTINGS = [
                  'client\'s own shorter timeLimit wins. The entries sent ' +
                  'before it are the answer, marked incomplete.' },
 
+  // THE LARGEST MESSAGE A CLIENT MAY SEND (#2220), read from its BER header
+  // by `ldap/ldap_message_guard.ts` before ldapjs buffers any of it, on 389
+  // and 636 alike. Only CLIENT-TO-SERVER messages are counted: a search
+  // result is the server's, however large. The numbers:
+  //   * AFTER A BIND, 5 MiB — the limit every HTTP body here is held to
+  //     (`common/app.js`), so anything the console or the APIs could write
+  //     fits through LDAP too. A modify carrying a jpegPhoto (hundreds of
+  //     KB), a certificate chain (a few KB each) or a group of tens of
+  //     thousands of member DNs (about 60 bytes each) is well inside it.
+  //   * BEFORE A BIND, 128 KiB. What a client sends first is a bind (a DN
+  //     and a password: under a kilobyte), StartTLS, or a root DSE search.
+  //     The largest is a SASL bind carrying a Kerberos token, which Windows
+  //     caps with MaxTokenSize at 48,000 bytes by default and 65,535 at
+  //     most — half this limit. Bigger than that is memory spent for
+  //     somebody who has not said who they are.
+  // Read at each message's header, so a change applies to the next one.
+  { key: 'ldap.maxMessageBytes', group: 'LDAP',
+    label: 'Largest message from a bound client (bytes)',
+    env: 'LDAP_MAX_MESSAGE_BYTES', type: 'int', dflt: 5242880,
+    min: 65536, max: 268435456, runtime: true, perProcess: true,
+    description: 'The largest LDAP message a client that has bound may ' +
+                 'send, in bytes, counted from the length its BER header ' +
+                 'declares: a connection whose next message declares more ' +
+                 'is closed before any of it is read (STS-LDAP-0227). ' +
+                 'Search results are sent by the server and do not count. ' +
+                 '5 MiB by default, the limit every HTTP body here has.' },
+
+  { key: 'ldap.maxMessageBytesBeforeBind', group: 'LDAP',
+    label: 'Largest message before a bind (bytes)',
+    env: 'LDAP_MAX_MESSAGE_BYTES_BEFORE_BIND', type: 'int', dflt: 131072,
+    min: 4096, max: 268435456, runtime: true, perProcess: true,
+    description: 'The largest LDAP message a client may send before it has ' +
+                 'bound, in bytes: a bind, StartTLS or a root DSE search. ' +
+                 'Over it the connection is closed before any of the ' +
+                 'message is read (STS-LDAP-0227). 128 KiB by default, ' +
+                 'twice the largest Kerberos token a SASL bind can carry. ' +
+                 'Never more than ldap.maxMessageBytes in effect.' },
+
   { key: 'ldap.plainListener', group: 'LDAP', label: 'Plain LDAP listener',
     env: 'LDAP_PLAIN_LISTENER', type: 'bool', dflt: strongerInProduct(false, true), derived: true,
     runtime: false,

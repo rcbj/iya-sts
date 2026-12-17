@@ -16779,6 +16779,14 @@ const CODES = [
       'handling can no longer catch it: the client is answered ' +
       'operationsError (1) rather than left without a result (run #510).',
     spec: 'RFC 4511 section 4.1.9' },
+  { code: 'STS-LDAP-0227',
+    summary: 'An LDAP connection was closed before its next message was ' +
+      'read: the length the message\'s BER header declared was over ' +
+      'ldap.maxMessageBytes (or, before a bind, ' +
+      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
+      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'Logged at most once a minute, with a count of the rest.',
+    spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
