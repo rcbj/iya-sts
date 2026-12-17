@@ -252,29 +252,31 @@ FROM ${STS_FETCH_TESTS_ENROLL_GO} AS enroll-go
 # the archive by sha256, a static binary, the version stamped in. A bump is
 # the commit, its archive's sha256 and nothing else.
 #
-# Retried whole, four times a minute apart (#2854): `go build` fetches the
-# modules through the Go proxy, which curl's own retries do not cover.
+# The download is retried, four times a minute apart (#2854): the archive,
+# and its modules through the Go proxy (`go mod download`, held to go.sum
+# and sum.golang.org), which curl's own retries do not cover. The build
+# then runs once, with GOPROXY=off.
 FROM golang:1.26.8-bookworm AS eudi-wallet-fetch
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
 ENV EUDI_DEV_COMMIT=c48269ec315bd21aa0b8d3d121934b2d0d268f3e
 ENV EUDI_DEV_SHA256=08008ea9a1e5083a0adc90c41e989bbedd2e9fe566695ed38da20463ebc97f93
 RUN for i in 1 2 3 4; do \
-      rm -rf /tmp/eudi-dev.tgz /usr/src/eudi-dev-${EUDI_DEV_COMMIT} /out; \
+      rm -rf /tmp/eudi-dev.tgz /usr/src/eudi-dev-${EUDI_DEV_COMMIT}; \
       curl -fsSL --retry 5 --retry-all-errors -o /tmp/eudi-dev.tgz \
         https://github.com/rcbj/eudi-dev/archive/${EUDI_DEV_COMMIT}.tar.gz \
       && echo "${EUDI_DEV_SHA256}  /tmp/eudi-dev.tgz" | sha256sum -c - \
       && mkdir -p /usr/src && tar xzf /tmp/eudi-dev.tgz -C /usr/src \
-      && (cd /usr/src/eudi-dev-${EUDI_DEV_COMMIT} \
-          && go build -ldflags "-s -w -X github.com/eudi-dev/eudi-dev/v3/cmd.Version=${EUDI_DEV_COMMIT}" \
-               -o /out/eudi . \
-          && mkdir -p /out/licenses \
-          && cp LICENSE /out/licenses/eudi-dev.LICENSE) \
-      && echo "${EUDI_DEV_COMMIT}" > /out/COMMIT \
-      && /out/eudi wallet --help >/dev/null \
+      && (cd /usr/src/eudi-dev-${EUDI_DEV_COMMIT} && go mod download) \
       && break; \
       if [ "$i" = 4 ]; then exit 1; fi; \
       sleep 60; \
-    done
+    done \
+ && cd /usr/src/eudi-dev-${EUDI_DEV_COMMIT} \
+ && GOPROXY=off go build -ldflags "-s -w -X github.com/eudi-dev/eudi-dev/v3/cmd.Version=${EUDI_DEV_COMMIT}" \
+      -o /out/eudi . \
+ && mkdir -p /out/licenses && cp LICENSE /out/licenses/eudi-dev.LICENSE \
+ && echo "${EUDI_DEV_COMMIT}" > /out/COMMIT \
+ && /out/eudi wallet --help >/dev/null
 FROM ${STS_FETCH_TESTS_EUDI_WALLET} AS eudi-wallet
 
 # THE NATIVE OID4VC WALLET (#694): rcbj/oid4vc-wallet, a Linux desktop wallet
@@ -308,35 +310,38 @@ RUN for i in 1 2 3 4; do \
  && rm -rf /var/lib/apt/lists/*
 
 # Its fetch stage is built on that apt stage's image (`apt:` in its row of
-# .github/fetch-images.txt), and retried whole like every other: cargo
-# fetches the locked crates from crates.io. The crates and the build tree
-# are removed once the binary is out, so the published image is the apt
-# image and /out.
+# .github/fetch-images.txt). The downloads are retried, four times a minute
+# apart: the archive, then the locked crates from crates.io (`cargo fetch
+# --locked`). The build runs once, `--offline`. The crates and the build
+# tree are removed once the binary is out, so the published image is the
+# apt image and /out.
 FROM ${STS_APT_TESTS_OID4VC_WALLET} AS oid4vc-wallet-fetch
 ENV OID4VC_WALLET_COMMIT=616d059cb0a6bb19b9a5e9cd64ccc9354286664d
 ENV OID4VC_WALLET_SHA256=f34c36434f1510534a40c09242a345a57e4635b516d69a8a18b6f2c3fbb7bab8
 RUN for i in 1 2 3 4; do \
       rm -rf /tmp/oid4vc-wallet.tgz \
-        /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} /out; \
+        /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT}; \
       curl -fsSL --retry 5 --retry-all-errors -o /tmp/oid4vc-wallet.tgz \
         https://github.com/rcbj/oid4vc-wallet/archive/${OID4VC_WALLET_COMMIT}.tar.gz \
       && echo "${OID4VC_WALLET_SHA256}  /tmp/oid4vc-wallet.tgz" \
          | sha256sum -c - \
       && mkdir -p /usr/src && tar xzf /tmp/oid4vc-wallet.tgz -C /usr/src \
+      && rm -f /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT}/rust-toolchain.toml \
       && (cd /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} \
-          && rm -f rust-toolchain.toml \
-          && GIT_COMMIT=${OID4VC_WALLET_COMMIT} \
-             BUILD_NUMBER=${OID4VC_WALLET_COMMIT} \
-             cargo build --release --locked --bin oid4vc-wallet \
-          && mkdir -p /out/licenses \
-          && cp target/release/oid4vc-wallet /out/ \
-          && cp LICENSE /out/licenses/oid4vc-wallet.LICENSE) \
-      && echo "${OID4VC_WALLET_COMMIT}" > /out/COMMIT \
-      && /out/oid4vc-wallet --version \
+          && cargo fetch --locked) \
       && break; \
       if [ "$i" = 4 ]; then exit 1; fi; \
       sleep 60; \
     done \
+ && cd /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} \
+ && GIT_COMMIT=${OID4VC_WALLET_COMMIT} BUILD_NUMBER=${OID4VC_WALLET_COMMIT} \
+      cargo build --release --locked --offline --bin oid4vc-wallet \
+ && mkdir -p /out/licenses \
+ && cp target/release/oid4vc-wallet /out/ \
+ && cp LICENSE /out/licenses/oid4vc-wallet.LICENSE \
+ && echo "${OID4VC_WALLET_COMMIT}" > /out/COMMIT \
+ && /out/oid4vc-wallet --version \
+ && cd / \
  && rm -rf /tmp/oid4vc-wallet.tgz \
       /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} \
       /usr/local/cargo/registry
@@ -500,16 +505,11 @@ RUN for i in 1 2 3 4; do \
     done
 FROM ${STS_NPM_TESTS_BISCUIT_SAMPLES} AS biscuit-samples
 
-# Its fetch stage (#2854): the archive and `go test -c`'s modules, retried
-# whole, four times a minute apart, from a clean destination.
+# Its fetch stage (#2854): the script retries the archive and `go mod
+# download`, four times a minute apart, and compiles once, offline.
 FROM golang:1.26 AS scim2-test-suite-fetch
 COPY tests/scim-conformance/build-test-suite.sh /usr/src/build-test-suite.sh
-RUN for i in 1 2 3 4; do \
-      rm -rf /opt/scim2-test-suite; \
-      /usr/src/build-test-suite.sh /opt/scim2-test-suite && break; \
-      if [ "$i" = 4 ]; then exit 1; fi; \
-      sleep 60; \
-    done
+RUN /usr/src/build-test-suite.sh /opt/scim2-test-suite
 FROM ${STS_FETCH_TESTS_SCIM2_TEST_SUITE} AS scim2-test-suite
 
 # THE KERBEROS INTEROPERABILITY HARNESSES (#204, #205), each built from a
@@ -553,18 +553,12 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
-# The two builds are `-fetch` stages (#2854) on their apt stages' images,
-# each retried whole, four times a minute apart: the scripts fetch first,
-# so a download that fails costs a minute, and a second try starts from an
-# empty prefix.
+# The two builds are `-fetch` stages (#2854) on their apt stages' images.
+# Each script retries its downloads, four times a minute apart, and builds
+# once: a compile error fails in minutes, not after four builds.
 FROM ${STS_APT_TESTS_SAMBA_KRB5} AS samba-krb5-fetch
 COPY tests/kerberos-interop/build-samba.sh /usr/src/build-samba.sh
-RUN for i in 1 2 3 4; do \
-      rm -rf /opt/samba; \
-      /usr/src/build-samba.sh /opt/samba && break; \
-      if [ "$i" = 4 ]; then exit 1; fi; \
-      sleep 60; \
-    done
+RUN /usr/src/build-samba.sh /opt/samba
 FROM ${STS_FETCH_TESTS_SAMBA_KRB5} AS samba-krb5
 
 FROM ubuntu:latest AS heimdal-apt
@@ -584,12 +578,7 @@ RUN for i in 1 2 3 4; do \
 
 FROM ${STS_APT_TESTS_HEIMDAL} AS heimdal-fetch
 COPY tests/kerberos-interop/build-heimdal.sh /usr/src/build-heimdal.sh
-RUN for i in 1 2 3 4; do \
-      rm -rf /opt/heimdal; \
-      /usr/src/build-heimdal.sh /opt/heimdal && break; \
-      if [ "$i" = 4 ]; then exit 1; fi; \
-      sleep 60; \
-    done
+RUN /usr/src/build-heimdal.sh /opt/heimdal
 FROM ${STS_FETCH_TESTS_HEIMDAL} AS heimdal
 
 # ---------------------------------------------------------------------------
@@ -938,8 +927,9 @@ FROM ${STS_FETCH_TESTS_CHROME} AS chrome
 # hash-pinned (--require-hashes) as before, built ON THE RUNNER'S OWN apt
 # IMAGE — a venv points at the interpreter that made it (/usr/bin/python3,
 # and its version in pyvenv.cfg), so it must be the runner's — and copied
-# into the final stage at the same paths. Each install retried whole, four
-# times a minute apart, from an empty venv. The final stage argues each.
+# into the final stage at the same paths. Each install retried, four times
+# a minute apart, from an empty venv (tlsfuzzer's script retries its own
+# downloads and install). The final stage argues each.
 # ---------------------------------------------------------------------------
 FROM ${STS_APT_TESTS_RUNNER} AS python-fetch
 COPY tests/tools/certbot-requirements.txt /usr/src/certbot/requirements.txt
@@ -974,14 +964,8 @@ RUN for i in 1 2 3 4; do \
       if [ "$i" = 4 ]; then exit 1; fi; \
       sleep 60; \
     done
-RUN for i in 1 2 3 4; do \
-      rm -rf /opt/tlsfuzzer; \
-      /usr/src/tlsfuzzer-build/build-tlsfuzzer.sh /opt/tlsfuzzer \
-        /usr/src/tlsfuzzer-build/requirements.txt \
-      && break; \
-      if [ "$i" = 4 ]; then exit 1; fi; \
-      sleep 60; \
-    done
+RUN /usr/src/tlsfuzzer-build/build-tlsfuzzer.sh /opt/tlsfuzzer \
+      /usr/src/tlsfuzzer-build/requirements.txt
 FROM ${STS_FETCH_TESTS_PYTHON} AS python
 
 FROM ${STS_APT_TESTS_RUNNER}

@@ -42,13 +42,23 @@ TLSFUZZER_SHA256=d1848c68d58d49b3f74b8ef07d5bf3c67d8c25e93641b8d422bd786079858b6
 TLSLITE_COMMIT=02d1506badb16473faf50ebc3a413c6d789fe31f
 TLSLITE_SHA256=767d0540522e790703fce5bdebc594bf97ce181688d86b1a9631fa34378221e3
 WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
 
+# Every download is retried, four attempts a minute apart from a clean file
+# (#2854): the two archives here, and the pip install below from an empty
+# venv. The trap removes WORK however the script ends.
 fetch() {
-  local repo="$1" commit="$2" sha="$3"
-  curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
-    -o "${WORK}/${repo}.tar.gz" \
-    "https://github.com/tlsfuzzer/${repo}/archive/${commit}.tar.gz"
-  echo "${sha}  ${WORK}/${repo}.tar.gz" | sha256sum -c -
+  local repo="$1" commit="$2" sha="$3" try
+  for try in 1 2 3 4; do
+    rm -f "${WORK}/${repo}.tar.gz"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
+      -o "${WORK}/${repo}.tar.gz" \
+      "https://github.com/tlsfuzzer/${repo}/archive/${commit}.tar.gz" &&
+      echo "${sha}  ${WORK}/${repo}.tar.gz" | sha256sum -c - &&
+      break
+    [ "${try}" -lt 4 ] || return 1
+    sleep 60
+  done
   tar -xzf "${WORK}/${repo}.tar.gz" -C "${WORK}"
 }
 
@@ -68,9 +78,15 @@ if find "${DEST}" -name '*.pem' -o -name '*.key' | grep -q .; then
   exit 1
 fi
 
-python3 -m venv "${DEST}/venv"
-"${DEST}/venv/bin/pip" install --no-cache-dir --require-hashes --no-deps \
-  -r "${REQUIREMENTS}"
+for try in 1 2 3 4; do
+  rm -rf "${DEST}/venv"
+  python3 -m venv "${DEST}/venv" &&
+    "${DEST}/venv/bin/pip" install --no-cache-dir --require-hashes \
+      --no-deps -r "${REQUIREMENTS}" &&
+    break
+  [ "${try}" -lt 4 ] || exit 1
+  sleep 60
+done
 rm -rf "${WORK}"
 echo "build-tlsfuzzer.sh: tlsfuzzer ${TLSFUZZER_COMMIT}, tlslite-ng" \
   "${TLSLITE_COMMIT} in ${DEST}"
