@@ -2027,6 +2027,41 @@ var config = {
     createWindowS: 60              // Transaction create window (seconds)
   },
 
+  // --- Self-service ----------------------------------------------------
+  selfService: {
+    enabled: false,                       // Self-service
+    nativeRegistration: false,            // Native self-registration
+    socialRegistration: false,            // Social self-registration
+    identityLinking: false,               // Identity linking
+    profileManagement: false,             // Profile management
+    authenticationManagement: false,      // Authentication management
+    emailVerificationRequired: false,     // Email verification required
+    administratorApprovalRequired: false, // Administrator approval required
+    termsAcceptanceRequired: false,       // Terms acceptance required
+    privacyConsentRequired: false,        // Privacy consent required
+    marketingConsent: false,              // Offer marketing consent
+    botProtection: false,                 // Bot protection
+    accountDeletion: false,               // Account deletion
+    sessionManagement: false,             // Session management
+    risk: false,                          // Registration risk
+    defaultAccountStatus: "inactive",     // Default account status
+    defaultRoles: "",                     // Default roles
+    defaultGroups: "",                    // Default groups
+    registrationExpiration: 1440,         // Incomplete registration lifetime (minutes)
+    maxPendingRegistrations: 200,         // Unactivated registrations at most
+    maxSignupsPerHour: 500,               // Native sign-ups per hour at most
+    maxSignupsPerHourPerClient: 10,       // Native sign-ups per hour per client at most
+    allowedEmailDomains: "",              // Allowed email domains
+    requiredAttributes: "",               // Required attributes
+    identitiesPerProvider: 1,             // Identities per provider
+    deletionRetentionDays: 30,            // Deletion retention (days)
+    attemptsPerAddress: 10,               // Registration attempts per address
+    termsVersion: "",                     // Terms version
+    termsUrl: "",                         // Terms URL
+    privacyVersion: "",                   // Privacy notice version
+    privacyUrl: ""                        // Privacy notice URL
+  },
+
   // --- Listener: Main port ---------------------------------------------
   listenerMain: {
     minVersion: "inherit",                    // Main port: minimum TLS version; restart to apply

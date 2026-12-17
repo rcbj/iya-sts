@@ -82,6 +82,7 @@ import NodeHealthPage = require('./web_node_health');
 import PasskeyReportPage = require('./web_passkey_report');
 import PostLoginActivitiesPage = require('./web_post_login_activities');
 import HardwareTokensPage = require('./web_hardware_tokens');
+import RegistrationAdmin = require('./web_registration');
 import OpenPgpPage = require('./web_openpgp');
 import PkiPage = require('./web_pki');
 import ProtocolSettingsPage = require('./web_protocol_settings');
@@ -935,6 +936,13 @@ const PAGES: WebPage[] = [
   { path: '/admin/post-login-activities', title: 'Post-login activities',
     operation: '/admin-api/post-login-activities',
     render: PostLoginActivitiesPage.render },
+  // #1395: Directory → Registration. Pending people, their links, and
+  // the Self-service settings. The links view is always asked.
+  { path: '/admin/registration', title: 'Registration',
+    operation: '/admin-api/registration/pending',
+    compose: { links: '/admin-api/registration/links' },
+    composeAlways: ['links'],
+    render: RegistrationAdmin.render },
   // #1955 P1: Directory → Hardware tokens, the physical keys and cards the
   // realm recorded from attestation, and the lost-key act.
   { path: '/admin/hardware-tokens', title: 'Hardware tokens',

@@ -1,0 +1,101 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# Points `latest` at an EXISTING image tag, in both registries: THE
+# OPERATOR'S OVERRIDE (rcbj, 2026-12-17).
+#
+# Releasing what `latest` means is release-published.yml's job: it moves
+# `latest` when a GitHub release is PUBLISHED, and to the newest published
+# release only. This workflow is the one other way `latest` moves, and it
+# exists for what that job cannot reach. On 2026-12-17 `latest` of
+# ghcr.io/rcbj/iya-sts and ghcr.io/rcbj/iya-sts-xacml-pep was retagged FROM
+# A LAPTOP, by mistake, to the 1.2.0 candidate (1.2.0.20261214144905, which
+# `1.2.0-candidate` names), while docker.io/iyasec kept main's 27 November
+# build. Every push to ghcr.io and Docker Hub goes through a workflow, never
+# from a workstation, so the registries are brought back into one state
+# here:
+#
+#   gh workflow run point-latest.yml --ref 1.1.x -f source=1.2.0-candidate
+#
+# WHAT IT DOES, for both images in both registries
+# (tests/tools/publish-images.sh's `point-latest`, which argues each step):
+# reads SOURCE once per registry, refuses unless it is there in both and
+# names the same image (config digest) in both, reads that image's
+# version.json, refuses to move `latest` to a lower M.N.O than `latest`
+# holds now in either registry (tests/tools/release-floats.js's rule 4, a
+# build number ignored, equal allowed), and copies `latest` from the DIGEST
+# it checked. Every registry read fails closed. It makes and moves NO git
+# tag and no GitHub release, and its token cannot (`contents: read`).
+#
+# IT MOVES `latest` OUTSIDE A PUBLISHED RELEASE, STILL NEVER LOWER, AND
+# EVERY RUN IS APPROVED: the job waits in the `release` environment for its
+# required reviewer, who may not be the person who started it. It may name
+# an UNRELEASED candidate only because that person approved it. A later
+# publish of a release moves `latest` again by the usual rule
+# (release-published.yml), which equal M.N.O satisfies: publishing 1.2.0
+# replaces a 1.2.0 candidate put here.
+#
+# Dispatch only, and from a branch the `release` environment admits (`main`
+# and `*.x`): develop cannot run it. One at a time with release-published.yml
+# (the same concurrency group), so it cannot interleave with a release's
+# move. tests/release_gate.js holds the job's environment, `if`, permissions,
+# required Docker Hub login and its one publish.
+name: Point latest at an existing tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: >-
+          The existing image tag `latest` is pointed at in both registries
+          (for example 1.2.0-candidate or 1.2.0.20261214144905)
+        type: string
+        required: true
+
+concurrency:
+  group: image-floating-tags
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  point:
+    name: Point latest at an existing tag
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      # The rule and the commands, read; no tag, release or ref is written.
+      contents: read
+      # The public ghcr.io/rcbj packages, retagged.
+      packages: write
+    env:
+      SOURCE: ${{ inputs.source }}
+    steps:
+      # The rule and the commands alone; nothing is built here.
+      - name: Check out the rule
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            tests/tools/release-floats.js
+            tests/tools/publish-images.sh
+          sparse-checkout-cone-mode: false
+
+      # For `imagetools`, which reads and retags in the registry.
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" |
+             docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Required: `latest` moves in both registries or in neither, so a job
+      # without the secrets fails here.
+      - name: Log in to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash tests/tools/publish-images.sh docker-hub-login
+
+      - name: Point latest at the source, in both registries
+        run: bash tests/tools/publish-images.sh point-latest "${SOURCE}"

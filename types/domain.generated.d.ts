@@ -382,6 +382,7 @@ declare namespace IyaDomain {
     subjectClaim?: string;
     attributeMap?: string[];
     autocreateUsers?: string;
+    selfRegistration?: string;
     updateUserAttributes?: string;
     provisionGroups?: string;
     provisionCap?: string;
@@ -783,6 +784,10 @@ declare namespace IyaDomain {
     authzenCallbackUri?: string[];
     pepApplication?: string;
     mailVerified?: string;
+    registrationStatus?: string;
+    registrationApprovedAt?: string;
+    registrationConsent?: string[];
+    deletionRequestedAt?: string;
     mailEncryption?: string;
     audSub?: string[];
   }

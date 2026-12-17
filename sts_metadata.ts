@@ -7719,6 +7719,36 @@ const ENDPOINTS: EndpointEntry[] = [
           'address on their entry, with one link to the sign-in page and no ' +
           'credential in it. pause, resume and end, with { id }. The ' +
           'console\'s four acts on that page.' },
+  { path: '/admin-api/registration/pending', group: 'Management API',
+    name: 'Pending self-registrations', specs: ['openapi'],
+    what: 'NON-SPEC (#1395). What Directory → Registration draws: people ' +
+          'whose registration is pending, awaiting verification, awaiting ' +
+          'approval, or inactive, with the Self-service settings. An ' +
+          'administrator can list them after the master switch is off. ' +
+          'Mirrors GET /admin/registration.' },
+  { path: '/admin-api/registration/approve', group: 'Management API',
+    name: 'Approve a self-registration', specs: ['openapi'],
+    effect: 'approves a pending or inactive registration',
+    what: 'NON-SPEC (#1395). Sets the person active when their mail is ' +
+          'already verified or they were awaiting approval or inactive, ' +
+          'and pending-verification when mail is still unverified. ' +
+          'Mirrors POST /admin/registration.' },
+  { path: '/admin-api/registration/reject', group: 'Management API',
+    name: 'Reject a self-registration', specs: ['openapi'],
+    effect: 'rejects a pending or inactive registration',
+    what: 'NON-SPEC (#1395). Sets the registration status to rejected. ' +
+          'It does not set pwdAccountLockedTime. Mirrors POST ' +
+          '/admin/registration.' },
+  { path: '/admin-api/registration/links', group: 'Management API',
+    name: 'Linked provider subjects', specs: ['openapi'],
+    what: 'NON-SPEC (#1395). Federation links recorded on directory ' +
+          'entries, for Directory → Registration. Mirrors GET ' +
+          '/admin/registration.' },
+  { path: '/admin-api/registration/links/revoke', group: 'Management API',
+    name: 'Revoke a linked provider subject', specs: ['openapi'],
+    effect: 'removes one federation link from a person',
+    what: 'NON-SPEC (#1395). Removes the link the body names. Mirrors ' +
+          'POST /admin/registration.' },
   { path: '/admin-api/hardware-tokens', group: 'Management API',
     name: 'Hardware tokens', specs: ['openapi'],
     what: 'NON-SPEC (#1955). What Directory → Hardware tokens draws: the ' +
@@ -10102,6 +10132,42 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'The sign-in API\'s OpenAPI document', specs: [],
     what: 'NON-SPEC (#571). Generated from the operation table and its ' +
           'body schemas.' },
+  { path: '/authn/register', group: 'Authentication',
+    name: 'The self-registration shell', specs: [],
+    what: 'NON-SPEC (#1395). The sign-in shell for self-registration. ' +
+          'The script is /authn/signin.js. An arrival cookie is minted ' +
+          'here. The page does not create a person.' },
+  { path: '/authn-api/register/discovery', group: 'Authentication',
+    name: 'What self-registration offers', specs: [],
+    what: 'NON-SPEC (#1395). The closed discovery document. Public. ' +
+          'It names no client, secret, role or rate limit.' },
+  { path: '/authn-api/register/start', group: 'Authentication',
+    name: 'Start a native registration with an address', specs: [],
+    what: 'NON-SPEC (#1395). Step 1 of email-first native registration: ' +
+          'mails a single-use link to a free address, or a notice to a ' +
+          'held one\'s holders. Anonymous. Always the same 202.' },
+  { path: '/authn-api/register/native', group: 'Authentication',
+    name: 'Register with a password', specs: [],
+    what: 'NON-SPEC (#1395). Step 2 of email-first native registration: ' +
+          'spends the sign-up link and creates one person, its address ' +
+          'verified. Anonymous. Does not start a session.' },
+  { path: '/authn-api/register/social/start', group: 'Authentication',
+    name: 'Start registration at a provider', specs: [],
+    what: 'NON-SPEC (#1395). Returns the provider authorization URL when ' +
+          'social registration is on. Anonymous.' },
+  { path: '/authn/register/verify', group: 'Authentication',
+    name: 'Follow a registration verification link', specs: [],
+    what: 'NON-SPEC (#1395). Spends the same mail token the portal uses. ' +
+          'Anonymous. Does not start a session.' },
+  { path: '/authn-api/register/resend', group: 'Authentication',
+    name: 'Ask for a new registration verification link', specs: [],
+    what: 'NON-SPEC (#1395). Mails a new link to a registration waiting ' +
+          'for verification that holds the address. Anonymous. Always ' +
+          'the same 202.' },
+  { path: '/authn-api/register/status', group: 'Authentication',
+    name: 'The registration status of this ceremony', specs: [],
+    what: 'NON-SPEC (#1395). The status of the person this arrival ' +
+          'session just created. No username query.' },
   { path: '/authn-api/pending', group: 'Authentication',
     name: 'The sign-in shell with no pending id', specs: [],
     what: 'NON-SPEC (#1342). Answered only when global.mtlsBaseUrl is ' +

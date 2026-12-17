@@ -747,6 +747,58 @@
     "en": "9afa273a898e8879",
     "text": "Un utilisateur a été importé depuis un fichier LDIF"
   },
+  "audit.actions.registration.create.label": {
+    "en": "f1fe435531d46e5d",
+    "text": "A person registered themselves"
+  },
+  "audit.actions.registration.collision.label": {
+    "en": "63ef3aeee392ce7b",
+    "text": "A registration collided with an existing person"
+  },
+  "audit.actions.registration.refuse.label": {
+    "en": "738ea93c8dc512f6",
+    "text": "A registration was refused"
+  },
+  "audit.actions.registration.verify.label": {
+    "en": "4299d4bece520497",
+    "text": "A registration's mail proof advanced its status"
+  },
+  "audit.actions.registration.approve.label": {
+    "en": "e3141e58991f1af2",
+    "text": "An administrator approved a registration"
+  },
+  "audit.actions.registration.reject.label": {
+    "en": "97ea2c2677227b88",
+    "text": "An administrator rejected a registration"
+  },
+  "audit.actions.registration.expire.label": {
+    "en": "d986bbb23189bb45",
+    "text": "An incomplete registration expired"
+  },
+  "audit.actions.registration.delete-request.label": {
+    "en": "3608cc3f9565f665",
+    "text": "A person asked for their account to be deleted"
+  },
+  "audit.actions.registration.delete.label": {
+    "en": "69602f0405d6d512",
+    "text": "A registration was deleted after its retention"
+  },
+  "audit.actions.registration.link.label": {
+    "en": "ece785a7196752f7",
+    "text": "A registration linked a provider subject"
+  },
+  "audit.actions.registration.unlink.label": {
+    "en": "660c48e321b00fb2",
+    "text": "A registration link or mechanism was removed"
+  },
+  "audit.actions.registration.export.label": {
+    "en": "eeb4e0f9f6fb1f5b",
+    "text": "A person exported their registration record"
+  },
+  "audit.actions.registration.consent.label": {
+    "en": "aaea936a9ccad194",
+    "text": "A registration recorded consent"
+  },
   "audit.actions.directory.value-revealed.label": {
     "en": "29f3b9d2c11ba8ab",
     "text": "Afficher a été pressé sur une valeur masquée de l’entrée d’une personne dans la console"

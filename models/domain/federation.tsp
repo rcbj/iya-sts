@@ -172,6 +172,9 @@ model FederationRelationship {
   @fromAttr(#{attr: "fedAutocreateUsers"})
   `autocreateUsers`?: string;
 
+  @fromAttr(#{attr: "fedSelfRegistration"})
+  `selfRegistration`?: string;
+
   @fromAttr(#{attr: "fedUpdateUserAttributes"})
   `updateUserAttributes`?: string;
 

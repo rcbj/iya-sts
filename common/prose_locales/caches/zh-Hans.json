@@ -1255,6 +1255,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 分钟"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "强制执行：每个领域 selfService.maxSignupsPerHour，每个客户端 selfService.maxSignupsPerHourPerClient，按任意一小时计，即链接存活的每一小时的每小时上限；超过后在插入时拒绝；每个地址三个。"
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "已获取的颁发者证书"
@@ -1563,6 +1579,22 @@
     "en": "33e19c1540ed3a70",
     "text": "不过期：在每次死信清扫时重新计数，每个流一个条目。"
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "已签发的 SSH 用户证书"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "此领域的 SSH 用户 CA 签发的每张 OpenSSH 用户证书一行，按序列号：属于谁（urn:uuid）、密钥指纹、主体、有效期以及是否已吊销。从不包含密钥。"
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "强制执行：进程持有的行是每个领域 5,000 行的按需窗口；当某行的证书过期时，该行离开存储。"
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "直到证书到期。"
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "客户端证书身份"
@@ -1786,21 +1818,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "已过时：该凭据已被否认"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "已签发的 SSH 用户证书"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "此领域的 SSH 用户 CA 签发的每张 OpenSSH 用户证书一行，按序列号：属于谁（urn:uuid）、密钥指纹、主体、有效期以及是否已吊销。从不包含密钥。"
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "强制执行：进程持有的行是每个领域 5,000 行的按需窗口；当某行的证书过期时，该行离开存储。"
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "直到证书到期。"
   }
 }
