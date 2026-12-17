@@ -3845,6 +3845,13 @@ in the image records what was built. To bump one, change the commit (and,
 for the API jar, its sha256). A fetch by commit means a moved tag changes
 nothing.
 
+**jcardsim's `mvn` runs online, so it retries** (2026-12-17): Maven Central
+answered 429 to one of several builds running at once, and the whole build
+failed. `build-cards.sh` retries the way `tools/maven-resolve.sh` does:
+the resolver's own retries for 429 and 503, and up to `MAVEN_ATTEMPTS` (5)
+whole attempts with backoff. Its dependencies are not in the drivers' deps
+image, which holds only what the driver poms resolve.
+
 * **THE CARDS.** There are two jcardsim processes, each holding one applet,
   each plugged into its own vpcd slot (`card-lib.sh`):
   * slot 0, `Virtual PCD 00 00`: SmartPGP. Its AID carries a random serial

@@ -90,12 +90,38 @@ sed -i "s|${was}|${now}|" "${asym}"
 grep -q 'algorithm == ALG_RSA_NOPAD ? Math.max' "${asym}"
 echo "  patched: AsymmetricCipherImpl's ALG_RSA_NOPAD buffer a full block" \
   >> "${OUT}/PINS"
+# MAVEN CENTRAL ANSWERS 429 WHEN SEVERAL BUILDS ASK AT ONCE (run 49974688016,
+# 2026-12-17: maven-install-plugin's pom, and the whole build failed). So, as
+# tests/tools/maven-resolve.sh does for the drivers, the resolver retries a
+# 429 or 503 itself, and a failed run is retried whole, with backoff and
+# jitter, up to MAVEN_ATTEMPTS times. What Maven already fetched is kept in
+# ~/.m2 between attempts.
+MAVEN_ATTEMPTS="${MAVEN_ATTEMPTS:-5}"
+mvnRetry() {
+  local n=1 wait=30
+  while :; do
+    if JC_CLASSIC_HOME=/build/jcsdk mvn -B -q \
+         -Daether.connector.http.retryHandler.count=5 \
+         -Daether.connector.http.retryHandler.interval=10000 \
+         -Daether.connector.http.retryHandler.serviceUnavailable=429,503 \
+         "$@"; then
+      return 0
+    fi
+    if [ "${n}" -ge "${MAVEN_ATTEMPTS}" ]; then
+      echo "build-cards: mvn $* failed ${n} times; giving up." >&2
+      return 1
+    fi
+    echo "build-cards: mvn $* failed (attempt ${n}); retrying." >&2
+    sleep $((wait + RANDOM % 10))
+    n=$((n + 1))
+    wait=$((wait * 2))
+  done
+}
 # Its pom installs the API jar in the `initialize` phase, which one `mvn
 # package` resolves dependencies before; jcardsim's own README runs
 # `mvn initialize` first for that reason.
-(cd jcardsim && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q initialize \
-   && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q -DskipTests \
-        -Dmaven.javadoc.skip=true package)
+(cd jcardsim && mvnRetry initialize \
+   && mvnRetry -DskipTests -Dmaven.javadoc.skip=true package)
 cp "$(ls jcardsim/target/jcardsim-*.jar \
       | grep -v -e sources -e javadoc -e android -e original \
       | head -1)" "${OUT}/jcardsim.jar"
