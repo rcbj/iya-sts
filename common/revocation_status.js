@@ -1441,6 +1441,182 @@ function hostAllowed(text) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// THE ADDRESS A CRL, OCSP OR LDAP FETCH MAY REACH (ASVS 5.0.0 1.3.6, #2403;
+// 1.1.1). A certificate names these addresses, and a certificate from an
+// outside CA this service trusts may name any of them. Until 1.1.1 nothing
+// here asked where an address led.
+//
+// 1.1.1 IS LENIENT, BY THE MAINTAINER'S DECISION: a patch release must not
+// stop an enterprise CA's internal CRL being read. So in product the host is
+// resolved ONCE (`federation_http.ts`'s `vetExemptHost()`) and the connection
+// is PINNED to the address checked, and then:
+//
+//   * a cloud metadata name or address is refused (STS-PKI-0326), listed or
+//     not;
+//   * a loopback or "this host" address is refused unless the host is named
+//     in `pki.revocationInternalHosts`: it reaches this service's own
+//     container;
+//   * any other private, link-local or reserved address is DIALLED, and an
+//     unlisted host that resolves to one is warned about ONCE PER HOST
+//     (STS-PKI-0326, the code 1.2.0 refuses it under), naming the setting
+//     that keeps it working when 1.2.0 refuses it.
+//
+// `security.outboundAllowedHosts` is asked where 1.1.0 asked it, of an http
+// or https address only, and nowhere else: 1.1.1 keeps 1.1.0's behaviour
+// except loopback and metadata. Development dials as before. 1.2.0
+// (develop's #2403) refuses the private address too. Required lazily:
+// `federation_http.ts` requires `helpers`, which reaches this module.
+// ---------------------------------------------------------------------------
+
+// A LEADING-DOT ENTRY OF ONE LABEL (`.com`, `.internal`) would exempt a whole
+// top-level domain, so it is refused at the write (STS-PKI-0327, the rule
+// below) and ignored if a value set elsewhere still holds one.
+function wholeTopLevelDomain(entry) {
+  log.debug("Entering wholeTopLevelDomain().");
+  log.debug("Leaving wholeTopLevelDomain().");
+  return /^\.[^.]*$/.test(String(entry || ''));
+}
+
+function internalHostsWriteRule(key, parsed) {
+  log.debug("Entering internalHostsWriteRule(). " + key);
+  if (key !== 'pki.revocationInternalHosts') {
+    log.debug("Leaving internalHostsWriteRule(). Not ours.");
+    return null;
+  }
+  const bare = [].concat(parsed || []).join(',').split(',')
+    .map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(wholeTopLevelDomain);
+  log.debug("Leaving internalHostsWriteRule(). " + bare.length);
+  return bare.length
+    ? { problem: 'pki.revocationInternalHosts is refused: ' + bare[0] +
+        ' would name every host of a top-level domain. Name the hosts, or ' +
+        'a domain of at least two labels (.pki.example.internal).',
+        code: 'STS-PKI-0327' }
+    : null;
+}
+config.addWriteRule(internalHostsWriteRule);
+
+function internalHostListed(host) {
+  log.debug("Entering internalHostListed().");
+  const named = String(host || '').replace(/^\[|\]$/g, '').toLowerCase();
+  const listed = [].concat(config.value('pki.revocationInternalHosts') || [])
+    .join(',').split(',').map(function (one) {
+      return one.trim().toLowerCase();
+    }).filter(function (one) {
+      return !!one && !wholeTopLevelDomain(one);
+    });
+  log.debug("Leaving internalHostListed().");
+  return !!named && listed.some(function (one) {
+    return one.charAt(0) === '.' ? named.endsWith(one) : named === one;
+  });
+}
+
+// A HOST IS SAID ONCE PER REASON (no per-fetch line): warned the first time
+// it is refused for a reason, or dialled at an internal address it is not
+// listed for, and debug afterwards while that stays so. The state is keyed
+// by host AND reason, so a host first warned as internal and later refused
+// as loopback (its name now resolves elsewhere) is said again. Forgotten
+// once it is dialled cleanly, so a later change is said again. Per process
+// and bounded at 256 (host, reason) pairs; past the bound the oldest is
+// forgotten and may be said again.
+const notedHosts = new Map();
+const NOTED_HOSTS_HELD = 256;
+
+function forgetHost(prefix) {
+  log.debug("Entering forgetHost().");
+  Array.from(notedHosts.keys()).forEach(function (key) {
+    if (key.startsWith(prefix)) {
+      notedHosts.delete(key);
+    }
+  });
+  log.debug("Leaving forgetHost().");
+}
+
+function noteHost(host, reason, sentence) {
+  log.debug("Entering noteHost(). " + reason);
+  const prefix = String(host || '').toLowerCase() + '\u0000';
+  if (!reason) {
+    forgetHost(prefix);
+    log.debug("Leaving noteHost(). Clean.");
+    return;
+  }
+  const key = prefix + reason;
+  if (notedHosts.has(key)) {
+    log.debug("Leaving noteHost(). Said already: " + sentence);
+    return;
+  }
+  notedHosts.set(key, true);
+  while (notedHosts.size > NOTED_HOSTS_HELD) {
+    notedHosts.delete(notedHosts.keys().next().value);
+  }
+  log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host + '" ' +
+           sentence + ' Said once per host.');
+  log.debug("Leaving noteHost(). Said.");
+}
+
+/**
+ * Vets a revocation address's host. Never rejects.
+ *
+ * @param {string} host - the host the certificate named
+ * @returns {Promise<{ ok: boolean, address: string, family: number,
+ *   why?: string }>} where to dial, or why not
+ */
+function vetRevocationHost(host) {
+  log.debug("Entering vetRevocationHost(). host=" + host);
+  const listed = internalHostListed(host);
+  log.debug("Leaving vetRevocationHost(). Asking vetExemptHost().");
+  return Promise.resolve()
+    .then(function () {
+      return require('../federation/federation_http').vetExemptHost(host);
+    })
+    .then(function (vetted) {
+      if (!vetted.ok) {
+        noteHost(host, 'refused:' + (vetted.kind || 'refused'),
+                 'is not dialled: ' + vetted.why);
+        return vetted;
+      }
+      if (!listed && vetted.loopback) {
+        const why = '"' + host + '" resolves to a loopback address (' +
+          (vetted.internal || []).join('; ') + '), which reaches this ' +
+          'service\'s own host. Name it in pki.revocationInternalHosts if ' +
+          'it is meant.';
+        noteHost(host, 'refused:loopback', 'is not dialled: ' + why);
+        return { ok: false, address: '', family: 0, why: why };
+      }
+      if (!listed && (vetted.internal || []).length) {
+        noteHost(host, 'internal', 'is dialled at an internal address (' +
+                 vetted.internal.join('; ') + ') and is not named in ' +
+                 'pki.revocationInternalHosts. 1.1.1 dials it, pinned to ' +
+                 'that address; 1.2.0 refuses it unless ' +
+                 'pki.revocationInternalHosts lists it.');
+        return vetted;
+      }
+      noteHost(host, '', '');
+      return vetted;
+    }, function (e) {
+      // vetExemptHost() never rejects, so a throw is a defect; it refuses
+      // the fetch rather than dialling an address nobody checked.
+      log.debug("Caught in vetRevocationHost(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-PKI-0326') + 'revocation: "' + host +
+               '" is not dialled: its address could not be checked.');
+      return { ok: false, address: '', family: 0,
+               why: 'its address could not be checked: ' +
+                    ((e && e.message) || e) };
+    });
+}
+
+// A `lookup` answering the vetted address, or undefined when nothing was
+// pinned (development).
+function pinnedLookupFor(vetted) {
+  log.debug("Entering pinnedLookupFor().");
+  log.debug("Leaving pinnedLookupFor().");
+  return vetted && vetted.address
+    ? require('../federation/federation_http').pinnedLookup(vetted)
+    : undefined;
+}
+
 function dialability(uri) {
   log.debug("Entering dialability().");
   const text = String(uri || '');
@@ -1469,6 +1645,8 @@ function dialability(uri) {
     return { dial: false, why: 'plain ldap is not dialled unless ' +
                                'pki.revocationLdap is ldaps-and-ldap' };
   }
+  // The outbound list is asked of http and https alone, as on 1.1.0: 1.1.1
+  // changes nothing about a directory's address but loopback and metadata.
   log.debug("Leaving dialability().");
   return { dial: true };
 }
@@ -1773,7 +1951,31 @@ function fetchBytes(url, options) {
     headers['Content-Type'] = opts.contentType;
     headers['Content-Length'] = String(opts.body.length);
   }
-  log.debug('Leaving fetchBytes(). Dialling.');
+  // THE ADDRESS IS VETTED BEFORE ANYTHING IS DIALLED, and the connection is
+  // pinned to the address vetted (#2403, `vetRevocationHost()`).
+  log.debug('Leaving fetchBytes(). Vetting the host.');
+  return vetRevocationHost(target.hostname).then(function (vetted) {
+    if (!vetted.ok) {
+      return { ok: false, why: vetted.why };
+    }
+    return dialBytes({ target: target, opts: opts, headers: headers,
+                       cap: cap, timeout: timeout, secure: secure,
+                       vetted: vetted });
+  });
+}
+
+// The request itself, to the address `vetRevocationHost()` answered. Resolves
+// { ok, der, why } and never rejects.
+function dialBytes(plan) {
+  log.debug('Entering dialBytes().');
+  const target = plan.target;
+  const opts = plan.opts;
+  const headers = plan.headers;
+  const cap = plan.cap;
+  const timeout = plan.timeout;
+  const secure = plan.secure;
+  const lookup = pinnedLookupFor(plan.vetted);
+  log.debug('Leaving dialBytes(). Dialling.');
   return new Promise(function (resolve) {
     let settled = false;
     const done = function (result) {
@@ -1796,6 +1998,8 @@ function fetchBytes(url, options) {
         method: opts.body ? 'POST' : 'GET',
         headers: headers,
         agent: false,
+        // Pinned in product (#2403); node's own resolver otherwise.
+        ...(lookup ? { lookup: lookup } : {}),
         // VERIFIED SINCE #201. The header's point 4 held that a CRL's or an
         // OCSP response's own signature is the whole check, and so an https
         // server's certificate went unchecked. The signature still is what
@@ -2055,10 +2259,27 @@ function fetchLdap(url, want) {
                                              'attribute ' + want.what + ' is ' +
                                                  'kept in' });
   }
+  // Vetted and pinned as the http fetch is (#2403).
+  log.debug('Leaving fetchLdap(). Vetting the host.');
+  return vetRevocationHost(parsed.host).then(function (vetted) {
+    if (!vetted.ok) {
+      return { ok: false, why: vetted.why };
+    }
+    return dialLdap(url, parsed, requested, vetted);
+  });
+}
+
+// The search itself, to the address `vetRevocationHost()` answered: the
+// connection is made to that address, and an ldaps directory's certificate
+// is still checked against the NAME the certificate named (`servername`).
+function dialLdap(url, parsed, requested, vetted) {
+  log.debug('Entering dialLdap().');
   const cap = Math.max(1, Number(config.value('pki.revocationMaxCrlBytes')));
   const timeout = Math.max(1,
                            Number(config.value('pki.revocationFetchTimeoutMs')));
-  log.debug('Leaving fetchLdap(). Dialling.');
+  const dialled = vetted && vetted.address ? String(vetted.address) :
+                  parsed.host;
+  log.debug('Leaving dialLdap(). Dialling.');
   return new Promise(function (resolve) {
     let settled = false;
     let client = null;
@@ -2108,7 +2329,7 @@ function fetchLdap(url, want) {
       const ldap = require('ldapjs');
       client = ldap.createClient({
         url: parsed.scheme + '://' +
-             (net.isIPv6(parsed.host) ? '[' + parsed.host + ']' : parsed.host) +
+             (net.isIPv6(dialled) ? '[' + dialled + ']' : dialled) +
              ':' + parsed.port,
         timeout: timeout, connectTimeout: timeout, reconnect: false,
         tlsOptions: parsed.scheme === 'ldaps' ? tlsOptions : undefined
@@ -5855,5 +6076,9 @@ module.exports = {
   describePolicy: describePolicy,
   cacheReport: cacheReport,
   resetCache: resetCache,
-  forgetUnheldTiers: forgetUnheldTiers
+  forgetUnheldTiers: forgetUnheldTiers,
+  // The two fetches, for tests/revocation_fetch_vetting.js (#2403): which
+  // addresses they dial is invisible to every verdict built on them.
+  fetchBytes: fetchBytes,
+  fetchLdap: fetchLdap
 };

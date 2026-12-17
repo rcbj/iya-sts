@@ -876,6 +876,31 @@ soft-fail accepts it and reports it. The verdict lists every such address
 (`notDialled`), and the policy report on this page lists them apart from what
 names none.
 
+**In product mode an address is also vetted (1.1.1).** The host of a CRL
+distribution point, an OCSP responder or an LDAP directory is resolved once,
+and the connection goes to the address that was checked, so a name cannot
+answer differently the second time. A cloud metadata address is not dialled,
+and nor is a loopback address (127.0.0.0/8, 0.0.0.0/8, `::1`, `::`) unless
+the host is named in `pki.revocationInternalHosts` (`STS-PKI-0326`). That
+includes a caching proxy on `localhost`, a sidecar in the same pod, a name
+that `/etc/hosts` or Compose's `extra_hosts` points at loopback, and a host
+reached over host networking: list the host to keep it working. Any other private,
+link-local or reserved address is still dialled, as in 1.1.0, and a host not
+named in `pki.revocationInternalHosts` is logged once as a warning under
+`STS-PKI-0326`: **1.2.0 refuses such a host unless it is listed.** Name your
+internal CRL and OCSP hosts, and the domain controller
+`pki.revocationLdapDirectory` names, in `pki.revocationInternalHosts` before
+upgrading to 1.2.0 (an exact host name, or a leading dot for a domain of at
+least two labels; `.internal` alone is refused, `STS-PKI-0327`). A listed host
+is still refused when it is, or resolves to, a cloud metadata address. A
+host is said once per reason, so one warned about as internal and later
+refused as loopback is logged again. **The pin has one edge:** the
+connection goes to the first address the name resolved to, with no fallback
+to the other address family, so a dual-stack CRL host whose first address
+does not answer is unreachable. `security.outboundAllowedHosts` applies to
+http and https addresses only, as in 1.1.0. Development mode dials internal
+addresses as before.
+
 **A certificate that names NOTHING — no CRL, no OCSP responder — can never be
 revoked (#174).** `pki.revocationRequireDistributionPoint` decides it: `auto`
 (the default) is `mode.refusesUnrevocableCertificates()`, which refuses one
@@ -1802,6 +1827,7 @@ is checked — see
 | `pki.revocationClockSkewS` | `STS_PKI_REVOCATION_CLOCK_SKEW_S` | `300` | yes | How far a CRL's or OCSP response's `nextUpdate` may be past, or an OCSP `thisUpdate` in the future, before it is refused. |
 | `pki.revocationCrlIssuersFile` | `STS_PKI_REVOCATION_CRL_ISSUERS_FILE` | *(empty)* | yes | A PEM file of indirect CRL issuers a distribution point may name in `cRLIssuer`; read again when it changes. |
 | `pki.revocationLdap` | `STS_PKI_REVOCATION_LDAP` | `ldaps` | yes | Whether `ldaps:` (verified), also plain `ldap:` (`ldaps-and-ldap`), or no directory address (`off`) is dialled for a CRL or issuer. An address not dialled is not "no address": under hard-fail a certificate whose only list is there is refused (`STS-PKI-0188`). |
+| `pki.revocationInternalHosts` | `STS_PKI_REVOCATION_INTERNAL_HOSTS` | *(empty)* | yes | Hosts whose CRL, OCSP or LDAP revocation addresses may resolve to an internal address in product mode: an exact name, or a leading dot for a domain of two labels or more (`STS-PKI-0327`). An unlisted host on a loopback address is not dialled; on another internal address it is dialled with one warning (`STS-PKI-0326`), and 1.2.0 refuses it. A cloud metadata address is refused whatever this says. |
 | `pki.revocationLdapCaFile` | `STS_PKI_REVOCATION_LDAP_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an `ldaps` directory's certificate may chain to, beside node's own CA store. |
 | `pki.revocationHttpsCaFile` | `STS_PKI_REVOCATION_HTTPS_CA_FILE` | *(empty)* | yes | A PEM file of CA certificates an https CRL distribution point's or OCSP responder's certificate may chain to, beside node's own CA store (#201). |
 | `pki.revocationLdapDirectory` | `STS_PKI_REVOCATION_LDAP_DIRECTORY` | *(empty)* | yes | The directory (scheme, host, port) a distribution point named relative to its CRL issuer is looked up in; without it such a name is not dialled. |

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5772** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5774** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -58,7 +58,7 @@ is an ordinary outcome.
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
 * [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 189
-* [Certificate authority (`STS-PKI`)](#sts-pki) — 275
+* [Certificate authority (`STS-PKI`)](#sts-pki) — 277
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
@@ -1110,6 +1110,8 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0286` | A realm's credential-signing key could not be certified (#1880): no issuer identifier or key to name, or the JOSE Issuing CA refused. It still signs; its credentials carry no x5c until it is certified. | none: the credential is issued without x5c |
 | `STS-PKI-0287` | A realm's live credential-signing certificate was revoked for a reason that distrusts its key (keyCompromise, cACompromise, aACompromise, privilegeWithdrawn, certificateHold, unspecified or an unknown reason), so credentials are signed by a new key of the family from now on and the old key is neither published nor accepted while that revocation stands (#1880). | none: the credential is issued under the new key |
 | `STS-PKI-0288` | This realm's mdoc Issuing Authority CA or document signer could not be minted or restored (#1862): no credential issuer URI, a country code that is not ISO 3166-1 alpha-2, or the certificates could not be issued. An mdoc is not issued, and GET /oid4vci/mdoc-iaca answers 500. | the credential endpoint fails as it fails any signing error; the public certificate answers 500 |
+| `STS-PKI-0326` | A CRL distribution point, OCSP responder or LDAP directory a presented certificate names was not dialled, or, in 1.1.1, was dialled with this warning (#2403, #2480). Not dialled: in product mode it is or resolves to a cloud metadata address, or to a loopback address and is not named in pki.revocationInternalHosts, or its name could not be resolved; its status is then one this service could not establish, which hard-fail refuses. Dialled with the warning: in product mode it resolves to another private, link-local or reserved address and is not named in pki.revocationInternalHosts. 1.1.1 dials it, pinned to the address checked; 1.2.0 refuses it. Name the host there before upgrading to 1.2.0. Said once per host and reason. | recorded only: a warning log line; the revocation verdict is the policy's answer for a status not established |
+| `STS-PKI-0327` | A write of pki.revocationInternalHosts was refused because an entry is a leading dot and one label (.com, .internal), which would exempt every host of a top-level domain from the internal-address check (#2403). Such an entry set elsewhere is ignored. | the setting write's refusal |
 
 ## STS-ENROLL
 

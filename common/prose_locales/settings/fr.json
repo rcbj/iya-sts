@@ -3939,6 +3939,14 @@
     "en": "3cfca481b7792db4",
     "text": "Indique si un point de distribution de CRL ou une adresse caIssuers ldap: ou ldaps: est appelé. `ldaps` (la valeur par défaut) n’ouvre que LDAP sur TLS, avec le certificat de l’annuaire VÉRIFIÉ contre le magasin d’autorités de certification de node et pki.revocationLdapCaFile ; `ldaps-and-ldap` ouvre aussi LDAP en clair ; `off` n’appelle ni l’un ni l’autre. Une adresse non appelée n’équivaut PAS à une absence d’adresse : l’émetteur a publié une liste et c’est ce paramètre qui empêche de la lire ; en hard-fail, un certificat dont la seule liste se trouve à une telle adresse est donc REFUSÉ (STS-PKI-0188) — son état n’a pas pu être établi."
   },
+  "pki.revocationInternalHosts|label": {
+    "en": "77b3b9d84c318e39",
+    "text": "Hôtes internes depuis lesquels la révocation peut être récupérée"
+  },
+  "pki.revocationInternalHosts|description": {
+    "en": "10a9780035acb6a2",
+    "text": "En mode produit, l'hôte d'un point de distribution de CRL, d'un répondeur OCSP ou d'un annuaire LDAP qu'un certificat nomme est résolu une seule fois et la connexion est liée à l'adresse vérifiée. Un hôte listé ici peut se trouver sur une adresse de bouclage, refusée sinon. Toute autre adresse privée, de lien local ou réservée est contactée en 1.1.1, avec un avertissement une fois par hôte non listé (STS-PKI-0326) ; la 1.2.0 la refuse si elle n'est pas listée ici. Séparés par des virgules, un nom exact ou un point initial pour un domaine d'au moins deux libellés, par exemple .pki.example.internal. Indiquez vos hôtes CRL et OCSP internes et le contrôleur de domaine de pki.revocationLdapDirectory. Une adresse de métadonnées cloud est refusée quoi qu'indique ce paramètre. Vide, la valeur par défaut, n'en liste aucun. Le mode développement contacte les adresses internes quoi qu'indique ce paramètre, et security.outboundAllowedHosts s'applique toujours."
+  },
   "pki.revocationLdapCaFile|label": {
     "en": "b7f38b00301f1c71",
     "text": "Certificats d’autorité de certification pour les annuaires de révocation ldaps"
