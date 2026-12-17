@@ -374,6 +374,15 @@ function run(t) {
           'the body says the pull request is the develop -> main merge');
   nothingLeft(t, repo, before2, 'the main dry run');
 
+  t.log.info('=== refused: main below the newest release line ===');
+  git(repo.work, ['push', '-q', 'origin', 'origin/main:refs/tags/v1.3.0']);
+  const below = prepare(repo, ['main', '--dry-run'], []);
+  t.check(below.status !== 0 &&
+          /below the newest release line 1\.3/.test(below.err),
+          'v1.3.0 on origin refuses main\'s 1.2.0 (release-number.js ' +
+          '--main)', below.err);
+  git(repo.work, ['push', '-q', 'origin', ':refs/tags/v1.3.0']);
+
   t.log.info('=== refused: a release whose tag exists ===');
   git(repo.work, ['push', '-q', 'origin', 'origin/develop:refs/tags/v1.2.0']);
   const tagged = prepare(repo, ['main', '--dry-run'], []);

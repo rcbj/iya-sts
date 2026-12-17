@@ -151,11 +151,18 @@ fi
   die "v${release} already exists (on $(tag_commit "v${release}")):" \
       "${release} is released. Set VERSION to the next release first."
 # VERSION must be above every tag of its line, as the build checks
-# (release-number.js answers VERSION as written exactly then).
+# (release-number.js answers VERSION as written exactly then), and main's
+# must not be below the newest release line (its rule 5, `--main`).
+on_main=()
+if [ "${line}" = main ]; then
+  on_main=(--main)
+fi
 check="$(printf '%s\n' "${tags}" | node "${number_tool}" \
   --commit 0000000000000000000000000000000000000000 \
-  --version-file <(echo "${release}") 2>/dev/null)" ||
-  die "release-number.js refused ${release}."
+  --version-file <(echo "${release}") "${on_main[@]}" \
+  2>"${work}/number.err")" ||
+  die "release-number.js refused ${release}:" \
+      "$(tail -n 1 "${work}/number.err")"
 [ "${check}" = "${release}" ] ||
   die "${release} is not above every tag of its line (the next is" \
       "${check})."

@@ -91,13 +91,23 @@
 //      the dispatcher, whose branches are each one call of their own
 //      function with "$@", or by a call PUBLISHING_CALLS names; each
 //      subcommand a job outside `release` calls (the candidate's `load`,
-//      `push`, `git-tag`, …) reaches, through every call, only the
+//      `push-candidate`, `git-tag`, …) reaches, through every call, only the
 //      publishes ENTRY_REACHES gives it; `push` tags exactly the version
 //      and its arguments; no word names `latest` outside the floating-tag
 //      functions and the override's (LATEST_FUNCTIONS), compared as bash
 //      passes it, so "lat""est" counts; and no
 //      command is named by a variable.
 //   6. Every check finds what it is for: each mutant below is reported.
+//   7. ONE APPROVAL PER RELEASE (#2806): the three jobs in `release` and
+//      their tokens, the release job's order, the push trigger and the
+//      dispatch's one input; the `starts` job decides a release and
+//      `build`'s group (BUILD_GROUP, evaluated for both answers), with no
+//      workflow-level group; the repair and the override run on dispatch
+//      alone.
+//   8. WHAT A GATED JOB MAY RUN IS LISTED, STEP BY STEP (the merger's
+//      review of #2885): a script call, a FIXED step with its digest, or a
+//      listed action; FIXED_JOBS and FIXED_STEPS also pin the `starts` job
+//      and *Work out the release*. Its header, below, says why.
 //
 // The shell is read by tests/tools/shell-commands.js (quoting,
 // continuations, substitutions, heredocs, case branches; comments are not
@@ -110,6 +120,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const YAML = require('yaml');
@@ -128,6 +139,7 @@ const CANDIDATE_IF = "${{ needs.build.outputs.kind == 'candidate' }}";
 const FLOATS_IF = "${{ github.event_name == 'workflow_dispatch' }}";
 const POINT_IF = "${{ github.event_name == 'workflow_dispatch' }}";
 const POINT_FILE = 'point-latest.yml';
+const FLOATS_FILE = 'release-published.yml';
 
 // What `push` of publish-images.sh always pushes besides its arguments.
 const OWN_VERSION = 'image <its own version, M.N.O.build>';
@@ -1020,6 +1032,7 @@ function findings(texts, collect) {
   });
   out.push.apply(out, releasePath(docs, judged));
   out.push.apply(out, oneApproval(docs, judged));
+  out.push.apply(out, listedSteps(docs));
   log.debug("Leaving findings().");
   return out;
 }
@@ -1138,25 +1151,37 @@ const RELEASE_PATH = [/^image M\.N and latest/, /^image artifacthub\.io/,
   /^image \$\{RELEASE_TAG\}$/, /^image latest/];
 // The start rule, word for word (whitespace aside): the paths filter on
 // exactly VERSION, the tag-absent check, and the kinds it decides.
-const START_STEP = 'Does this push start a release?';
-const START_RULE = [
-  'changed="$(git diff --name-only "${BEFORE}" "${SHA}" -- VERSION)"',
-  'if [ "${EVENT}" = workflow_dispatch ] || [ "${changed}" = VERSION ]; then',
-  'tagged="$(git ls-remote --tags origin "refs/tags/v${written}" ' +
-    '"refs/tags/v${written}^{}")"',
-  'if [ -z "${tagged}" ]; then starts=true',
-  'echo "starts=${starts}" >> "$GITHUB_OUTPUT"'
-];
 const KIND_RULE = 'if [ "${STARTS}" = true ] && [ "${REF}" = ' +
   'refs/heads/main ]; then kind=main elif [ "${STARTS}" = true ]; then ' +
   'kind=maintenance';
-const KIND_STARTS = '${{ steps.starts.outputs.starts }}';
+const KIND_STARTS = '${{ needs.starts.outputs.starts }}';
 const PUSH_BRANCHES = JSON.stringify(['main', 'develop', '[0-9]+.[0-9]+.x']);
-const RELEASE_GROUP = "${{ (github.ref == 'refs/heads/main' || " +
-  "(startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x') " +
-  "&& !(github.event_name == 'workflow_dispatch' && inputs.candidate))) " +
-  "&& format('release-{0}', github.ref_name) || " +
+// 7d: ONLY a run that starts a release is in its line's group (the merger's
+// review of #2885): GitHub keeps one pending run per group, so an ordinary
+// push in the same group cancelled a waiting release run.
+const BUILD_GROUP = "${{ needs.starts.outputs.starts == 'true' && " +
+  "format('release-{0}', github.ref_name) || " +
   "format('build-container-{0}', github.run_id) }}";
+
+/**
+ * Evaluates BUILD_GROUP's one shape, `${{ needs.J.outputs.O == 'V' &&
+ * format('A{0}', X) || format('B{0}', Y) }}`, for an output value and the
+ * two contexts; null for any other shape.
+ */
+function evalGroup(expr, starts, refName, runId) {
+  log.debug("Entering evalGroup().");
+  const m = norm(expr).match(new RegExp('^\\$\\{\\{ needs\\.starts\\.' +
+    "outputs\\.starts == '([a-z]+)' && format\\('([a-z-]*)\\{0\\}', " +
+    "github\\.([a-z_]+)\\) \\|\\| format\\('([a-z-]*)\\{0\\}', " +
+    'github\\.([a-z_]+)\\) \\}\\}$'));
+  if (!m) {
+    log.debug("Leaving evalGroup(). Another shape.");
+    return null;
+  }
+  const ctx = { ref_name: refName, run_id: runId };
+  log.debug("Leaving evalGroup().");
+  return starts === m[1] ? m[2] + ctx[m[3]] : m[4] + ctx[m[5]];
+}
 
 /**
  * Rule 7 over every workflow.
@@ -1259,34 +1284,309 @@ function oneApproval(docs, judged) {
              JSON.stringify(Object.keys(inputs)) + ', not `candidate` ' +
              'alone (a release is started by the ref only)');
   }
-  const buildSteps = ((doc.jobs.build || {}).steps || []);
-  const start = buildSteps.find(function (st) {
-    return st && st.name === START_STEP;
-  });
-  const startText = norm(start && start.run);
-  START_RULE.forEach(function (want) {
-    if (startText.indexOf(norm(want)) < 0) {
-      out.push('build-container.yml: *' + START_STEP + '* no longer has: ' +
-               want);
-    }
-  });
-  const kindStep = buildSteps.find(function (st) {
+  // The `starts` job is pinned whole (rule 8's FIXED_JOBS), so its one
+  // step is release-start.js alone; `build` needs it and reads it.
+  const build = doc.jobs.build || {};
+  if (norm(build.needs) !== 'starts') {
+    out.push('build-container.yml: `build` needs ' +
+             JSON.stringify(build.needs) + ', not `starts`');
+  }
+  const kindStep = (build.steps || []).find(function (st) {
     return st && st.id === 'release';
   });
   if (norm(kindStep && kindStep.run).indexOf(norm(KIND_RULE)) < 0 ||
       norm(kindStep && kindStep.env && kindStep.env.STARTS) !== KIND_STARTS) {
     out.push('build-container.yml: *Work out the release* no longer ' +
-             'decides a release only from the start step (' + KIND_RULE +
+             'decides a release only from the `starts` job (' + KIND_RULE +
              ', STARTS ' + KIND_STARTS + ')');
   }
-  // 7d: one run per line, never cancelled in progress.
-  const c = doc.concurrency || {};
-  if (norm(c.group) !== RELEASE_GROUP || c['cancel-in-progress'] !== false) {
-    out.push('build-container.yml: its concurrency is ' +
-             JSON.stringify(c) + ', not the per-line group with ' +
-             'cancel-in-progress false');
+  // 7d: no workflow-wide group; `build`'s is the release line's only for
+  // a run that starts a release, and never cancelled in progress.
+  if (doc.concurrency !== undefined) {
+    out.push('build-container.yml: a workflow-level concurrency group ' +
+             JSON.stringify(doc.concurrency) + ' would put every run of a ' +
+             'line, not only a release, in one group');
   }
+  const c = build.concurrency || {};
+  const groups = [evalGroup(c.group, 'true', '1.1.x', '7'),
+    evalGroup(c.group, 'false', '1.1.x', '7'),
+    evalGroup(c.group, 'true', 'main', '8'),
+    evalGroup(c.group, 'false', 'main', '8')];
+  if (norm(c.group) !== BUILD_GROUP || c['cancel-in-progress'] !== false ||
+      JSON.stringify(groups) !== JSON.stringify(['release-1.1.x',
+        'build-container-7', 'release-main', 'build-container-8'])) {
+    out.push('build-container.yml: `build`\'s concurrency is ' +
+             JSON.stringify(c) + ' (groups ' + JSON.stringify(groups) +
+             '), not `release-<branch>` for a release and the run\'s own ' +
+             'otherwise, with cancel-in-progress false');
+  }
+  // 7f: the repair path and the override run only when dispatched.
+  [FLOATS_FILE, POINT_FILE].forEach(function (f) {
+    const d = docs[f];
+    if (d) {
+      const keys = Object.keys(d.on || d[true] || {});
+      if (JSON.stringify(keys) !== '["workflow_dispatch"]') {
+        out.push(f + ' runs on ' + JSON.stringify(keys) + ', not on ' +
+                 '`workflow_dispatch` alone');
+      }
+    }
+  });
   log.debug("Leaving oneApproval().");
+  return out;
+}
+
+// Rule 8: WHAT A GATED JOB MAY RUN IS LISTED HERE, STEP BY STEP (the
+// merger's review of #2885). Rule 2a refused a checkout of another ref, and
+// a run step could still fetch one (`git checkout FETCH_HEAD -- …`), write
+// over the script (`curl -o`, `cp`, `git apply`) or have an artifact land
+// in tests/tools. So in every job of environment `release` each step is
+// one of:
+//   * a SCRIPT CALL: `bash tests/tools/publish-images.sh SUB ARGS…` alone
+//     on its line, SUB one of the job's GATED_SCRIPTS, each ARG a plain
+//     word or a double-quoted string of text and ${VAR}s, the step's keys
+//     name, id, if, env and run, and its env only the Docker Hub secrets;
+//   * a FIXED step, whose whole text (run, env, if, every key) has the
+//     digest FIXED_STEPS names for it;
+//   * an ACTION of GATED_ACTIONS with only the inputs listed there, and a
+//     download only into ${{ runner.temp }}.
+// Anything else is refused. The job itself carries only GATED_JOB_KEYS,
+// and its env only GATED_ENV's names (no PATH, BASH_ENV or NODE_OPTIONS).
+// FIXED_JOBS pins a job whole the same way (`starts`, whose one step is
+// release-start.js), and FIXED_STEPS outside a gated job pins the steps a
+// release depends on (*Work out the release*: line-below-main, the notes).
+// A pin nothing matches is reported with the digest it has now: re-read
+// the step, and change the pin in the same commit.
+const GATED_SCRIPTS = {
+  'build-container.yml/release': ['load', 'docker-hub-login', 'push',
+    'artifacthub', 'floats'],
+  'release-published.yml/floats': ['docker-hub-login', 'floats'],
+  'point-latest.yml/point': ['docker-hub-login', 'point-latest']
+};
+const SCRIPT_ENV = ['DOCKERHUB_USERNAME', 'DOCKERHUB_TOKEN'];
+const GATED_ACTIONS = {
+  'actions/checkout': ['sparse-checkout', 'sparse-checkout-cone-mode'],
+  'actions/download-artifact': ['name', 'path'],
+  'oras-project/setup-oras': [],
+  'docker/setup-buildx-action': []
+};
+const GATED_JOB_KEYS = ['name', 'needs', 'if', 'runs-on', 'environment',
+  'permissions', 'env', 'steps', 'timeout-minutes'];
+const GATED_ENV = {
+  'build-container.yml/release': ['KIND', 'VERSION', 'PEP_VERSION',
+    'RELEASE_TAG', 'STS_ID', 'PEP_ID', 'SHA', 'GH_TOKEN'],
+  'release-published.yml/floats': ['TAG', 'GH_TOKEN'],
+  'point-latest.yml/point': ['SOURCE', 'GH_TOKEN']
+};
+const FIXED_JOBS = {
+  'build-container.yml/starts': 'ea41d85e812f428c'
+};
+const FIXED_STEPS = {
+  'build-container.yml/build': {
+    'Work out the release': 'b5c9e64fd865f139'
+  },
+  'build-container.yml/release': {
+    'Check the release is still this run\'s': '052de81c5ccaf2c0',
+    'Log in to GitHub Container Registry': '4c70401e4c1517bc',
+    'Tag the release in git': '8d6019ef90607456',
+    'Publish the GitHub release': '3d40793cbe26ee57',
+    'Mark the GitHub release the latest': 'eb4455d251fd9fb2'
+  },
+  'release-published.yml/floats': {
+    'Log in to GitHub Container Registry': '4c70401e4c1517bc'
+  },
+  'point-latest.yml/point': {
+    'Log in to GitHub Container Registry': '4c70401e4c1517bc'
+  }
+};
+const SCRIPT_CALL = new RegExp('^bash tests/tools/publish-images\\.sh ' +
+  '([a-z-]+)((?: (?:"(?:[^"$`\\\\]|\\$\\{[A-Z_]+\\})*"|' +
+  '[A-Za-z0-9._-]+))*)$');
+
+/**
+ * A value as one canonical string: keys sorted, so a digest of it changes
+ * with what the YAML says and not with how it is laid out.
+ */
+function canonical(v) {
+  log.debug("Entering canonical().");
+  let out;
+  if (Array.isArray(v)) {
+    out = '[' + v.map(canonical).join(',') + ']';
+  } else if (v && typeof v === 'object') {
+    out = '{' + Object.keys(v).sort().map(function (k) {
+      return JSON.stringify(k) + ':' + canonical(v[k]);
+    }).join(',') + '}';
+  } else {
+    out = JSON.stringify(v === undefined ? null : v);
+  }
+  log.debug("Leaving canonical().");
+  return out;
+}
+
+function digestOf(v) {
+  log.debug("Entering digestOf().");
+  log.debug("Leaving digestOf().");
+  return crypto.createHash('sha256').update(canonical(v)).digest('hex')
+    .slice(0, 16);
+}
+
+/**
+ * Why STEP is not a script call SUBS admits, or '' when it is one.
+ */
+function scriptCallProblem(step, subs) {
+  log.debug("Entering scriptCallProblem().");
+  const extra = Object.keys(step).filter(function (k) {
+    return ['name', 'id', 'if', 'env', 'run'].indexOf(k) < 0;
+  });
+  const envExtra = Object.keys(step.env || {}).filter(function (k) {
+    return SCRIPT_ENV.indexOf(k) < 0;
+  });
+  const m = typeof step.run === 'string' ?
+    step.run.trim().match(SCRIPT_CALL) : null;
+  let problem = '';
+  if (!m) {
+    problem = 'runs what the gate does not list: ' +
+      JSON.stringify(String(step.run).trim().split('\n')[0]);
+  } else if (subs.indexOf(m[1]) < 0) {
+    problem = 'calls publish-images.sh ' + m[1] + ', which this job may not';
+  } else if (extra.length) {
+    problem = 'has ' + extra.join(', ') + ' beside its script call';
+  } else if (envExtra.length) {
+    problem = 'sets ' + envExtra.join(', ') + ' for its script call';
+  }
+  log.debug("Leaving scriptCallProblem().");
+  return problem;
+}
+
+/**
+ * Why a `uses:` step is not one GATED_ACTIONS admits, or ''.
+ */
+function actionProblem(step) {
+  log.debug("Entering actionProblem().");
+  const action = String(step.uses).split('@')[0].toLowerCase();
+  const inputs = GATED_ACTIONS[action];
+  let problem = '';
+  if (inputs === undefined) {
+    problem = 'uses ' + step.uses + ', which no gated job may';
+  } else {
+    const extraKeys = Object.keys(step).filter(function (k) {
+      return ['name', 'id', 'if', 'uses', 'with'].indexOf(k) < 0;
+    });
+    const extraIn = Object.keys(step.with || {}).filter(function (k) {
+      return inputs.indexOf(k) < 0;
+    });
+    const where = norm((step.with || {}).path);
+    if (extraKeys.length) {
+      problem = 'has ' + extraKeys.join(', ') + ' beside ' + action;
+    } else if (extraIn.length) {
+      problem = 'gives ' + action + ' ' + extraIn.join(', ');
+    } else if (action === 'actions/download-artifact' &&
+        !/^\$\{\{ runner\.temp \}\}(\/[A-Za-z0-9._-]+)*$/.test(where)) {
+      problem = 'downloads into ' + JSON.stringify(where) + ', not under ' +
+        '${{ runner.temp }}';
+    }
+  }
+  log.debug("Leaving actionProblem().");
+  return problem;
+}
+
+/**
+ * Rule 8 over every workflow.
+ */
+function listedSteps(docs) {
+  log.debug("Entering listedSteps().");
+  const out = [];
+  const used = {};
+  function job(key) {
+    const parts = key.split('/');
+    const d = docs[parts[0]];
+    return d && d.jobs ? d.jobs[parts[1]] : undefined;
+  }
+  Object.keys(FIXED_JOBS).forEach(function (key) {
+    const j = job(key);
+    if (j === undefined) {
+      out.push(key + ': FIXED_JOBS pins a job that is not there');
+    } else if (digestOf(j) !== FIXED_JOBS[key]) {
+      out.push(key + ' changed: FIXED_JOBS pins ' + FIXED_JOBS[key] +
+               ', and it is ' + digestOf(j) + ' now. Re-read it, and ' +
+               'change the pin in the same commit');
+    }
+  });
+  Object.keys(FIXED_STEPS).forEach(function (key) {
+    used[key] = new Set();
+    const j = job(key);
+    if (j === undefined) {
+      out.push(key + ': FIXED_STEPS pins steps of a job that is not there');
+      return;
+    }
+    (j.steps || []).forEach(function (st) {
+      const pin = st && st.name !== undefined ?
+        FIXED_STEPS[key][st.name] : undefined;
+      if (pin !== undefined && digestOf(st) === pin) {
+        used[key].add(st.name);
+      }
+    });
+  });
+  Object.keys(GATED_SCRIPTS).forEach(function (key) {
+    const j = job(key);
+    if (j === undefined) {
+      return;
+    }
+    Object.keys(j).forEach(function (k) {
+      if (GATED_JOB_KEYS.indexOf(k) < 0) {
+        out.push(key + ' has `' + k + '`, which no gated job may');
+      }
+    });
+    Object.keys(j.env || {}).forEach(function (k) {
+      if (GATED_ENV[key].indexOf(k) < 0) {
+        out.push(key + ' sets ' + k + ' for every step, which GATED_ENV ' +
+                 'does not list');
+      }
+    });
+    (j.steps || []).forEach(function (st, n) {
+      const at = key + ' step ' + n + ' (' +
+        ((st && (st.name || st.uses)) || '?') + ')';
+      if (!st || typeof st !== 'object') {
+        out.push(at + ' is not a step');
+        return;
+      }
+      if (FIXED_STEPS[key] && st.name !== undefined &&
+          used[key].has(st.name) && FIXED_STEPS[key][st.name] ===
+          digestOf(st)) {
+        return;
+      }
+      let problem;
+      if (st.uses !== undefined) {
+        problem = actionProblem(st);
+      } else if (st.run !== undefined) {
+        problem = scriptCallProblem(st, GATED_SCRIPTS[key]);
+        if (problem && FIXED_STEPS[key] &&
+            FIXED_STEPS[key][st.name] !== undefined) {
+          problem = 'changed: FIXED_STEPS pins ' + FIXED_STEPS[key][st.name] +
+            ', and it is ' + digestOf(st) + ' now. Re-read it, and change ' +
+            'the pin in the same commit';
+        }
+      } else {
+        problem = 'is neither a run nor a uses step';
+      }
+      if (problem) {
+        out.push(at + ' ' + problem);
+      }
+    });
+  });
+  Object.keys(FIXED_STEPS).forEach(function (key) {
+    Object.keys(FIXED_STEPS[key]).forEach(function (name) {
+      if (used[key] && !used[key].has(name) && job(key) !== undefined) {
+        const st = (job(key).steps || []).find(function (x) {
+          return x && x.name === name;
+        });
+        out.push(key + ': the fixed step *' + name + '* ' + (st ?
+          'changed: FIXED_STEPS pins ' + FIXED_STEPS[key][name] +
+          ', and it is ' + digestOf(st) + ' now. Re-read it, and change ' +
+          'the pin in the same commit' : 'is gone'));
+      }
+    });
+  });
+  log.debug("Leaving listedSteps().");
   return out;
 }
 
@@ -1738,12 +2038,20 @@ function mutants(texts) {
       replaceOnce(b, '      - name: Publish the images\n',
         '      - name: Publish the images\n        continue-on-error: true\n'),
       /carries continue-on-error/],
-    ['the start rule filtering package.json', B,
-      replaceOnce(b, '"${SHA}" -- VERSION)"', '"${SHA}" -- package.json)"'),
-      /no longer has: changed=/],
-    ['the start rule without its tag check', B,
-      replaceOnce(b, 'if [ -z "${tagged}" ]; then', 'if true; then'),
-      /no longer has: if \[ -z "\$\{tagged\}" \]/],
+    // The start rule is release-start.js, and the `starts` job runs it
+    // alone (FIXED_JOBS).
+    ['`starts=true` hard-coded at the top of the start step', B,
+      replaceOnce(b, '        run: node tests/tools/release-start.js\n',
+        '        run: |\n          echo starts=true >> "$GITHUB_OUTPUT"\n' +
+        '          node tests/tools/release-start.js\n'),
+      /build-container\.yml\/starts changed: FIXED_JOBS pins/],
+    ['the start step running another script', B,
+      replaceOnce(b, 'run: node tests/tools/release-start.js',
+        'run: node tests/tools/release-start-lax.js'),
+      /build-container\.yml\/starts changed/],
+    ['`build` not waiting for `starts`', B,
+      replaceOnce(b, '  build:\n    needs: starts\n', '  build:\n'),
+      /`build` needs undefined, not `starts`|`build` needs "", not/],
     ['a paths filter on the push trigger', B,
       replaceOnce(b, "    branches: [main, develop, '[0-9]+.[0-9]+.x']\n",
         "    branches: [main, develop, '[0-9]+.[0-9]+.x']\n" +
@@ -1755,16 +2063,113 @@ function mutants(texts) {
     ['a release decided without the start step', B,
       replaceOnce(b, 'elif [ "${STARTS}" = true ]; then', 'elif true; then'),
       /\*Work out the release\* no longer decides/],
-    ['the line group cancelled in progress', B,
-      replaceOnce(b, '  cancel-in-progress: false\n',
-        '  cancel-in-progress: true\n'), /its concurrency is/],
+    ['line-below-main removed from *Work out the release*', B,
+      replaceOnce(b, '              node tests/tools/release-floats.js ' +
+        '--line "${line}" \\\n                --main-version ' +
+        '"${main_version}" >/dev/null || {', '              true || {'),
+      /the fixed step \*Work out the release\* changed/],
+    ['`--main` dropped from *Work out the release*', B,
+      replaceOnce(b, '              on_main=--main\n', '              :\n'),
+      /the fixed step \*Work out the release\* changed/],
+    ['the release group cancelled in progress', B,
+      replaceOnce(b, '      cancel-in-progress: false\n',
+        '      cancel-in-progress: true\n'), /`build`'s concurrency is/],
     ['one repository-wide release group', B,
       replaceOnce(b, "format('release-{0}', github.ref_name)", "'release'"),
-      /its concurrency is/],
+      /`build`'s concurrency is/],
+    ['every run of a line in its release group', B,
+      replaceOnce(b, "needs.starts.outputs.starts == 'true' && ", ''),
+      /`build`'s concurrency is/],
+    ['a workflow-level group back', B,
+      replaceOnce(b, '\npermissions: {}\n', '\nconcurrency:\n  group: ' +
+        "release-${{ github.ref_name }}\n  cancel-in-progress: false\n" +
+        '\npermissions: {}\n'), /a workflow-level concurrency group/],
     ['the release job in a group of its own', B,
       replaceOnce(b, '\n    environment: release\n',
         '\n    environment: release\n    concurrency: release\n'),
       /concurrency group of its own/],
+    // The review's pins: each a change to a FIXED step or a new step in a
+    // gated job, caught by rule 8.
+    ['the check-held call removed', B,
+      replaceOnce(b, '          bash tests/tools/publish-images.sh ' +
+        'check-held\n', ''), /\(Check the release is still this run's\) changed/],
+    ['the tag-names-another-commit guard removed', B,
+      replaceOnce(b, '            if [ -n "${at}" ] && ' +
+        '[ "${at}" != "${SHA}" ]; then\n', '            if false; then\n'),
+      /\(Check the release is still this run's\) changed/],
+    ['`--latest` for `--latest=false`', B,
+      replaceOnce(b, '--latest=false --title', '--latest --title'),
+      /\(Publish the GitHub release\) changed/],
+    ['the GitHub release marked the latest unconditionally', B,
+      replaceOnce(b, '          if [ -n "${LATEST_MOVED}" ]; then\n',
+        '          if true; then\n'),
+      /\(Mark the GitHub release the latest\) changed/],
+    ['the latest mark fed a constant', B,
+      replaceOnce(b, '          LATEST_MOVED: ${{ steps.floats.outputs.' +
+        'latest_moved }}\n', '          LATEST_MOVED: v9.9.9\n'),
+      /\(Mark the GitHub release the latest\) changed/],
+    ['`release:` re-added to release-published.yml', P,
+      replaceOnce(texts[P], '\non:\n  workflow_dispatch:\n',
+        '\non:\n  release:\n    types: [released]\n  workflow_dispatch:\n'),
+      /release-published\.yml runs on \["release","workflow_dispatch"\]/],
+    // Rule 8: the bypasses of rule 2a by a run step, each refused.
+    ['the release job checking the script out of FETCH_HEAD', B,
+      addStep(b, 'release', ['- run: git fetch origin develop && git ' +
+        'checkout FETCH_HEAD -- tests/tools/publish-images.sh']),
+      /release step 0 \(\?\) runs what the gate does not list/],
+    ['the release job checking out FETCH_HEAD whole', B,
+      addStep(b, 'release', ['- run: git checkout -f FETCH_HEAD']),
+      /release step 0 \(\?\) runs what the gate does not list/],
+    ['the release job curling over the script', B,
+      addStep(b, 'release', ['- run: curl -sSo tests/tools/publish-images.sh ' +
+        'https://example.invalid/p.sh']),
+      /release step 0 \(\?\) runs what the gate does not list/],
+    ['the release job downloading an artifact into tests/tools', B,
+      addStep(b, 'release', ['- uses: actions/download-artifact@v8',
+        '  with:', '    name: tools', '    path: tests/tools']),
+      new RegExp('release step 0 \\(actions/download-artifact@v8\\) ' +
+        'downloads into "tests/tools"')],
+    ['the release job copying over the script', B,
+      addStep(b, 'release', ['- run: cp /tmp/p.sh ' +
+        'tests/tools/publish-images.sh']),
+      /release step 0 \(\?\) runs what the gate does not list/],
+    ['the release job applying a patch', B,
+      addStep(b, 'release', ['- run: git apply /tmp/x.patch']),
+      /release step 0 \(\?\) runs what the gate does not list/],
+    ['a patch applied inside a fixed step', B,
+      replaceOnce(b, '          bash tests/tools/publish-images.sh git-tag ' +
+        '"v${VERSION}" "${SHA}" once\n', '          git apply /tmp/x.patch\n' +
+        '          bash tests/tools/publish-images.sh git-tag "v${VERSION}" ' +
+        '"${SHA}" once\n'), /\(Tag the release in git\) changed/],
+    ['a script call with a second command', B,
+      replaceOnce(b, 'run: bash tests/tools/publish-images.sh artifacthub',
+        'run: bash tests/tools/publish-images.sh artifacthub; git apply x'),
+      /\(Publish Artifact Hub repository metadata\) runs what the gate/],
+    ['a script call with PATH in its env', B,
+      replaceOnce(b, '      - name: Publish the images\n',
+        '      - name: Publish the images\n        env:\n' +
+        '          PATH: /tmp/evil:/usr/bin\n'),
+      /\(Publish the images\) sets PATH for its script call/],
+    ['BASH_ENV for the whole release job', B,
+      replaceOnce(b, '      GH_TOKEN: ${{ github.token }}\n    steps:\n' +
+        '      - name: Check out\n        uses: actions/checkout@v7\n\n' +
+        '      # AND THE RELEASE',
+        '      GH_TOKEN: ${{ github.token }}\n      BASH_ENV: /tmp/x\n' +
+        '    steps:\n      - name: Check out\n' +
+        '        uses: actions/checkout@v7\n\n      # AND THE RELEASE'),
+      /release sets BASH_ENV for every step/],
+    ['the release job running a script call it may not', B,
+      addStep(b, 'release', ['- run: bash tests/tools/publish-images.sh ' +
+        'point-latest 1.2.0-candidate']),
+      /release step 0 \(\?\) calls publish-images\.sh point-latest/],
+    ['the repair job given a defaults block', P,
+      replaceOnce(texts[P], '\n    environment: release\n',
+        '\n    environment: release\n    defaults:\n      run:\n' +
+        '        working-directory: /tmp\n'),
+      /floats has `defaults`, which no gated job may/],
+    ['the override with a step of its own', L,
+      addStep(l, 'point', ['- run: echo hello']),
+      /point step 0 \(\?\) runs what the gate does not list/],
     ['the candidate running floats', B,
       addStep(b, 'candidate', ['- run: bash tests/tools/publish-images.sh ' +
         'floats "v${RELEASE_TAG}"']),
