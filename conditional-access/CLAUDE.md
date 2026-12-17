@@ -118,3 +118,6 @@ lifetime or the scopes already computed are what get issued.
 
 The four stores are `realms.map({ persist })` at declaration in
 `ca_store.ts`. A policy saved in one realm is invisible to another.
+The documents are global (`persistence/tiers.js`): every cell enforces
+the same ones. The decision log, the signal types and the stored caps
+are cell-tier, because each names a person.

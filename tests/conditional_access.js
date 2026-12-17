@@ -16,6 +16,7 @@ const log = require('bunyan').createLogger({ name: 'conditional_access',
 const config = require('../common/config');
 const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 const ca = require('../conditional-access/ca_service');
 const CaStore = require('../conditional-access/ca_store');
 const CaDocument = require('../conditional-access/ca_document');
@@ -909,14 +910,14 @@ function handlers(t) {
           'POST is one :action route');
   const view = response('ada');
   rows.get.handler({ query: {}, headers: {} }, view);
-  t.equal(view.statusCode, 200, 'the view is 200');
+  t.equal(view.statusCode, HttpStatus.OK, 'the view is 200');
   t.equal(view.headers['cache-control'], 'no-store', 'the view is not stored');
   t.equal(view.body.ok, true, 'the view is ok');
   const saved = call(rows.post, 'save', {
     actor: 'intruder',
     policy: { id: 'api', name: 'api', actions: [{ type: 'deny' }] }
   }, 'ada');
-  t.equal(saved.statusCode, 200, 'save is 200');
+  t.equal(saved.statusCode, HttpStatus.OK, 'save is 200');
   t.equal(saved.headers['cache-control'], 'no-store', 'save is not stored');
   t.equal(saved.body.policy.id, 'api', 'the stored id comes back');
   const audit = require('../common/audit');
@@ -940,14 +941,16 @@ function handlers(t) {
   t.equal(admin && admin.subject, 'ada',
           'the actor is the token, not a field of the body');
   const unknown = call(rows.post, 'nope', {}, 'ada');
-  t.equal(unknown.statusCode, 400, 'an unknown action is 400');
+  t.equal(unknown.statusCode, HttpStatus.BAD_REQUEST,
+          'an unknown action is 400');
   t.equal(errorCodes.codeOf(unknown), 'STS-CA-0013',
           'an unknown action is STS-CA-0013');
   refusalKeys(t, unknown.body, 'an unknown action');
   t.check(unknown.body.errors[0].indexOf('save') >= 0,
           'the refusal names the actions');
   const missing = call(rows.post, 'remove', { id: 'absent' }, 'ada');
-  t.equal(missing.statusCode, 400, 'an unknown id is 400');
+  t.equal(missing.statusCode, HttpStatus.BAD_REQUEST,
+          'an unknown id is 400');
   refusalKeys(t, missing.body, 'an unknown id');
   const realSave = CaStore.save;
   CaStore.save = function () {
@@ -957,7 +960,8 @@ function handlers(t) {
     const failed = call(rows.post, 'save', {
       policy: { id: 'boom', name: 'boom', actions: [{ type: 'deny' }] }
     }, 'ada');
-    t.equal(failed.statusCode, 500, 'a throw is 500');
+    t.equal(failed.statusCode, HttpStatus.INTERNAL_SERVER_ERROR,
+            'a throw is 500');
     t.equal(errorCodes.codeOf(failed), 'STS-CA-0002',
             'the throw is STS-CA-0002');
     noCode(t, failed.body, 'the 500 sentence has no code');
