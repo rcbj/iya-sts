@@ -660,6 +660,10 @@ class CommonProperties {
   // common/request_worker.ts: how long a new key generation waits for the
   // front process's decision before it is refused (#1392's review)
   static readonly KEY_PROPOSAL_WAIT_MS = 30 * 1000;
+  // common/helpers.js: how many times a key generation that lost to one
+  // another process offered first is built again on the adopted set and
+  // offered again (#1392's review)
+  static readonly KEY_GENERATION_RETRIES = 2;
   // common/response_models.ts
   static readonly RETRY_MS = 60 * 1000;
   // common/response_models.ts

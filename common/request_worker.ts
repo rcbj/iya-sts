@@ -617,6 +617,59 @@ class RequestWorker {
   }
 
   // ---------------------------------------------------------------------------
+  // THE FRONT PROCESS'S DECISION ON A KEY GENERATION THIS WORKER OFFERED
+  // (#1392's review). A decision for an offer still waiting settles it, and
+  // the keystore adopts the set it names (`proposeToFront()`). A decision
+  // that arrives AFTER the wait gave up is not dropped: the front process
+  // has already taken that set and told every other worker, and told this
+  // one only through this answer, so this worker adopts it here or goes on
+  // signing with a set no other process holds until the next publish.
+  // ---------------------------------------------------------------------------
+  /**
+   * Settles a key proposal with the front process's decision, or adopts the
+   * set it names when the proposal has already given up waiting.
+   *
+   * @param proposals - the offers waiting, by id
+   * @param decision - `{ id, realm, won, blob, why }` from the front process
+   * @param keys - the keystore (`adoptShared()`)
+   * @returns 'settled', 'adopted' (a late decision) or 'ignored'
+   */
+  static settleKeysDecision(proposals: Map<number, (answer: any) => void>,
+                            decision: any, keys: any): string {
+    log.debug('Entering RequestWorker.settleKeysDecision().');
+    const id = Number(decision && decision.id);
+    const settle = proposals.get(id);
+    if (settle) {
+      proposals.delete(id);
+      settle(decision);
+      log.debug('Leaving RequestWorker.settleKeysDecision(). Settled.');
+      return 'settled';
+    }
+    // Never behind what this worker holds now: a set it adopted since, from
+    // a broadcast or a publish of its own, is not rolled back.
+    const offered = decision && decision.blob;
+    const held = offered && decision.realm !== undefined &&
+                 decision.realm !== null
+      ? keys.sharedBlobFor(String(decision.realm)) : null;
+    const offeredGeneration = Number(offered && offered.generations &&
+                                     offered.generations.generation) || 0;
+    const heldGeneration = Number(held && held.generations &&
+                                  held.generations.generation) || 0;
+    if (offered && decision.realm !== undefined && decision.realm !== null &&
+        offeredGeneration > heldGeneration) {
+      log.warn('request_worker: the front process decided key proposal ' +
+               id + ' for the "' + String(decision.realm) + '" realm ' +
+               'after this worker had stopped waiting; adopting the set ' +
+               'it holds.');
+      keys.adoptShared(String(decision.realm), decision.blob);
+      log.debug('Leaving RequestWorker.settleKeysDecision(). Adopted late.');
+      return 'adopted';
+    }
+    log.debug('Leaving RequestWorker.settleKeysDecision(). Nothing to do.');
+    return 'ignored';
+  }
+
+  // ---------------------------------------------------------------------------
   // A SETTINGS WRITE, SAID ON ITS ANSWER (found in #2019; rcbj, 2026-11-23:
   // "catch up on change"). The settings generation is read as the request
   // arrives and again as the answer's headers are written — `writeHead()`,
@@ -1964,11 +2017,8 @@ class RequestWorker {
         keystore.adoptShared(later.adoptKeys.realm, later.adoptKeys.blob);
       }
       if (later && later.keysDecision) {
-        const settleProposal = proposals.get(Number(later.keysDecision.id));
-        proposals.delete(Number(later.keysDecision.id));
-        if (settleProposal) {
-          settleProposal(later.keysDecision);
-        }
+        RequestWorker.settleKeysDecision(proposals, later.keysDecision,
+                                         keystore);
       }
       // A hierarchy built, rebuilt or thrown away somewhere else. `chain` is
       // null for the last of those, and adoptPki() reads that as a removal —
@@ -2064,6 +2114,8 @@ export = {
   SETTINGS_HEADER: SETTINGS_HEADER,
   // The marker's one decision, for a test with a response of its own.
   markRevokingAnswer: RequestWorker.markRevokingAnswer,
+  // A key proposal's decision, early or late (#1392's review), for a test.
+  settleKeysDecision: RequestWorker.settleKeysDecision,
   // Installing the directory mirror, exported so that a test can put this
   // process in the state a worker is in without forking one.
   installDirectoryMirror:

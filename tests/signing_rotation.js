@@ -841,6 +841,162 @@ function childMain() {
       ks.setKeyProposer(null);
     }
 
+    // --- K12. a promotion is agreed too, and a lost one is built again ---
+    // In a request worker, a promotion installed here and then published
+    // could reach the front process after another worker's mint had taken
+    // the same generation there; the front refused it as a roll-back and
+    // the run still said `rotated` (#1392's review). Offered first, a
+    // promotion that lost to a rival is built again on the rival's set, and
+    // `rotated` is said only of the one that was taken.
+    const k12Next = nextOf('jose:RS256');
+    // The next key a promotion offered now would make current.
+    let promoting = k12Next;
+    const promotions = [];
+    let rivals = 0;
+    let refuseEvery = false;
+    const isPromotion = function (blob) {
+      return !!promoting && blob && blob.certB64 === promoting.certB64 &&
+             nextIn(blob).length === 0;
+    };
+    ks.setKeyProposer(function (realmId, blob) {
+      if (!isPromotion(blob)) {
+        return Promise.resolve({ won: true, blob: blob });
+      }
+      const at = Number(blob.generations.generation);
+      promotions.push(at);
+      if (refuseEvery || rivals === 0) {
+        // ANOTHER WORKER'S MINT, TAKEN FIRST AT THE SAME GENERATION: the
+        // set as held, one generation on, without this promotion.
+        rivals += 1;
+        const held = ks.sharedBlobFor(realmId);
+        return Promise.resolve({ won: false, blob: Object.assign({}, held, {
+          generations: Object.assign({}, held.generations, {
+            generation: at }) }) });
+      }
+      return Promise.resolve({ won: true, blob: blob });
+    });
+    try {
+      const k12From = keysNow().kid;
+      const promoted = await helpers.promoteGenerations(REALM, {
+        units: ['jose:RS256'], graceMs: DAY });
+      await settled();
+      note(promoted.ok && promotions.length === 2 &&
+           promotions[1] === promotions[0] + 1 && k12Next &&
+           promoted.rotated.length === 1 &&
+           promoted.rotated[0].from === k12From &&
+           promoted.rotated[0].to === k12Next.kid &&
+           keysNow().kid === k12Next.kid,
+           'K12. a promotion is offered to the front process, and one that ' +
+           'lost to another worker\'s mint is built again on that set and ' +
+           'offered at the next generation',
+           JSON.stringify({ promotions: promotions, promoted: promoted,
+                            now: keysNow().kid,
+                            next: k12Next && k12Next.kid }));
+      // EVERY OFFER LOST: nothing is installed, nothing is said to have
+      // rotated, and the run that asked is refused rather than audited.
+      for (let w = 0; w < 200 && !nextOf('jose:RS256'); w++) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+      promoting = nextOf('jose:RS256');
+      const k12aFrom = keysNow().kid;
+      refuseEvery = true;
+      promotions.length = 0;
+      const refusedPromotion = await helpers.promoteGenerations(REALM, {
+        units: ['jose:RS256'], graceMs: DAY });
+      // The run's reason is in its audit summary: no row says `(K12a)`.
+      const rotateRows = function () {
+        return audit.list().filter(function (row) {
+          return row.action === 'keys.rotate' &&
+                 /\(K12a\)/.test(String(row.summary || ''));
+        }).length;
+      };
+      let threw = null;
+      try {
+        await own.rotate(REALM, { units: ['jose:RS256'], reason: 'K12a' });
+      } catch (e) {
+        threw = e;
+      }
+      note(promoting && !refusedPromotion.ok && promotions.length >= 3 &&
+           refusedPromotion.rotated.length === 0 &&
+           keysNow().kid === k12aFrom && !!threw &&
+           rotateRows() === 0,
+           'K12a. a promotion that loses every offer installs nothing, ' +
+           'says nothing rotated, and the run is refused, not audited',
+           JSON.stringify({ promotions: promotions,
+                            refused: refusedPromotion,
+                            now: keysNow().kid, from: k12aFrom,
+                            threw: threw && threw.message }));
+    } finally {
+      ks.setKeyProposer(null);
+    }
+
+    // --- K12b–K12c. the other two generations a run writes, the same way -
+    // Dropping a pinned unit's next key and rotating the request-decryption
+    // keys are offered first too, and each that lost to a rival is built
+    // again on the rival's set and taken at the next generation.
+    const rivalFirst = function (matches) {
+      const seen = [];
+      ks.setKeyProposer(function (realmId, blob) {
+        if (!matches(blob)) {
+          return Promise.resolve({ won: true, blob: blob });
+        }
+        const at = Number(blob.generations.generation);
+        seen.push(at);
+        if (seen.length > 1) {
+          return Promise.resolve({ won: true, blob: blob });
+        }
+        const held = ks.sharedBlobFor(realmId);
+        return Promise.resolve({ won: false, blob: Object.assign({}, held, {
+          generations: Object.assign({}, held.generations, {
+            generation: at }) }) });
+      });
+      return seen;
+    };
+    try {
+      for (let w = 0; w < 200 && !nextOf('jose:RS256'); w++) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+      const k12bNext = nextOf('jose:RS256');
+      const drops = rivalFirst(function (blob) {
+        return nextIn(blob).length === 0;
+      });
+      const dropped = await helpers.dropNextGenerations(REALM, {
+        units: ['jose:RS256'] });
+      note(k12bNext && dropped.ok && drops.length === 2 &&
+           drops[1] === drops[0] + 1 &&
+           dropped.dropped.indexOf('jose:RS256') >= 0 &&
+           !nextOf('jose:RS256'),
+           'K12b. dropping a next key is offered to the front process, ' +
+           'and one that lost to a rival is built again and taken',
+           JSON.stringify({ offers: drops, dropped: dropped }));
+      const roBefore = helpers.requestObjectKeysFor(keysNow()).rsa
+        .publicJwk.kid;
+      const retiredEncCount = function (blob) {
+        return ((blob && blob.generations &&
+                 blob.generations.retiredEnc) || []).length;
+      };
+      const encBefore = retiredEncCount(ks.sharedBlobFor(REALM));
+      const encOffers = rivalFirst(function (blob) {
+        return retiredEncCount(blob) > encBefore;
+      });
+      const encDone = await helpers.rotateEncryptionKeys(REALM, ['ro'],
+                                                         DAY, 'K12c');
+      const roAfter = helpers.requestObjectKeysFor(keysNow()).rsa
+        .publicJwk.kid;
+      note(encDone.ok && encOffers.length === 2 &&
+           encOffers[1] === encOffers[0] + 1 &&
+           encDone.rotated.length === 1 &&
+           encDone.rotated[0].from === roBefore &&
+           encDone.rotated[0].to === roAfter && roAfter !== roBefore,
+           'K12c. rotating the request-decryption keys is offered to the ' +
+           'front process, and one that lost to a rival is built again ' +
+           'and taken',
+           JSON.stringify({ offers: encOffers, done: encDone,
+                            before: roBefore, after: roAfter }));
+    } finally {
+      ks.setKeyProposer(null);
+    }
+
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
   })().catch(function (e) {

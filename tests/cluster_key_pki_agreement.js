@@ -610,10 +610,93 @@ async function workerMintSection(t, _kek) {
                 withNext(base, 'two').generations, { generation: 2 }) })),
             'a lower or rival confirmed generation is refused by the front; ' +
             'the held set and a higher one are not');
+    // A DECISION THAT ARRIVES AFTER THE WORKER STOPPED WAITING (#1392's
+    // review). The front had taken the set and told every other worker; the
+    // one that offered it hears only this answer, and dropping it left that
+    // worker on a set no other process held.
+    const settleKeysDecision =
+      require('../common/request_worker').settleKeysDecision;
+    const later = Object.assign({}, withNext(base, 'late'), {
+      generations: Object.assign({}, withNext(base, 'late').generations,
+        { generation: 2 }) });
+    const lateWorker = await startNode(store, { adopted: [], published: [] });
+    lateWorker.adoptShared(realm, held);
+    const lateAnswer = settleKeysDecision(new Map(), {
+      id: 41, realm: realm, won: true, blob: later, why: '' }, lateWorker);
+    t.check(lateAnswer === 'adopted' &&
+            nextKidIn(lateWorker.sharedBlobFor(realm)) === 'late',
+            'a late decision is adopted by the worker that stopped waiting',
+            JSON.stringify({ answer: lateAnswer,
+                             held: nextKidIn(lateWorker.sharedBlobFor(realm))
+                           }));
+    const stale = settleKeysDecision(new Map(), {
+      id: 42, realm: realm, won: false, blob: held, why: '' }, lateWorker);
+    t.check(stale === 'ignored' &&
+            nextKidIn(lateWorker.sharedBlobFor(realm)) === 'late',
+            'a late decision older than the set the worker holds now ' +
+            'changes nothing', stale);
+    let settledWith = null;
+    const waiting = new Map();
+    waiting.set(43, function (answer) {
+      settledWith = answer;
+    });
+    const onTime = settleKeysDecision(waiting, {
+      id: 43, realm: realm, won: true, blob: later, why: '' }, lateWorker);
+    t.check(onTime === 'settled' && settledWith && settledWith.id === 43 &&
+            waiting.size === 0,
+            'a decision for an offer still waiting settles that offer', onTime);
   } finally {
     process.env.STS_CLUSTER_MODE = before;
   }
   log.debug("Leaving workerMintSection().");
+}
+
+// THE MARK NAMING THE KEY A REVOCATION ROTATES SURVIVES A MERGE (#1392's
+// review). `markRotation()` adds `rotates` to an entry already on the list,
+// on one node; the other node's copy of that entry lacks it. Kept only when
+// both copies carried one date, the mark was lost to an unmarked copy with
+// an earlier date, and the key it names would have been certified again.
+function rotationMarkSection(t) {
+  log.debug("Entering rotationMarkSection().");
+  t.log.info('=== 5f. a rotation mark survives the revocation merge ' +
+             '(#1392) ===');
+  const entry = function (at, mark) {
+    const one = { serialHex: '0a1b', reason: 'keyCompromise', revokedAt: at };
+    if (mark) {
+      one.rotates = mark;
+    }
+    return one;
+  };
+  const listOf = function (one) {
+    return { revoked: { jose: one ? [one] : [] } };
+  };
+  const mergedEntry = function (base, mine, theirs) {
+    const merged = pkiMerge.merge(listOf(base), listOf(mine), listOf(theirs));
+    return ((merged.row.revoked && merged.row.revoked.jose) || [])[0] || null;
+  };
+  const early = '2026-12-17T10:00:00.000Z';
+  const late = '2026-12-17T10:00:05.000Z';
+  const cases = [
+    ['the same date, the mark on mine',
+     mergedEntry(entry(early), entry(early, 'kid-r'), entry(early))],
+    ['the same date, the mark on theirs',
+     mergedEntry(entry(early), entry(early), entry(early, 'kid-r'))],
+    ['the mark on the later copy, mine',
+     mergedEntry(null, entry(late, 'kid-r'), entry(early))],
+    ['the mark on the later copy, theirs',
+     mergedEntry(null, entry(early), entry(late, 'kid-r'))]
+  ];
+  cases.forEach(function (one) {
+    t.check(one[1] && one[1].rotates === 'kid-r' &&
+            one[1].revokedAt === early,
+            'the merge keeps the rotation mark and the earlier date: ' +
+            one[0], JSON.stringify(one[1]));
+  });
+  const neither = mergedEntry(null, entry(late), entry(early));
+  t.check(neither && !neither.rotates && neither.revokedAt === early,
+          'and invents no mark where neither copy had one',
+          JSON.stringify(neither));
+  log.debug("Leaving rotationMarkSection().");
 }
 
 // A PROPOSED GENERATION IS WRITTEN AFTER THE DATA-KEY ROWS (#391; #1392's
@@ -1698,6 +1781,7 @@ async function run(t) {
     await mintRaceSection(t, kek);
     await workerMintSection(t, kek);
     await proposeDekSection(t, kek);
+    rotationMarkSection(t);
     await mergeSection(t, kek);
     await publishedNotRevokedSection(t, kek);
     await unadoptedMergeSection(t, kek);

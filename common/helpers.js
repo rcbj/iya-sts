@@ -951,6 +951,7 @@ function makeRequestEncryptionKey(made) {
 // ---------------------------------------------------------------------------
 const CommonProperties = require('./properties');
 const REFRESH_TOKEN_SECRET_BYTES = CommonProperties.REFRESH_TOKEN_SECRET_BYTES;
+const KEY_GENERATION_RETRIES = CommonProperties.KEY_GENERATION_RETRIES;
 
 const REFRESH_TOKEN_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
                                'P-521': 'secp521r1' };
@@ -7441,6 +7442,20 @@ function replaceGeneration(realmId, next, why) {
   return answer;
 }
 
+// A generation offered and not taken because another process's was first
+// (#1392's review): `lost`, where the store or the front process chose the
+// other one and this process adopted it, and `not-newer`, where this process
+// had already adopted a later one before it offered. Either way the caller
+// builds its change again on the set now held and offers that; anything else
+// (`store`, `serialise`) is a refusal to report.
+function lostTheOffer(answer) {
+  log.debug("Entering lostTheOffer().");
+  const lost = !!answer && !answer.ok &&
+               (answer.reason === 'lost' || answer.reason === 'not-newer');
+  log.debug("Leaving lostTheOffer(). " + lost);
+  return lost;
+}
+
 // The same, agreed with the store BEFORE this process uses it (#1392): the
 // next-key mint runs wherever a set or a lazy unit is made, so two nodes can
 // mint one realm's next keys at once. `keystore.proposeKeySet()` lets the
@@ -7622,7 +7637,7 @@ async function ensureNextGenerationsNow(realmId, options) {
   // a unit the winner did not mint still lacks a next key. Twice at most, as
   // the store is asked once per try.
   if (!answer.ok && answer.reason === 'lost' &&
-      (Number(o.attempt) || 0) < 2) {
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
     log.debug("Leaving ensureNextGenerationsNow(). Lost; asking again.");
     return ensureNextGenerationsNow(id, Object.assign({}, o, {
       attempt: (Number(o.attempt) || 0) + 1 }));
@@ -7791,15 +7806,24 @@ async function dropNextGenerationsNow(realmId, options) {
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
   }
-  const answer = replaceGeneration(id, copy,
+  // AGREED, NOT INSTALLED AND PUBLISHED (#1392's review): in a request
+  // worker another worker's mint may already be the generation the front
+  // process holds, and a set published over it is refused there.
+  const answer = await replaceGenerationAgreed(id, copy,
     'a pinned unit\'s next key dropped: ' + dropped.join(', '));
   if (answer.certification) {
     await answer.certification;
   }
+  if (lostTheOffer(answer) &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving dropNextGenerationsNow(). Lost; asking again.");
+    return dropNextGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1 }));
+  }
   log.debug("Leaving dropNextGenerationsNow(). " + dropped.length +
             " dropped.");
-  return { ok: answer.ok, dropped: dropped, generation: answer.generation,
-           why: answer.reason };
+  return { ok: answer.ok, dropped: answer.ok ? dropped : [],
+           generation: answer.generation, why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -7856,7 +7880,19 @@ async function promoteGenerationsNow(realmId, options) {
   const now = Date.now();
   const graceMs = Math.max(0, Number(o.graceMs) || 0);
   let keys = stsKeysFor.of(id);
-  const rows = unitsWanted(keys, o.units);
+  // THE KEYS THIS ROTATION MOVES ON FROM, fixed at the first attempt. A
+  // retry (below) is built on the set another process offered first; a unit
+  // whose current key that set already moved on is not rotated a second
+  // time.
+  const fromKids = o.fromKids || {};
+  const rows = unitsWanted(keys, o.units).filter(function (row) {
+    return !o.fromKids || fromKids[row.unit] === row.kid;
+  });
+  if (!o.fromKids) {
+    rows.forEach(function (row) {
+      fromKids[row.unit] = row.kid;
+    });
+  }
   // A unit must have a `next` to promote. An emergency never promotes the one
   // it has — it was stored beside the compromised key — so it mints fresh.
   const fresh = {};
@@ -8011,10 +8047,25 @@ async function promoteGenerationsNow(realmId, options) {
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
   }
-  const answer = replaceGeneration(id, copy, (o.emergency ? 'an EMERGENCY ' +
-    'rotation' : 'a rotation') + ' of ' + rotated.map(function (one) {
-    return one.unit;
-  }).join(', '));
+  // AGREED BEFORE IT IS USED (#1392's review). Installed here and then
+  // published, a promotion in a request worker could reach the front
+  // process after another worker's next-key mint (a lazy unit's first key,
+  // a new set's next key) had taken the same generation there: the front
+  // refused it as a roll-back, and this run had already said `rotated` —
+  // the revoked key stayed current, or the other worker's key was lost.
+  // Offered first, a promotion that lost is built again on the set the
+  // winner made, and `rotated` is said only of the one that was taken.
+  const answer = await replaceGenerationAgreed(id, copy, (o.emergency
+    ? 'an EMERGENCY rotation' : 'a rotation') + ' of ' +
+    rotated.map(function (one) {
+      return one.unit;
+    }).join(', '));
+  if (lostTheOffer(answer) &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving promoteGenerationsNow(). Lost; asking again.");
+    return promoteGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1, fromKids: fromKids }));
+  }
   if (!answer.ok) {
     log.debug("Leaving promoteGenerationsNow(). Refused: " + answer.reason);
     return { ok: false, why: answer.reason, rotated: [], dropped: [] };
@@ -8325,7 +8376,12 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   return answer;
 }
 
-async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why) {
+// `retry` is this function's own, when a rotation that lost is built again
+// on the set another process offered first (#1392's review): the attempt,
+// and the key each kind was moving on from at the first one. A kind whose
+// key that set has already replaced is not rotated a second time.
+async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why,
+                                       retry) {
   log.debug("Entering rotateEncryptionKeysNow(). realm=" + realmId);
   const id = realmKeyId(realmId);
   const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
@@ -8333,9 +8389,16 @@ async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why) {
     return ENCRYPTION_KEY_KINDS.indexOf(one) >= 0;
   });
   const keys = stsKeysFor.of(id);
+  const fromKids = (retry && retry.fromKids) || {};
   const held = encryptionKeysHeld(keys).filter(function (one) {
-    return wanted.indexOf(one.kind) >= 0;
+    return wanted.indexOf(one.kind) >= 0 &&
+           (!retry || fromKids[one.kind] === one.kid);
   });
+  if (!retry) {
+    held.forEach(function (one) {
+      fromKids[one.kind] = one.kid;
+    });
+  }
   if (!held.length) {
     log.debug("Leaving rotateEncryptionKeysNow(). Nothing held to replace.");
     return { ok: true, rotated: [], generation: 0, why: 'none held' };
@@ -8403,8 +8466,15 @@ async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why) {
   wanted.forEach(function (kind) {
     copy.generations.rotated['enc:' + kind] = now;
   });
-  const answer = replaceGeneration(id, copy, why ||
-                                   'a rotation of the request-decryption keys');
+  // Agreed before it is used, as a promotion is (#1392's review).
+  const answer = await replaceGenerationAgreed(id, copy, why ||
+    'a rotation of the request-decryption keys');
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateEncryptionKeysNow(). Lost; asking again.");
+    return rotateEncryptionKeysNow(id, kinds, overlapMs, why, {
+      attempt: attempt + 1, fromKids: fromKids });
+  }
   log.debug("Leaving rotateEncryptionKeysNow(). " + JSON.stringify(answer));
   return { ok: answer.ok, why: answer.reason, generation: answer.generation,
            rotated: answer.ok ? rotated : [] };

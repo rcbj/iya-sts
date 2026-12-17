@@ -3664,7 +3664,10 @@ function receiveProposedKeys(entry, proposal) {
   }
   try {
     if (entry.child.connected) {
+      // The realm too: a worker that stopped waiting adopts the set from
+      // this answer alone (`RequestWorker.settleKeysDecision()`).
       entry.child.send({ keysDecision: { id: proposal.id,
+                                         realm: realmId,
                                          won: !!decided.won,
                                          blob: decided.blob || null,
                                          why: decided.why || '' } });

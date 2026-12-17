@@ -439,7 +439,21 @@ async function main() {
     assert.strictEqual(stillLive.status, HttpStatus.OK,
                        stillLive.text.slice(0, 300));
   });
-  const signedAfter = await realmToken();
+  // Polled, with a bound (#1392's review): in cluster mode the run has
+  // finished on the leader, and the node this token request reaches may
+  // adopt the promoted set a moment later.
+  let signedAfter = null;
+  try {
+    signedAfter = await until("a token signed by the promoted key",
+      async function () {
+        const one = await realmToken();
+        return tokenKid(one) === promotedCurrent.kid ? one : null;
+      }, 30000);
+  } catch (e) {
+    // The check below fails with the kid the last token carried.
+    log.debug("Caught in main(): " + ((e && e.message) || e));
+    signedAfter = await realmToken();
+  }
   check("the next token is signed by the promoted key", function () {
     assert.strictEqual(tokenKid(signedAfter), promotedCurrent.kid);
   });
