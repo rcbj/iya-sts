@@ -22,12 +22,18 @@
 //   C  a node that has not heard: its copy, merged, loses the rotated
 //      secret and the deletion to the stamps
 //   D  counts are increments: two copies read at once both count
-//   E  a forgotten relationship's marker: a late write merges into it and
-//      no secret comes back, it reads as a fresh state, and the poll job's
-//      purge deletes it a day later
+//   E  a forgotten relationship's marker: a save read before it writes
+//      nothing, the other node's late write merges into it and no secret
+//      comes back, a count on it never writes its identity, and the purge
+//      deletes it a day later
 //   F  no line but `save()` and `purgeMarkers()` writes the store
 //   G  CONCURRENCY: twenty streams rotated at one node while a stale act
 //      saves at the other
+//   H  a seeded fuzz: any three copies, removed fields and epochs among
+//      them, merge the same in any grouping
+//   I  the store is declared with the merge (`mergeRow`, `mergeOnApply`)
+//   J  the poll job purges a marker a day old
+//   K  a relationship made again (discovery) ends its marker
 // ===========================================================================
 
 const fs = require('fs');
@@ -53,6 +59,17 @@ function canon(v) {
     }
     return x;
   });
+}
+
+// A seeded generator, so a failure is the same failure next time.
+function seeded(seed) {
+  log.debug("Entering seeded().");
+  let x = seed >>> 0;
+  log.debug("Leaving seeded().");
+  return function (n) {
+    x = (x * 1103515245 + 12345) >>> 0;
+    return (x >>> 8) % n;
+  };
 }
 
 function instance(clock) {
@@ -156,6 +173,25 @@ function sectionB(t) {
           after2.streamStatus === 'enabled',
           'B1. an act that read the state before a rotation, or a delete, ' +
           'keeps it and writes only its own field', canon([after, after2]));
+  // One act's fields under ONE stamp, later than any the row held, even
+  // when the clock went back.
+  const skewed = tx.stateOf('b1');
+  const heldAt = tx.storedRowForTests('b1').at;
+  clock.ms -= 60000;
+  skewed.streamStatus = 'enabled';
+  skewed.pushSecretDigest = 'newer';
+  skewed.lastError = 'x';
+  tx.save(skewed);
+  const stamps = tx.storedRowForTests('b1').at;
+  const highest = Math.max.apply(null, Object.keys(heldAt).map(function (k) {
+    return heldAt[k];
+  }));
+  t.check(stamps.streamStatus === stamps.pushSecretDigest &&
+          stamps.pushSecretDigest === stamps.lastError &&
+          stamps.lastError > highest,
+          'B2. every field of one save shares one stamp, later than any ' +
+          'the row held, even with the clock gone back', canon(stamps));
+  clock.ms += 60000;
   log.debug("Leaving sectionB().");
 }
 
@@ -227,24 +263,36 @@ function sectionE(t) {
   const late = tx.stateOf('e1');
   const lateRow = stored(tx, 'e1');
   tx.markForgotten('e1');
+  const markedAt = canon(stored(tx, 'e1'));
   clock.ms += 10;
-  // A push this node received on the old copy, saved after.
+  // A push this node received on the old copy, saved after: stale.
   late.counts.received = (late.counts.received || 0) + 1;
-  late.lastError = '';
-  tx.save(late);
+  late.streamId = 'made-at-the-partner-meanwhile';
+  const staleSaved = tx.save(late);
   const marker = stored(tx, 'e1');
   // The other node's late write, merged.
   lateRow.updatedAt = clock.ms + 500;
   const merged = SsfTransmitters.mergeStreams(marker, lateRow);
-  const fresh = tx.stateOf('e1');
-  t.check(marker.deleted === true && !marker.pushSecretDigest &&
+  t.check(staleSaved === false && canon(marker) === markedAt &&
+          marker.deleted === true && !marker.pushSecretDigest &&
           !marker.streamId && merged.deleted === true &&
           !merged.pushSecretDigest && !merged.streamId,
-          'E1. a late write, here or merged from the other node, brings no ' +
-          'secret or stream back to a forgotten relationship',
-          canon([marker, merged]));
-  t.check(fresh.state === 'new' && !fresh.deleted && !fresh.streamId,
-          'E2. the marker reads as a fresh state', canon(fresh));
+          'E1. a save read before the forget writes nothing (a stream made ' +
+          'at the partner meanwhile included), and the other node\'s late ' +
+          'write merged brings no secret or stream back',
+          canon([staleSaved, marker, merged]));
+  // A counter bumped on the marker itself (a poll that read it).
+  const onMarker = tx.stateOf('e1');
+  onMarker.counts.refused = (onMarker.counts.refused || 0) + 1;
+  onMarker.lastPollAt = clock.ms;
+  tx.save(onMarker);
+  const counted = stored(tx, 'e1');
+  t.check(counted.deleted === true && counted.state === 'forgotten' &&
+          counted.counts.refused === 1 &&
+          counted.at.deleted === marker.at.deleted &&
+          counted.at.state === marker.at.state,
+          'E2. a count on the marker writes the count, and never the ' +
+          'marker\'s identity', canon(counted));
   clock.ms += SsfProperties.STREAM_MARKER_KEEP_MS - 1000;
   const early = tx.purgeMarkers();
   clock.ms += 2000;
@@ -315,6 +363,130 @@ function sectionG(t) {
   log.debug("Leaving sectionG().");
 }
 
+function sectionH(t) {
+  log.debug("Entering sectionH().");
+  const merge = SsfTransmitters.mergeStreams;
+  const pick = seeded(1590);
+  const values = { streamId: ['', 's1', 's2'], pushSecretDigest: ['', 'd1',
+    'd2'], state: ['new', 'streaming', 'forgotten'] };
+  const copy = function () {
+    const c = { fedId: 'p', at: {}, counts: {} };
+    Object.keys(values).forEach(function (key) {
+      const choice = pick(4);
+      if (choice < 3) {
+        c[key] = values[key][choice];
+      }
+      if (pick(3)) {
+        c.at[key] = 10 + pick(5);
+      }
+    });
+    if (pick(3) === 0) {
+      c.deleted = true;
+      c.at.deleted = 10 + pick(5);
+    } else if (pick(2)) {
+      c.at.deleted = 10 + pick(5);
+    }
+    if (pick(2)) {
+      c.epoch = ['e1', 'e2'][pick(2)];
+      c.at.epoch = 10 + pick(5);
+    }
+    c.counts = { received: pick(5), refused: pick(3) };
+    return c;
+  };
+  const failures = { assoc: 0, commute: 0, settled: 0 };
+  for (let i = 0; i < 20000; i++) {
+    const a = copy();
+    const b = copy();
+    const c = copy();
+    if (canon(merge(merge(a, b), c)) !== canon(merge(a, merge(b, c)))) {
+      failures.assoc += 1;
+    }
+    if (canon(merge(a, b)) !== canon(merge(b, a))) {
+      failures.commute += 1;
+    }
+    const ab = merge(a, b);
+    if (canon(merge(ab, ab)) !== canon(ab) ||
+        canon(merge(a, ab)) !== canon(ab)) {
+      failures.settled += 1;
+    }
+  }
+  const recreated = { fedId: 'p', state: 'streaming', at: { deleted: 50,
+                                                            state: 50 } };
+  const lacking = { fedId: 'p', state: 'streaming', at: { state: 45 } };
+  const old = { fedId: 'p', state: 'forgotten', deleted: true,
+                at: { deleted: 40, state: 40 } };
+  const viaLacking = merge(merge(recreated, lacking), old);
+  t.check(failures.assoc === 0 && failures.commute === 0 &&
+          failures.settled === 0 && !viaLacking.deleted &&
+          canon(viaLacking) === canon(merge(recreated, old)),
+          'H1. twenty thousand triples of copies, removed fields and ' +
+          'epochs among them: the merge is associative, the same from ' +
+          'either side, and settled after one; a removal\'s stamp is kept ' +
+          'through a copy that never held the field',
+          JSON.stringify(failures) + ' ' + canon(viaLacking));
+  log.debug("Leaving sectionH().");
+}
+
+function sectionI(t) {
+  log.debug("Entering sectionI().");
+  const realms = require('../common/realms');
+  const handle = realms.handleFor('ssf.relationshipStreams') || {};
+  const newer = { fedId: 'p', pushSecretDigest: 'new',
+                  at: { pushSecretDigest: 20 } };
+  const older = { fedId: 'p', pushSecretDigest: 'old',
+                  at: { pushSecretDigest: 10 } };
+  const merged = typeof handle.mergeRow === 'function'
+    ? handle.mergeRow(older, newer) : null;
+  const reversed = typeof handle.mergeRow === 'function'
+    ? handle.mergeRow(newer, older) : null;
+  t.check(handle.mergeOnApply === true && merged && reversed &&
+          merged.pushSecretDigest === 'new' &&
+          reversed.pushSecretDigest === 'new',
+          'I1. the store is declared with the merge, and merges what ' +
+          'arrives into what is held', JSON.stringify({
+            mergeOnApply: handle.mergeOnApply,
+            merged: merged && merged.pushSecretDigest }));
+  log.debug("Leaving sectionI().");
+}
+
+async function sectionJ(t) {
+  log.debug("Entering sectionJ().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  seed(tx, 'j1', clock);
+  tx.markForgotten('j1');
+  clock.ms += SsfProperties.STREAM_MARKER_KEEP_MS + 1000;
+  const total = await tx.pollAll();
+  t.check(!tx.storedRowForTests('j1') && total.markersPurged >= 1,
+          'J1. the poll job purges a marker a day old',
+          JSON.stringify(total));
+  log.debug("Leaving sectionJ().");
+}
+
+function sectionK(t) {
+  log.debug("Entering sectionK().");
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  seed(tx, 'k1', clock);
+  tx.markForgotten('k1');
+  clock.ms += 10;
+  // What discovery does to a marker it read.
+  const again = tx.stateOf('k1');
+  again.deleted = undefined;
+  again.deletedAt = undefined;
+  again.state = 'discovered';
+  again.config = { issuer: 'https://p.test' };
+  tx.save(again);
+  clock.ms += SsfProperties.STREAM_MARKER_KEEP_MS + 1000;
+  tx.purgeMarkers();
+  const row = tx.storedRowForTests('k1');
+  t.check(row && !row.deleted && row.state === 'discovered' &&
+          row.at.deleted > 0,
+          'K1. a relationship made again ends its marker, with the ' +
+          'removal stamped, and the purge leaves it', canon(row));
+  log.debug("Leaving sectionK().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   sectionA(t);
@@ -324,6 +496,10 @@ async function run(t) {
   sectionE(t);
   sectionF(t);
   sectionG(t);
+  sectionH(t);
+  sectionI(t);
+  await sectionJ(t);
+  sectionK(t);
   log.debug("Leaving run().");
 }
 

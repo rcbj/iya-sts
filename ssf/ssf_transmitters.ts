@@ -154,7 +154,7 @@ const streams = realms.map({
 const READ = new WeakMap<object, Json>();
 
 // The members `save()` and the merge treat as bookkeeping, not fields.
-const BOOKKEEPING = ['at', 'counts', 'updatedAt'];
+const BOOKKEEPING = ['at', 'counts', 'countsByEpoch', 'updatedAt'];
 const inbox = realms.map({ persist: 'ssf.relationshipInbox' });
 const locks = realms.map({ persist: 'ssf.relationshipLocks' });
 
@@ -354,44 +354,26 @@ class SsfTransmitters {
   // THE MINTED STATE, keyed by the relationship.
   // -------------------------------------------------------------------------
   /**
-   * Returns a copy of a relationship's stream state in the ambient realm.
+   * Returns a copy of a relationship's stream state in the ambient realm. A
+   * forgotten relationship's marker reads as itself (`deleted`, `state`
+   * `forgotten`), so a save from it changes only what its caller changed.
    *
    * @param fedId - the relationship
    * @returns the state, or a fresh one when there is none
    */
   stateOf(fedId: string): Json {
     const { log } = this.deps;
-    log.debug("Entering SsfTransmitters.stateOf(). " + fedId);
+    log.debug("Entering SsfTransmitters.stateOf().");
     const held = streams.get(String(fedId || ''));
     log.debug("Leaving SsfTransmitters.stateOf(). " + !!held);
     if (!held) {
       return this.freshState(fedId);
     }
-    if (held.deleted) {
-      // A FORGOTTEN RELATIONSHIP'S MARKER reads as a fresh state of the
-      // same epoch, so one made again under the name starts clean, and its
-      // first save clears the marker's fields.
-      const fresh = this.freshState(fedId);
-      fresh.epoch = held.epoch;
-      fresh.counts = JSON.parse(JSON.stringify(held.counts || {}));
-      const was: Json = {};
-      Object.keys(held).forEach(function (key: string): void {
-        if (key !== 'at') {
-          was[key] = JSON.stringify(held[key]);
-        }
-      });
-      Object.keys(was).forEach(function (key: string): void {
-        if (!(key in fresh)) {
-          fresh[key] = undefined;
-        }
-      });
-      READ.set(fresh, was);
-      return fresh;
-    }
     // A DEEP copy: the caller's edits never reach the held row except
     // through `save()`, and what it read is kept to tell its edits apart.
     const copy: Json = JSON.parse(JSON.stringify(held));
     delete copy.at;
+    delete copy.countsByEpoch;
     const read: Json = {};
     Object.keys(copy).forEach(function (key: string): void {
       read[key] = JSON.stringify(copy[key]);
@@ -415,18 +397,40 @@ class SsfTransmitters {
 
   // THE ONE WRITER OF A STREAM'S STATE (#1590; `tests/ssf_stream_state.js`
   // holds that no other line writes the store). What the caller changed
-  // since `stateOf()` is applied to the row as held now, each field stamped;
-  // a count by what it added. A state `stateOf()` did not hand out (a first
-  // write, a marker) is written whole.
-  private save(state: Json): void {
+  // since `stateOf()` is applied to the row as held now, every field of
+  // the save under ONE stamp, later than any the row holds; a count by
+  // what it added, under the row's epoch. A state `stateOf()` did not hand
+  // out (a first write, a marker) is written whole.
+  //
+  // A STALE SAVE WRITES NOTHING: one whose caller read the state before
+  // the relationship was forgotten (or made again since) carries another
+  // epoch than the row, and neither its fields nor its counts are the
+  // row's now — a poll in flight across `forget()`, or a stream created at
+  // the partner meanwhile. It answers false, and the caller says so.
+  private save(state: Json): boolean {
     const { log, now } = this.deps;
     log.debug("Entering SsfTransmitters.save(). " + state.fedId);
     const id = String(state.fedId);
     const held = streams.get(id);
     const read = READ.get(state) || null;
+    const epochOf = function (text: unknown): string {
+      if (text === undefined) {
+        return '';
+      }
+      const value = JSON.parse(String(text));
+      return value ? String(value) : '';
+    };
+    if (held && read && epochOf(read.epoch) !== String(held.epoch || '')) {
+      log.debug("Leaving SsfTransmitters.save(). Stale: read before the " +
+                "relationship was forgotten.");
+      return false;
+    }
     const next: Json = held ? JSON.parse(JSON.stringify(held)) : {};
     const at: Json = Object.assign({}, (held && held.at) || {});
-    const stamp = now();
+    let stamp = now();
+    Object.keys(at).forEach(function (key: string): void {
+      stamp = Math.max(stamp, (Number(at[key]) || 0) + 1);
+    });
     const keys = Object.keys(state).concat(read ? Object.keys(read) : [])
       .filter(function (key: string, i: number, all: string[]): boolean {
         return all.indexOf(key) === i && BOOKKEEPING.indexOf(key) < 0;
@@ -441,17 +445,28 @@ class SsfTransmitters {
       } else {
         next[key] = JSON.parse(value);
       }
-      at[key] = Math.max(stamp, (Number(at[key]) || 0) + 1);
+      at[key] = stamp;
     });
-    const readCounts: Json = read && held
-      ? JSON.parse(read.counts || '{}') || {} : {};
-    const counts: Json = Object.assign({}, (held && read && next.counts) ||
+    // THE COUNTS, per epoch: what this caller added to what it read, onto
+    // what the row holds for the epoch it has after this save.
+    const epoch = String(next.epoch || '');
+    const byEpoch: Json = Object.assign({}, (held && held.countsByEpoch) ||
                                            {});
+    if (held && !held.countsByEpoch && held.counts) {
+      byEpoch[String(held.epoch || '')] = held.counts;
+    }
+    const sameEpoch = !!held && epoch === String(held.epoch || '');
+    const readCounts: Json = read && sameEpoch
+      ? JSON.parse(read.counts || '{}') || {} : {};
+    const counts: Json = Object.assign({}, (sameEpoch && read &&
+                                            byEpoch[epoch]) || {});
     Object.keys(state.counts || {}).forEach(function (key: string): void {
       const added = (Number(state.counts[key]) || 0) -
                     (Number(readCounts[key]) || 0);
       counts[key] = (Number(counts[key]) || 0) + added;
     });
+    byEpoch[epoch] = counts;
+    next.countsByEpoch = byEpoch;
     next.counts = counts;
     next.fedId = id;
     next.at = at;
@@ -460,7 +475,7 @@ class SsfTransmitters {
     // What the caller holds now reads as written, for a second save.
     const again: Json = {};
     Object.keys(next).forEach(function (key: string): void {
-      if (key !== 'at') {
+      if (key !== 'at' && key !== 'countsByEpoch') {
         again[key] = JSON.stringify(next[key]);
       }
     });
@@ -477,13 +492,16 @@ class SsfTransmitters {
     state.counts = JSON.parse(JSON.stringify(counts));
     READ.set(state, again);
     log.debug("Leaving SsfTransmitters.save().");
+    return true;
   }
 
   /**
-   * Merges two nodes' copies of one stream's state (#1590): each field from
-   * the copy that stamped it later (`at`), the counts the larger of each
-   * (the copy of the newer relationship, `epoch`, where they differ). Pure,
-   * and the same from either side.
+   * Merges two nodes' copies of one stream's state (#1590), the same from
+   * either side and from any grouping of three or more (associative): each
+   * field from the copy that stamped it later (`at`, a removed field's
+   * stamp included, so a removal is a value like any other), a tie by the
+   * field's text; each epoch's counts the larger of each, and the counts of
+   * the epoch that stands as `counts`.
    *
    * @param mine - this process's copy
    * @param theirs - the other copy
@@ -499,39 +517,53 @@ class SsfTransmitters {
     const theirAt: Json = theirs.at || {};
     const out: Json = {};
     const at: Json = {};
-    const keys = Object.keys(mine).concat(Object.keys(theirs))
+    const keys = Object.keys(mine).concat(Object.keys(theirs),
+                                          Object.keys(mineAt),
+                                          Object.keys(theirAt))
       .filter(function (key: string, i: number, all: string[]): boolean {
         return all.indexOf(key) === i && BOOKKEEPING.indexOf(key) < 0;
       });
     keys.forEach(function (key: string): void {
       const a = Number(mineAt[key]) || 0;
       const b = Number(theirAt[key]) || 0;
-      const left = JSON.stringify(mine[key]);
-      const right = JSON.stringify(theirs[key]);
+      // An absent field's text is '', below any value's.
+      const left = key in mine ? String(JSON.stringify(mine[key])) : '';
+      const right = key in theirs ? String(JSON.stringify(theirs[key])) : '';
       const pick = a !== b ? (a > b ? mine : theirs)
-        : (String(left) >= String(right) ? mine : theirs);
-      if (pick[key] !== undefined) {
+        : (left >= right ? mine : theirs);
+      if (key in pick && pick[key] !== undefined) {
         out[key] = pick[key];
       }
       if (a || b) {
         at[key] = Math.max(a, b);
       }
     });
-    const sameEpoch = String(mine.epoch || '') === String(theirs.epoch || '');
-    const counts: Json = {};
-    if (sameEpoch) {
-      [mine.counts || {}, theirs.counts || {}].forEach(function (c: Json) {
-        Object.keys(c).forEach(function (key: string): void {
-          counts[key] = Math.max(Number(counts[key]) || 0,
-                                 Number(c[key]) || 0);
-        });
+    // THE COUNTS of every epoch either copy holds, each the larger.
+    const byEpoch: Json = {};
+    const note = function (epoch: string, c: Json): void {
+      // Empty counts name no epoch: an empty entry would depend on which
+      // copies a grouping met first.
+      if (!c || typeof c !== 'object' || !Object.keys(c).length) {
+        return;
+      }
+      const into: Json = byEpoch[epoch] = byEpoch[epoch] || {};
+      Object.keys(c).forEach(function (key: string): void {
+        into[key] = Math.max(Number(into[key]) || 0, Number(c[key]) || 0);
       });
-    } else {
-      const newer = String(out.epoch || '') === String(mine.epoch || '')
-        ? mine : theirs;
-      Object.assign(counts, newer.counts || {});
-    }
-    out.counts = counts;
+    };
+    [mine, theirs].forEach(function (row: Json): void {
+      const all: Json = row.countsByEpoch || {};
+      Object.keys(all).forEach(function (epoch: string): void {
+        note(epoch, all[epoch]);
+      });
+      note(String(row.epoch || ''), row.counts);
+    });
+    const sorted: Json = {};
+    Object.keys(byEpoch).sort().forEach(function (epoch: string): void {
+      sorted[epoch] = byEpoch[epoch];
+    });
+    out.countsByEpoch = sorted;
+    out.counts = Object.assign({}, sorted[String(out.epoch || '')] || {});
     out.at = at;
     out.updatedAt = Math.max(Number(mine.updatedAt) || 0,
                              Number(theirs.updatedAt) || 0);
@@ -565,8 +597,10 @@ class SsfTransmitters {
 
   // A FORGOTTEN RELATIONSHIP LEAVES A MARKER (#1590): its stream cleared,
   // its counts begun again under a new `epoch`, every field stamped now, so
-  // a node's late write merges into it and loses. Purged by the poll job a
-  // day later (`purgeMarkers()`).
+  // a node's late write merges into it and loses, and a save read before
+  // it writes nothing (`save()`). Discovery makes the relationship anew
+  // (`discover()`); the poll job purges a marker a day later
+  // (`purgeMarkers()`).
   private markForgotten(fedId: string): void {
     const { log, now } = this.deps;
     log.debug("Entering SsfTransmitters.markForgotten(). " + fedId);
@@ -879,9 +913,13 @@ class SsfTransmitters {
     };
     state.discoveryUrl = discovery;
     state.discoveredAt = this.deps.now();
-    if (state.state === 'new') {
+    if (state.state === 'new' || state.deleted) {
       state.state = 'discovered';
     }
+    // A FORGOTTEN RELATIONSHIP MADE AGAIN (#1590): discovery is where its
+    // stream state begins anew, so the marker ends here.
+    state.deleted = undefined;
+    state.deletedAt = undefined;
     state.lastError = '';
     this.save(state);
     this.audited('ssf.signals.discover', ctx, record, 'discovered from ' +
@@ -975,7 +1013,16 @@ class SsfTransmitters {
     }
     state.state = 'streaming';
     state.lastError = '';
-    this.save(state);
+    if (!this.save(state)) {
+      // THE RELATIONSHIP WAS FORGOTTEN while the partner made the stream
+      // (#1590): its marker is not written over, and the stream at the
+      // partner has no relationship here to deliver to.
+      log.debug("Leaving SsfTransmitters.createStream(). Forgotten.");
+      return this.refusal('STS-SSF-0113', 'The relationship ' +
+        record.fedId + ' was removed while the partner created stream ' +
+        String(answer.json.stream_id) + ', so it was not kept; delete it ' +
+        'at the partner.');
+    }
     this.audited('ssf.signals.stream', ctx, record, 'stream ' +
                  state.streamId + ' created (' + delivery + ')');
     log.debug("Leaving SsfTransmitters.createStream().");
@@ -1219,7 +1266,13 @@ class SsfTransmitters {
       return this.refusal('STS-SSF-0113', 'Unknown stream act.');
     }
     state.lastError = answer.ok ? '' : action + ': ' + answer.why;
-    this.save(state);
+    if (!this.save(state)) {
+      // Forgotten while the partner answered (#1590): nothing is kept.
+      log.debug("Leaving SsfTransmitters.streamAct(). Forgotten.");
+      return this.refusal('STS-SSF-0113', 'The relationship ' +
+        record.fedId + ' was removed while the partner answered ' + action +
+        ', so nothing was kept.');
+    }
     if (!answer.ok) {
       log.debug("Leaving SsfTransmitters.streamAct(). Refused.");
       return this.refusal('STS-SSF-0115', 'The partner refused ' + action +
@@ -2505,7 +2558,8 @@ class SsfTransmitters {
       streamDelivery: state.delivery || '',
       streamAud: state.streamAud || [], pollEndpoint: state.pollEndpoint,
       pushEndpoint: PUSH_PATH + '/' + encodeURIComponent(record.fedId),
-      pushEndpointSet: !!state.pushSecretDigest, state: state.state,
+      pushEndpointSet: !!state.pushSecretDigest,
+      state: state.deleted ? 'new' : state.state,
       streamStatus: state.streamStatus || '',
       verifiedAt: iso(state.verifiedAt), lastPollAt: iso(state.lastPollAt),
       lastPollResult: state.lastPollResult || '',

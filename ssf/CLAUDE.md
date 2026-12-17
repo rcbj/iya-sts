@@ -2862,26 +2862,33 @@ of this directory needs:
   deleted stream wrote its older copy back, the later flush stood, and the
   old secret was accepted again. Now `stateOf()` hands out a deep copy and
   keeps what it read; `save()` applies only the fields the caller changed
-  since, onto the row as held NOW, each stamped in `at`, and the counts as
-  the increments they are. `mergeStreams()` (`mergeRow`, `mergeOnApply`)
-  takes each field from the copy that stamped it later and each count the
-  larger. **`save()` and `purgeMarkers()` are the only writers of the
-  store**, so a new act cannot write a field unstamped;
-  `tests/ssf_stream_state.js` F scans for it.
+  since, onto the row as held NOW, all under ONE stamp in `at` later than
+  any the row holds, and the counts as the increments they are, per epoch
+  (`countsByEpoch`). `mergeStreams()` (`mergeRow`, `mergeOnApply`) is
+  associative: each field, a REMOVED one included (its stamp stays in
+  `at`), from the copy that stamped it later, a tie by its text; each
+  epoch's counts the larger. **`save()` and `purgeMarkers()` are the only
+  writers of the store**, so a new act cannot write a field unstamped;
+  `tests/ssf_stream_state.js` F scans for it, and H fuzzes the merge.
   **A forgotten relationship (`forget()`) leaves a MARKER**, not a delete:
-  every field cleared and stamped, the counts begun again under a new
-  `epoch`, so a late write merges into it and brings nothing back. It reads
-  as a fresh state, so a relationship made again under the name starts
-  clean. The `ssf.foreign-poll` job deletes markers a day old
+  every field cleared and stamped, `deleted`, and a new `epoch`. It reads
+  as itself, so a count bumped on it writes the count and never its
+  identity; **a save whose caller read the state BEFORE the forget writes
+  nothing** (its epoch is not the row's) and answers false, so a poll in
+  flight across the forget is dropped, and a `createStream()` or stream act
+  whose partner answered meanwhile is refused (STS-SSF-0113), the stream at
+  the partner left for an administrator to delete there. Discovery makes
+  the relationship anew and ends the marker; a view shows a marker as
+  `new`. The `ssf.foreign-poll` job deletes markers a day old
   (`SsfProperties.STREAM_MARKER_KEEP_MS`); the store has no cap for them to
-  count against. **Limits**: two nodes changing the SAME field at once
-  keep the later stamp, so their clocks order it; counts from two nodes
-  merge by the larger, so a few can be lost; and a node on an OLDER build
-  during a rolling upgrade reads a marker as a relationship with no stream
-  (`state` `forgotten`), and writes rows with no stamps, whose fields lose
-  to every stamped one, so an act it makes may not stand until every node
-  runs this build.
-
+  count against. **Limits**: two nodes changing the SAME field at once keep
+  the later stamp, so their clocks order it; counts from two nodes merge by
+  the larger, so a few can be lost; a save read before a marker was purged
+  (a day) would write a fresh row; and a node on an OLDER build during a
+  rolling upgrade reads a marker as a relationship with no stream (`state`
+  `forgotten`), and writes rows with no stamps, whose fields lose to every
+  stamped one, so an act it makes may not stand until every node runs this
+  build.
 * **Only a relationship an administrator configured, enabled, with its
   signals on.** The issuer is `fedSignalsIssuer`, else `fedPeer` — so a
   partner's SSF issuer is checked against the partner, which #153's register
