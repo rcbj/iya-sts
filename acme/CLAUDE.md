@@ -303,6 +303,43 @@ back, which two nodes both did inside the change log's window:
   cost: the same account retrying newAccount at a second node before the
   binding has replicated is refused once as a second account.
 
+## One account, changed at two nodes (#1590, 2026-12-16)
+
+**Two nodes' copies of an account are MERGED** (`AcmeStore.mergeAccounts()`,
+declared `mergeRow` and `mergeOnApply`): a deactivation is final, the key and
+the contacts are those of the copy that counts more changes of them (`keyGen`,
+`contactGen`, never a clock), and the orders are both copies', the oldest
+dropped at the cap. Every change goes through a method of `acme_store.ts` that
+edits the row as it is held NOW; there is no `saveAccount()`.
+
+* **A request acts for the account as it is after its last wait.**
+  `Acme.standing()` reads it again at the end of `authenticate()`, after a key
+  change's claim, and in the finalize immediately before `core.issue()`.
+  A new await between one of those and what it protects owes the question
+  again.
+* **One change per key, across the cluster**: a key change claims
+  `acme.key-change` for the key it replaces. The claim is given back when
+  the change could not be made.
+* **The account's own key is the proof, not the key index**, two separate
+  rows: `accountByThumbprint()` answers only an account whose `thumbprint` is
+  the one asked about.
+* **One account key, and one External Account Binding key, opens one account.**
+  Its id is derived from its first key, so it is the same row at every node,
+  and `accountOpenedBy()` and `accountOfEab()` refuse a newAccount whose key or
+  binding opened an account that has another key now (`STS-ACME-0103`). A
+  newAccount cut off after the binding was recorded is opened by its retry, as
+  before. The binding on the entry follows the account
+  (`core.moveEabBinding()`): the accounts may be kept only for the process
+  (a directory in ldif, with no database) while the entry is not, and the
+  binding then says what became of one. Two limits: the
+  guarantee is for accounts opened by this build, and where the accounts are
+  kept only for the process it is as good as the directory's last write
+  (`moveEabBinding()` does not fail a change over one).
+
+The guarantee holds once every node runs this build.
+`tests/acme_account_nodes.js`, and `acme_protocol.js` section 7b for what
+changes while a request waits.
+
 ## Cells: where an ACME request is served (#98 D10, 2026-09-28)
 
 Everything ACME mints is **cell tier** (`acme.*` in `persistence/tiers.js`):
@@ -379,6 +416,7 @@ error type and marks the core's code.
 | 0080–0082 | renewal information, the orders list |
 | 0090–0097 | the console, the management API, an unexpected throw |
 | 0098–0099 | several nodes: a finalize already claimed, a claim store that could not be asked |
+| 0103 | a newAccount whose binding key opened an account that has another key now (#1590) |
 | 0100–0101 | the model (#1579): an answer or problem that is not its model's, an undeclared error type — recorded, never sent |
 
 `tests/error_codes.js` carries `acmeProblem(ctx` and `refusal('<type>', <status>`
@@ -392,6 +430,7 @@ as failure patterns.
 | `tests/enrollment_model_wire.js` | the wire held byte for byte (#1579): every resource's success, every envelope and payload refusal with its `detail`, switched off and in product mode, against the record taken before the shapes moved into the model; `ENROLLMENT_WIRE_PRINT=1` prints a new record when the wire is MEANT to change. EST's and SCEP's too |
 | `tests/model_enrollment.js` | the model's build-time refusals, no hand schema or register copy left in the family's files, and every recorded answer, error type, capability and CertRep value held to the model |
 | `tests/acme_jws.js` | the envelope's refusals one by one, RFC 7638's and RFC 9773's published values, the nonce's proof (another realm, a flipped bit, a version, an expiry at a chosen instant), the EAB's five shapes and a wrong MAC key, identifier values, and the seven stores per realm and purged with it |
+| `tests/acme_account_nodes.js` | an order at one node beside a deactivation, a key change or new contacts at another, an older build's copy, and twenty at once |
 | `tests/acme_protocol.js` | a CHILD PROCESS running the whole stack on a plain-HTTP port, driven by the independent client: every refusal by type, realm isolation at the door, finalize and the chain verified by OpenSSL, revocation (by account, by key, alreadyRevoked), key change and its 409, deactivation, renewal information, the monitor, `acme.enabled`, **product mode refusing plain HTTP** (which the HTTPS job cannot reach), and the console pages through their own handlers — the EAB key answered once on a 200 no-store page and absent from every view |
 | `tests/protocol/sts_acme_enrollment.js` | over HTTPS against the running service: all nine profiles chained to the realm Intermediate and the Root with their EKUs, the UPN equal to the person's mail, an application for itself, OCSP `good` then `revoked`, the serial on `/pki/crl/{realm}/acme.crl` after revokeCert and after the console action, every refusal the brief lists, the expired nonce and the expired EAB key, the throttle, and a product-mode realm over TLS |
 | `tests/protocol/sts_acme_certbot.js` | **EFF's certbot 5.8.0, the real client** (#207): EAB registration and its two refusals, `certonly` with no profile (serverAuth, #252), `--required-profile` and `--preferred-profile`, a profile not offered and an unregistered host refused, `renew --force-renewal` (same names, same profile) and a plain `renew` that renews nothing and consults `renewalInfo`, `revoke --reason keycompromise` onto the CRL, `update_account`, `unregister`, and no WARNING or ERROR in certbot's own DEBUG log |
