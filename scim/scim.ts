@@ -1655,8 +1655,12 @@ class Scim {
     // detail it always gave; only its escapes are asked here.
     ['filter', 'attributes', 'excludedAttributes'].forEach(function (name) {
       const raw = query[name];
-      add('the ' + name + ' parameter', Array.isArray(raw) ? raw[0] : raw,
-          true);
+      // EVERY ELEMENT OF A REPEATED PARAMETER, not only the one
+      // queryParams() hands on today (the first): what reaches scimmy
+      // must not depend on which copy a later reader picks.
+      (Array.isArray(raw) ? raw : [raw]).forEach(function (one: unknown) {
+        add('the ' + name + ' parameter', one, true);
+      });
     });
     if (req.params && req.params.id !== undefined) {
       add('the resource id', req.params.id);
