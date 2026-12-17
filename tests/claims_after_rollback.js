@@ -145,7 +145,9 @@ function grantActs() {
     read: function (made) {
       return structuredClone(store.exportGrant(store.getGrant(made.id)));
     },
-    put: function (_made, before) { store.importGrant(structuredClone(before)); }
+    put: function (_made, before) {
+      store.importGrant(structuredClone(before));
+    }
   };
   log.debug("Leaving grantActs().");
   return [{
