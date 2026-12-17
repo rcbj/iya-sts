@@ -7,17 +7,16 @@
 # navigable. A page that is not listed here is still built
 # and still reachable by a link; it simply has no place in the sidebar.
 #
-# THE NAVIGATION OF ONE DOCUMENTATION VERSION, docs/v1.2.0/. The sidebar
-# picks this file by the page's first path segment and puts `/v1.2.0` in
+# THE NAVIGATION OF ONE DOCUMENTATION VERSION, docs/v1.1.x/. The sidebar
+# picks this file by the page's first path segment and puts `/v1.1.x` in
 # front of every `url`, so a url here is the page's address INSIDE its
-# version folder: `v1.2.0/foo.md` is served as `/v1.2.0/foo.html` and listed
+# version folder: `v1.1.x/foo.md` is served as `/v1.1.x/foo.html` and listed
 # as `/foo.html`. The API reference is the version's too: pages.yml adds it
 # at /<folder>/api/, generated from the version's own source.
-# START HERE IS THE ARRIVAL, and the lists that used to hang off it are
-# their own sections (#2303). A new cross-cutting page goes in the section
-# a reader would scan for, rather than back onto this one. Availability and
-# the dependency limits are under Operating it: they are for someone sizing
-# a deployment.
+# THE SECTIONS ARE 1.2.x'S (#2303), so the two lines read alike (rcbj,
+# 2026-12-17). Only the grouping follows 1.2.x: every page here is a
+# 1.1.x page, and a section 1.2.x has and 1.1.x has no page for is left
+# out.
 - section: Start here
   items:
     - { title: Overview, url: / }
@@ -34,14 +33,11 @@
     - { title: Configuration dump, url: /configuration-dump.html }
     - { title: Trust realms, url: /trust-realms.html }
     - { title: Listeners and hosted applications, url: /listeners.html }
-    - { title: "Configuring the HTTPS listeners", url: /configure-https-listeners.html }
-    - { title: "Video: post-quantum TLS on the HTTPS listeners", url: /https-listeners-video.html }
 
 - section: Pages people read
   items:
     - { title: User-facing pages, url: /user-facing-pages.html }
     - { title: Languages and regions, url: /languages.html }
-    - { title: Browser requirements, url: /browser-requirements.html }
 
 - section: Security
   items:
@@ -55,28 +51,18 @@
     - { title: Communication inventory, url: /communications.html }
     - { title: File uploads, url: /file-uploads.html }
     - { title: Malware scanning, url: /malware-scanning.html }
-    - { title: Dangerous functionality, url: /dangerous-functionality.html }
-    - { title: Risky third-party components, url: /risky-components.html }
 
 - section: Key management
   items:
-    - { title: Post-quantum cryptography support, url: /post-quantum.html }
-    - { title: "Video: post-quantum and hybrid cryptography, an overview", url: /pqc-hybrid-overview-video.html }
-    - { title: Supported algorithms, url: /supported-algorithms.html }
     - { title: Key management, url: /key-management.html }
-    - { title: Cryptographic inventory, url: /crypto-inventory.html }
-    - { title: Keys in a hardware security module, url: /hsm.html }
-    - { title: Post-quantum migration plan, url: /post-quantum-migration.html }
 
 - section: Specifications and reference
   items:
-    - { title: Specifications, url: /specifications.html }
     - { title: Departures from the specifications, url: /spec-departures.html }
     - { title: Conformance suites, url: /conformance.html }
     - { title: Endpoints, url: /endpoints.html }
     - { title: Accepted tokens, url: /accepted-tokens.html }
     - { title: Token samples, url: /token-samples.html }
-    - { title: How the videos are made, url: /how-the-videos-are-made.html }
     - { title: Error codes, url: /error-codes.html }
     - { title: OpenAPI reference, url: /openapi/ }
     - { title: API reference (generated from the source), url: /api/ }
@@ -86,8 +72,6 @@
     - { title: OAuth 2.0 and OpenID Connect, url: /oauth-oidc.html }
     - { title: "Configuring OAuth 2.0 grants", url: /configure-oauth2-grants.html }
     - { title: "Configuring OpenID Connect flows", url: /configure-oidc-flows.html }
-    - { title: "Videos: every sign-in flow, with idptools.com", url: /oidc-saml-flow-demos.html }
-    - { title: "Post-quantum JWT signatures (ML-DSA), with a video", url: /post-quantum-jwt-signatures.html }
     - { title: "Security profiles: RFC 9700, OAuth 2.1, DPoP, mTLS", url: /oauth-security.html }
     - { title: Post-quantum key establishment, url: /post-quantum-encryption.html }
     - { title: JWT assertions (RFC 7523), url: /jwt-assertions.html }
@@ -102,13 +86,10 @@
     - { title: SAML 2.0 Web Browser SSO, url: /saml2-sso.html }
     - { title: SAML 1.1, url: /saml11.html }
     - { title: "Configuring SAML 2.0 and 1.1", url: /configure-saml.html }
-    - { title: "Videos: the SAML browser profiles, with idptools.com", url: /oidc-saml-flow-demos.html#8-saml-20-http-redirect-to-http-post }
     - { title: WS-Trust, url: /ws-trust.html }
     - { title: "Configuring WS-Trust", url: /configure-ws-trust.html }
-    - { title: "Video: WS-Trust, post-quantum on every leg", url: /ws-trust-post-quantum-video.html }
     - { title: WS-Federation, url: /ws-federation.html }
     - { title: "Configuring WS-Federation", url: /configure-ws-federation.html }
-    - { title: "Video: WS-Federation, with idptools.com", url: /ws-federation-video.html }
     - { title: Federation, url: /federation.html }
     - { title: Consumer and social providers, url: /federation-consumer-providers.html }
     - { title: "Configuring federation", url: /configure-federation.html }
@@ -117,7 +98,6 @@
   items:
     - { title: "Authentication: WebAuthn, TOTP, recovery codes", url: /authentication.html }
     - { title: "Passkeys and WebAuthn", url: /passkeys.html }
-    - { title: "Phishing-resistant sign-in", url: /phishing-resistance.html }
     - { title: "Post-login activities", url: /post-login-activities.html }
     - { title: Kerberos and SPNEGO, url: /kerberos.html }
     - { title: "Configuring Kerberos and SPNEGO", url: /configure-kerberos.html }
@@ -130,28 +110,10 @@
     - { title: Signing out, url: /signing-out.html }
     - { title: Risk scoring, url: /risk-scoring.html }
     - { title: Devices, url: /devices.html }
-    - { title: Hardware tokens, url: /hardware-tokens.html }
-    - { title: "One-time code tokens (HOTP, PSKC)", url: /one-time-code-tokens.html }
-    - { title: YubiKey OTP, url: /yubiotp.html }
-    - { title: "OpenPGP keys and encrypted mail", url: /openpgp.html }
     - { title: "Mail: reset, verification, notices", url: /mail.html }
     - { title: Reports, url: /reporting.html }
     - { title: Attribute sources, url: /attribute-sources.html }
     - { title: Secret push destinations, url: /secret-destinations.html }
-
-# SMART CARDS (#2277): a hub, a page per standard and the guide. The pages
-# link to the sections on the TLS, hardware token, authentication, Kerberos
-# and PKI pages rather than repeating them.
-- section: Smart cards
-  items:
-    - { title: Smart cards, url: /smart-cards.html }
-    - { title: Smart-card guide, url: /smart-cards-guide.html }
-    - { title: PIV and YubiKey PIV attestation, url: /smart-cards-piv.html }
-    - { title: Client certificates in TLS, url: /smart-cards-tls.html }
-    - { title: Kerberos PKINIT, url: /smart-cards-pkinit.html }
-    - { title: "PKCS #11", url: /smart-cards-pkcs11.html }
-    - { title: "Card-held keys: S/MIME, OpenPGP, SSH", url: /smart-cards-keys.html }
-    - { title: "Smart-card and certificate sign-in", url: "/configure-tls.html#smart-card-and-certificate-sign-in" }
 
 - section: Verifiable credentials
   items:
@@ -160,8 +122,6 @@
     - { title: "Configuring OpenID4VCI", url: /configure-oid4vci.html }
     - { title: OpenID4VP and wallet sign-in, url: /oid4vp.html }
     - { title: "Configuring OpenID4VP and wallet sign-in", url: /configure-oid4vp.html }
-    - { title: "Videos: issuing and presenting a credential, with idptools.com", url: /verifiable-credential-videos.html }
-    - { title: "Videos: post-quantum credential issuance and presentation", url: /verifiable-credential-pqc-videos.html }
     - { title: Published DIDs for people, url: /person-dids.html }
     - { title: W3C VC API, url: /vc-api.html }
 
@@ -182,7 +142,6 @@
     - { title: Service accounts, url: /service-accounts.html }
     - { title: LDAP, url: /ldap.html }
     - { title: LDAP schema, url: /ldap-schema.html }
-    - { title: "Video: LDAP over LDAPS, with the protocol debugger", url: /ldap-video.html }
     - { title: Abstract data model, url: /data-model.html }
     - { title: Directory models, url: /data-model-directory.html }
     - { title: Persistence models, url: /data-model-persistence.html }
@@ -204,12 +163,10 @@
     - { title: XACML 3.0 and ALFA, url: /xacml.html }
     - { title: "Configuring XACML and ALFA", url: /configure-xacml.html }
     - { title: Fine-grained authorization, url: /fga.html }
-    - { title: Dynamic selectable roles, url: /dynamic-roles.html }
     - { title: AuthZEN, url: /authzen.html }
     - { title: User-Managed Access, url: /uma.html }
     - { title: Remote PEP, url: /remote-pep.html }
     - { title: Delegation and impersonation, url: /delegation.html }
-    - { title: "Videos: delegation and impersonation, token by token", url: /delegation-videos.html }
     - { title: "Roles", url: "/configuration.html#roles" }
     - { title: "Requiring a role for an application", url: "/configure-xacml.html#require-a-role-to-use-an-application" }
     - { title: "Scopes a client may be issued", url: "/oauth-oidc.html#scopes-a-client-may-be-issued" }
@@ -231,13 +188,11 @@
 - section: Client libraries
   items:
     - { title: Authentication libraries, url: /authentication-libraries.html }
-    - { title: "Video: the authentication libraries, with the Node.js demos", url: /authentication-libraries-video.html }
     - { title: OpenID Connect and CAEP clients, url: /client-libraries.html }
 
 - section: Certificates and workloads
   items:
     - { title: PKI, url: /pki.html }
-    - { title: Truststores, url: /truststores.html }
     - { title: Signer truststore, url: /signer-truststore.html }
     - { title: PKI use cases, url: /pki-use-cases.html }
     - { title: Signature algorithms, url: /crypto.html }
@@ -256,7 +211,6 @@
     - { title: Management API, url: /management-api.html }
     - { title: Account API, url: /account-api.html }
     - { title: Sign-in API, url: /authn-api.html }
-    - { title: Transaction replay protection, url: /transactions.html }
 
 - section: Protocol debugger
   items:
@@ -268,10 +222,10 @@
     - { title: OpenID Connect authentication flows, url: /debugger/oauth2-oidc/oidc-flows.html }
     - { title: Dynamic client registration, url: /debugger/oauth2-oidc/dynamic-client-registration.html }
     - { title: "Token detail, introspection, UserInfo, JWKS", url: /debugger/oauth2-oidc/related-tools.html }
-    - { title: The SAML workflow, url: /debugger/saml/ }
+    - { title: The SAML workflow, url: /debugger/saml.html }
     - { title: SAML Assertion Tool, url: /debugger/saml-assertion.html }
     - { title: SAML decoders, url: /debugger/saml-decoders.html }
-    - { title: The WS-Trust workflow, url: /debugger/wstrust/ }
+    - { title: The WS-Trust workflow, url: /debugger/wstrust.html }
     - { title: JWT Tools, url: /debugger/jwt-tools.html }
     - { title: Digital Signature, url: /debugger/digital-signature.html }
 
@@ -279,7 +233,6 @@
   items:
     - { title: The compose stack, url: /docker-compose.html }
     - { title: Availability and resource limits, url: /availability.html }
-    - { title: Dependencies, limits and timeouts, url: /dependencies.html }
     - { title: Persistence, url: /persistence.html }
     - { title: PostgreSQL schema, url: /postgres-schema.html }
     - { title: Encryption at rest, url: /encryption-at-rest.html }
@@ -293,5 +246,4 @@
 - section: For contributors
   items:
     - { title: Repository layout, url: /layout.html }
-    - { title: Branches and releases, url: /branching.html }
     - { title: Parent project migration, url: /parent-project-migration.html }

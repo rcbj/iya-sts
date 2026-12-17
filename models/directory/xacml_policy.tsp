@@ -121,7 +121,7 @@ model XacmlPolicy {
   container: "ou=policies",
   ownContainer: true,
   authored: true,
-  section: "docs/v1.2.0/ldap-schema.md XACML: `ou=policies` and `ou=peps`",
+  section: "docs/v1.2.x/ldap-schema.md XACML: `ou=policies` and `ou=peps`",
   note: "The ou=policies container itself, which carries the repository's revision (#2352). Not a policy.",
   objectClasses: #[
     #{

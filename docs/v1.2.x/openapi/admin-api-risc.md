@@ -950,7 +950,7 @@ Builds the payload, composes the SUBJECT from the account in the format `risc.su
 
 ELEVEN OF THE FOURTEEN CARRY NO PAYLOAD MEMBERS AT ALL, so for those the subject is the entire message and `payload` is left empty. Only `credential-compromise` has a REQUIRED member, `credential_type`, which RISC defines by reference to CAEP's `credential-change` — the two lists are the same list.
 
-EVERY ONE OF THE FOURTEEN HAS SOMETHING HERE THAT SENDS IT when it happens (`docs/v1.2.0/shared-signals.md` lists each, #164), where `risc.autoEmit` is on and `risc.autoEmitTypes` names it, which by default is all but the deprecated `sessions-revoked`. This sends any of them by hand, whatever that is.
+EVERY ONE OF THE FOURTEEN HAS SOMETHING HERE THAT SENDS IT when it happens (`docs/v1.2.x/shared-signals.md` lists each, #164), where `risc.autoEmit` is on and `risc.autoEmitTypes` names it, which by default is all but the deprecated `sessions-revoked`. This sends any of them by hand, whatever that is.
 
 FOUR OF THEM CHANGE REAL STATE WHEN THEY GO. RISC section 2.8 defines each opt-out event as "the account is in this state" rather than as a report that it moved, so emitting `opt-out-effective` here IS the transition — and the next event about that account is suppressed while `risc.honourOptOut` is on.
 

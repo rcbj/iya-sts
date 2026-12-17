@@ -233,7 +233,7 @@ async function labHealthy() {
 
 // ---------------------------------------------------------------------------
 // THE SSH CLI: the RFC 8628 device grant for ssh:certificate with a DPoP
-// key, as docs/v1.2.0/pki.md describes a browserless SSH client. The
+// key, as docs/v1.2.x/pki.md describes a browserless SSH client. The
 // person approves on the portal, signed in there.
 // ---------------------------------------------------------------------------
 function dpopKey() {
@@ -531,7 +531,7 @@ async function setUp() {
   await ok(rb + "/admin-api/rbac/grant", { username: ADMIN, role: "write" },
            "granted " + ADMIN + " Admin Write on the realm's roster");
   // THE SSH CLI's CLIENT: public, the device grant, ssh:certificate only,
-  // declared as the delegated permission grant docs/v1.2.0/pki.md names.
+  // declared as the delegated permission grant docs/v1.2.x/pki.md names.
   await ok(rb + "/admin-api/applications/create", { identifier: CLI,
     name: "SSH CLI " + STAMP, protocols: ["oauth2"], fields: {
       oauthClientId: [CLI], oauthTokenEndpointAuthMethod: "none",

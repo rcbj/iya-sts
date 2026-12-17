@@ -68,8 +68,10 @@ fix that is already public. Run the tests on each branch. A fix that passes on
 Each branch has its own release notes:
 
 * on `develop`, add a file under `docs/_release_notes/v1.2.0/`;
-* on `1.1.x`, add the entry to `docs/v1.1.0/release-notes.md`, under the
-  patch's own heading (`## 1.1.1`).
+* on `1.1.x`, add the entry to `docs/v1.1.0/release-notes.md` (that branch
+  keeps the folder's old name), under the patch's own heading (`## 1.1.1`).
+  The site publishes the 1.1.x line from `develop`'s
+  `docs/v1.1.x/release-notes.md`, which carries the same section.
 
 ## Security fixes and older releases
 

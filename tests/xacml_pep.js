@@ -206,12 +206,12 @@ async function run(t) {
                                     'utf8');
   const opensslSrc = /\[\[package\]\]\nname = "openssl-src"\nversion = "([^"+]+)\+([^"]+)"/
     .exec(cargoLock);
-  const risky = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.0',
+  const risky = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
                                           'risky-components.md'), 'utf8');
   t.check(!!opensslSrc &&
           risky.indexOf('OpenSSL ' + opensslSrc[2] +
                         ' built in (`openssl-src` ' + opensslSrc[1] + ')') >= 0,
-          'docs/v1.2.0/risky-components.md names the OpenSSL Cargo.lock ' +
+          'docs/v1.2.x/risky-components.md names the OpenSSL Cargo.lock ' +
           'builds into the PEP (' + (opensslSrc ?
             opensslSrc[2] + ', openssl-src ' + opensslSrc[1] : 'none') + ')');
   t.check(/^ignore = \[/m.test(fs.readFileSync(

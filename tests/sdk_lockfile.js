@@ -10,7 +10,7 @@
 //
 // The Dockerfile installed node-vault and whatever `STS_CLOUD_SDKS` named
 // with a bare `npm install <name>` into /opt/sts-sdk: no version, no
-// lockfile, install scripts on — while docs/v1.2.0/product-security.md said
+// lockfile, install scripts on — while docs/v1.2.x/product-security.md said
 // the images install exactly what the lockfiles name. They are now `sdk/`,
 // one pinned workspace per SDK and one lockfile, installed with `npm ci
 // --omit=dev --ignore-scripts --workspace=…` (the Dockerfile argues it).

@@ -5,8 +5,8 @@ The user-facing documentation, published as a GitHub Pages site by
 
 ## The versioned site (2026-11-17)
 
-**The site is versioned, one folder per release, and the pages being
-written are in `v1.2.0/`.** Every page name below (`error-codes.md`,
+**The site is versioned, one folder per release LINE, and the pages
+being written are in `v1.2.x/`.** Every page name below (`error-codes.md`,
 `openapi/`, `debugger/`, ...) is a path inside that folder. What stays at
 this root is the Jekyll machinery the versions share and nothing else:
 `_config.yml`, `_layouts/`, `_includes/`, `_data/`, `assets/main.scss`,
@@ -23,30 +23,47 @@ the versions.
   1.0.0's documentation is not something this repository makes after the
   release. `_data/navigation/v1-0-0.yml` is main's `navigation.yml` from
   the same commit, with only its header comment changed.
-* **`v1.1.0/` IS A FROZEN SNAPSHOT** of this folder at the `v1.1.0` tag
-  (13122f15e, which is main when 1.1.0 shipped). It is not edited,
-  regenerated or checked, for the same reason as `v1.0.0/`.
-  `_data/navigation/v1-1-0.yml` is that tag's sidebar.
+* **A RELEASE LINE IS NAMED `M.N.x`, AND SO IS ITS FOLDER** (rcbj,
+  2026-12-17: "Refer to it as 1.1.x, 1.2.x"). The 1.2 pages are
+  `v1.2.x/` and the 1.1 pages `v1.1.x/`; they were `v1.2.0/` and
+  `v1.1.0/` until that day. A line's patch releases (1.1.1, 1.1.2) share
+  its folder: they add a `## 1.1.1` section to its `release-notes.md` and
+  change nothing else. Where text names the documentation set (a label, a
+  heading, the switcher, the landing page) it says `1.2.x`; where it
+  names a release (`## 1.2.0`, "since 1.1.0", an upgrade) it keeps the
+  number. `v1.0.0/` keeps its name: 1.0 has no line of its own.
+* **`v1.1.x/` IS THE 1.1.x LINE**: a snapshot of this folder at the
+  `v1.1.0` tag (13122f15e, which is main when 1.1.0 shipped). Its text is
+  not edited, regenerated or checked, for the same reason as `v1.0.0/`,
+  with two exceptions. Its overview (`index.md`) and its sidebar
+  (`_data/navigation/v1-1-x.yml`) follow the latest's order and sections
+  for the pages 1.1.x has (rcbj, 2026-12-17: the same layout as 1.2.x);
+  `tests/docs_layout.js` holds both. And its `release-notes.md` carries
+  each patch release's section, copied word for word from the `1.1.x`
+  branch's `docs/v1.1.0/release-notes.md` (that branch keeps the old
+  folder name; the site is not built from it). A patch not yet published
+  carries the Prerelease paragraph under its heading; delete it when the
+  tag is published.
 * **EVERY GENERATOR AND EVERY TEST TOUCHES THE LATEST FOLDER ONLY**
   (rcbj, 2026-11-17: deliberately simple, to be made cleverer later).
   `common/error_codes.js --docs`, `tests/tools/regenerate-openapi-pages.sh`,
   `tests/tools/regenerate-model-docs.sh` and `common/certificate_trust.ts`
-  write into `v1.2.0/`, and the tests that read a page read it there. Each
+  write into `v1.2.x/`, and the tests that read a page read it there. Each
   names the folder once, as a literal; there is no version-aware machinery.
 * **The service links to its OWN version's folder**:
   `common/web_doc_links.ts`'s `ORIGIN`, the footer (`common/web_footer.ts`)
   and the front door (`home/home.ts`) name
-  `https://rcbj.github.io/iya-sts/v1.2.0/`.
+  `https://rcbj.github.io/iya-sts/v1.2.x/`.
 * **The sidebar is version-aware.** `_includes/version.html` reads the
   version from the page's first path segment, against
   `_data/versions.yml` (newest first; the first row is the latest).
   `_includes/sidebar.html` draws that version's
   `_data/navigation/<nav>.yml` with every `url` prefixed by the folder, so
   a url in a navigation file is the page's address INSIDE its version
-  (`/configuration.html`), the API reference's `/api/` included. The latest's data file is named `v1-2-0.yml`,
-  not `v1.2.0.yml`, because Jekyll drops the dots from a data file's name
-  when it makes the key. The frozen versions keep `v1-1-0.yml` and
-  `v1-0-0.yml`. The header carries the switcher: the version
+  (`/configuration.html`), the API reference's `/api/` included. The
+  latest's data file is named `v1-2-x.yml`, not `v1.2.x.yml`, because
+  Jekyll drops the dots from a data file's name when it makes the key.
+  The older versions keep `v1-1-x.yml` and `v1-0-0.yml`. The header carries the switcher: the version
   read, and each other one linked to the same page when it has it and to
   its overview when it does not. A row's `status`, when it has one, is
   drawn beside that version in the switcher (`_data/versions.yml`). A
@@ -61,6 +78,28 @@ the versions.
   `/<folder>/api/`. `api/index.html` here is a redirect to the latest
   version's reference, so the address 1.0.0 published still answers.
 
+* **THE RENAMED FOLDERS' OLD ADDRESSES REDIRECT** (rcbj, 2026-12-17:
+  "Make all links redirect to the new stuff so no 404s occur with search
+  engines"). Every file the site published under `/v1.2.0/` and
+  `/v1.1.0/`, the API references included, still answers.
+  `.github/scripts/renamed-version-redirects.sh` reads each
+  `_data/versions.yml` row's `was` (the old folder) and writes, into the
+  BUILT site in `pages.yml` after the API references are copied in, a
+  redirect page at the old address of every HTML page, and a copy of every
+  other file (an image served as a redirect page is a broken image). The
+  redirect page carries a `<link rel="canonical">` to the new address, a
+  `location.replace()` that keeps the query and the `#fragment`, and a
+  zero-second meta refresh for a reader with no script: GitHub Pages
+  cannot send a 301, and that is the static equivalent search engines
+  treat as one. Generated rather than committed, as the top-level
+  redirects below are, so a page added to a line is covered with no hand
+  edit; `jekyll-redirect-from` was not used because it cannot cover the
+  API references (TypeDoc, copied in after Jekyll) or a file that is not a
+  page, and would have meant editing the front matter of every 1.1.x page.
+  The site has no sitemap; the canonical links are what keeps the old
+  addresses from being indexed as duplicates. **Our own links never rely
+  on the redirect**: the service, the README and every page name the new
+  folders. Keep a row's `was` for as long as the site is published.
 * **THE OLD TOP-LEVEL ADDRESSES REDIRECT** (rcbj, 2026-11-17). Every
   address the unversioned site published (`/configure-oauth2-grants.html`),
   which bookmarks and every running 1.0.0 service link to, gets a small
@@ -71,13 +110,14 @@ the versions.
   never overwritten.
 
 **Making the next release's snapshot** (when 1.2.0 ships and develop moves
-on): `git mv` the pages in `v1.2.0/` to the new release's folder and
-restore `v1.2.0/` from the `v1.2.0` tag, which is what this folder did for
-1.1.0. Add the new row at the TOP of `_data/versions.yml` and its
+on to 1.3): `git mv` the pages in `v1.2.x/` to `v1.3.x/` and restore
+`v1.2.x/` from the `v1.2.0` tag, which is what `v1.1.x/` was made from
+for 1.1.0. The 1.2.x line then gets its patch notes as 1.1.x does
+(above). Add the new row at the TOP of `_data/versions.yml` and its
 `_data/navigation/<nav>.yml`, drop `status` from the row that just
 shipped, and repoint every reference to the latest
-folder: `git grep -n 'docs/v1\.2\.0'` and `git grep -n 'iya-sts/v1\.2\.0'`
-find them, and so does a path joined as `'docs', 'v1.2.0'` (generators,
+folder: `git grep -n 'docs/v1\.2\.x'` and `git grep -n 'iya-sts/v1\.2\.x'`
+find them, and so does a path joined as `'docs', 'v1.2.x'` (generators,
 tests, `REUSE.toml`, the prose catalogs, the `CLAUDE.md` files, the
 README). A translated catalog changes only the path; its entry's `en`
 hash is updated to the new English, since the wording did not change.
@@ -97,11 +137,14 @@ fold, must render the same entries.
 ## Release notes: one file per change (#2218, rcbj 2026-11-25)
 
 **A change to the release being written adds a FILE of its own and never
-edits `v1.2.0/release-notes.md`.** Almost every pull request that dropped
+edits `v1.2.x/release-notes.md`.** Almost every pull request that dropped
 out of the develop merge queue on 2026-11-24/25 dropped on a conflict in
 that page, because every change appended at the same spot. The file is
 `_release_notes/v1.2.0/<issue>-<slug>.md` (the slug a few lowercase words
-of the title, hyphenated):
+of the title, hyphenated). That folder keeps the RELEASE's number, not the
+line's: it holds the notes of release 1.2.0, which the `## 1.2.0` section
+of `v1.2.x/release-notes.md` gathers, and it goes when that release is
+folded in.
 
 ```markdown
 ---
@@ -110,7 +153,7 @@ kind: security
 issue: 2220
 ---
 The paragraph or paragraphs you would have written under 1.2.0, in
-markdown. A link is relative to `docs/v1.2.0/` (`[LDAP](ldap.md#limits)`).
+markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
 ```
 
 * **`kind`** is one of `added`, `changed`, `behaviour-change`, `fixed`,
@@ -125,7 +168,7 @@ markdown. A link is relative to `docs/v1.2.0/` (`[LDAP](ldap.md#limits)`).
   maintenance branches that need the fix too (`"1.1.x"`), each owing a pull
   request there, or `"none — "` and why none does. It is decided when the
   fix is written, so a patch release is never assembled by searching
-  develop's history (`v1.2.0/branching.md`, *Security fixes and older
+  develop's history (`v1.2.x/branching.md`, *Security fixes and older
   releases*).
 * **The body has no `#`, `##` or `###` heading** (it would break the page's
   outline); `####` is fine. Two notes for one issue take two slugs.

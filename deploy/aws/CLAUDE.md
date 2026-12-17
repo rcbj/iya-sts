@@ -498,7 +498,7 @@ by side. **Keep it that way across #820's status-list change**: from
 2026-10-21 a process leases blocks of access-token status indexes, and an
 older build claims single indexes that a block's owner cannot see — a mixed
 cluster could give two live tokens one index, and a revocation of one would
-then show the other INVALID in the status list. `docs/v1.2.0/aws-cluster.md` tells
+then show the other INVALID in the status list. `docs/v1.2.x/aws-cluster.md` tells
 an operator the same.
 
 ## The key-encryption key: a key in KMS that never leaves it (#391, 2026-10-01)
@@ -1820,7 +1820,7 @@ clustering mechanism (instances share nothing and converge on the PDP on
 their own), so this is the PEP image on Fargate behind a load balancer. The
 service's *PEP cluster* (shared configuration, `create-pep-cluster`) is used
 as it is: `provision.sh` creates one of the stack's name and adds the
-members. `docs/v1.2.0/aws-cluster.md`, *A remote PEP cluster*, is the user's
+members. `docs/v1.2.x/aws-cluster.md`, *A remote PEP cluster*, is the user's
 half.
 
 **IT WAS FIRST BUILT CHAINED TO THE iya-sts ENVIRONMENT, AND rcbj REVERSED
@@ -1898,7 +1898,7 @@ API). `assertion_cert` is a fifth member the task never reads: it is what
 makes `register-remote-pep.js` idempotent across runs.
 
 **TWO PROVISIONING PASSES AROUND ONE APPLY**, because the realm issues a
-listener pair only to a PEP that has registered (`docs/v1.2.0/remote-pep.md`,
+listener pair only to a PEP that has registered (`docs/v1.2.x/remote-pep.md`,
 *An HTTPS listener*). Until the second pass a member has no 9443, so: **no
 container health check** (the image's own reports a pairless PEP unhealthy,
 and ECS would replace an essential container on that), and

@@ -197,6 +197,17 @@ jobs:
                  "$(find "_site/${folder}/api" -name '*.html' | wc -l) page(s)."
           done
 
+      # The 1.2 and 1.1 documentation were published under /v1.2.0/ and
+      # /v1.1.0/ until they were renamed for their release lines (rcbj,
+      # 2026-12-17). Every old address, the API references' included,
+      # redirects to the same page under the new folder: a row's `was` in
+      # docs/_data/versions.yml. After the API copy, so its pages are
+      # covered; under sudo for the same reason.
+      - name: Redirect the renamed versions' old addresses
+        run: >-
+          sudo .github/scripts/renamed-version-redirects.sh _site
+          "${{ steps.pages.outputs.base_url }}"
+
       # Every address the unversioned site published redirects to the same
       # page in the newest version that has it (rcbj, 2026-11-17). Under
       # sudo for the reason the step above copies under sudo.

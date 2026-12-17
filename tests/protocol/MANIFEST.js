@@ -1555,7 +1555,7 @@ const JOBS = [
   // tests/certificate_binding.js, in process. Since #2081 also every
   // stored binding method and email, each with the account disabled,
   // renewal under the same key and a new one, and an expired leaf; the
-  // values worked out by openssl as docs/v1.2.0/configure-tls.md says.
+  // values worked out by openssl as docs/v1.2.x/configure-tls.md says.
   // Since #2089 revocation end to end (a leaf its CA's CRL lists, one whose
   // CRL is never published) in development and in a product-mode realm.
   { file: 'sts_cert_sign_in_profiles.js', browser: false, local: true },

@@ -49,7 +49,7 @@
 // **WHY BOTH, AND WHY NOT `'self'` AS THE FALLBACK.** A hash source admits an
 // EXTERNAL script only in CSP Level 3 browsers that match it against the
 // tag's `integrity` (Chrome 59, Safari 15.4, Firefox 115); this service's
-// floor is ECMAScript 2022 (`docs/v1.2.0/browser-requirements.md`), which
+// floor is ECMAScript 2022 (`docs/v1.2.x/browser-requirements.md`), which
 // Firefox 93 to 114 meet without that matching. A nonce is CSP Level 2 and
 // admits an external script in every browser in the floor, so it is the
 // fallback — and unlike `'self'` it admits only the tags this response drew.

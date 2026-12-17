@@ -13,6 +13,8 @@ What it speaks about is two protocol-independent objects. A
 application. The protocols name that pair.
 [Directory](directory.md).
 
+## Two operating modes
+
 **Development mode, the default, exists to exercise *clients*:** it checks no
 end user's password, creates whoever and whatever a request names, and accepts
 tokens it cannot verify at the doors where a client under test needs to. A
@@ -25,6 +27,58 @@ nothing because something named it, invents no claim value, and implies RFC
 9700 mode.
 [What is not checked](what-is-not-checked.md) says exactly where the line is in
 each.
+
+## Architecture
+
+One front process owns every listener, and a request dispatcher hands work
+from it to two pools of worker threads. The protocol families and hosted
+applications share one session model and one set of services, over an
+embedded directory and key material sealed in their stores. [Architecture](architecture.md) has
+the diagram and a walk through each layer.
+
+## Start here
+
+```bash
+git clone --recursive https://github.com/rcbj/iya-sts.git
+cd iya-sts
+docker build -t iya-sts .
+docker run --rm -p 8081:8081 iya-sts
+```
+
+It runs from an image: part of the service is TypeScript, compiled while the
+image is built, and a checkout does not run on its own.
+
+**https, and your browser will warn you once.** Every appconfig file here sets
+`global.https`, so the main port is TLS on the same certificate the LDAPS 636
+listener uses, issued under this service's own Root CA — which, in development
+mode, is rebuilt on every start, so nothing can have trusted it in advance.
+Accept it, or fetch the certificate, its chain and the Root with
+`curl -k https://localhost:8081/tls/server-certificate` and trust the Root
+([TLS](tls.md#the-server-certificate)); `STS_HTTPS=false` runs the plain port
+this used to be.
+
+Then open <https://localhost:8081/> — a front page with the six things worth
+having on one: this repository, its issues, this site, and the three surfaces
+on that instance that a person rather than a client goes to — the admin
+console, reports at `/report`, and the user portal at `/portal`, which is that
+instance's account page for whoever signs in to it. Its Overview draws **every standard inetOrgPerson
+attribute** the signed-in person's directory entry could hold — all fifty,
+grouped by the three object classes a person here is filed under, with the LDAP
+attribute name and the RFC printed under each value, because the reason to read
+it on a test service is usually to find out what something is called before writing it
+over LDAP.
+
+The page worth going to next is <https://localhost:8081/admin/sts-metadata> —
+every protocol this service speaks, and every endpoint it registers, read off
+the live Express router, with a sentence about each and a link to the
+specification it implements. It is a page of the admin console, so it asks you
+to sign in first: in development mode any username will do, because no password
+is checked; in product mode sign in as the bootstrap administrator `admin`,
+whose password is written to the log once at the first start unless
+`admin.bootstrapPassword` supplied one.
+
+[Getting started](getting-started.md) has the rest: the ports, the container, and
+what to do when 389 or 88 will not bind.
 
 ## Where to read
 
@@ -40,29 +94,42 @@ each.
 [Certifications](certifications.md) ·
 [Architecture](architecture.md) ·
 [Where a request waits](request-path.md) ·
+[What is not checked](what-is-not-checked.md)
+
+**Configuration** —
 [Configuration](configuration.md) ·
 [Configuration dump](configuration-dump.md) ·
-[Endpoints](endpoints.md) ·
 [Trust realms](trust-realms.md) ·
-[Listeners and hosted applications](listeners.md) ·
-[Words a password may not contain](password-words.md) ·
-[Malware scanning](malware-scanning.md) ·
-[What is not checked](what-is-not-checked.md) ·
+[Listeners and hosted applications](listeners.md)
+
+**Pages people read** —
+[User-facing pages](user-facing-pages.md) ·
+[Languages and regions](languages.md)
+
+**Security** —
 [Security in product mode](product-security.md) ·
+[Authentication pathways](authentication-pathways.md) ·
+[Words a password may not contain](password-words.md) ·
 [Input validation](validation.md) ·
 [Data classification](data-classification.md) ·
-[Logging inventory](logging-inventory.md) ·
-[Key management](key-management.md) ·
 [Field-level access](field-access.md) ·
+[Logging inventory](logging-inventory.md) ·
 [Communication inventory](communications.md) ·
 [File uploads](file-uploads.md) ·
-[Authentication pathways](authentication-pathways.md) ·
-[Availability and resource limits](availability.md) ·
-[Conformance suites](conformance.md) ·
+[Malware scanning](malware-scanning.md)
+
+**Key management** —
+[Key management](key-management.md)
+
+**Specifications and reference** —
 [Departures from the specifications](spec-departures.md) ·
+[Conformance suites](conformance.md) ·
+[Endpoints](endpoints.md) ·
 [Accepted tokens](accepted-tokens.md) ·
 [Token samples](token-samples.md) ·
-[Error codes](error-codes.md)
+[Error codes](error-codes.md) ·
+[OpenAPI reference](openapi/) ·
+[API reference](api/), generated from the source
 
 **Protocol debugger** —
 [The protocol debugger](debugger/index.md): the identity protocol debugger
@@ -166,6 +233,7 @@ macOS apps.
 
 **Operating it** —
 [The compose stack](docker-compose.md) ·
+[Availability and resource limits](availability.md) ·
 [Persistence](persistence.md) ·
 [PostgreSQL schema](postgres-schema.md) ·
 [Encryption at rest](encryption-at-rest.md) ·
@@ -207,58 +275,6 @@ documents it.
 | Cryptography | `/admin/crypto-metadata` | [Signature algorithms](crypto.md) | |
 | Cert issuance (ACME, EST, SCEP and SPIFFE tabs) | `/admin/cert-issuance` | [ACME](acme.md), [EST](est.md), [SCEP](scep.md), [SPIFFE](spiffe.md) | [ACME, EST, SCEP](configure-enrollment.md), [SPIFFE](configure-spiffe.md) |
 | TLS / mutual TLS | `/admin/tls`, `/admin/tls/trust` | [TLS and mutual TLS](tls.md) | [TLS and mutual TLS](configure-tls.md) |
-
-## Start here
-
-```bash
-git clone --recursive https://github.com/rcbj/iya-sts.git
-cd iya-sts
-docker build -t iya-sts .
-docker run --rm -p 8081:8081 iya-sts
-```
-
-It runs from an image: part of the service is TypeScript, compiled while the
-image is built, and a checkout does not run on its own.
-
-**https, and your browser will warn you once.** Every appconfig file here sets
-`global.https`, so the main port is TLS on the same certificate the LDAPS 636
-listener uses, issued under this service's own Root CA — which, in development
-mode, is rebuilt on every start, so nothing can have trusted it in advance.
-Accept it, or fetch the certificate, its chain and the Root with
-`curl -k https://localhost:8081/tls/server-certificate` and trust the Root
-([TLS](tls.md#the-server-certificate)); `STS_HTTPS=false` runs the plain port
-this used to be.
-
-Then open <https://localhost:8081/> — a front page with the six things worth
-having on one: this repository, its issues, this site, and the three surfaces
-on that instance that a person rather than a client goes to — the admin
-console, reports at `/report`, and the user portal at `/portal`, which is that
-instance's account page for whoever signs in to it. Its Overview draws **every standard inetOrgPerson
-attribute** the signed-in person's directory entry could hold — all fifty,
-grouped by the three object classes a person here is filed under, with the LDAP
-attribute name and the RFC printed under each value, because the reason to read
-it on a test service is usually to find out what something is called before writing it
-over LDAP.
-
-The page worth going to next is <https://localhost:8081/admin/sts-metadata> —
-every protocol this service speaks, and every endpoint it registers, read off
-the live Express router, with a sentence about each and a link to the
-specification it implements. It is a page of the admin console, so it asks you
-to sign in first: in development mode any username will do, because no password
-is checked; in product mode sign in as the bootstrap administrator `admin`,
-whose password is written to the log once at the first start unless
-`admin.bootstrapPassword` supplied one.
-
-[Getting started](getting-started.md) has the rest: the ports, the container, and
-what to do when 389 or 88 will not bind.
-
-## Architecture
-
-One front process owns every listener, and a request dispatcher hands work
-from it to two pools of worker threads. The protocol families and hosted
-applications share one session model and one set of services, over an
-embedded directory and key material sealed in their stores. [Architecture](architecture.md) has
-the diagram and a walk through each layer.
 
 ## What it speaks
 

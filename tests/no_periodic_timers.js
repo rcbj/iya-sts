@@ -164,7 +164,7 @@ const ALLOWED = {
 // THE RETRY DELAYS THE DETECTOR DOES NOT SEE, RECORDED ALL THE SAME (#2220).
 // Two timers re-arm themselves from somewhere other than their own body, so
 // the shapes above do not find them, and the ASVS 5.0.0 L3 dependency review
-// (docs/v1.2.0/dependencies.md) asked whether each should be a scheduler
+// (docs/v1.2.x/dependencies.md) asked whether each should be a scheduler
 // job. Each is a retry delay inside one operation, which the directive
 // leaves where it is, and the reason is kept here beside the others. The
 // check below holds that each function still arms a `setTimeout`, so an

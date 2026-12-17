@@ -9,7 +9,7 @@
 // EVERY PAGE SAYS WHAT THIS BROWSER LACKS, IN THE READER'S LANGUAGE (#2220,
 // ASVS 5.0.0 3.1.1).
 //
-// `docs/v1.2.0/browser-requirements.md` listed nine gaps; each is closed and
+// `docs/v1.2.x/browser-requirements.md` listed nine gaps; each is closed and
 // each is held here, in process with stand-ins for a browser, and over HTTP
 // in a child with the whole stack:
 //
@@ -335,7 +335,7 @@ function checkShell(t) {
           html.indexOf('<span id="sts-browser-missing"></span>') > 0,
           'C2. the notice is drawn hidden after the opening markup, in the ' +
           'translator\'s language and marked lang="de"', notice && notice[1]);
-  const link = 'href="https://rcbj.github.io/iya-sts/v1.2.0/' +
+  const link = 'href="https://rcbj.github.io/iya-sts/v1.2.x/' +
     'browser-requirements.html#for-people-using-this-service" ' +
     'rel="noopener noreferrer">' + words.requirements + '</a>';
   t.check(/<noscript lang="de"><p>N<\/p><p class="sts-browser-support">/
@@ -807,7 +807,7 @@ function checkWords(t) {
           'I2. every WebI18n loads them, and catalogData() gives them with ' +
           'the console\'s');
   const WebDocLinks = require('../common/web_doc_links');
-  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.0',
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'v1.2.x',
     'browser-requirements.md'), 'utf8');
   t.check(/\/browser-requirements\.html#for-people-using-this-service$/
             .test(WebDocLinks.browserSupport()) &&
