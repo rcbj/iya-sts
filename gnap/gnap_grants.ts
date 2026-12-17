@@ -2678,6 +2678,10 @@ class GnapGrants {
     if (continuable) {
       out.continue = this.continueMember(req, grant);
     }
+    // WHAT WAS RELEASED UNDER A DECISION IS PART OF IT (#1590): the next one
+    // needs a new authorization, so another node's copy made before this
+    // release does not bring the spent one back.
+    store.decide(grant, grant.decision);
     store.saveGrant(grant, 'approved and released');
     if (!continuable) {
       // Section 1.5's Approved -> Finalized: the tokens are out and nothing
@@ -3458,6 +3462,7 @@ class GnapGrants {
           'confirm the continuation access token is unused; retry shortly.',
                        'invalid_continuation', HttpStatus.UNAUTHORIZED);
     }
+    store.unspendOnRollback(spent.handle);
     let result;
     try {
       result = await this.continueAccepted(req, caller);
@@ -3602,6 +3607,7 @@ class GnapGrants {
             'not confirm the interaction reference is unused; retry shortly.',
                          'invalid_interaction');
       }
+      store.unspendOnRollback(refSpent.handle);
       interaction.interactRef = null;
       interaction.refUsed = true;
       monitor.record(identifier, 'continue.interact_ref', {});

@@ -152,6 +152,10 @@ const grants = realms.map({
   // row is merged too.
   mergeRow: GrantMerge.merge,
   mergeOnApply: true,
+  // Every change edits the held grant, so one made by an operation that is
+  // rolled back is undone from the text it was last saved as (#1590), except
+  // a revocation (`saveContinued()`).
+  editedInPlace: true,
   // WHICH APPLICATION A PERSON APPROVED A GRANT TO, as an index (#2234): an
   // application's Shared Signals stream carries events about a person only
   // while that person has an active session on the application, and for a
@@ -525,7 +529,19 @@ class GnapStore {
       grant.state = STATE.FINALIZED;
       this.dropContinuation(grant);
     }
-    grants.set(grant.id, grant);
+    // A REVOCATION STANDS WHATEVER BECOMES OF THE OPERATION THAT MADE IT
+    // (#1590), as its tokens' does: whoever asked is told of a failure, and
+    // a grant that is ended although its revocation was answered 500 is the
+    // safe one of the two. Any other change of a grant is undone with its
+    // operation.
+    if (GrantMerge.ended(grant) && grant.finalization &&
+        grant.finalization.reason === 'revoked') {
+      writeScope.independent(function () {
+        grants.set(grant.id, grant);
+      });
+    } else {
+      grants.set(grant.id, grant);
+    }
     log.debug("Leaving GnapStore.saveContinued().");
     return grant;
   }
@@ -1628,6 +1644,24 @@ class GnapStore {
     return clusterClaims.release(handle);
   }
 
+  /**
+   * Gives a claim back if the operation that took it is rolled back (#1590):
+   * the grant is then as it was before, so the act must be possible again.
+   * Every claim that guards a change to a GRANT says so; a proof's nonce
+   * does not, being spent by the request that showed it.
+   *
+   * @param handle - the claim's handle
+   * @returns true when it will be given back on a rollback
+   */
+  unspendOnRollback(handle: unknown): boolean {
+    const { log, clusterClaims } = this.deps;
+    log.debug("Entering GnapStore.unspendOnRollback().");
+    log.debug("Leaving GnapStore.unspendOnRollback().");
+    return writeScope.compensate(function () {
+      return clusterClaims.release(handle);
+    });
+  }
+
   // -------------------------------------------------------------------------
   // OPPORTUNISTIC PRUNE of rows that can no longer be used. Bounded work per
   // call, so a store with a large backlog is cleaned over several writes
@@ -1767,6 +1801,7 @@ export = {
   STATE: GnapStore.STATE,
   spend: slot.forward('spend'),
   unspend: slot.forward('unspend'),
+  unspendOnRollback: slot.forward('unspendOnRollback'),
   digest: slot.forward('digest'),
   mint: slot.forward('mint'),
   handle: slot.forward('handle'),

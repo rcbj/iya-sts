@@ -1224,6 +1224,44 @@ async function sectionE(t, db, dir) {
   t.equal(opaque.lookup(token).kind, 'inactive', 'AN OPAQUE TOKEN REVOKED ' +
           'AT ANOTHER NODE IS STILL REVOKED after a revocation here that ' +
           'failed is rolled back, before any save');
+  // EDITED IN PLACE, AS A SESSION IS: the image taken from what was last
+  // saved is ended too, with the session window on and off.
+  for (const on of [false, true]) {
+    config.setOverride('authn.sessionWindow', on ? 'on' : 'off');
+    const IN_PLACE = 'authn.sessions';
+    const inPlace = authn.sessions;
+    const windowed = require('../authn/session_window').active
+      ? require('../authn/session_window').active() : 'unknown';
+    const ids = Array.from({ length: 20 }, function (_none, i) {
+      return 'in-place-' + on + i;
+    });
+    ids.forEach(function (name) {
+      inPlace.set(name, Object.assign({}, signedIn, { id: name, acr: '1',
+        expires: Date.now() + 3600000 }));
+    });
+    await minted.flush();
+    await Promise.all(ids.map(async function (name, i) {
+      const unit = writeScope.begin(name, null);
+      await tick(i % 4);
+      writeScope.run(unit, function () {
+        const held = inPlace.get(name);
+        held.acr = 'mfa';
+        inPlace.set(name, held);
+      });
+      if (i % 2) {
+        await endedAtA(IN_PLACE, name);
+      }
+      await tick(i % 3);
+      writeScope.end(unit, 'abort', 'the test');
+    }));
+    t.equal(ids.map(function (name) {
+      const row = inPlace.get(name);
+      return row ? row.acr : '-';
+    }).join(''), '1-'.repeat(10), 'A SESSION EDITED IN PLACE, SIGNED OUT AT ' +
+            'ANOTHER NODE AND ROLLED BACK HERE STAYS SIGNED OUT, and one ' +
+            'nobody signed out is as it was (session window ' +
+            (on ? 'on' : 'off') + ', active: ' + windowed + ')');
+  }
   log.debug("Leaving sectionE().");
 }
 

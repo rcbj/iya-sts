@@ -1948,7 +1948,12 @@ function mergeIntoImages(store, realmId, key, value) {
     }
     try {
       return Object.assign({}, image,
-                           { value: store.mergeRow(image.value, value) });
+                           // A COPY of the arriving row, which is the live
+                           // one from here on: a merge may hand back what it
+                           // was given, and the image would then be the
+                           // object the next caller edits.
+                           { value: store.mergeRow(image.value,
+                               JSON.parse(JSON.stringify(value))) });
     } catch (e) {
       log.debug("Caught in mergeIntoImages(): " + ((e && e.message) || e));
       log.warn(errorCodes.tag('STS-STORE-0175') + 'persistence: another ' +

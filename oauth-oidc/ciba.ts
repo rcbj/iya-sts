@@ -77,6 +77,7 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 import fedHttp = require('../federation/federation_http');
 import credentials = require('../common/credentials');
 import stsCrypto = require('../common/crypto');
@@ -97,6 +98,8 @@ const requests = realms.map({
   // An answer is not undone by a poll at another node (polled_request.ts).
   mergeRow: PolledRequest.merge,
   mergeOnApply: true,
+  // An answer, a poll and a redemption edit the held record (#1590).
+  editedInPlace: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (record: Json): number | null {
     const ended = Number(record && (record.finishedAt || record.redeemedAt ||
@@ -745,6 +748,10 @@ class Ciba {
       log.debug("Leaving Ciba.redeem(). " + claimed.reason);
       return false;
     }
+    // A redemption that is rolled back can be made again (#1590).
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
     record.state = 'redeemed';
     record.redeemedAt = this.deps.now();
     this.save(record);

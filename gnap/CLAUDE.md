@@ -740,6 +740,12 @@ A store that cannot be asked refuses with `STS-GNAP-0716`. What is decided:
   drops its token, so a refusal that did neither — a malformed body, a wrong
   state — left it usable here and must leave it usable on every node. The test
   is the store's own answer, so it cannot drift from what rotation does.
+* **AND GIVEN BACK WHEN THE OPERATION IS ROLLED BACK** (#1590):
+  `store.unspendOnRollback(handle)`, after every claim that guards a change
+  to the grant (a start link, a user code, a decision on the page or the
+  portal, a continuation, an interaction reference). The grant is undone, so
+  it waits again, and the claim must not stop the next answer
+  (`cluster/CLAUDE.md`, the claims).
 * **The replay cache's cluster half is at the ASYNC BOUNDARY.**
   `store.remember()` stays synchronous and first, deep inside a synchronous
   verification; the keys it remembered are collected on the context
@@ -1661,6 +1667,18 @@ access token stayed active. With this, none of 40.
   reads a JWT's status list by itself, `gnap.grant-expiry` revokes the live
   tokens of every ended grant: up to five minutes, and the minute such a list
   may be cached by default.
+* **A request that is rolled back undoes its change of the grant, and not a
+  revocation.** The store is `editedInPlace`, so an approval or a poll
+  answered 500 is as if it had not been made and the client's retry with the
+  same continuation token works. A revocation is saved outside the operation
+  (`saveContinued()`): whoever asked is told it failed, and may ask again,
+  while the grant has ended. Ending one too early is the safe side of the
+  two, and its tokens are revoked whatever becomes of the request
+  (`admin_stats.revokedJtis`).
+* **A release counts as part of the decision it was made under**
+  (`release()` calls `decide()` with the same decision), because it spends
+  `subjectAuthorizedBy`: a copy changed more often elsewhere must not bring
+  the spent authorization back.
 * **What the client sees.** The continuation that raced the revocation may be
   answered 200; its next is `invalid_continuation` (`STS-GNAP-0131`).
 

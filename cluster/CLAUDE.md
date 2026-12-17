@@ -580,6 +580,19 @@ stalled past its lease cannot overwrite the outcome of the one that took over
 response is not 2xx/3xx. On memory or ldif it is this process's map, which is
 exactly as atomic as the map it replaces.
 
+**A CLAIM THAT GUARDS A CHANGE IS GIVEN BACK WHEN THE CHANGE IS ROLLED BACK,
+and only then (#1590)**: the caller registers
+`writeScope.compensate(() => claims.release(handle))`, because a claim is no
+row of the operation, and undoing its rows left the act undone AND
+impossible to repeat. The GNAP answers and continuations
+(`store.unspendOnRollback()`) and the device and CIBA redemptions do. A
+value spent by being SHOWN (a proof's nonce) does not. With no operation open
+the claim is kept. This module still never reaches the write scope
+(`tests/unit_independent_writes.js`). The release is one more call to the
+store: where the store itself is what failed, it fails too
+(`STS-CLUSTER-0014`) and the claim lasts its lifetime.
+`tests/claims_after_rollback.js` runs every one.
+
 **Several values at once, and a release in the writer's commit (#628,
 2026-10-14).** `claimMany({ entries, ttlMs, realm })` claims every value or
 none under one reservation, in ONE statement on postgres (the driver's
