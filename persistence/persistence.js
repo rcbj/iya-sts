@@ -3889,7 +3889,7 @@ function flush() {
         throw err;
       }
       togetherCounts.fellBack += 1;
-      log.warn(errorCodes.tag('STS-STORE-0202') + 'persistence: a flush ' +
+      log.warn(errorCodes.tag('STS-STORE-0205') + 'persistence: a flush ' +
                'of the realms, the settings and the directory in one ' +
                'transaction met a permanent data error (' + err.message +
                '); it is written again step by step, which drops only ' +

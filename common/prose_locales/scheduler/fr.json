@@ -543,6 +543,14 @@
     "en": "98370fb755b4ba95",
     "text": "Dans un service déployé en cellules, supprime de la base de données du niveau global les pierres tombales des lignes créées terminées plus anciennes que persistence.mintedRetention, par les mêmes lots ; son exécution est réclamée dans le niveau global, de sorte qu’une seule cellule exécute chaque créneau. Désactivé dans un service à une seule base de données, où l’autre balayage le couvre."
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
   "sched.jobs.pki.ca-renew.title": {
     "en": "cc4113b60886af6d",
     "text": "Renouvellement des certificats d’AC"
@@ -598,6 +606,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "Enregistre, dans ce processus, le résumé de l’exécution avec son rôle et sa mémoire : taille résidente, tas utilisé et total, limite du tas, mémoire externe et tampons de tableaux. La ligne de journal est au niveau debug (#341)."
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -836,8 +860,8 @@
     "text": "Interrogation des Shared Signals des partenaires de fédération"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Interroge chaque relation de fédération dont le flux Shared Signals du partenaire est un flux par interrogation (RFC 8936) : les Security Event Tokens qu’il contient sont vérifiés, traités et acquittés."
+    "en": "82fb8976a2ca5609",
+    "text": "Interroge chaque relation de fédération dont le flux Shared Signals du partenaire est un flux par interrogation (RFC 8936) : les Security Event Tokens qu’il contient sont vérifiés, traités et acquittés. Il supprime d’abord les marqueurs de flux des relations oubliées il y a un jour."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",

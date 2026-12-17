@@ -149,6 +149,8 @@ const directoryPortable = require('./directory_portable');
 // The one-time `grantinggroup` key backfill's walk (#1311): a library this
 // driver hands its statements to (`indexGrantingKeys()`). A leaf here.
 const grantingBackfill = require('./granting_index_backfill');
+// The second walk's (#1395): its handle, keys and candidates, a leaf too.
+const foldBackfill = require('./fold_index_backfill');
 // The risk engine's statements on MariaDB (#677). A LIBRARY, built in
 // create() only on an engine that is not PostgreSQL.
 const riskPortable = require('./risk_portable');
@@ -3229,98 +3231,110 @@ function create(options) {
   // `attr_names` names a granting attribute; a write is compare-and-set on
   // the blob read, `value_keys` only, and logs no change.
   // ---------------------------------------------------------------------------
-  const grantingOps = {
-    readState: function () {
-      log.debug("Entering grantingOps.readState().");
-      log.debug("Leaving grantingOps.readState().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'SELECT index_key, key FROM sts_minted_index WHERE handle = $1 AND ' +
-        'realm = \'\' AND index_key = ANY($2::text[])',
-        [grantingBackfill.HANDLE,
-         [grantingBackfill.MARK_KEY, grantingBackfill.CURSOR_KEY]]
-      ).then(function (r) {
-        const rows = (r && r.rows) || [];
-        const mark = rows.some(function (row) {
-          return row.index_key === grantingBackfill.MARK_KEY;
+  // ONE SET OF STATEMENTS PER WALK (#1395): `walker` is the walk's module —
+  // its handle, mark and cursor keys, candidate attributes and label
+  // (`granting_index_backfill.js`, `fold_index_backfill.js`).
+  function backfillOps(walker) {
+    log.debug("Entering backfillOps(). " + walker.HANDLE);
+    const step = walker.LABEL;
+    log.debug("Leaving backfillOps().");
+    return {
+      label: walker.LABEL,
+      skippedCode: walker.SKIPPED_CODE,
+      readState: function () {
+        log.debug("Entering grantingOps.readState().");
+        log.debug("Leaving grantingOps.readState().");
+        return maintenanceQuery(step,
+          'SELECT index_key, key FROM sts_minted_index WHERE handle = $1 AND ' +
+          'realm = \'\' AND index_key = ANY($2::text[])',
+          [walker.HANDLE,
+           [walker.MARK_KEY, walker.CURSOR_KEY]]
+        ).then(function (r) {
+          const rows = (r && r.rows) || [];
+          const mark = rows.some(function (row) {
+            return row.index_key === walker.MARK_KEY;
+          });
+          const at = rows.filter(function (row) {
+            return row.index_key === walker.CURSOR_KEY;
+          })[0];
+          return { done: mark,
+                   cursor: at ? grantingBackfill.cursorOf(at.key) : null };
         });
-        const at = rows.filter(function (row) {
-          return row.index_key === grantingBackfill.CURSOR_KEY;
-        })[0];
-        return { done: mark,
-                 cursor: at ? grantingBackfill.cursorOf(at.key) : null };
-      });
-    },
-    readPage: function (cursor, limit) {
-      log.debug("Entering grantingOps.readPage().");
-      log.debug("Leaving grantingOps.readPage().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'SELECT realm, dn_key, CASE WHEN attr_names ?| $3::text[] THEN ' +
-        'attrs END AS attrs, CASE WHEN attr_names ?| $3::text[] THEN ' +
-        'value_keys END AS value_keys FROM sts_ldap_entries WHERE ' +
-        '(realm, dn_key) > ($1, $2) ORDER BY realm, dn_key LIMIT $4',
-        [cursor ? cursor.realm : '', cursor ? cursor.dnKey : '',
-         require('./directory_codec').BACKFILL_ATTRIBUTES.slice(), limit]
-      ).then(function (r) {
-        return (r && r.rows) || [];
-      });
-    },
-    writeKeys: function (items) {
-      log.debug("Entering grantingOps.writeKeys(). " + items.length);
-      log.debug("Leaving grantingOps.writeKeys().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'UPDATE sts_ldap_entries AS e SET value_keys = u.v::jsonb FROM ' +
-        'unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS ' +
-        'u(r, d, a, v) WHERE e.realm = u.r AND e.dn_key = u.d AND ' +
-        'e.attrs = u.a::jsonb',
-        [items.map(function (one) { return one.realm; }),
-         items.map(function (one) { return one.dnKey; }),
-         items.map(function (one) { return JSON.stringify(one.attrs); }),
-         items.map(function (one) { return JSON.stringify(one.valueKeys); })]
-      ).then(function (u) {
-        return Number(u && u.rowCount) || 0;
-      });
-    },
-    saveCursor: function (realmId, dnKey) {
-      log.debug("Entering grantingOps.saveCursor().");
-      log.debug("Leaving grantingOps.saveCursor().");
-      return maintenanceTransaction('the grantinggroup key backfill',
-                                    function (client) {
-        return client.query(
-          'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = \'\' ' +
-          'AND index_key = $2',
-          [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY]
-        ).then(function () {
+      },
+      readPage: function (cursor, limit) {
+        log.debug("Entering grantingOps.readPage().");
+        log.debug("Leaving grantingOps.readPage().");
+        return maintenanceQuery(step,
+          'SELECT realm, dn_key, CASE WHEN attr_names ?| $3::text[] THEN ' +
+          'attrs END AS attrs, CASE WHEN attr_names ?| $3::text[] THEN ' +
+          'value_keys END AS value_keys FROM sts_ldap_entries WHERE ' +
+          '(realm, dn_key) > ($1, $2) ORDER BY realm, dn_key LIMIT $4',
+          [cursor ? cursor.realm : '', cursor ? cursor.dnKey : '',
+           walker.ATTRIBUTES.slice(), limit]
+        ).then(function (r) {
+          return (r && r.rows) || [];
+        });
+      },
+      writeKeys: function (items) {
+        log.debug("Entering grantingOps.writeKeys(). " + items.length);
+        log.debug("Leaving grantingOps.writeKeys().");
+        return maintenanceQuery(step,
+          'UPDATE sts_ldap_entries AS e SET value_keys = u.v::jsonb FROM ' +
+          'unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS ' +
+          'u(r, d, a, v) WHERE e.realm = u.r AND e.dn_key = u.d AND ' +
+          'e.attrs = u.a::jsonb',
+          [items.map(function (one) { return one.realm; }),
+           items.map(function (one) { return one.dnKey; }),
+           items.map(function (one) { return JSON.stringify(one.attrs); }),
+           items.map(function (one) { return JSON.stringify(one.valueKeys); })]
+        ).then(function (u) {
+          return Number(u && u.rowCount) || 0;
+        });
+      },
+      saveCursor: function (realmId, dnKey) {
+        log.debug("Entering grantingOps.saveCursor().");
+        log.debug("Leaving grantingOps.saveCursor().");
+        return maintenanceTransaction(step,
+                                      function (client) {
+          return client.query(
+            'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = \'\' ' +
+            'AND index_key = $2',
+            [walker.HANDLE, walker.CURSOR_KEY]
+          ).then(function () {
+            return client.query(
+              'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
+              'VALUES ($1, \'\', $2, $3) ON CONFLICT DO NOTHING',
+              [walker.HANDLE, walker.CURSOR_KEY,
+               grantingBackfill.cursorValue(realmId, dnKey)]);
+          });
+        });
+      },
+      saveDone: function () {
+        log.debug("Entering grantingOps.saveDone().");
+        log.debug("Leaving grantingOps.saveDone().");
+        return maintenanceTransaction(step,
+                                      function (client) {
           return client.query(
             'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
-            'VALUES ($1, \'\', $2, $3) ON CONFLICT DO NOTHING',
-            [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY,
-             grantingBackfill.cursorValue(realmId, dnKey)]);
+            'VALUES ($1, \'\', $2, $2) ON CONFLICT DO NOTHING',
+            [walker.HANDLE, walker.MARK_KEY]
+          ).then(function () {
+            return client.query(
+              'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = ' +
+              '\'\' AND index_key = $2',
+              [walker.HANDLE, walker.CURSOR_KEY]);
+          });
         });
-      });
-    },
-    saveDone: function () {
-      log.debug("Entering grantingOps.saveDone().");
-      log.debug("Leaving grantingOps.saveDone().");
-      return maintenanceTransaction('the grantinggroup key backfill',
-                                    function (client) {
-        return client.query(
-          'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
-          'VALUES ($1, \'\', $2, $2) ON CONFLICT DO NOTHING',
-          [grantingBackfill.HANDLE, grantingBackfill.MARK_KEY]
-        ).then(function () {
-          return client.query(
-            'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = ' +
-            '\'\' AND index_key = $2',
-            [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY]);
-        });
-      });
-    },
-    open: function (row) {
-      log.debug("Entering grantingOps.open().");
-      log.debug("Leaving grantingOps.open().");
-      return entryCodec.openAttributes(row.dn_key, row.attrs);
-    }
-  };
+      },
+      open: function (row) {
+        log.debug("Entering grantingOps.open().");
+        log.debug("Leaving grantingOps.open().");
+        return entryCodec.openAttributes(row.dn_key, row.attrs);
+      }
+    };
+  }
+  const grantingOps = backfillOps(grantingBackfill);
+  const foldOps = backfillOps(foldBackfill);
 
   // ---------------------------------------------------------------------------
   // WHAT THE DIRECTORY HOLDS UNDER EACH DATA KEY, READ (#623): the counters
@@ -11421,6 +11435,27 @@ function create(options) {
       log.debug("Entering grantingKeysComplete().");
       const ops = directoryStore ? directoryStore.grantingOps : grantingOps;
       log.debug("Leaving grantingKeysComplete().");
+      return ops.readState().then(function (state) {
+        return !!(state && state.done);
+      });
+    },
+
+    // THE `usernamefold` AND `registrationpending` KEYS OF ENTRIES WRITTEN
+    // BEFORE #1395: the same walk under its own handle, mark and candidates
+    // (`fold_index_backfill.js`).
+    indexFoldKeys: function (options) {
+      log.debug("Entering indexFoldKeys().");
+      log.debug("Leaving indexFoldKeys().");
+      return grantingBackfill.walk(directoryStore
+        ? directoryStore.foldOps : foldOps,
+        Object.assign({ what: 'this database' }, options || {}));
+    },
+
+    // Whether that walk's done mark is written in this database.
+    foldKeysComplete: function () {
+      log.debug("Entering foldKeysComplete().");
+      const ops = directoryStore ? directoryStore.foldOps : foldOps;
+      log.debug("Leaving foldKeysComplete().");
       return ops.readState().then(function (state) {
         return !!(state && state.done);
       });
