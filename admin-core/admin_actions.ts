@@ -1263,6 +1263,16 @@ class AdminActions {
   }
 
   // A refusal THIS LAYER decided. Returns the result, so it wraps the literal.
+  // Why a token of a revoked OAuth grant is not un-revoked (#1590): the
+  // grant's revocation refuses it, and nothing here undoes that.
+  static grantRevokedSentence(jti: string): string {
+    helpers.log.debug("Entering AdminActions.grantRevokedSentence().");
+    helpers.log.debug("Leaving AdminActions.grantRevokedSentence().");
+    return 'The token with jti ' + jti + ' was issued under an OAuth grant ' +
+      'that was revoked, and every token of a revoked grant stays refused, ' +
+      'so it cannot be restored. Nothing was changed.';
+  }
+
   private refused(code, result) {
     const { log, errorCodes } = this.deps;
     log.debug("Entering AdminActions.refused().");
@@ -1529,6 +1539,11 @@ class AdminActions {
                                      'jti, or paste the whole token and the ' +
                                           'jti will be read out of it.'] });
       }
+      if (action === 'restore' && stats.revokedByGrant(found.jti)) {
+        log.debug("Leaving AdminActions.tokenAction(). Its grant was revoked.");
+        return this.refused('STS-ADMIN-1132', { ok: false,
+          errors: [AdminActions.grantRevokedSentence(found.jti)] });
+      }
       if (action === 'restore') {
         const was = stats.restore(found.jti);
         log.debug("Leaving AdminActions.tokenAction(). Restored.");
@@ -1703,6 +1718,25 @@ class AdminActions {
           'UserInfo response has no jti, and the WS-Trust JWT is signed ' +
           'directly rather than through signJwt(). There is nothing to name ' +
           'in a revocation.'] });
+      }
+      // A SET HOLDING A TOKEN OF A REVOKED OAUTH GRANT IS NOT RESTORED AT
+      // ALL (#1590): that token cannot be (`restore()`), and restoring the
+      // rest while saying so would answer a half-done act. Nothing changes.
+      const grantRevoked = action === 'restore-set'
+        ? revocable.filter(function (member) {
+          return member.revocationReach !== 'record-only' && member.jti &&
+            stats.revokedByGrant(member.jti);
+        }) : [];
+      if (grantRevoked.length) {
+        log.debug("Leaving AdminActions.tokenAction(). The set holds a " +
+                  "token of a revoked grant.");
+        return this.refused('STS-ADMIN-1132', { ok: false, setKey: setKey,
+          errors: ['Nothing in this set was restored: it holds ' +
+                   grantRevoked.length + ' token(s) of a revoked OAuth ' +
+                   'grant, which stay revoked.'].concat(
+            grantRevoked.map(function (member) {
+              return AdminActions.grantRevokedSentence(member.jti);
+            })) });
       }
       // EACH MEMBER THROUGH ITS OWN MECHANISM, decided by `revocationReach` and
       // never by the family: a JWT goes into the revoked-jti set that
@@ -2140,6 +2174,12 @@ class AdminActions {
         log.debug("Leaving AdminActions.logoutAction().");
         return this.refused('STS-ADMIN-0502', { ok: false, errors: ['Name ' +
             'the token to restore in `jti`.'] });
+      }
+      if (stats.revokedByGrant(found.jti)) {
+        log.debug("Leaving AdminActions.logoutAction(). Its grant was " +
+                  "revoked.");
+        return this.refused('STS-ADMIN-1132', { ok: false,
+          errors: [AdminActions.grantRevokedSentence(found.jti)] });
       }
       const was = stats.restore(found.jti);
       log.debug("Leaving AdminActions.logoutAction().");
