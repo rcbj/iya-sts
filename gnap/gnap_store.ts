@@ -80,7 +80,10 @@ import clusterSecrets = require('../cluster/cluster_secrets');
 // under the shared secret, cut to the length `handle(18)` mints (18 bytes,
 // 24 base64url characters), so a derived one has the shape of a random one.
 const INSTANCE_ID_LABEL = 'gnap-instance-id';
+import GrantMerge = require('./grant_merge');
 const INSTANCE_ID_LENGTH = 24;
+// How many history entries a grant keeps (`grant_merge.ts` the same).
+const GRANT_HISTORY = 40;
 // A record used by reference is refreshed at most this often, so a client
 // polling with its instance identifier does not write the store each time.
 const INSTANCE_TOUCH_S = 60;
@@ -146,6 +149,11 @@ interface GnapStoreDeps {
 // outlives — whichever is later (keptUntil()).
 const grants = realms.map({
   persist: 'gnap.grants',
+  // ONE GRANT IS WRITTEN WHOLE BY SEVERAL PEOPLE (#1590): `grant_merge.ts`
+  // says which copy stands, and a grant only moves forward, so an arriving
+  // row is merged too.
+  mergeRow: GrantMerge.merge,
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (grant: any): number | null {
     if (!grant || typeof grant !== 'object') {
@@ -434,24 +442,98 @@ class GnapStore {
    * Saves a changed grant — every change to one passes through here — and
    * appends `note` to its history.
    *
+   * **An ended grant is never saved live again** (#1590). The caller may hold
+   * the object across an await in which the grant was ended: in this process,
+   * on this very object, or by another node's change, which put another
+   * object in the store. So what is saved is the merge with what is held, and
+   * `grant` itself is brought up to it.
+   *
    * @param grant - the grant
    * @param note - the transition to record
    * @returns the grant
    */
   saveGrant(grant: any, note?: unknown): any {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.saveGrant().");
+    grant.rev = (Number(grant.rev) || 0) + 1;
+    log.debug("Leaving GnapStore.saveGrant().");
+    return this.saveContinued(grant, note);
+  }
+
+  /**
+   * Sets, or clears, the resource owner's decision on a grant: the only way
+   * to. Counted, so that of two copies the one decided last is known
+   * (`grant_merge.ts`). The caller saves the grant.
+   *
+   * @param grant - the grant
+   * @param decision - the decision, or null for one still to be made
+   */
+  decide(grant: any, decision: any): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.decide().");
+    grant.decision = decision;
+    grant.decisionSeq = (Number(grant.decisionSeq) || 0) + 1;
+    log.debug("Leaving GnapStore.decide().");
+  }
+
+  /**
+   * Saves a grant a request changed nothing about but its continuation token
+   * (a poll, or one refused) or its tokens (a rotation). It gives way to any
+   * other change made at another node at the same time (`grant_merge.ts`).
+   *
+   * @param grant - the grant
+   * @param note - the transition to record
+   * @returns the grant
+   */
+  saveContinued(grant: any, note?: unknown): any {
     const { log, nowSec } = this.deps;
     const { grants } = this.deps.stores;
-    log.debug("Entering GnapStore.saveGrant().");
+    log.debug("Entering GnapStore.saveContinued().");
     grant.updatedAt = nowSec();
     if (note) {
       grant.history = (grant.history || []).concat(
           [{ at: grant.updatedAt, state: grant.state,
              note: String(note).slice(0, 200) }])
-        .slice(-40);
+        .slice(-GRANT_HISTORY);
+    }
+    const held = grants.get(grant.id);
+    if (held && held !== grant) {
+      const merged = GrantMerge.merge(grant, held);
+      // What only the copy that gave way had goes with it.
+      Object.keys(grant).forEach(function (name) {
+        if (!(name in merged)) {
+          delete grant[name];
+        }
+      });
+      Object.assign(grant, merged);
+    }
+    if (GrantMerge.ended(grant)) {
+      grant.state = STATE.FINALIZED;
+      this.dropContinuation(grant);
     }
     grants.set(grant.id, grant);
-    log.debug("Leaving GnapStore.saveGrant().");
+    log.debug("Leaving GnapStore.saveContinued().");
     return grant;
+  }
+
+  /**
+   * Whether a grant has been ended, by what the store holds now as well as by
+   * the object a handler has carried across an await (#1590). One finalized
+   * as `issued` has not: its tokens are live.
+   *
+   * @param grant - the grant
+   * @returns true when nothing more may be given under it
+   */
+  endedSince(grant: any): boolean {
+    const { log } = this.deps;
+    log.debug("Entering GnapStore.endedSince().");
+    const ended = [grant, this.getGrant(grant && grant.id)]
+      .some(function (one) {
+        return GrantMerge.ended(one) &&
+          !(one.finalization && one.finalization.reason === 'issued');
+      });
+    log.debug("Leaving GnapStore.endedSince(). " + ended);
+    return ended;
   }
 
   /**
@@ -626,6 +708,8 @@ class GnapStore {
     }
     const value = this.mint(24);
     grant.continuationHash = this.digest(value);
+    // Which of two copies has the live token (`grant_merge.ts`).
+    grant.continuationSeq = (Number(grant.continuationSeq) || 0) + 1;
     continuations.set(grant.continuationHash,
                       { grantId: grant.id, issuedAt: nowSec() });
     log.debug("Leaving GnapStore.issueContinuation().");
@@ -1652,6 +1736,9 @@ export = {
   newGrant: slot.forward('newGrant'),
   getGrant: slot.forward('getGrant'),
   saveGrant: slot.forward('saveGrant'),
+  saveContinued: slot.forward('saveContinued'),
+  decide: slot.forward('decide'),
+  endedSince: slot.forward('endedSince'),
   listGrants: slot.forward('listGrants'),
   deleteGrant: slot.forward('deleteGrant'),
   issueContinuation: slot.forward('issueContinuation'),
