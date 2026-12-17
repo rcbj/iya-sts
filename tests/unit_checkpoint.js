@@ -43,6 +43,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const nodeCrypto = require('crypto');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({ name: 'unit_checkpoint',
   level: process.env.LOG_LEVEL || 'info' });
@@ -295,7 +296,7 @@ async function primitive(t) {
   });
   db.failing = false;
   t.check(failed && failed.errorCode === 'STS-STORE-0210' &&
-          failed.status === 503 && calls === 0 && !store.has('c-1') &&
+          failed.status === HttpStatus.SERVICE_UNAVAILABLE && calls === 0 && !store.has('c-1') &&
           u.state === 'rolledBack' && (writeScope.refusal(u) || {}).refuse,
           'C. when what was written first cannot be committed the call is ' +
           'not made, it is put back, and the operation is refused with a ' +

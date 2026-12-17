@@ -34,6 +34,7 @@
 // ===========================================================================
 
 const fs = require('fs');
+const HttpStatus = require('../common/http_status');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
@@ -122,7 +123,7 @@ async function registrationPartner() {
           res.destroy();
           return;
         }
-        res.statusCode = 201;
+        res.statusCode = HttpStatus.CREATED;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ client_id: id, client_secret: 's-' + id,
           registration_access_token: 'rat-' + id,
@@ -139,7 +140,7 @@ async function registrationPartner() {
         res.end();
         return;
       }
-      res.statusCode = 404;
+      res.statusCode = HttpStatus.NOT_FOUND;
       res.end();
     });
   });
@@ -295,9 +296,11 @@ async function signalStreams(t) {
                              lost: [] });
   });
   const answer = function (status, json) {
-    return Promise.resolve({ ok: status < 300, status: status,
+    return Promise.resolve({ ok: status < HttpStatus.MULTIPLE_CHOICES,
+      status: status,
       body: Buffer.from(json ? JSON.stringify(json) : ''),
-      why: status < 300 ? '' : 'it answered ' + status });
+      why: status < HttpStatus.MULTIPLE_CHOICES ? ''
+        : 'it answered ' + status });
   };
   const fedHttp = { fetchPublished: async function (url, opts) {
     const o = opts || {};
@@ -501,7 +504,7 @@ async function gnapFinish(t) {
     transport: { pushFinish: function (uri, body) {
       sent.push({ uri: uri, ref: body.interact_ref, saved: grant.saved,
                   open: !!writeScope.current() });
-      return Promise.resolve({ ok: true, status: 200 });
+      return Promise.resolve({ ok: true, status: HttpStatus.OK });
     } } });
   const approve = async function () {
     grant.saved = false;
