@@ -27318,6 +27318,14 @@ const CODES = [
       'was written (#1668).',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-ADMIN-0989',
+    summary: 'A change of a named authorization server was not made: other ' +
+      'changes of it kept coming first, at this node or another (#1590).',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-ADMIN-0990',
+    summary: 'A change of a named authorization server was not made, ' +
+      'because the claim store could not be asked (#1590).',
+    spec: 'HTTP 503 { ok: false, errors }' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

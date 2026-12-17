@@ -551,7 +551,13 @@ const GLOBAL_RUN_SCOPE = 'scheduler.run.global';
 // different authorities"), where the `cluster` mode, one database, did not.
 const PKI_BUILD_SCOPE = 'pki.build';
 // The claim scopes kept in the global tier.
-const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE];
+// ONE CHANGE OF A NAMED AUTHORIZATION SERVER (#1590,
+// `oauth-oidc/authorization_servers.ts`): the profile is one row for every
+// cell, so its changes are ordered across them.
+const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
+
+const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
+                             PROFILE_CHANGE_SCOPE];
 
 /**
  * Tells whether a scheduler job's work is the global tier's.
