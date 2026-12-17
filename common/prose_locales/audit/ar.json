@@ -1207,6 +1207,30 @@
     "en": "40d52233dda92cda",
     "text": "رُفض استدعاء SPIRE Server API بسبب هوية المتصل"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "قرر الوصول المشروط في إصدار"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "حفظ مسؤول سياسة وصول مشروط"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "أزال مسؤول سياسة وصول مشروط"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "استورد مسؤول سياسات وصول مشروط"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "حاكى مسؤول قرار وصول مشروط"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "رفع مسؤول قيود الوصول المشروط وإشاراته عن شخص"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "بلغ PDP قرارًا"

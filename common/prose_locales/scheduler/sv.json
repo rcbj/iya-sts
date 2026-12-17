@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "Roterar varje delad hemlighet som är en nyckel (nycklarna för CSRF, ACME-nonce, mottagare av Shared Signals, OpenID Federation-sida, utloggningsresultat och DBSC) var cluster.secretRotationDays: ett nästa värde publiceras, görs aktuellt tio minuter senare, och det gamla accepteras fortfarande under cluster.secretOverlapS. De parvisa subjekthemligheterna och bootstrap-namnhemligheterna är identifierare och roteras aldrig."
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Rensning av villkorsstyrd åtkomst"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Tar bort signalerna för villkorsstyrd åtkomst som är äldre än conditionalAccess.signalTtlMinutes, häver sessionsgränserna vars princip ändrats eller tagits bort, och tar bort beslutsraderna utöver sin lagringstid eller gränsen, i varje realm."
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Omkontroll av Android-attestering"
@@ -676,8 +684,8 @@
     "text": "RISC-avregistreringar som träder i kraft"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Skickar RISC opt-out-effective för varje konto vars innehavare avregistrerade sig på /portal/signals för minst risc.optOutDelayHours sedan och inte ångrade sig (RISC 1.0 avsnitt 2.8), vilket flyttar kontot till avregistrerat tillstånd."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Skickar RISC opt-out-effective för varje konto vars innehavare avregistrerade sig på /portal/signals för minst risc.optOutDelayHours sedan och inte ångrade sig (RISC 1.0 avsnitt 2.8), vilket flyttar kontot till avregistrerat tillstånd. Först tar det bort registrets dagsgamla markeringar."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

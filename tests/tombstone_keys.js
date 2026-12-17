@@ -53,6 +53,7 @@ const KEYS = {
   'authn.accountSets': 'a random id per browser',
   'authn.sessions': 'a random session id',
   'cells.deliveries': 'a random id per delivery',
+  'conditionalAccess.history': 'a random id per decision',
   'devices.challenges': 'the random challenge itself',
   'devices.events': 'a random UUID per event',
   'mail.outbox': 'a random id per message',

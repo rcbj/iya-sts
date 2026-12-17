@@ -8032,6 +8032,21 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#717). save writes the realm\'s branding settings ' +
           'together, refusing text or links below 4.5:1 against the card; ' +
           'remove-logo removes the logo and is audited.' },
+  { path: '/admin-api/conditional-access', group: 'Management API',
+    name: 'Conditional access policies', specs: ['openapi'],
+    what: 'NON-SPEC (#1396). This realm\'s conditional access documents ' +
+          'and whether conditionalAccess.enabled is on. The switch is a ' +
+          'setting of the XACML group, drawn on /admin/xacml. There is ' +
+          'no conditional-access page.' },
+  { path: '/admin-api/conditional-access/:action', group: 'Management API',
+    name: 'Change conditional access', specs: ['openapi'],
+    what: 'NON-SPEC (#1396). save, remove, import, export, simulate, ' +
+          'history and clear. Export, simulate and history only read, ' +
+          'and take admin:read. A simulation explains a hypothetical ' +
+          'context and changes nothing. clear lifts one person\'s ' +
+          'stored caps and signals. A refusal\'s sentences do not ' +
+          'carry an error code. No token, secret or password is ' +
+          'accepted or returned.' },
   { path: '/admin-api/audit/integrity', group: 'Management API',
     name: 'Check the audit log\'s integrity',
     specs: ['openapi'],

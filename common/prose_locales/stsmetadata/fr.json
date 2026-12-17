@@ -2563,6 +2563,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). save écrit ensemble les paramètres branding du domaine, en refusant un texte ou des liens sous 4,5:1 par rapport à la carte ; remove-logo retire le logo et est audité."
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "HORS SPÉCIFICATION (#1396). Les documents d’accès conditionnel de ce domaine et l’état de conditionalAccess.enabled. Le commutateur est un paramètre du groupe XACML, affiché sur /admin/xacml. Il n’y a pas de page d’accès conditionnel."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "HORS SPÉCIFICATION (#1396). save, remove, import, export, simulate, history et clear. Export, simulate et history ne font que lire et demandent admin:read. Une simulation explique un contexte hypothétique et ne change rien. clear lève les plafonds et les signaux enregistrés d’une personne. Les phrases d’un refus ne portent pas de code d’erreur. Aucun jeton, secret ni mot de passe n’est accepté ni renvoyé."
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "Compare chaque ligne d’audit conservée à sa somme de contrôle à clé et signale celles qui ne correspondent plus. Ne modifie rien."

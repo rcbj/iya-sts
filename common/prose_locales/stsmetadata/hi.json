@@ -2563,6 +2563,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). save विश्वास क्षेत्र की ब्रांडिंग सेटिंग्स एक साथ लिखता है, कार्ड के विरुद्ध 4.5:1 से नीचे पाठ या कड़ियाँ अस्वीकार करके; remove-logo लोगो हटाता है और ऑडिट होता है।"
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "गैर-विनिर्देश (#1396)। इस realm के सशर्त पहुँच दस्तावेज़ और conditionalAccess.enabled चालू है या नहीं। स्विच XACML समूह की एक सेटिंग है, जो /admin/xacml पर दिखती है। सशर्त पहुँच का कोई पृष्ठ नहीं है।"
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "गैर-विनिर्देश (#1396)। save, remove, import, export, simulate, history और clear। export, simulate और history केवल पढ़ते हैं और admin:read लेते हैं। अनुकरण एक काल्पनिक संदर्भ समझाता है और कुछ नहीं बदलता। clear किसी व्यक्ति की सहेजी गई सीमाएँ और संकेत हटाता है। अस्वीकृति के वाक्यों में कोई त्रुटि कोड नहीं होता। कोई टोकन, रहस्य या पासवर्ड न स्वीकार किया जाता है न लौटाया जाता है।"
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "NON-SPEC (#1552). प्रत्येक रखी ऑडिट पंक्ति की तुलना उसकी कुंजीयुक्त चेकसम से करता है और जो अब मेल नहीं खाती उन्हें रिपोर्ट करता है। यह कुछ नहीं बदलता।"

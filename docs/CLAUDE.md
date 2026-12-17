@@ -121,6 +121,12 @@ markdown. A link is relative to `docs/v1.2.0/` (`[LDAP](ldap.md#limits)`).
   had another label or none (`New documentation: …`, `HSTS can be
   preloaded`), so their anchors did not move. A new note should not need
   it.
+* **A `security` note carries `backport`** (rcbj, 2026-12-16): the
+  maintenance branches that need the fix too (`"1.1.x"`), each owing a pull
+  request there, or `"none — "` and why none does. It is decided when the
+  fix is written, so a patch release is never assembled by searching
+  develop's history (`v1.2.0/branching.md`, *Security fixes and older
+  releases*).
 * **The body has no `#`, `##` or `###` heading** (it would break the page's
   outline); `####` is fine. Two notes for one issue take two slugs.
 * **The page gathers them at build**: `_config.yml` declares the

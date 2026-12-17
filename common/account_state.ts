@@ -199,20 +199,25 @@ class AccountState {
   // The anonymous principal and an application are never disabled here: an
   // application is refused by the issuance policy, and nobody is the
   // anonymous principal.
+  //
+  // A DIRECTORY THAT CANNOT BE READ ANSWERS DISABLED (#2865): every door
+  // asks this to decide whether to refuse, and one that cannot tell does not
+  // open. `disabledState()` keeps "could not tell" apart for the callers to
+  // whom "disabled" is a reason to act rather than to refuse.
   // -------------------------------------------------------------------------
   /**
    * Says whether an account is disabled; the question every door asks.
    *
    * Never throws. The anonymous principal and an empty name are never
-   * disabled. A directory that cannot be read answers DISABLED (#1395's
-   * review, round two): a door that cannot tell is not left open. A caller
-   * for whom "disabled" is permission to act, not a refusal, must ask
-   * disabledState() instead (round three: the retention job deletes a
-   * disabled account, so this answer made it fail open).
+   * disabled. A directory that cannot be read answers DISABLED (#2865,
+   * and #1395's review): a door that cannot tell is not left open. A
+   * caller for whom "disabled" is permission to act, not a refusal, must
+   * ask disabledState() instead (the retention job deletes a disabled
+   * account, so this answer would make it fail open).
    *
    * @param who - the name a door has in hand: a username, a token `sub` or a
    *   Kerberos principal
-   * @returns true when the person's entry carries the lock, or it cannot
+   * @returns true when the person's entry carries the lock, or it could not
    *   be read
    */
   isDisabled(who: unknown): boolean {
@@ -224,10 +229,12 @@ class AccountState {
   }
 
   /**
-   * Whether an account is disabled, with "could not tell" kept apart.
+   * Whether an account is disabled, with "could not tell" kept apart
+   * (#2865).
    *
    * @param who - as isDisabled()
-   * @returns `disabled`, `enabled`, or `unknown` when the directory threw
+   * @returns `disabled`, `enabled`, or `unknown` when the directory could
+   *   not be read
    */
   disabledState(who: unknown): 'disabled' | 'enabled' | 'unknown' {
     const { log, credentials } = this.deps;
@@ -237,19 +244,24 @@ class AccountState {
       log.debug("Leaving AccountState.disabledState(). Nobody.");
       return 'enabled';
     }
-    let disabled = false;
+    let state: 'disabled' | 'enabled' | 'unknown' = 'enabled';
     try {
-      disabled = credentials.accountDisabled(raw) ||
-        (this.keyOf(raw) !== raw && credentials.accountDisabled(
-          this.keyOf(raw)));
+      state = credentials.accountDisabledState(raw);
+      const key = this.keyOf(raw);
+      if (state !== 'disabled' && key !== raw) {
+        const keyed = credentials.accountDisabledState(key);
+        state = keyed === 'disabled' ? 'disabled'
+          : (keyed === 'unknown' ? 'unknown' : state);
+      }
     } catch (e) {
+      // `accountDisabledState()` does not throw; a throw here is the
+      // identity key's, and a door that cannot tell does not open.
       log.debug("Caught in AccountState.disabledState(): " +
                 ((e && e.message) || e));
-      log.debug("Leaving AccountState.disabledState(). Unknown.");
-      return 'unknown';
+      state = 'unknown';
     }
-    log.debug("Leaving AccountState.disabledState(). " + !!disabled);
-    return disabled ? 'disabled' : 'enabled';
+    log.debug("Leaving AccountState.disabledState(). " + state);
+    return state;
   }
 
   // -------------------------------------------------------------------------
@@ -395,7 +407,11 @@ class AccountState {
                  'disabled; turn authn.unauthenticatedSessions off ' +
                  'instead.'] }, 'STS-ADMIN-0792');
     }
-    const was = this.isDisabled(name);
+    // "Could not tell" is not "already so" (#2865): a disable while the
+    // directory cannot be read is attempted, and its write says whether it
+    // took.
+    const before = this.disabledState(name);
+    const was = before === 'unknown' ? !disabled : before === 'disabled';
     // `door` names an actor that is not an administrator at either surface
     // — risk scoring (#62 P4) disables where its policy says to.
     const door = o.door ? String(o.door)

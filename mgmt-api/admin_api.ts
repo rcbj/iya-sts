@@ -633,6 +633,8 @@ interface AdminApiDeps {
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
   loadBrandingApi(): typeof import('./branding_api');
+  // Conditional access documents (#1396). The switch is a XACML setting.
+  loadConditionalAccessApi(): typeof import('./conditional_access_api');
   // The outbound SCIM clients' operations (#552).
   loadScimClientsApi(): typeof import('./scim_clients_api');
   loadProviderCommandsApi(): typeof import('../oauth-oidc/provider_commands_api');
@@ -963,6 +965,9 @@ class AdminApi {
       },
       loadBrandingApi: function () {
         return require('./branding_api');
+      },
+      loadConditionalAccessApi: function () {
+        return require('./conditional_access_api');
       },
       loadScimClientsApi: function () {
         return require('./scim_clients_api');
@@ -3338,6 +3343,7 @@ class AdminApi {
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
             loadAuditExportApi, loadBrandingApi,
+            loadConditionalAccessApi,
             loadScimClientsApi,
             loadProviderCommandsApi, loadSsfTransmittersApi } = this.deps;
     const self = this;
@@ -8204,15 +8210,19 @@ class AdminApi {
         route: BASE + '/authorization-servers/:action',
         tag: 'Authorization servers',
         mirrors: 'POST /admin/authorization-servers',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API authorization servers " +
                     "action endpoint.");
           const body = parseBody(req);
-          const result = adminActions.asAction(self.withAction(req, body));
+          const result: any =
+            await adminActions.asAction(self.withAction(req, body));
+          const status = result.ok ? HttpStatus.OK
+            : (result.status || HttpStatus.BAD_REQUEST);
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0049');
+            delete result.status;
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API authorization servers action " +
                     "endpoint.");
         },
@@ -11759,6 +11769,10 @@ class AdminApi {
       // colours, layout and logo, and their three acts
       // (`mgmt-api/branding_api.ts`).
       ...loadBrandingApi().ROUTES,
+      // CONDITIONAL ACCESS (#1396): the documents. The switch is
+      // conditionalAccess.enabled on /admin/xacml, not a page of its own
+      // (`mgmt-api/conditional_access_api.ts`).
+      ...loadConditionalAccessApi().ROUTES,
       // THE OUTBOUND SCIM CLIENTS (#552): Protocols → SCIM → Clients' twin,
       // the clients and their ten acts (`mgmt-api/scim_clients_api.ts`).
       ...loadScimClientsApi().ROUTES,

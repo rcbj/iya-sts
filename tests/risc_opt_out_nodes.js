@@ -28,6 +28,11 @@
 //      three streams is one counted move (P7)
 //   E2E the same through `ssf.emitRiscAccountAct()` and three poll streams
 //   RB  an opt move counted inside a rolled-back unit is undone
+//   X  A DROP IS A MARKER (#2841): a reset here, and the cap's eviction,
+//      keep an opt-out the other node recorded meanwhile; an opted-in
+//      marker goes a day later; markers count against the cap, the settled
+//      ones going first; CONCURRENCY: twenty accounts opted out
+//      there while one reset here drops them all
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -36,7 +41,7 @@ const log = require('bunyan').createLogger({ name: 'risc_opt_out_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'risc.register';
-const ASSERTIONS = 16;
+const ASSERTIONS = 21;
 const ISS = 'https://sts.example';
 
 function row(fields) {
@@ -394,6 +399,108 @@ async function body(t, node) {
           'back', JSON.stringify({ e2e: e2e, signed: signed,
             optGen: after.optGen, optOut: after.optOut, total: after.total,
             made: made.map(function (one) { return one.errors; }) }));
+  // X. A key the store no longer holds reads as nothing.
+  const storedOr = function (who) {
+    try {
+      return node.stored(HANDLE, who);
+    } catch (e) {
+      log.debug("Caught in body(): " + ((e && e.message) || e));
+      return undefined;
+    }
+  };
+  // X. The other node's opt-out of a row this node holds as opted in,
+  // written to the store and not yet heard of here.
+  const optedThere = function (who) {
+    const mine = node.stored(HANDLE, who);
+    const at = new Date(Date.now() + 1000).toISOString();
+    node.write(HANDLE, who, Object.assign({}, mine, {
+      optOut: 'opt-out-initiated', optOutInitiatedAt: at,
+      optGen: (Number(mine.optGen) || 0) + 1, optBy: 'holder', optAt: at,
+      optMark: 'opt-out-initiated', updatedAt: at }));
+  };
+  act('x1', 'credentialChangeRequired');
+  await node.minted.flush();
+  optedThere('x1');
+  risc.clear();
+  await node.minted.flush();
+  const cleared = storedOr('x1');
+  await node.arrives(HANDLE, 'x1');
+  t.check(!!cleared && cleared.optOut === 'opt-out-initiated' &&
+          (risc.get('x1') || {}).optOut === 'opt-out-initiated' &&
+          (risc.get('x1') || {}).total === 0,
+          'X. a reset here keeps the opt-out the other node recorded ' +
+          'meanwhile, in the store and here, and nothing else of the row',
+          JSON.stringify(cleared));
+  act('x2', 'credentialChangeRequired');
+  await node.minted.flush();
+  optedThere('x2');
+  config.setOverride('risc.maxAccountsTracked', String(risc.list().length));
+  act('x3', 'credentialChangeRequired');
+  config.clearOverride('risc.maxAccountsTracked');
+  await node.minted.flush();
+  const evicted = storedOr('x2');
+  t.check(!!evicted && evicted.optOut === 'opt-out-initiated',
+          'X. and so does the cap\'s eviction of the row',
+          JSON.stringify(evicted));
+  act('x5', 'credentialChangeRequired');
+  await node.minted.flush();
+  const later = new Date(Date.now() + 2000).toISOString();
+  node.write(HANDLE, 'x5', Object.assign({}, node.stored(HANDLE, 'x5'), {
+    dropped: new Date(Date.now() - 2 * 86400000).toISOString(),
+    updatedAt: later }));
+  await node.arrives(HANDLE, 'x5');
+  const hidden = !risc.get('x5');
+  const purgedNow = risc.purgeMarkers();
+  await node.minted.flush();
+  t.check(hidden && purgedNow >= 1 && storedOr('x5') === undefined,
+          'X. an opted-in marker is no row here, and the job deletes it for ' +
+          'good a day after the drop', JSON.stringify(storedOr('x5')));
+  // MARKERS COUNT AGAINST THE CAP: two opted-in markers past the settle
+  // window go first when a new row takes the store over it, and an
+  // opt-out's marker stays.
+  const settledAgo = new Date(Date.now() - 20 * 60000).toISOString();
+  for (const who of ['y1', 'y2']) {
+    act(who, 'credentialChangeRequired');
+    await node.minted.flush();
+    node.write(HANDLE, who, Object.assign({}, node.stored(HANDLE, who), {
+      dropped: settledAgo, updatedAt: new Date(Date.now() + 2000)
+        .toISOString() }));
+    await node.arrives(HANDLE, who);
+  }
+  const shownBefore = risc.list().length;
+  config.setOverride('risc.maxAccountsTracked', String(shownBefore + 1));
+  act('y3', 'credentialChangeRequired');
+  config.clearOverride('risc.maxAccountsTracked');
+  await node.minted.flush();
+  t.check(storedOr('y1') === undefined && storedOr('y2') === undefined &&
+          !!risc.get('y3') && (storedOr('x1') || {}).optOut ===
+            'opt-out-initiated' && risc.list().length === shownBefore + 1,
+          'X. markers count against the cap: over it, the settled opted-in ' +
+          'markers go before any row, and an opt-out stays',
+          JSON.stringify([storedOr('y1'), storedOr('y2'), !!risc.get('y3'),
+            (storedOr('x1') || {}).optOut, risc.list().length,
+            shownBefore]));
+  const crowd = [];
+  for (let i = 0; i < 20; i += 1) {
+    crowd.push('xc' + i);
+    act('xc' + i, 'credentialChangeRequired');
+  }
+  await node.minted.flush();
+  crowd.forEach(function (who, i) {
+    if (i % 2 === 0) {
+      optedThere(who);
+    }
+  });
+  risc.clear();
+  await node.minted.flush();
+  const wrongly = crowd.filter(function (who, i) {
+    const row = storedOr(who);
+    return i % 2 === 0 ? !row || row.optOut !== 'opt-out-initiated'
+                       : !!row && !row.dropped;
+  });
+  t.check(!wrongly.length, 'X. of twenty rows dropped by one reset while ' +
+          'the other node opted ten of them out, the ten keep the opt-out ' +
+          'and the other ten are dropped', wrongly.join(' '));
   log.debug("Leaving body().");
 }
 

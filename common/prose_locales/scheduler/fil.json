@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "Nire-rotate ang bawat shared secret na isang key (ang CSRF, ACME nonce, Shared Signals receiver, OpenID Federation page, sign-out result at DBSC key) tuwing cluster.secretRotationDays: may inilalathalang susunod na value, ginagawang kasalukuyan makalipas ang sampung minuto, at tinatanggap pa rin ang luma sa loob ng cluster.secretOverlapS. Ang pairwise subject at bootstrap name secret ay mga identifier at hindi kailanman nire-rotate."
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Paglilinis ng conditional access"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Inaalis ang mga signal ng conditional access na lampas sa conditionalAccess.signalTtlMinutes, inaalis ang mga limitasyon ng session na binago o inalis ang patakaran, at inaalis ang mga hanay ng pasya na lampas sa retention o sa limitasyon, sa bawat realm."
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Muling pagsusuri ng Android attestation"
@@ -676,8 +684,8 @@
     "text": "Mga RISC opt-out na nagiging epektibo"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Nagpapadala ng RISC opt-out-effective para sa bawat account na nag-opt out ang may-hawak sa /portal/signals nang hindi bababa sa risc.optOutDelayHours ang nakalipas at hindi nagkansela (RISC 1.0 section 2.8), na naglilipat sa account sa opt-out state."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Nagpapadala ng RISC opt-out-effective para sa bawat account na nag-opt out ang may-hawak sa /portal/signals nang hindi bababa sa risc.optOutDelayHours ang nakalipas at hindi nagkansela (RISC 1.0 section 2.8), na naglilipat sa account sa opt-out state. Una nitong binubura ang mga marka ng rehistro na isang araw na ang tanda."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

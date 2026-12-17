@@ -2,6 +2,7 @@
 title: "The certificate authority's keys are no longer held as text in memory"
 kind: security
 issue: 2361
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The private keys of the certificate authority hierarchy (the Root, each
 Intermediate and each Issuing CA, and their post-quantum alternative keys)

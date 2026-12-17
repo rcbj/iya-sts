@@ -2251,8 +2251,8 @@ grant types, PKCE methods, client authentication methods, DPoP algorithms, the
 request object and introspection lists, and the authorization details types —
 so narrowing one narrows that server alone. Any other member is published and
 reported as **drift**. A name nobody configured is created with the defaults the
-first time it is used. `GET|POST /admin-api/authorization-servers` does the same
-from a script.
+first time it is used. One that was deleted is not, until somebody creates it
+again. `GET|POST /admin-api/authorization-servers` does the same from a script.
 
 ### Logout
 

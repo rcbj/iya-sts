@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "每隔 cluster.secretRotationDays 輪替屬於金鑰的每個共用機密（CSRF、ACME nonce、Shared Signals 接收端、OpenID Federation 頁面、登出結果與 DBSC 金鑰）：發布下一個值，十分鐘後使其成為目前值，舊值在 cluster.secretOverlapS 內仍被接受。成對主體機密與啟動名稱機密是識別碼，永不輪替。"
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "條件式存取清理"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "在每個領域中刪除超過 conditionalAccess.signalTtlMinutes 的條件式存取訊號，解除其原則已變更或移除的工作階段上限，並刪除超出保留期或上限的決定記錄。"
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Android 證明重新檢查"
@@ -676,8 +684,8 @@
     "text": "RISC 選擇退出生效"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "對持有人至少在 risc.optOutDelayHours 前於 /portal/signals 選擇退出且未取消的每個帳戶送出 RISC opt-out-effective（RISC 1.0 section 2.8），使帳戶進入選擇退出狀態。"
+    "en": "ce7e6c2ec269fec6",
+    "text": "對持有人至少在 risc.optOutDelayHours 前於 /portal/signals 選擇退出且未取消的每個帳戶送出 RISC opt-out-effective（RISC 1.0 section 2.8），使帳戶進入選擇退出狀態。它會先刪除登記簿中已滿一天的標記。"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

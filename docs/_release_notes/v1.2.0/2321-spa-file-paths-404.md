@@ -2,6 +2,7 @@
 title: "A file that is not there is a 404 under the console, portal and reports"
 kind: security
 issue: 2321
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 The admin console, the user portal and the reports application answer

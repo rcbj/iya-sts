@@ -1531,21 +1531,38 @@ class Krb5PersonKeys {
   // entry, which the KDC refuses with KDC_ERR_CLIENT_REVOKED (18) in EVERY
   // mode — so it is asked whether or not this directory holds the person's
   // keys, and before a development-mode KDC would create the principal.
+  //
+  // A DIRECTORY THAT CANNOT BE READ ANSWERS DISABLED (#2865): the throw went
+  // up to `krb5_principals.js`, which answered false, so while the read
+  // failed a disabled person was answered as if enabled. The KDC refuses
+  // whom it cannot tell about, logged under STS-KRB-0272 and never sent.
   /**
    * Says whether a person's account is disabled, in every mode.
    *
    * @param name - the username
-   * @returns whether it is
+   * @returns whether it is, or true when the directory could not be read
    */
   personDisabled(name: string): boolean {
-    const { log, audit } = this.deps;
+    const { log, audit, errorCodes } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personDisabled(). name=' + name);
     if (!directory || this.personNameProblem(name)) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Nothing to ask.');
       return false;
     }
-    const current = directory.readPerson(name);
+    let current = null;
+    try {
+      current = directory.readPerson(name);
+    } catch (e) {
+      log.debug('Caught in Krb5PersonKeys.personDisabled(): ' +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-KRB-0272') + 'krb5: whether ' + name +
+                '\'s account is disabled could not be read from the ' +
+                'directory (' + ((e && e.message) || e) + '); refused as ' +
+                'a revoked client until the directory answers.');
+      log.debug('Leaving Krb5PersonKeys.personDisabled(). Unknown.');
+      return true;
+    }
     if (current && current.disabled) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Disabled.');
       return true;
@@ -1555,7 +1572,7 @@ class Krb5PersonKeys {
     // KDC_ERR_CLIENT_REVOKED. The audit row is this code, not
     // STS-SVCACCT-0012 and not a bare disabled bit.
     if (RegistrationGate.blocks(name)) {
-      log.info(this.deps.errorCodes.tag('STS-SREG-0014') + 'krb5: ' +
+      log.info(errorCodes.tag('STS-SREG-0014') + 'krb5: ' +
                name + ' has a registration status that blocks ' +
                'authentication; refused as a revoked client.');
       audit.audit({

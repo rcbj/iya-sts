@@ -1176,7 +1176,7 @@ so must `admin-ui/admin.ts`.
    live under that name (`/{id}/oauth2/…`, registered in one block in
    `oauth2.ts` so the prefixed set cannot drift from the unprefixed one); and
    the capabilities in its document DRIVE those endpoints. A library requiring
-   only `helpers.js`, `config.js`, `realms.js` and `mode.js`. Nine things:
+   only `common/` libraries, the claims and the unit of work. Twelve things:
 
    **EVERY AUTHORIZATION SERVER STARTS EQUAL, and every name is one.** An
    unconfigured profile has the defaults `asMetadata()` builds, and a name
@@ -1249,6 +1249,42 @@ so must `admin-ui/admin.ts`.
    with the issuer taken from the path, which is what this service has always
    done — so adding this feature changed nothing for any existing caller, and a
    deleted profile leaves its URLs answering.
+
+   **SEVERAL NODES CHANGE ONE PROFILE (#1590).** A profile is one row and each
+   change writes all of it, so of two made at once at two nodes the second
+   dropped the first, though both were answered 200 — a lost `fapi` among them
+   — and a change made behind a deletion brought the profile back with its
+   other members gone. An administrator's change goes through `change()`: it
+   claims the step from this count of changes (`rev`) to the next, for every
+   cell. Who comes second waits for the first change and makes its own on top,
+   up to two seconds, then 409 `STS-ADMIN-0989`; no claim store is 503
+   `STS-ADMIN-0990`. `create()` and the rest stay synchronous and hold no
+   claim: a new door wraps them in `change()`. The stored row is merged by
+   `rev`, so a row `ensure()` makes from a caller's URL never replaces a
+   configured one.
+   **A change's claim is held for five minutes once it is made**
+   (`PROFILE_CHANGE_CLAIM_MS`, longer than another node can take to read
+   it). A node that stops after its change and before the row reaches the
+   store leaves the next change of that profile answering 409 for up to
+   those five minutes; the claim is given back at once only when the change
+   is refused, or rolled back with its unit.
+
+   **A DELETION LEAVES A MARKER**, which no reader shows or counts. Until
+   somebody creates the name again, `ensure()` records nothing for it: a
+   client still calling a deleted server does not put it back on the page.
+   **The marker lasts while clients ask for the name**: each asking refreshes
+   it (`askedAt`, at most once an hour), and it is dropped only once it is a
+   day old and nobody has asked for the name for a day, on the next deletion
+   of any profile. **After that the name can come back**: a client's next
+   request creates it again, with the defaults and no `fapi`, as any name a
+   caller invents. A marker dropped sooner would let that happen while a
+   client still used the name. A
+   node on an older build lists the marker as a profile with no members, and
+   writes its own copy whole: none of this is settled until every node is
+   upgraded.
+
+   **`create` ANSWERS 400 FOR A NAME A CLIENT ASKED FOR FIRST**, with the
+   sentence that says to change it instead: `ensure()` has made the profile.
 
 
 ---
@@ -2630,7 +2666,9 @@ goes red without it.
 **EVERY READER OPENS FIRST, AND THERE ARE SIX**: the refresh grant,
 introspection, revocation, token exchange's `subject_token`, `jtiOf()` and the
 code-replay jti reader — plus `admin-core/admin_actions.ts`'s `jtiFrom()`, so a
-pasted refresh token can still be revoked on the console. **A new reader of a
+pasted refresh token can still be revoked on the console (and one that will
+not open is refused, never kept: `admin-core/CLAUDE.md`, *A pasted token
+is read, never kept*). **A new reader of a
 refresh token must go through `refresh_token_crypto.open()`**; a `split('.')[1]`
 on one reads the JWE's encrypted key and throws somewhere unhelpful.
 
@@ -5028,10 +5066,31 @@ a job — which is #176's, where it lives.
   `admin_stats.isRevoked()` asks `endedGrantOf()`, and an ABSENT grant proves
   nothing (it may not have arrived yet, or have expired). The status list is
   built from what was revoked, so the job `oauth2.grant-management-ended`
-  revokes every token of the grant not revoked yet, once their rows have had
-  time to arrive. **The question reaches one cell**: grants are the cell's, so
-  another cell refuses such a token once the job has revoked it there. The
-  guarantee holds once every node runs this build.
+  revokes, at EVERY run, every token recorded under a revoked grant that the
+  list does not hold yet, and a token recorded under a grant this node
+  already knows was revoked is listed at once (`noteIssued()`). **It once
+  waited thirty seconds by the revoking node's clock and swept a grant
+  once**, so a node whose clock ran ahead had it swept early, and a row that
+  arrived after the sweep was never listed (#1590's follow-up). A run that
+  finds every token listed writes nothing; about 5 ms over 100,000 rows.
+  **An expired token is not listed, and expired means past
+  `oauth2.clockSkewS` too**: a verifier accepts a token that long past its
+  `exp`, and the leader's clock may run ahead of it.
+  **The question reaches one cell**: grants are the cell's, so another cell
+  refuses such a token once the job has listed it, within a minute of its
+  row arriving. The guarantee holds once every node runs this build.
+* **A token revoked because its grant was says so on its revocation**
+  (`revokedJtis`' `byGrant`, the fifth argument of `admin_stats.revoke()`),
+  and keeps saying so whoever revokes it again: two nodes' revocations of
+  one token are MERGED (`mergeRevocations()`, `mergeRow` and
+  `mergeOnApply`), the later `exp` and the flag if either has it, so a
+  plain one written at once elsewhere cannot take it off. The mark is the grant's
+  cell's and the revocation is global, so it is what refuses the NON-SPEC
+  restore in a cell that cannot see the grant (`revokedByGrant()`,
+  `STS-ADMIN-1132`); a `restore-set` holding such a token restores nothing.
+  A node on an older build that revokes the token again writes the stored
+  row whole, without it; a node on this build keeps it in its own copy, and
+  the grant's own cell still refuses by the mark.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.

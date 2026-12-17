@@ -2563,6 +2563,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717)。save 一起寫入領域的 branding 設定，拒絕相對於卡片低於 4.5:1 的文字或連結；remove-logo 移除標誌並予以稽核。"
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "非規格端點（#1396）。此領域的條件式存取文件，以及 conditionalAccess.enabled 是否開啟。該開關是 XACML 群組的一項設定，顯示在 /admin/xacml 上。沒有條件式存取頁面。"
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "非規格端點（#1396）。save、remove、import、export、simulate、history 和 clear。export、simulate 和 history 只讀取，需要 admin:read。模擬會說明一個假設的情境，不做任何變更。clear 解除某人已儲存的上限與訊號。拒絕的語句不帶錯誤代碼。不接受也不傳回任何權杖、機密或密碼。"
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "將每筆保留的稽核紀錄與其帶金鑰總和檢查碼比較，並回報不再相符的紀錄。不做任何變更。"

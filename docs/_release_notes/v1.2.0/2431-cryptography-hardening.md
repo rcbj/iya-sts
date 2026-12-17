@@ -2,6 +2,7 @@
 title: "Cryptography hardening"
 kind: security
 issue: 2431
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 A review of the service's cryptography led to stricter checks in several

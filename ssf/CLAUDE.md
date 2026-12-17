@@ -493,9 +493,40 @@ each fall out of that and none of them is a preference:
   does on one node: for a hand-sent SET the register follows what the
   receivers were told. A
   move made at a node of an older build is dated by that node's clock, so
-  skew between the two can lose it — finish upgrading first. A deleted row is
-  not merged: `clear()`, `trim()` and a rename at one node delete what another
-  node stored, an opt-out among it (#2841).
+  skew between the two can lose it — finish upgrading first.
+* **A dropped row is a MARKER, not a delete (#2841, 2026-12-17).** A delete
+  removed the row in the store whatever another node had written there, so
+  `clear()`, the cap's `trim()`, a rename and `retireNamesake()` at one node
+  removed an opt-out another node had just recorded. `dropRow()` writes a
+  marker (the row's identity, `dropped`, and for a reset or the cap the opt
+  state this node holds), and `mergeRows()` decides its opt state against
+  the stored row like any other copy. Every reader goes through `register`,
+  a facade over the map: an opted-in marker is no row, and one carrying an
+  opt-out reads as the blank row with the holder's choice (its mark taken
+  off the held copy, so an in-place move to opt-in leaves a row).
+  **Markers count against `risc.maxAccountsTracked`**: `trim()` compares
+  everything the store holds (`registerRows.size`, O(1)) with the cap, and
+  over it deletes the opted-in markers past `RISC_MARKER_SETTLE_MS` (ten
+  minutes), oldest first, before it evicts a row; an evicted row becomes a
+  marker that leaves at a later trim, so the store holds the cap and at most
+  the markers of the last few minutes. An opted-in marker a day old
+  (`RISC_MARKER_KEEP_MS`) is deleted by `purgeMarkers()`, which the
+  `risc.opt-out-effective` job runs every five minutes.
+  **What it cannot do**:
+  - A rename's or a namesake's marker carries no opt state. An opt move the
+    OLD account makes under the old name at another node before the rename
+    or the move reaches it is merged onto the old name's marker: after a
+    rename it stays there and does not follow the row to the new name; after
+    a namesake's move it lands on the name, where the next holder reads it.
+    Carrying it over needs the marker's `movedTo` to survive a merge with the
+    later copy, which a rename back to the old name then breaks, so it was
+    left out (the review of #2860).
+  - The day-old delete, and the cap's delete of a settled marker, are still
+    deletes.
+  - **A node on an older build during a rolling upgrade** reads a marker as
+    a blank row; an in-place edit it writes back merges as a newer row, and
+    can hide activity the new nodes recorded meanwhile. It never loses an
+    opt-out: the opt state is merged by its own rank.
 
 ---
 

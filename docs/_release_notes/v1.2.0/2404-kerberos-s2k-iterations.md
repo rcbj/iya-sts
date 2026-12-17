@@ -2,6 +2,7 @@
 title: "A person's Kerberos keys are derived with 600,000 PBKDF2 iterations in product"
 kind: security
 issue: 2404
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 A person's Kerberos keys for the RFC 8009 enctypes
 (aes128-cts-hmac-sha256-128 and aes256-cts-hmac-sha384-192) are derived with

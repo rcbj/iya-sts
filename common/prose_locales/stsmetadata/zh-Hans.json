@@ -2563,6 +2563,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717)。save 一起写入域的 branding 设置，拒绝相对于卡片低于 4.5:1 的文本或链接；remove-logo 移除徽标并予以审计。"
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "非规范（#1396）。此领域的条件访问文档，以及 conditionalAccess.enabled 是否开启。该开关是 XACML 组的一项设置，显示在 /admin/xacml 上。没有条件访问页面。"
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "非规范（#1396）。save、remove、import、export、simulate、history 和 clear。export、simulate 和 history 只读，需要 admin:read。模拟解释一个假设的上下文，不做任何更改。clear 解除某人已存储的上限和信号。拒绝的语句不带错误代码。不接受也不返回任何令牌、机密或密码。"
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "将每条保留的审计记录与其带密钥校验和比较，并报告不再匹配的记录。不做任何更改。"
