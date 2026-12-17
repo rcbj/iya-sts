@@ -1176,7 +1176,7 @@ so must `admin-ui/admin.ts`.
    live under that name (`/{id}/oauth2/…`, registered in one block in
    `oauth2.ts` so the prefixed set cannot drift from the unprefixed one); and
    the capabilities in its document DRIVE those endpoints. A library requiring
-   only `helpers.js`, `config.js`, `realms.js` and `mode.js`. Nine things:
+   only `common/` libraries, the claims and the unit of work. Twelve things:
 
    **EVERY AUTHORIZATION SERVER STARTS EQUAL, and every name is one.** An
    unconfigured profile has the defaults `asMetadata()` builds, and a name
@@ -1249,6 +1249,29 @@ so must `admin-ui/admin.ts`.
    with the issuer taken from the path, which is what this service has always
    done — so adding this feature changed nothing for any existing caller, and a
    deleted profile leaves its URLs answering.
+
+   **SEVERAL NODES CHANGE ONE PROFILE (#1590).** A profile is one row and each
+   change writes all of it, so of two made at once at two nodes the second
+   dropped the first, though both were answered 200 — a lost `fapi` among them
+   — and a change made behind a deletion brought the profile back with its
+   other members gone. An administrator's change goes through `change()`: it
+   claims the step from this count of changes (`rev`) to the next, for every
+   cell. Who comes second waits for the first change and makes its own on top,
+   up to two seconds, then 409 `STS-ADMIN-0987`; no claim store is 503
+   `STS-ADMIN-0988`. `create()` and the rest stay synchronous and hold no
+   claim: a new door wraps them in `change()`. The stored row is merged by
+   `rev`, so a row `ensure()` makes from a caller's URL never replaces a
+   configured one.
+
+   **A DELETION LEAVES A MARKER FOR A DAY**, which no reader shows or counts.
+   Until somebody creates the name again, `ensure()` records nothing for it: a
+   client still calling a deleted server does not put it back on the page. A
+   node on an older build lists the marker as a profile with no members, and
+   writes its own copy whole: none of this is settled until every node is
+   upgraded.
+
+   **`create` ANSWERS 400 FOR A NAME A CLIENT ASKED FOR FIRST**, with the
+   sentence that says to change it instead: `ensure()` has made the profile.
 
 
 ---

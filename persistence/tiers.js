@@ -694,8 +694,14 @@ const YKVAL_NONCE_SCOPE = 'yubiotp.ykval-nonce';
 // counter per cell would hand two cells' changes one number.
 const POLICY_REVISION_SCOPE = 'xacml.policy-revision';
 
+// ONE CHANGE OF A NAMED AUTHORIZATION SERVER (#1590,
+// `oauth-oidc/authorization_servers.ts`): the profile is one row for every
+// cell, so its changes are ordered across them.
+const PROFILE_CHANGE_SCOPE = 'oauth2.authorization-server-change';
+
 const GLOBAL_CLAIM_SCOPES = [GLOBAL_RUN_SCOPE, PKI_BUILD_SCOPE,
-                             YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE];
+                             YKVAL_NONCE_SCOPE, POLICY_REVISION_SCOPE,
+                             PROFILE_CHANGE_SCOPE];
 
 // THE COUNTERS KEPT IN THE GLOBAL TIER (#2352). Every other counter — a
 // WebAuthn signature count, a TOTP step, an HOTP counter — is a credential's,
