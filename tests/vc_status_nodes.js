@@ -189,7 +189,7 @@ async function doors(t, VcStatus) {
     for (const [row, one, other, won] of cases) {
       claims.reset();
       const [a, b] = pair(VcStatus, Object.assign({}, row, {
-        allocatedAt: Math.floor(Math.random() * 1e12) }));
+        allocatedAt: 1765000000000 }));
       const out = await Promise.all([a.status.changeStatus('7', one, 'a'),
                                      b.status.changeStatus('7', other, 'b')]);
       const ends = VcStatus.mergeEntries(a.entries.get('7'),
