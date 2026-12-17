@@ -94,6 +94,9 @@ class AdminCoreProperties {
   // How long an approval waits for its act's answer before it answers that
   // the act is still running (mgmt-api/admin_api.ts's replayHeld()), ms.
   static readonly DUAL_CONTROL_ANSWER_MS = 120000;
+  // The longest the job leaves an approved act whose node is still alive,
+  // before it ends it as may-still-be-running, seconds (a day).
+  static readonly DUAL_CONTROL_RUNNING_MAX_S = 86400;
   // How often, and how many ms apart, a decision that came second reads what
   // the first one decided.
   static readonly DUAL_CONTROL_WINNER_READS = 10;

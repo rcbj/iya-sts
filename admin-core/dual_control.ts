@@ -94,6 +94,7 @@ const CLAIM_SLACK_S = 3600;
 // the replay's own 120 s limit and the commit after it.
 const ABANDONED_S = AdminCoreProperties.DUAL_CONTROL_ABANDONED_S;
 const HELD_ACT_ANSWER_MS = AdminCoreProperties.DUAL_CONTROL_ANSWER_MS;
+const RUNNING_MAX_S = AdminCoreProperties.DUAL_CONTROL_RUNNING_MAX_S;
 
 // The longest from taking the claim to starting the act. Far under
 // ABANDONED_S, so an act never starts on a request the job may have ended.
@@ -373,6 +374,10 @@ interface DualControlDeps {
   loadMode(): any;
   loadClaims(): any;
   loadPersistence(): any;
+  // Whether the node running an approved act is alive (`cluster.js`).
+  runnerAlive(runner: Json): boolean | null;
+  // This node and start, recorded on an approved row.
+  runner(): Json;
 }
 
 /**
@@ -425,7 +430,14 @@ class DualControl {
       loadScheduler: lazy('loadScheduler', '../cluster/scheduler'),
       loadMode: lazy('loadMode', '../common/mode'),
       loadClaims: lazy('loadClaims', '../cluster/cluster_claims'),
-      loadPersistence: lazy('loadPersistence', '../persistence/persistence')
+      loadPersistence: lazy('loadPersistence', '../persistence/persistence'),
+      runnerAlive: function (runner: Json): boolean | null {
+        return require('../cluster/cluster').runnerAlive(runner);
+      },
+      runner: function (): Json {
+        const cluster = require('../cluster/cluster');
+        return { node: cluster.nodeId() || '', start: cluster.startId() };
+      }
     };
   }
 
@@ -1205,7 +1217,8 @@ class DualControl {
     // COMMITTED BEFORE THE ACT STARTS, outside this operation: from here a
     // process that stops leaves a row saying the act may have run.
     const approved = Object.assign({}, pending, {
-      status: 'approved', decidedBy: caller.name, decidedAt: tookAt });
+      status: 'approved', decidedBy: caller.name, decidedAt: tookAt,
+      runner: self.deps.runner() });
     const why = await self.commitApart(approved);
     if (why || self.nowS() - tookAt > START_WITHIN_S) {
       log.error(errorCodes.tag('STS-ADMIN-0984') + 'dual control: the ' +
@@ -1235,7 +1248,18 @@ class DualControl {
     }
     // The claim is KEPT from here, whatever becomes of this operation. If it
     // is rolled back, so is what the act wrote here, and the record says so.
+    // An act past the time limit was NOT undone by this rollback, and may
+    // still be running: the record says the outcome is not known.
+    let stillRunning = false;
     writeScope.compensate(function () {
+      if (stillRunning) {
+        self.finish(approved, 'failed', caller.name,
+                    'approved; the act was still running when the approval ' +
+                    'could not be saved, so its outcome is not known and ' +
+                    'it may still be running; check before asking again',
+                    'STS-ADMIN-0985');
+        return;
+      }
       self.finish(approved, 'failed', caller.name,
                   'approved and run, and what it changed was undone because ' +
                   'the result could not be saved; ask for it again',
@@ -1244,6 +1268,7 @@ class DualControl {
     const row = Object.assign({}, approved);
     const answer = await self.runAct(row, replay);
     if (answer.timedOut) {
+      stillRunning = true;
       // STILL RUNNING. The request stays approved with its claim, and is
       // ended with what the act answers when it does; a process that stops
       // first leaves it to the job (STS-ADMIN-0985).
@@ -1292,7 +1317,7 @@ class DualControl {
     // (`persistence.atomicUnits`): with them off nothing is rolled back.
     const undone = failed && !late && writeScope.atomicUnits();
     const code = ok ? '' : (undone ? 'STS-ADMIN-0988' : 'STS-ADMIN-0980');
-    const said = ok ? 'ran' + late
+    let said = ok ? 'ran' + late
       : (failed ? (undone ? 'failed when it ran, and what it changed was ' +
                             'undone'
                           : 'failed' + (late || ' when it ran') + '; what ' +
@@ -1301,8 +1326,18 @@ class DualControl {
     row.outcome = { status: status, ok: ok,
                     errors: ok ? [] : [].concat((answer.body &&
                                                  answer.body.errors) || []) };
-    const ended = self.finish(row, ok ? 'done' : 'failed', caller.name,
-                              'approved, and the act ' + said, code);
+    // ONLY OVER A ROW STILL `approved`: one the job or a rolled-back
+    // approval has ended keeps its record, and this outcome is the audit
+    // log's alone.
+    const now = self.deps.requests.get(row.id);
+    const open = !now || now.status === 'approved';
+    const ended = open
+      ? self.finish(row, ok ? 'done' : 'failed', caller.name,
+                    'approved, and the act ' + said, code)
+      : now;
+    if (!open) {
+      said = said + ', after the request had been ended as ' + now.status;
+    }
     const entry = { action: 'admin.dual-control.approved', category: 'admin',
                     actor: row.requester.name, target: row.id,
                     errorCode: code, outcome: ok ? 'success' : 'failure',
@@ -1545,10 +1580,19 @@ class DualControl {
           expired += await self.expire(row) ? 1 : 0;
         } else if (row.status === 'approved' &&
                    Number(row.decidedAt) + ABANDONED_S <= now) {
-          self.finish(row, 'failed', row.decidedBy,
-                      'the service stopped while it was being run, so it is ' +
-                      'not known whether it was done; check before asking ' +
-                      'again', 'STS-ADMIN-0985');
+          // LEFT while the node running it is alive, up to RUNNING_MAX_S: a
+          // slow act is still running, and a record saying it stopped would
+          // invite running it twice.
+          const alive = self.deps.runnerAlive(row.runner);
+          const overdue = Number(row.decidedAt) + RUNNING_MAX_S <= now;
+          if (alive === true && !overdue) {
+            continue;
+          }
+          self.finish(row, 'failed', row.decidedBy, alive === false
+            ? 'the service stopped while it was being run, so it is not ' +
+              'known whether it was done; check before asking again'
+            : 'its outcome is not known and it may still be running; check ' +
+              'before asking again', 'STS-ADMIN-0985');
           stopped += 1;
         } else if (row.status !== 'pending' && row.status !== 'approved' &&
                    Number(row.keepUntil) <= now) {

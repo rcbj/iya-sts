@@ -78,6 +78,10 @@ config.registerLogger(log);
 const ENV_NODE = 'STS_CLUSTER_INTERNAL_NODE_ID';
 const ENV_SERVICE_TOKEN = 'STS_CLUSTER_INTERNAL_SERVICE_TOKEN';
 const ENV_MODE = 'STS_CLUSTER_INTERNAL_MODE';
+// THIS START OF THE NODE, clustered or not (#1590): a front process's own,
+// handed to its request workers, so a record of who is running something
+// can be told from a start that has gone. Only a request worker reads it.
+const ENV_START = 'STS_CLUSTER_INTERNAL_START_ID';
 
 // The one lease active-passive mode is about.
 /**
@@ -110,6 +114,8 @@ let resolved = null;          // { mode, why }
 let nodeId = '';
 // The id `gate()` will join under, chosen early by `plannedNodeId()` (#617).
 let plannedId = '';
+// This start's id (`startId()`).
+let ownStartId = '';
 let role = 'none';            // 'front' | 'worker' | 'none'
 let joinedAt = 0;
 let heartbeatTimer = null;
@@ -1569,6 +1575,7 @@ function snapshot() {
 function forkEnvironment() {
   log.debug("Entering forkEnvironment().");
   const env = {};
+  env[ENV_START] = startId();
   if (nodeId) {
     env[ENV_NODE] = nodeId;
     env[ENV_MODE] = mode();
@@ -1624,6 +1631,58 @@ function plannedNodeId() {
   return plannedId;
 }
 
+/**
+ * Returns this start of the node: a front process's own, random per start,
+ * or the one a request worker inherited from its front.
+ *
+ * @returns the start id
+ */
+function startId() {
+  log.debug("Entering startId().");
+  if (!ownStartId) {
+    ownStartId = process.env.STS_REQUEST_WORKER && process.env[ENV_START]
+      ? String(process.env[ENV_START]) : stsCrypto.randomUuid();
+  }
+  log.debug("Leaving startId().");
+  return ownStartId;
+}
+
+/**
+ * Whether the node that recorded `runner` (`{ node, start }`) is still the
+ * one running: the same start as this process's, or, clustered, a member
+ * that has neither left nor lapsed.
+ *
+ * @param runner - `{ node, start }`
+ * @returns true when alive, false when gone, null when not known
+ */
+function runnerAlive(runner) {
+  log.debug("Entering runnerAlive().");
+  if (!runner || !runner.start) {
+    log.debug("Leaving runnerAlive(). Not known.");
+    return null;
+  }
+  if (runner.start === startId()) {
+    log.debug("Leaving runnerAlive(). This start.");
+    return true;
+  }
+  if (!enabled() || !runner.node) {
+    log.debug("Leaving runnerAlive(). Another start, no cluster.");
+    return false;
+  }
+  const last = snapshot().state;
+  if (!last || !Array.isArray(last.nodes)) {
+    log.debug("Leaving runnerAlive(). No membership read yet.");
+    return null;
+  }
+  const now = Number(last.now) || Date.now();
+  const alive = last.nodes.some(function (node) {
+    return node && node.nodeId === runner.node && !node.leftAt &&
+      Number(node.expiresAt) > now;
+  });
+  log.debug("Leaving runnerAlive(). " + alive);
+  return alive;
+}
+
 // For tests.
 /**
  * Resets every piece of state. For tests.
@@ -1643,6 +1702,7 @@ function reset(options) {
   resolved = null;
   nodeId = '';
   plannedId = '';
+  ownStartId = '';
   role = 'none';
   joinedAt = 0;
   lastRenewOk = 0;
@@ -1712,6 +1772,8 @@ module.exports = {
   listenerCertificatesOfLiveNodes: listenerCertificatesOfLiveNodes,
   forkEnvironment: forkEnvironment,
   nodeId: currentNodeId,
+  startId: startId,
+  runnerAlive: runnerAlive,
   // The node's stable name (`cluster.nodeName`, or the host name), which a
   // restarted process's persistence origin is derived from (2026-09-18).
   nodeName: nodeName,

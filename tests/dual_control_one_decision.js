@@ -55,12 +55,21 @@ const changed = DualControl.defaultDeps().requests;
 // The clock every node reads, moved by the tests of the deadline.
 let ahead = 0;
 
+// The starts of the test nodes that have stopped.
+const down = new Set();
+let starts = 0;
+
 // One node. `audited` is what it recorded; `other.rows` is merged by sync().
 function node(over) {
   log.debug("Entering node().");
   const rows = new Map();
   const audited = [];
+  const start = 'start-' + (++starts);
   const deps = Object.assign(DualControl.defaultDeps(), {
+    runner: function () { return { node: '', start: start }; },
+    runnerAlive: function (runner) {
+      return runner && runner.start ? !down.has(runner.start) : null;
+    },
     requests: rows,
     now: function () { return Date.now() + ahead; },
     audit: { audit: function (row) { audited.push(row); } },
@@ -77,7 +86,7 @@ function node(over) {
     }
   }, over);
   const out = { dc: new DualControl(deps), rows: deps.requests,
-                audited: audited };
+                audited: audited, start: start };
   // Catching up is what a decision that came second does to read the first.
   if (!over || !over.loadPersistence) {
     deps.loadPersistence = function () {
@@ -310,6 +319,7 @@ async function stopped(t) {
   });
   await started;
   sync(a, b);
+  down.add(a.start);
   const during = b.dc.get(id).status;
   const other = await decider('approve', CAROL, [])(b, id);
   await b.dc.sweep();
@@ -450,6 +460,72 @@ async function slow(t) {
   log.debug("Leaving slow().");
 }
 
+// A slow act on a node that is alive, past the job's fifteen minutes.
+async function runningLong(t) {
+  log.debug("Entering runningLong().");
+  const [a, b] = pair();
+  const id = hold(a);
+  sync(a, b);
+  let end = null;
+  const finished = new Promise(function (resolve) { end = resolve; });
+  await within('commit', function () {
+    return a.dc.approve(id, BOB, async function () {
+      return { status: 0, body: null, timedOut: true, finished: finished };
+    });
+  });
+  sync(a, b);
+  ahead = HOUR;
+  await b.dc.sweep();
+  const left = b.dc.get(id).status;
+  ahead = 25 * HOUR;
+  await b.dc.sweep();
+  ahead = 0;
+  const ended = b.dc.get(id);
+  t.check(left === 'approved' && ended.status === 'failed' &&
+          /may still be running/.test(ended.reason),
+          'K1. the job leaves an act running on a node that is alive, and ' +
+          'past a day ends it as may still be running, never as stopped',
+          JSON.stringify({ left: left, ended: ended }));
+  // The act ends after the job ended its request.
+  sync(b, a);
+  end({ status: HttpStatus.OK, body: { ok: true } });
+  await settle();
+  const said = a.audited.filter(function (one) {
+    return one.action === 'admin.dual-control.approved';
+  });
+  t.check(a.dc.get(id).status === 'failed' && said.length === 1 &&
+          /after the request had been ended as failed/.test(said[0].summary),
+          'K2. an act that ends after its request was ended leaves the ' +
+          'record as it is, and says how it ended in the audit log only',
+          JSON.stringify({ row: a.dc.get(id), said: said }));
+  log.debug("Leaving runningLong().");
+}
+
+// An act past the time limit, and then the approval's own save fails.
+async function slowRolledBack(t) {
+  log.debug("Entering slowRolledBack().");
+  const n = real();
+  const id = hold(n);
+  let end = null;
+  const finished = new Promise(function (resolve) { end = resolve; });
+  await within('abort', function () {
+    return n.dc.approve(id, BOB, async function () {
+      return { status: 0, body: null, timedOut: true, finished: finished };
+    });
+  });
+  const row = n.dc.get(id);
+  end({ status: HttpStatus.OK, body: { ok: true } });
+  await settle();
+  const after = n.dc.get(id);
+  t.check(row.status === 'failed' && /not known/.test(row.reason) &&
+          !/undone/.test(row.reason) && after.status === 'failed' &&
+          after.reason === row.reason,
+          'L. an approval rolled back while its act was still running says ' +
+          'the outcome is not known, not undone, and stays so when the act ' +
+          'ends', JSON.stringify({ row: row, after: after }));
+  log.debug("Leaving slowRolledBack().");
+}
+
 // The claim is held, the winner reads as decided, and the row still reads
 // pending here: its decision has not arrived.
 async function unarrived(t) {
@@ -534,6 +610,8 @@ async function run(t) {
     await unavailable(t, shared);
     await outcomes(t);
     await slow(t);
+    await runningLong(t);
+    await slowRolledBack(t);
     await unarrived(t);
     await listed(t);
   } finally {

@@ -31468,9 +31468,11 @@ const CODES = [
       'run (#1590).',
     spec: 'HTTP 503 { ok: false, errors }' },
   { code: 'STS-ADMIN-0985',
-    summary: 'An approved administrator act was being run when the service ' +
-      'stopped. Whether it was done is not known; the request is ended as ' +
-      'failed and can never be approved again (#1590).',
+    summary: 'Whether an approved administrator act was done is not known: ' +
+      'the service stopped while it ran, or it was still running a day ' +
+      'later, or when its approval could not be saved. The reason says ' +
+      'which; it may still be running unless the service stopped. The ' +
+      'request is ended as failed and can never be approved again (#1590).',
     spec: 'none (an audit row)' },
   { code: 'STS-ADMIN-0986',
     summary: 'An approved administrator act ran and its result could not be ' +

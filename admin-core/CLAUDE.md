@@ -808,14 +808,21 @@ file's header argues each point. What a maintainer needs quickly:
     answers 202 (`0987`), and nothing the act wrote is undone, because it
     may still be writing. The row stays `approved` under its claim and is
     ended with the act's own answer when it comes, as done or as failed and
-    NOT undone; a node that stops first leaves it to the job (`0985`);
+    NOT undone. The row records the node and start running it (`runner`),
+    and the job leaves it while that node is alive (`cluster.js`'s
+    `runnerAlive()`), up to `DUAL_CONTROL_RUNNING_MAX_S`: a record saying a
+    live act stopped would invite running it twice. An outcome that arrives
+    after the row was ended changes the audit log only;
   - the approval itself is rolled back after the act ran: the act's writes
     are undone with it and the row says `failed`, undone (`0986`). The
     audit row saying it ran is written only once the approval commits, so
     a rolled-back one leaves only the failure;
   - the node stops while the act runs: the row stays `approved` and the job
     ends it as `failed`, outcome unknown (`0985`), after
-    `DUAL_CONTROL_ABANDONED_S`.
+    `DUAL_CONTROL_ABANDONED_S`. It says the service stopped only when the
+    node is known to be gone, and "may still be running" otherwise;
+  - the approval is rolled back while the act is still running: `failed`,
+    outcome not known (`0985`), never "undone".
   None of them can be approved again: the administrator asks again. What an
   act did outside this service's store is not undone by a rollback.
   A refusal or withdrawal that is rolled back gives the claim back, and so
