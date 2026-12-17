@@ -467,7 +467,32 @@ function childMain() {
          '1a. a good ID Token signs in, and UserInfo is asked',
          got.r.status + ' ' + JSON.stringify(got.asked) + ' ' +
          got.r.text.slice(0, 300));
+    // THE NONCE IS HELD AS A DIGEST (#2866): the context the sign-in left
+    // behind carries `credentialDigest()` of the nonce on the URL, and the
+    // nonce itself nowhere in the store; the PKCE verifier stays (RFC 7636
+    // sends it to the token endpoint).
+    const nonceStore = require(ROOT_DIR + '/common/realms')
+      .handleFor('federation_sp.contexts');
+    const digestOf = require(ROOT_DIR + '/common/crypto').credentialDigest;
+    const held = await begin(CODE, {});
+    const sentNonce = String(held.params.get('nonce') || '');
+    const heldRows = nonceStore ? nonceStore.dump(
+      require(ROOT_DIR + '/common/realms').DEFAULT_REALM.id) : [];
+    const heldText = heldRows.map(function (one) {
+      return JSON.stringify(one.value);
+    }).join('\n');
+    note(sentNonce.length > 8 && heldRows.some(function (one) {
+      return one.value && one.value.nonceDigest === digestOf(sentNonce) &&
+             !!one.value.pkceVerifier;
+    }) && heldText.indexOf(sentNonce) < 0,
+         '1a2. the sign-in\'s context holds the nonce\'s digest and not the ' +
+         'nonce (#2866), with the PKCE verifier beside it',
+         sentNonce.length + ' rows=' + heldRows.length + ' raw=' +
+         (heldText.indexOf(sentNonce) >= 0));
     const refusals = [
+      ['1a3. the nonce\'s digest presented as the nonce', function (s) {
+        return claims(s, { nonce: digestOf(s.params.get('nonce')) });
+      }, 'STS-FED-0039'],
       ['1b. no sub', function (s) {
         return without(claims(s), 'sub');
       }, 'STS-FED-0195'],
