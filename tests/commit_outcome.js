@@ -14,6 +14,9 @@
 //   B  the connection lost at COMMIT, and the transaction IS in the store:
 //      settled as committed (the save resolves), counted, asked with its
 //      own origin, number and server process
+//   B2 the COMMIT finishes and its server process leaves between the two
+//      reads: committed (the process is read first, the log after it, in
+//      a statement of its own)
 //   C  lost at COMMIT, not in the store, its server process gone: rolled
 //      back, the original error goes on, NOT in doubt
 //   D  not in the store while its server process is still there: asked
@@ -67,6 +70,10 @@ async function childMain() {
     // committed) or taken out of the log (it rolled back) — or
     // { error: err } refused outright.
     db.commits = [];
+    // A COMMIT planned `late`: its rows are not in the log when it fails,
+    // and land the moment the server process is next looked for, as a
+    // COMMIT that finishes and leaves between two reads.
+    db.late = [];
     // How the read-back is answered: 'log' (from the log; the server
     // process gone), 'alive' (from the log; the process still there), or
     // 'throw'.
@@ -89,6 +96,12 @@ async function childMain() {
           return Promise.reject(plan.error);
         }
         if (plan && plan.lose) {
+          if (plan.late) {
+            const mine = numbers.get(who) || new Set();
+            db.late = db.late.concat(db.log.filter(function (row) {
+              return mine.has(row.txn);
+            }));
+          }
           if (!plan.keep) {
             const mine = numbers.get(who) || new Set();
             db.log = db.log.filter(function (row) {
@@ -98,17 +111,41 @@ async function childMain() {
           return Promise.reject(lostConnection());
         }
       }
-      if (/^SELECT EXISTS \(SELECT 1 FROM sts_changes WHERE origin/
-          .test(text)) {
-        db.asked.push(params);
+      // The server process: a late COMMIT finishes, and the process
+      // leaves, as it is read.
+      const lookAtProcess = function () {
+        if (db.late.length) {
+          db.log = db.log.concat(db.late);
+          db.late = [];
+          return false;
+        }
+        return db.readMode === 'alive';
+      };
+      if (/^SELECT EXISTS \(SELECT 1 FROM pg_stat_activity/.test(text)) {
+        db.asked.push(['alive'].concat(params));
         if (db.readMode === 'throw') {
           return Promise.reject(lostConnection());
         }
+        return Promise.resolve({ rows: [{ alive: lookAtProcess() }],
+                                 rowCount: 1 });
+      }
+      if (/^SELECT EXISTS \(SELECT 1 FROM sts_changes WHERE origin/
+          .test(text)) {
+        db.asked.push(['found'].concat(params));
+        if (db.readMode === 'throw') {
+          return Promise.reject(lostConnection());
+        }
+        // The log is read in the snapshot the statement starts with ...
         const found = db.log.some(function (row) {
           return row.origin === params[0] && row.txn === params[1];
         });
-        return Promise.resolve({ rows: [{ found: found,
-          alive: db.readMode === 'alive' }], rowCount: 1 });
+        // ... and a statement that also asks for the process reads it
+        // later (the one-statement form this test holds the driver from).
+        const answer = { found: found };
+        if (/pg_stat_activity/.test(text)) {
+          answer.alive = lookAtProcess();
+        }
+        return Promise.resolve({ rows: [answer], rowCount: 1 });
       }
       return inner.call(db, sql, params);
     };
@@ -167,10 +204,31 @@ async function childMain() {
           'B. lost at COMMIT and in the store: settled as committed',
           b === 'resolved' ? JSON.stringify(driver.commitOutcomes())
             : (b && b.message));
-    check(db.asked.length === 1 && db.asked[0][0] === bRow.origin &&
-          db.asked[0][1] === bRow.txn && db.asked[0][2] === PID,
-          'B. asked once, with its own origin, number and server process',
+    check(db.asked.length === 2 && db.asked[0][0] === 'alive' &&
+          db.asked[0][1] === PID && db.asked[1][0] === 'found' &&
+          db.asked[1][1] === bRow.origin && db.asked[1][2] === bRow.txn,
+          'B. asked once, its server process first and then its own origin ' +
+          'and number, in two statements',
           JSON.stringify({ asked: db.asked, row: bRow }));
+
+    // B2. The COMMIT finishes and its process leaves between the reads.
+    before = driver.commitOutcomes();
+    db.commits.push({ lose: true, keep: false, late: true });
+    let b2 = null;
+    try {
+      await save(7);
+      b2 = 'resolved';
+    } catch (e) {
+      log.debug("Caught in childMain() B2: " + ((e && e.message) || e));
+      b2 = e;
+    }
+    check(b2 === 'resolved' &&
+          driver.commitOutcomes().committed === before.committed + 1 &&
+          driver.commitOutcomes().rolledBack === before.rolledBack,
+          'B2. a COMMIT that finished, its process gone, between the two ' +
+          'reads: committed, never rolled back',
+          b2 === 'resolved' ? JSON.stringify(driver.commitOutcomes())
+            : (b2 && b2.message));
 
     // C.
     before = driver.commitOutcomes();
@@ -201,7 +259,16 @@ async function childMain() {
       d = e;
     }
     db.readMode = 'log';
-    check(d && d.inDoubt === true && db.asked.length === 5 &&
+    // In doubt is a transient failure: the flush keeps the unit's rows and
+    // writes them again; only a permanent data error drops (rolls back) a
+    // unit's writes.
+    check(d && !require('../persistence/sql_dialect').isPermanentDataError(d),
+          'D. an in-doubt COMMIT is not a permanent data error, so no ' +
+          'unit is rolled back over it; its rows are written again',
+          d ? d.message : 'resolved');
+    check(d && d.inDoubt === true && db.asked.filter(function (one) {
+      return one[0] === 'alive';
+    }).length === 5 &&
           driver.commitOutcomes().inDoubt === before.inDoubt + 1,
           'D. not in the store while its process is still there: asked ' +
           'five times, then in doubt',

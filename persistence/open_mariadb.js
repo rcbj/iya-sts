@@ -249,9 +249,10 @@ function open(pool, log, online) {
       throw new Error(errorCodes.tag('STS-STORE-0029') +
                       'persistence: the mariadb store could not be opened — ' +
                       err.message + '. This role may not create what is ' +
-                      'missing, which is how it is meant to be: build the ' +
-                      'schema once with mariadb/schema.sql, run by the ' +
-                      'database\'s owner.');
+                      'missing, which is how it is meant to be: build or ' +
+                      'bring the schema up to date with mariadb/schema.sql ' +
+                      '(a store made by 1.1.x: mariadb/upgrade-1.1.0.sql), ' +
+                      'run by the database\'s owner.');
     }
     throw err;
   }).then(function () {

@@ -267,6 +267,12 @@ CREATE TABLE IF NOT EXISTS sts_changes (
 
 CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at);
 
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). On a store
+-- an older build made, the table above already exists, so the column is
+-- added here. A role that may not ALTER cannot add it at open
+-- (STS-STORE-0029), and this script, run by the owner, does.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;
+
 CREATE TABLE IF NOT EXISTS sts_used_assertions (
   realm       VARCHAR(64)  NOT NULL,
   `key`       VARCHAR(512) NOT NULL,

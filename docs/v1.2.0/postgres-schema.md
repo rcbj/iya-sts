@@ -10,7 +10,7 @@ shaped that way. [Persistence](persistence.md) covers turning the store on, the
 compose stack and what survives a restart. This page covers only what is in
 the database.
 
-**Schema version 34**: 44 tables and 52 secondary indexes in a schema of their
+**Schema version 35**: 44 tables and 52 secondary indexes in a schema of their
 own, `sts`.
 
 ## Where the schema is written down
@@ -107,6 +107,7 @@ each stored value is for.
 | 32 | the partial index `sts_sessions_started` on `(realm, started_at DESC, key) WHERE chosen`, so the console's live session pages walk newest first (#882). MariaDB has the same columns and no predicate |
 | 33 | `sts_audit`, the audit log as one sealed row per event, where the application role may only add and read rows, and the two functions old rows leave through, `sts_audit_retain` and `sts_audit_purge_realm` (#1616); and `sts_transactions`, the transaction registry (#2447). `postgres/upgrade-1.1.0.sql` builds them on a 1.1 store |
 | 34 | `sts_ldap_entries_asked_names` rebuilt with `stslocalizedclaims` among the asked names, so a holder scan of a language document reads the index (#1328). And `sts_audit_realm_gone`, the time each realm was removed or retired as the database recorded it, with the trigger on `sts_realms` that writes it (#2585). `postgres/upgrade-1.1.0.sql` builds the table and its trigger, rebuilds the index where it lacks `stslocalizedclaims` (#2662), and records 34 |
+| 35 | `sts_changes.txn`, the number of the transaction that wrote each change row, read back after a COMMIT whose answer was lost (#1590). Nullable and not indexed. `postgres/upgrade-1.1.0.sql` adds it and records 35, and so does running `postgres/schema.sql` again as the owner |
 
 **Versions 27, 28, 31 and 34 rebuild an index on a large table.** The script drops
 `sts_ldap_entries_asked_names` and builds it again with the new list of
@@ -697,6 +698,7 @@ other, not just share it.
 | `realm` | text | clear | the realm the change is in |
 | `key` | text | **sealed** for a minted change; clear otherwise | **a pointer, never data**: the reader re-reads the named row from its own table. For a minted change it is the row's name, sealed, because a reader told of a delete must drop that name from its own memory; for a directory change it is the entry's DN |
 | `at` | timestamptz | clear | indexed, for trimming |
+| `txn` | bigint | clear | the number of the transaction that wrote the row, the same on every row it wrote, under its `origin` (#1590). After a COMMIT whose answer was lost, the writer looks for its own `(origin, txn)` to tell whether it committed. Empty on rows a 1.1 build wrote |
 
 Every change-log row is **written in the same transaction as the change it
 describes**, so "I have applied up to N" means "I have seen everything
