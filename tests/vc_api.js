@@ -359,12 +359,12 @@ async function run(t) {
 
   t.log.info('=== E. the status-list publish is an /admin-api act ===');
   const vcStatusAdmin = require('../admin-ui/vc_status_admin');
-  const published = vcStatusAdmin.statusAction({ action: 'publish',
+  const published = await vcStatusAdmin.statusAction({ action: 'publish',
     purpose: 'revocation' }, 'tests/vc_api.js');
   t.check(published.ok === true && published.purpose === 'revocation',
           'E1. publish names a purpose and answers that the list is current',
           JSON.stringify(published));
-  const badPurpose = vcStatusAdmin.statusAction({ action: 'publish',
+  const badPurpose = await vcStatusAdmin.statusAction({ action: 'publish',
     purpose: 'message' }, 'tests/vc_api.js');
   t.check(badPurpose.ok === false &&
           errorCodes.codeOf(badPurpose) === 'STS-VC-0082',
