@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "Rota cada secreto compartido que es una clave (las claves de CSRF, nonce de ACME, receptor de Shared Signals, página de OpenID Federation, resultado de cierre de sesión y DBSC) cada cluster.secretRotationDays: se publica un valor siguiente, se hace vigente diez minutos después, y el antiguo se sigue aceptando durante cluster.secretOverlapS. Los secretos de sujeto pairwise y de nombre de arranque son identificadores y nunca rotan."
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Limpieza del acceso condicional"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Elimina las señales de acceso condicional más antiguas que conditionalAccess.signalTtlMinutes, levanta los límites de sesión cuya directiva se cambió o eliminó, y elimina las filas de decisión que superan su retención o el límite, en cada dominio."
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Nueva comprobación de atestación de Android"

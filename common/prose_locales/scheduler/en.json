@@ -29,6 +29,8 @@
   "sched.jobs.cluster.secret-refresh.describe": "Reads the shared secrets again from the store in this process, so a rotation made on any node is used here.",
   "sched.jobs.cluster.secret-rotate.title": "Shared secret rotation",
   "sched.jobs.cluster.secret-rotate.describe": "Rotates each shared secret that is a key (the CSRF, ACME nonce, Shared Signals receiver, OpenID Federation page, sign-out result and DBSC keys) every cluster.secretRotationDays: a next value is published, made current ten minutes later, and the old one is still accepted for cluster.secretOverlapS. The pairwise subject and bootstrap name secrets are identifiers and never rotate.",
+  "sched.jobs.conditional-access.sweep.title": "Conditional access sweep",
+  "sched.jobs.conditional-access.sweep.describe": "Drops the conditional access signals past conditionalAccess.signalTtlMinutes, lifts the session caps whose policy was changed or removed, and drops the decision rows past their retention or the cap, in each realm.",
   "sched.jobs.devices.android-status-recheck.title": "Android attestation recheck",
   "sched.jobs.devices.android-status-recheck.describe": "Asks the active Android attestation status list about every stored Android chain — device keys and WebAuthn credentials, in every realm — and downgrades the ones it revokes or suspends: self-asserted, audited, CAEP credential-change. Reads only the people and devices marked as holding one, a page at a time, and skips a realm where neither the list nor the registrations moved since its last recheck. Run when a list is activated, and daily.",
   "sched.jobs.devices.android-status-refresh.title": "Android attestation status list download",
