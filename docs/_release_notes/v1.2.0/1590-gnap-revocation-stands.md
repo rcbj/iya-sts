@@ -2,7 +2,7 @@
 title: "a revoked GNAP grant stays revoked while its client is using it"
 kind: security
 issue: 1590
-backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
+backport: "1.1.x"
 ---
 
 In a cluster, a GNAP grant revoked at one node while its client was continuing
