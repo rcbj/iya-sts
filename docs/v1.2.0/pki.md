@@ -593,8 +593,17 @@ with is certified again whenever the branch is rebuilt or the key set
 changes, whatever happened to its earlier certificate. To stop trusting a
 signing key, rotate it (`signing.rotate-now`), which retires the key and
 revokes its certificates. Revoking the live certificate on its Issuing CA's
-list does that rotation too: the published next key signs at once. That key
-is never given a new certificate: it keeps the revoked one until it leaves.
+list does that rotation too: the published next key signs at once, if it is
+clean, and a fresh next key is published. A next key is clean when its own
+certificate is not revoked. When the next key's certificate is revoked too
+(for example, you revoked both for `keyCompromise`), both keys are replaced:
+the realm signs with a new key, a new next key is published, neither old key
+stays in any published key set, and both serials stay on the CRL. Revoking
+only the next key's certificate replaces the next key and leaves the current
+key signing. The rotation names the revoked key, so if the same revoke is
+handled twice, even on two nodes at once, the realm still ends with one new
+current key and one new next key. The revoked key is never given a new
+certificate: it keeps the revoked one until it leaves.
 What happens to the tokens it already signed depends on the reason you give:
 
 | Reason | What happens |

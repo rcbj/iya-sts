@@ -6,7 +6,10 @@ issue: 1392
 
 Revoking the certificate of a realm's current signing key now queues
 `signing.rotate-now` for that unit. The published next key signs as soon
-as the run finishes, and a new next key is published. Revoking the next key's certificate replaces that next key and
+as the run finishes if its own certificate is not revoked, and a new next
+key is published. If the next key's certificate is revoked too, both keys
+are replaced, and both serials stay on the CRL. The same revoke handled
+twice, or on two nodes at once, still rotates once. Revoking the next key's certificate replaces that next key and
 leaves the current signer as it is. A pinned certificate is not rotated.
 A unit whose signer is a pinned key is not given a generated next key, and
 one minted before the pin is dropped. A next key whose certificate is

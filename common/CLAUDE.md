@@ -12321,6 +12321,20 @@ the reason (`crlReason`, from `pki_admin.ts`'s `rotationAfterRevoke()`).
   `oid4vci.credentialSigningAlgorithm` unit when no token setting shares it.
   rcbj left credentials out of D4.
 
+**A clean next key is promoted; a revoked one is replaced too (rcbj's
+decision on #2750, 2026-12-17).** A next key whose certificate is on its
+CA's list is not clean, whatever the reason: `rotate()` replaces it first
+(`revokedNextUnits()`) and promotes the fresh key, so a compromise of both
+leaves a new current key and a new next key, neither old kid published,
+both serials on the CRL. A revoked next key alone is replaced and the
+current key keeps signing. **One compromise is one rotation**: the run asks
+the promotion FROM the revoked kid (`fromKids`, through `rotate()` to
+`promoteGenerations()`) and replaces a revoked next key BY kid (`onlyKids`,
+`replaceNextGenerations()`). Each is a generation agreed with the store, so
+a second run of the same revoke, on this node or another, rebuilt on the
+winner's set, finds the key no longer current and its next already gone,
+and changes nothing. `tests/signing_rotation.js` K18–K21b.
+
 **How the tokens are found.** `admin_stats.recordJwt()` records the `kid`
 of the signing key from the JWS protected header (`signingKidOf()`; a JWE
 records none) on each record, indexed as `k:<kid>`. A key id is not a

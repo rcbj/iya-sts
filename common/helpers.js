@@ -7684,15 +7684,28 @@ async function replaceNextGenerationsNow(realmId, options) {
   rows.forEach(function (row) {
     wanted[row.unit] = true;
   });
+  // ONLY THE KEYS NAMED, when the caller names them (#1392, rcbj's
+  // decision on #2750): a replacement asked for because one next key was
+  // revoked replaces THAT key. A second caller that saw the same revoked
+  // key — a concurrent revoke of the same compromise — finds it already
+  // gone and replaces nothing, rather than discarding the fresh next key
+  // the first one published.
+  const only = Array.isArray(o.onlyKids) ? o.onlyKids.map(String) : null;
   const replaced = [];
   ((keys.generations && keys.generations.standby) || [])
     .forEach(function (one) {
-      if (one.role === 'next' && wanted[one.unit]) {
+      if (one.role === 'next' && wanted[one.unit] &&
+          (!only || only.indexOf(one.kid) >= 0)) {
         replaced.push({ unit: one.unit, kid: one.kid, role: 'next' });
       }
     });
   const generation = Number(keys.generations &&
                             keys.generations.generation) || 0;
+  if (only && !replaced.length) {
+    log.debug("Leaving replaceNextGenerationsNow(). The keys named are " +
+              "already gone.");
+    return { ok: true, replaced: [], minted: [], generation: generation };
+  }
   // THE DROP AND THE MINT ARE ONE GENERATION (#1392's review): the revoked
   // next key leaves in the generation that adds its replacement, agreed
   // with the store (or the front process) first, so there is no moment

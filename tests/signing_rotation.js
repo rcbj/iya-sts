@@ -1336,6 +1336,150 @@ function childMain() {
            inMs: Number(d4VcHeld.retiredUntil) - Date.now() } }));
     config.clearOverride('oid4vci.credentialSigningAlgorithm');
 
+    // --- K18–K21. rcbj's decision on #2750: a CLEAN next key is promoted;
+    // a compromised one is replaced too; one compromise is one rotation --
+    const nextsOf = function () {
+      return helpers.standbyOf(keysNow(), 'jose:RS256').filter(
+        function (one) { return one.role === 'next'; });
+    };
+    const onCrl = function (cert) {
+      const r = cert && revocation.isRevoked(scope, 'jose', cert.serialHex);
+      return r ? String(r.reason || '') : '';
+    };
+    // K18. the current key alone: the published next key signs, and a
+    // fresh next key is published.
+    await waitForNext();
+    const k18Cur = keysNow().kid;
+    const k18Next = nextOf('jose:RS256').kid;
+    const k18CurCert = await certOf(k18Cur);
+    revocation.revoke(scope, 'jose', { serialHex: k18CurCert.serialHex,
+                                       reason: 'keyCompromise' });
+    await d4.rotateForRevokedKey(REALM, { units: ['jose:RS256'],
+      kid: k18Cur, crlReason: 'keyCompromise', reason: 'revoked' },
+    { requestedBy: 'K18', trigger: 'K18' });
+    const k18Nexts = nextsOf();
+    note(keysNow().kid === k18Next && k18Nexts.length === 1 &&
+         k18Nexts[0].kid !== k18Next && k18Nexts[0].kid !== k18Cur &&
+         !publishedKid(k18Cur) && onCrl(k18CurCert) === 'keyCompromise',
+         'K18. a compromised current key: the clean published next key ' +
+         'signs, a fresh next key is published, and the old key is gone ' +
+         'and on the CRL',
+         JSON.stringify({ cur: keysNow().kid, wasNext: k18Next,
+                          nexts: k18Nexts.map(function (o) {
+                            return o.kid; }) }));
+
+    // K19. the current key with a compromised next: both are replaced and
+    // both are on the CRL.
+    await waitForNext();
+    const k19Cur = keysNow().kid;
+    const k19Next = nextOf('jose:RS256').kid;
+    const k19CurCert = await certOf(k19Cur);
+    const k19NextCert = await certOf(k19Next);
+    revocation.revoke(scope, 'jose', { serialHex: k19NextCert.serialHex,
+                                       reason: 'keyCompromise' });
+    revocation.revoke(scope, 'jose', { serialHex: k19CurCert.serialHex,
+                                       reason: 'keyCompromise' });
+    await d4.rotateForRevokedKey(REALM, { units: ['jose:RS256'],
+      kid: k19Cur, crlReason: 'keyCompromise', reason: 'revoked' },
+    { requestedBy: 'K19', trigger: 'K19' });
+    const k19Nexts = nextsOf();
+    const k19Old = [k19Cur, k19Next];
+    note(k19Old.indexOf(keysNow().kid) < 0 && k19Nexts.length === 1 &&
+         k19Old.indexOf(k19Nexts[0].kid) < 0 &&
+         !publishedKid(k19Cur) && !publishedKid(k19Next) &&
+         !helpers.standbyOf(keysNow(), 'jose:RS256').some(function (one) {
+           return k19Old.indexOf(one.kid) >= 0;
+         }) && onCrl(k19CurCert) === 'keyCompromise' &&
+         onCrl(k19NextCert) === 'keyCompromise',
+         'K19. a compromised current key with a compromised next key: a ' +
+         'new current and a new next, neither old key published, both ' +
+         'serials on the CRL',
+         JSON.stringify({ cur: keysNow().kid, old: k19Old,
+                          nexts: k19Nexts.map(function (o) {
+                            return o.kid; }),
+                          crl: [onCrl(k19CurCert), onCrl(k19NextCert)] }));
+
+    // K20. the next key alone: replaced, and the current key untouched.
+    await waitForNext();
+    const k20Cur = keysNow().kid;
+    const k20Next = nextOf('jose:RS256').kid;
+    const k20NextCert = await certOf(k20Next);
+    revocation.revoke(scope, 'jose', { serialHex: k20NextCert.serialHex,
+                                       reason: 'keyCompromise' });
+    await d4.rotateForRevokedKey(REALM, { units: ['jose:RS256'],
+      kid: k20Next, crlReason: 'keyCompromise', reason: 'revoked' },
+    { requestedBy: 'K20', trigger: 'K20' });
+    const k20Nexts = nextsOf();
+    note(keysNow().kid === k20Cur && k20Nexts.length === 1 &&
+         k20Nexts[0].kid !== k20Next && !publishedKid(k20Next) &&
+         onCrl(k20NextCert) === 'keyCompromise',
+         'K20. a compromised next key alone is replaced and on the CRL; ' +
+         'the current key still signs',
+         JSON.stringify({ cur: keysNow().kid, wasCur: k20Cur,
+                          nexts: k20Nexts.map(function (o) {
+                            return o.kid; }) }));
+
+    // K21. the same compromise processed twice at once (two nodes, or a
+    // run and its repeat): ONE new current key and ONE new next key.
+    await waitForNext();
+    const k21Cur = keysNow().kid;
+    const k21Next = nextOf('jose:RS256').kid;
+    const k21CurCert = await certOf(k21Cur);
+    revocation.revoke(scope, 'jose', { serialHex: k21CurCert.serialHex,
+                                       reason: 'keyCompromise' });
+    const k21Params = { units: ['jose:RS256'], kid: k21Cur,
+                        crlReason: 'keyCompromise', reason: 'revoked' };
+    const k21Both = await Promise.all([
+      d4.rotateForRevokedKey(REALM, k21Params,
+                             { requestedBy: 'K21', trigger: 'K21' }),
+      d4.rotateForRevokedKey(REALM, k21Params,
+                             { requestedBy: 'K21', trigger: 'K21' })]);
+    const k21Rotations = k21Both.reduce(function (n, one) {
+      return n + ((one && one.rotated) || []).filter(function (r) {
+        return r.unit === 'jose:RS256';
+      }).length;
+    }, 0);
+    const k21Nexts = nextsOf();
+    note(k21Rotations === 1 && keysNow().kid === k21Next &&
+         k21Nexts.length === 1 && k21Nexts[0].kid !== k21Next,
+         'K21. two runs of the same compromise at once rotate once: the ' +
+         'published next key signs and one fresh next key follows it',
+         JSON.stringify({ rotations: k21Rotations, cur: keysNow().kid,
+                          wasNext: k21Next, nexts: k21Nexts.map(
+                            function (o) { return o.kid; }) }));
+    // K21b. and with a compromised next key, the second run does not
+    // replace the fresh next key the first one published.
+    await waitForNext();
+    const k21bCur = keysNow().kid;
+    const k21bNext = nextOf('jose:RS256').kid;
+    const k21bCurCert = await certOf(k21bCur);
+    const k21bNextCert = await certOf(k21bNext);
+    revocation.revoke(scope, 'jose', { serialHex: k21bNextCert.serialHex,
+                                       reason: 'keyCompromise' });
+    revocation.revoke(scope, 'jose', { serialHex: k21bCurCert.serialHex,
+                                       reason: 'keyCompromise' });
+    const k21bParams = { units: ['jose:RS256'], kid: k21bCur,
+                         crlReason: 'keyCompromise', reason: 'revoked' };
+    await Promise.all([
+      d4.rotateForRevokedKey(REALM, k21bParams,
+                             { requestedBy: 'K21b', trigger: 'K21b' }),
+      d4.rotateForRevokedKey(REALM, k21bParams,
+                             { requestedBy: 'K21b', trigger: 'K21b' })]);
+    const k21bReplaced = audit.list().filter(function (row) {
+      return row.action === 'keys.next-replaced' && row.detail &&
+             row.detail.trigger === 'K21b' &&
+             (row.detail.replaced || []).length > 0;
+    }).length;
+    const k21bNexts = nextsOf();
+    note(k21bReplaced === 1 && k21bNexts.length === 1 &&
+         [k21bCur, k21bNext].indexOf(keysNow().kid) < 0 &&
+         [k21bCur, k21bNext].indexOf(k21bNexts[0].kid) < 0,
+         'K21b. two runs of a compromise whose next key is compromised ' +
+         'too replace that next key once, not the fresh one',
+         JSON.stringify({ replaced: k21bReplaced, cur: keysNow().kid,
+                          nexts: k21bNexts.map(function (o) {
+                            return o.kid; }) }));
+
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
   })().catch(function (e) {

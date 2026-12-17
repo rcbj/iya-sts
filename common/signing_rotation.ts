@@ -725,9 +725,19 @@ class SigningRotation {
           return String(u.unit);
         }));
       if (revokedNext.length) {
+        // The revoked next keys BY KID, so a second rotation that saw the
+        // same ones replaces nothing the first has already replaced.
+        const revokedKids: string[] = [];
+        revokedNext.forEach(function (unit: string): void {
+          helpers.standbyOf(keys, unit).forEach(function (one: Json): void {
+            if (one.role === 'next') {
+              revokedKids.push(String(one.kid));
+            }
+          });
+        });
         await this.replaceRevokedNext(realmId, {
-          units: revokedNext, reason: 'next certificate revoked',
-          trigger: o.trigger });
+          units: revokedNext, onlyKids: revokedKids,
+          reason: 'next certificate revoked', trigger: o.trigger });
       }
     }
     // One promotion per distinct grace, so each unit keeps its own; almost
@@ -777,7 +787,11 @@ class SigningRotation {
       const done = await helpers.promoteGenerations(realmId, {
         units: byGrace[graces[i]], graceMs: Number(graces[i]),
         emergency: !!o.emergency,
-        retireReason: o.emergency ? '' : String(o.retireReason || '') });
+        retireReason: o.emergency ? '' : String(o.retireReason || ''),
+        // A rotation asked for ONE key (`rotateForRevokedKey()`) moves a
+        // unit off that key only: one whose current key has already moved
+        // on is not rotated again.
+        fromKids: o.fromKids || undefined });
       if (!done.ok) {
         log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
                   realmId + '" realm\'s ' + byGrace[graces[i]].join(', ') +
@@ -1202,7 +1216,7 @@ class SigningRotation {
     log.debug("Entering SigningRotation.replaceRevokedNext(). realm=" +
               realmId);
     const done = await helpers.replaceNextGenerations(realmId, {
-      units: o.units });
+      units: o.units, onlyKids: o.onlyKids });
     if (!done.ok) {
       log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
                 realmId + '" realm\'s next key could not be replaced: ' +
@@ -1334,7 +1348,7 @@ class SigningRotation {
     if (role === 'next') {
       log.debug("Leaving SigningRotation.rotateForRevokedKey(). Next.");
       return this.replaceRevokedNext(realmId, {
-        units: [unit], reason: p.reason || 'revoked',
+        units: [unit], onlyKids: [kid], reason: p.reason || 'revoked',
         requestedBy: c.requestedBy || '', trigger: c.trigger });
     }
     // WHAT THE REVOCATION'S REASON DECIDES (#1392, rcbj's D4). Every reason
@@ -1345,9 +1359,28 @@ class SigningRotation {
     // A unit that signs verifiable credentials is left as it was.
     const compromised = String(p.crlReason || '') === 'keyCompromise';
     const credentials = keys ? this.signsCredentials(unit, keys) : false;
+    // ONE COMPROMISE, ONE ROTATION, ON EVERY NODE (rcbj's decision on
+    // #2750). The claim is the key itself: the promotion is asked FROM this
+    // kid (`fromKids`) and a revoked next key is replaced BY kid
+    // (`onlyKids`), and each is a generation agreed with the store
+    // (`proposeKeySet()`, or the front process). Two runs for the same
+    // revoke — two nodes, or a queued run and a repeat — both offer the
+    // next generation; one is taken, and the other, built again on the
+    // winner's set, finds the key no longer current and its revoked next
+    // already gone, so it rotates and replaces nothing. One new current
+    // key and one new next key. The scheduler's per-realm hold
+    // (`exclusiveGroup`) keeps two signing runs from overlapping at all;
+    // the kid is what holds when they do not overlap but repeat.
+    //
+    // A CLEAN next key is promoted. One whose certificate is on its CA's
+    // list — revoked for keyCompromise or anything else — is not clean:
+    // `rotate()` replaces it first and promotes the fresh key, so both old
+    // keys are off the signer and out of every published set when this
+    // returns, and both stay on the CRL.
     if (role === 'current') {
       const rotated = await this.rotate(realmId, {
         units: [unit], reason: String(p.reason || 'revoked'),
+        fromKids: { [unit]: kid },
         retireReason: compromised && !credentials ? 'compromised'
           : String(p.retireReason || 'revoked'),
         graceCapMs: credentials ? undefined
