@@ -1930,7 +1930,12 @@ class SsfTransmitters {
       }
       if (reaction === RESPONSE.DISABLE_ACCOUNT) {
         const state = this.deps.accountState();
-        if (state.isDisabled(username)) {
+        // Asked as a state (#2865): "could not tell" is not "already
+        // disabled", and the disable is attempted.
+        const already = typeof state.disabledState === 'function'
+          ? state.disabledState(username) === 'disabled'
+          : state.isDisabled(username);
+        if (already) {
           log.debug("Leaving SsfTransmitters.react(). Already disabled.");
           return { event: event, reaction: reaction, done: false,
                    why: 'already disabled' };
