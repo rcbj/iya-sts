@@ -4749,7 +4749,17 @@ function create(options) {
   //     memory and writes them again (#351), which a flush's writes allow:
   //     each is an upsert of the value now held.
   // -------------------------------------------------------------------------
-  let txnCounter = Date.now() * 1000;
+  // A NUMBER NO EARLIER RUN UNDER THIS ORIGIN HAS IN THE LOG (#1590 P5
+  // review): a stable origin is taken back after a restart, and a counter
+  // from the clock could repeat a number still in the log on a host whose
+  // clock went back, and a lost COMMIT would then be settled as committed
+  // on the earlier run's row. So the high bits are a random epoch drawn at
+  // each start (`TXN_EPOCHS`) and the low 32 bits count from it: two runs
+  // whose rows are both in the log share a number once in a million starts
+  // of the origin, and a run would need four billion transactions to reach
+  // the next epoch. The total stays below 2^53.
+  let txnCounter = require('../common/crypto').randomInt(0,
+    PersistenceProperties.TXN_EPOCHS) * PersistenceProperties.TXN_EPOCH_SIZE;
   // Each open transaction's `{ txn, origin, recorded }`, keyed by its client
   // and removed on both endings, as `uncommittedRows` is.
   const uncommittedTxn = new WeakMap();
@@ -5681,13 +5691,26 @@ function create(options) {
     const backend = backendIdOf(client);
     let problem = 'it recorded no change row to read back';
     const tries = open && open.recorded ? COMMIT_RESOLVE_TRIES : 0;
-    const asked = engine === 'mariadb'
+    // TWO STATEMENTS, THE SERVER PROCESS FIRST (#1590 P5 review). One
+    // statement reads the change log in a snapshot taken when it starts and
+    // the process list later, so a COMMIT that finished and whose process
+    // left in between read "not found, gone": rolled back, for a
+    // transaction that committed. Each is its own autocommit statement on
+    // the pool, so the change row is read in a snapshot taken AFTER the
+    // process was seen: once gone, its COMMIT has finished either way.
+    const askAlive = engine === 'mariadb'
+      ? 'SELECT EXISTS (SELECT 1 FROM information_schema.PROCESSLIST ' +
+        'WHERE ID = ?) AS alive'
+      : 'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1) ' +
+        'AS alive';
+    const askFound = engine === 'mariadb'
       ? 'SELECT EXISTS (SELECT 1 FROM sts_changes WHERE origin = ? AND ' +
-        'txn = ?) AS found, EXISTS (SELECT 1 FROM ' +
-        'information_schema.PROCESSLIST WHERE ID = ?) AS alive'
+        'txn = ?) AS found'
       : 'SELECT EXISTS (SELECT 1 FROM sts_changes WHERE origin = $1 AND ' +
-        'txn = $2) AS found, EXISTS (SELECT 1 FROM pg_stat_activity ' +
-        'WHERE pid = $3) AS alive';
+        'txn = $2) AS found';
+    const yes = function (v) {
+      return v === true || Number(v) === 1;
+    };
     for (let attempt = 0; attempt < tries; attempt++) {
       if (attempt > 0) {
         // A pause inside one operation, not periodic work.
@@ -5695,11 +5718,14 @@ function create(options) {
           setTimeout(resolve, COMMIT_RESOLVE_PAUSE_MS);
         });
       }
-      let row = null;
+      let alive = true;
+      let found = false;
       try {
-        const answer = await pool.query(asked, [open.origin, open.txn,
-          backend === null ? -1 : backend]);
-        row = (answer && answer.rows && answer.rows[0]) || {};
+        const life = await pool.query(askAlive,
+                                      [backend === null ? -1 : backend]);
+        alive = yes(((life && life.rows && life.rows[0]) || {}).alive);
+        const seen = await pool.query(askFound, [open.origin, open.txn]);
+        found = yes(((seen && seen.rows && seen.rows[0]) || {}).found);
       } catch (readErr) {
         log.debug("Caught in commitOutcome(): " +
                   ((readErr && readErr.message) || readErr));
@@ -5707,7 +5733,7 @@ function create(options) {
           ((readErr && readErr.message) || readErr) + ')';
         continue;
       }
-      if (row.found === true || Number(row.found) === 1) {
+      if (found) {
         commitOutcomes.committed += 1;
         log.warn(errorCodes.tag('STS-STORE-0204') +
                  'persistence: a COMMIT\'s answer was lost (' +
@@ -5717,7 +5743,7 @@ function create(options) {
         log.debug('Leaving commitOutcome(). Committed.');
         return 'committed';
       }
-      if (!(row.alive === true || Number(row.alive) === 1)) {
+      if (!alive) {
         commitOutcomes.rolledBack += 1;
         log.debug('Leaving commitOutcome(). Rolled back.');
         return 'rolled-back';

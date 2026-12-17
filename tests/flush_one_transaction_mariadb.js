@@ -359,11 +359,17 @@ async function throughPersistence(check, db, double) {
   // G.
   const driver = persistence.currentDriver();
   db.onPool = function (sql, params, run) {
+    // The read-back's two statements: the server process (gone), then the
+    // change row.
     if (/information_schema\.PROCESSLIST/.test(String(sql))) {
+      return Promise.resolve({ rows: [{ alive: 0 }], rowCount: 1 });
+    }
+    if (/^SELECT EXISTS \(SELECT 1 FROM sts_changes WHERE origin/
+      .test(String(sql))) {
       return Promise.resolve({ rows: [{ found: db.changes.some(
         function (row) {
           return row.origin === params[0] && row.txn === params[1];
-        }) ? 1 : 0, alive: 0 }], rowCount: 1 });
+        }) ? 1 : 0 }], rowCount: 1 });
     }
     return run(null, sql, params);
   };

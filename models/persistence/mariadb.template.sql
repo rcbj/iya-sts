@@ -158,6 +158,12 @@ SET @sts_app_require_ssl := COALESCE(@sts_app_require_ssl, 0);
 
 --@index sts_changes_at
 
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). On a store
+-- an older build made, the table above already exists, so the column is
+-- added here. A role that may not ALTER cannot add it at open
+-- (STS-STORE-0029), and this script, run by the owner, does.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;
+
 --@table sts_used_assertions
 
 --@index sts_used_assertions_expiry
