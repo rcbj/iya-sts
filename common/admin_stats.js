@@ -1734,6 +1734,19 @@ function restore(jti) {
 }
 
 /**
+ * Says whether a jti is on the list of revoked tokens itself, which is what
+ * the status list and every other cell read: unlike `isRevoked()`, a token
+ * refused only because its grant was revoked is not.
+ *
+ * @param jti - the token's jti
+ * @returns true when listed
+ */
+// A hot path (every token row a sweep walks): no Entering/Leaving pair.
+function onRevokedList(jti) {
+  return !!jti && revokedJtis.has(String(jti));
+}
+
+/**
  * Says whether a jti is revoked.
  *
  * @param jti - the token's jti
@@ -9325,6 +9338,7 @@ module.exports = {
   revoke: revoke,
   setRevocationObserver: setRevocationObserver,
   restore: restore,
+  onRevokedList: onRevokedList,
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,
