@@ -42,6 +42,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
+// The child is handed the same module as its first line (`inAChild()`).
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
   name: 'account_disabled_read_failure',
@@ -202,7 +204,7 @@ function childMain() {
         scope: 'openid', state: 's', code_challenge: challenge,
         code_challenge_method: 'S256',
         nonce: 'n' + crypto.randomBytes(3).toString('hex') }).toString());
-      if (r.status === 302 &&
+      if (r.status === HttpStatus.FOUND &&
           /\/authn\/login/.test(String(r.headers.location || ''))) {
         const sent = await authnScreen.submit({ port: port, jar: b.jar,
           at: String(r.headers.location),
@@ -214,7 +216,7 @@ function childMain() {
         r = await b.go('GET', String(sent.location || ''));
       }
       const loc = String(r.headers.location || '');
-      const code = r.status === 302 && urls.isAt(loc, REDIRECT)
+      const code = r.status === HttpStatus.FOUND && urls.isAt(loc, REDIRECT)
         ? new URL(loc).searchParams.get('code') : null;
       if (!code) {
         return { screen: r, token: null };
@@ -312,8 +314,8 @@ function childMain() {
         .toString('utf8')) : {}).sid || '');
     const refreshToken = String((r.token && r.token.json.refresh_token) || '');
     const aliceSub = subjectOf(aliceSid);
-    note(r.token && r.token.status === 200 && aliceSid && refreshToken &&
-         aliceSub,
+    note(r.token && r.token.status === HttpStatus.OK && aliceSid &&
+         refreshToken && aliceSub,
          'A1. (a control: ' + ALICE + ' signs in and holds a session and a ' +
          'refresh token)', r.token ? r.token.status + ' ' +
          r.token.text.slice(0, 200) : JSON.stringify(r.screen).slice(0, 300));
@@ -364,12 +366,14 @@ function childMain() {
          JSON.stringify(verified));
     const grant = await tokenCall({ grant_type: 'password', username: ALICE,
                                     password: PASSWORD });
-    note(grant.status === 400 && grant.json.error === 'invalid_grant',
+    note(grant.status === HttpStatus.BAD_REQUEST &&
+         grant.json.error === 'invalid_grant',
          'C4. the PASSWORD GRANT is invalid_grant', grant.status + ' ' +
          grant.text.slice(0, 200));
     const refreshed = await tokenCall({ grant_type: 'refresh_token',
                                         refresh_token: refreshToken });
-    note(refreshed.status === 400 && refreshed.json.error === 'invalid_grant',
+    note(refreshed.status === HttpStatus.BAD_REQUEST &&
+         refreshed.json.error === 'invalid_grant',
          'C5. a REFRESH TOKEN issued before is invalid_grant',
          refreshed.status + ' ' + refreshed.text.slice(0, 200));
     const refusedShapes = shapes.filter(function (pair) {
@@ -393,7 +397,7 @@ function childMain() {
     const otherGrant = await tokenCall({ grant_type: 'password',
                                          username: CAROL,
                                          password: PASSWORD });
-    note(otherGrant.status === 200,
+    note(otherGrant.status === HttpStatus.OK,
          'C10. (and so does the token endpoint)', otherGrant.status);
 
     // --- D. what "could not tell" must not do --------------------------------
@@ -417,7 +421,7 @@ function childMain() {
                               .digest('base64url'),
                             code_challenge_method: 'S256' }).toString());
     const againAt = String(again.headers.location || '');
-    note(again.status === 302 && !urls.isAt(againAt, REDIRECT),
+    note(again.status === HttpStatus.FOUND && !urls.isAt(againAt, REDIRECT),
          'D2. their live session is NOT honoured while the read fails: the ' +
          'browser is sent to sign in, with no code', again.status + ' ' +
          againAt.slice(0, 160));
@@ -426,7 +430,7 @@ function childMain() {
          'moment does not sign everybody out');
     const out = await bob.go('POST', '/logout', {
       json: {}, headers: { accept: 'application/json' } });
-    note(out.status === 200 && !authn.sessionById(bobSid),
+    note(out.status === HttpStatus.OK && !authn.sessionById(bobSid),
          'D4. a SIGN-OUT still finds the session and ends it',
          out.status + ' ' + out.text.slice(0, 200));
     failing.add(CAROL);
@@ -462,7 +466,9 @@ function inAChild(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(path.join(ROOT, 'common', 'http_status')) + ');\n(' +
+      childMain.toString() + ')()'], {
       env: Object.assign(clean, { LOG_LEVEL: 'fatal', ADR_ROOT: ROOT,
                                   ADR_OUT: out }),
       encoding: 'utf8', timeout: 300000, cwd: ROOT
