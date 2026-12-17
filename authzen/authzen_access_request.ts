@@ -133,6 +133,13 @@ const MACHINERY = Object.freeze(['access_request', 'evaluation_id',
 // SHOULD: at least 24 hours after it reached a terminal status).
 const RETENTION_S = 86400;
 
+// How long past the task's last possible moment its one decision claim
+// outlives it (#1590), seconds.
+const DECISION_CLAIM_SLACK_S = 3600;
+
+// The scope of a task's one decision claim (#1590).
+const DECISION_CLAIM_SCOPE = 'authzen.access-request';
+
 // The clock skew a submission's freshness tolerates (the profile's typical
 // 30 seconds).
 const SKEW_S = 30;
@@ -159,9 +166,21 @@ const JOB_EVERY_MS = 60000;
 // each subject's tasks, under the SHA-256 of the subject id as the PEP sent
 // it (*THE SUBJECT INDEX*, below).
 // ---------------------------------------------------------------------------
+//
+// TWO NODES' COPIES OF A TASK ARE MERGED (#1590): a decision at one node and
+// a callback's write-back or another decision at the other each wrote the
+// whole row, and the later flush won, so a deny answered OK could be
+// overturned into an approval, and a revocation undone. `mergeTasks()`:
+// a finished task beats a pending one, a decision made under the task's
+// claim beats one that was not, and of two unclaimed the one that grants
+// nothing; a revocation is final; the delivery that went further stands.
 // A hot path (every row a flush writes): no Entering/Leaving pair.
 const tasks = realms.map({
   persist: 'authzen.accessRequests',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return AccessRequests.mergeTasks(mine, theirs);
+  },
+  mergeOnApply: true,
   expiresAt: function (row: Json): number | null {
     const until = row && typeof row === 'object' ? Number(row.keepUntil) : 0;
     return until > 0 ? (until + 3600) * 1000 : null;
@@ -228,6 +247,7 @@ interface AccessRequestDeps {
   loadMailUses(): any;
   loadFedHttp(): any;
   loadScheduler(): any;
+  loadClaims(): any;
 }
 
 /**
@@ -266,9 +286,81 @@ class AccessRequests {
    * @param deps - the logger, settings, audit log, error codes, realms,
    *   helpers, the two stores, a clock, and lazy loaders
    */
+  // The task whose decision claim this process holds while the act runs:
+  // `finish()` marks the decision as made under it (`decidedOnce`). The act
+  // is synchronous, so nothing else runs between the set and the clear.
+  private claimHeld = '';
+
   constructor(private readonly deps: AccessRequestDeps) {
     deps.log.debug("Entering AccessRequests.constructor().");
     deps.log.debug("Leaving AccessRequests.constructor().");
+  }
+
+  /**
+   * Merges two nodes' copies of one task (#1590): the finished over the
+   * pending; of two finished, the one decided under the task's claim, then
+   * the one that grants nothing, then the earlier; a revocation of the same
+   * approval is kept, the earliest; the callback delivery that went further.
+   * Pure, and the same from either side.
+   *
+   * @param mine - this process's copy
+   * @param theirs - the other copy
+   * @returns the task that stands
+   */
+  static mergeTasks(mine: Json, theirs: Json): Json {
+    // A HOT PATH (every flush of a task): no Entering/Leaving pair.
+    if (!mine || !theirs || typeof mine !== 'object' ||
+        typeof theirs !== 'object') {
+      return mine || theirs;
+    }
+    const rank = function (t: Json): string {
+      const finished = t.status && t.status !== 'pending' ? 1 : 0;
+      const claimed = finished && t.decidedOnce ? 1 : 0;
+      const grantsNothing = finished && t.status !== 'approved' ? 1 : 0;
+      // Earlier finished first: the larger the later key, the earlier.
+      const early = finished
+        ? String(9999999999 - (Number(t.finishedAt) || 0)).padStart(10, '0')
+        : '0000000000';
+      return [finished, claimed, grantsNothing].join('') + early + '|' +
+        AccessRequests.canonical(t);
+    };
+    const base = rank(mine) >= rank(theirs) ? mine : theirs;
+    const other = base === mine ? theirs : mine;
+    const out: Json = Object.assign({}, base);
+    if (base.approval && typeof base.approval === 'object') {
+      const approval = Object.assign({}, base.approval);
+      const twin = other.approval && other.approval.id === approval.id
+        ? other.approval : null;
+      if (twin) {
+        const revoked = [Number(approval.revokedAt) || 0,
+                         Number(twin.revokedAt) || 0]
+          .filter(function (n: number): boolean { return n > 0; });
+        if (revoked.length) {
+          approval.revokedAt = Math.min.apply(null, revoked);
+        }
+        if (!approval.state && twin.state) {
+          approval.state = twin.state;
+        }
+      }
+      out.approval = approval;
+    }
+    const deliveryRank = function (d: Json): string {
+      if (!d || typeof d !== 'object') {
+        return '';
+      }
+      const final = d.state === 'delivered' ? 2 : d.state === 'failed' ? 1
+                                                                     : 0;
+      const tries = Array.isArray(d.attempts) ? d.attempts.length : 0;
+      return String(final) + String(tries).padStart(6, '0') + '|' +
+        AccessRequests.canonical(d);
+    };
+    const mineDelivery = deliveryRank(base.callbackDelivery);
+    const theirDelivery = deliveryRank(other.callbackDelivery);
+    if (theirDelivery > mineDelivery) {
+      out.callbackDelivery = other.callbackDelivery;
+    }
+    return AccessRequests.canonical(out) === AccessRequests.canonical(base)
+      ? base : out;
   }
 
   /**
@@ -310,7 +402,9 @@ class AccessRequests {
       loadAdmin: lazy('loadAdmin', './authzen_admin'),
       loadMailUses: lazy('loadMailUses', '../common/mail_uses'),
       loadFedHttp: lazy('loadFedHttp', '../federation/federation_http'),
-      loadScheduler: lazy('loadScheduler', '../cluster/scheduler')
+      loadScheduler: lazy('loadScheduler', '../cluster/scheduler'),
+      // The cluster's one-decision claims (#1590).
+      loadClaims: lazy('loadClaims', '../cluster/cluster_claims')
     };
   }
 
@@ -907,6 +1001,9 @@ class AccessRequests {
     const now = self.nowS();
     task.status = status;
     task.finishedAt = now;
+    if (self.claimHeld && self.claimHeld === task.id) {
+      task.decidedOnce = true;
+    }
     task.keepUntil = Math.max(now + RETENTION_S,
       task.approval ? Number(task.approval.approvedUntil) : 0);
     self.save(task);
@@ -1500,7 +1597,8 @@ class AccessRequests {
    * @param id - the task id
    * @param body - the optional `{ reason, comment }`
    */
-  cancel(res: Res, caller: Json, id: string, body: unknown): void {
+  async cancel(res: Res, caller: Json, id: string, body: unknown):
+    Promise<void> {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.cancel().");
@@ -1516,10 +1614,35 @@ class AccessRequests {
       return;
     }
     const given: Json = isObject(body) ? body : {};
-    self.finish(task, 'cancelled', {
-      actor: caller.name,
-      why: 'by the requesting PEP' + (given.reason
-        ? ' (' + String(given.reason).slice(0, 64) + ')' : '') });
+    // THROUGH THE TASK'S ONE DECISION CLAIM (#1590): a PEP's cancellation
+    // and an approver's decision at another node are not both answered.
+    const done = await self.decidingOnce(task.id, function (): Json {
+      const now = self.task(task.id);
+      if (!now || now.status !== 'pending') {
+        return { ok: false, status: now ? now.status : 'gone' };
+      }
+      self.finish(now, 'cancelled', {
+        actor: caller.name,
+        why: 'by the requesting PEP' + (given.reason
+          ? ' (' + String(given.reason).slice(0, 64) + ')' : '') });
+      return { ok: true };
+    });
+    if (!done.ok) {
+      const code = self.deps.errorCodes.codeOf(done);
+      if (code === 'STS-AUTHZEN-0161') {
+        self.problem(res, 503, '', code,
+                     'The cancellation could not be recorded just now.');
+      } else {
+        const now = self.task(task.id);
+        self.problem(res, 409, 'invalid_task_state', 'STS-AUTHZEN-0082',
+                     'The task is already ' +
+                     (now && now.status !== 'pending' ? now.status
+                                                      : 'being decided') +
+                     '.');
+      }
+      log.debug("Leaving AccessRequests.cancel(). Not cancelled.");
+      return;
+    }
     res.status(200).type('application/json').set('Cache-Control', 'no-store')
        .send(JSON.stringify(authzenModel.held('task-response',
          { task: self.handleOf(task) }, 'the cancellation'), null, 2));
@@ -1800,6 +1923,123 @@ class AccessRequests {
     return { ok: true, changed: true, task: self.viewOf(task) };
   }
 
+  // ---------------------------------------------------------------------------
+  // ONE DECISION PER TASK, ACROSS THE CLUSTER (#1590). `decide()` read the
+  // task, saw it pending and wrote it whole, so an approval at one node and
+  // a denial at another were both answered OK and the later flush stood:
+  // a deny an approver was told had worked could be overturned into access.
+  // Every door that ends a pending task by a person's act takes the task's
+  // one claim first (`authzen.access-request`), and runs the act with it
+  // held; the second is refused, STS-AUTHZEN-0089. A claim the store could
+  // not be asked about decides nothing (STS-AUTHZEN-0161). An act that was
+  // refused gives the claim back; one that stands keeps it for as long as
+  // the task is kept.
+  // A revocation needs none: it only ever ends an approval, and the merge
+  // keeps it (`mergeTasks()`).
+  // ---------------------------------------------------------------------------
+  /**
+   * Runs `act` holding the task's one decision claim.
+   *
+   * @param id - the task id
+   * @param act - the act, synchronous, answering `{ ok, ... }`
+   * @returns a promise of the act's answer, or a coded refusal
+   */
+  private async decidingOnce(id: string, act: () => Json): Promise<Json> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AccessRequests.decidingOnce().");
+    const taskId = String(id || '').slice(0, MAX_ID);
+    const task = self.task(taskId);
+    if (!task || task.status !== 'pending') {
+      // Nothing to claim: the act refuses it as it always has.
+      log.debug("Leaving AccessRequests.decidingOnce(). Not pending.");
+      return act();
+    }
+    const claims = self.deps.loadClaims();
+    const leftS = Math.max(0, Number(task.expiresAt) - self.nowS()) +
+      RETENTION_S + DECISION_CLAIM_SLACK_S;
+    const won = await claims.claim({ scope: DECISION_CLAIM_SCOPE,
+                                     value: taskId, ttlMs: leftS * 1000 });
+    if (!won.ok && won.reason === 'used') {
+      const now = self.task(taskId);
+      if (!now || now.status !== 'pending') {
+        log.debug("Leaving AccessRequests.decidingOnce(). Decided.");
+        return act();
+      }
+      log.debug("Leaving AccessRequests.decidingOnce(). Being decided.");
+      return errorCodes.mark({ ok: false, errors: ['Somebody else is ' +
+        'deciding this access request at this moment, so your decision ' +
+        'was not taken. Read it again to see how it was decided.'] },
+        'STS-AUTHZEN-0089');
+    }
+    if (!won.ok) {
+      log.error(errorCodes.tag('STS-AUTHZEN-0161') + 'authzen: the ' +
+                'decision of access request ' + taskId + ' could not be ' +
+                'claimed (' + String(won.why || won.reason) + '); nothing ' +
+                'was decided.');
+      log.debug("Leaving AccessRequests.decidingOnce(). No claim store.");
+      return errorCodes.mark({ ok: false, errors: ['The decision could not ' +
+        'be recorded just now, so nothing was decided. Try again.'] },
+        'STS-AUTHZEN-0161');
+    }
+    // Given back when the act was refused. 1.1.x has no unit of work to
+    // roll an act back, so one that stood keeps it.
+    let answer: Json;
+    self.claimHeld = taskId;
+    try {
+      answer = act();
+    } finally {
+      self.claimHeld = '';
+    }
+    if (!answer || !answer.ok) {
+      await claims.release(won.handle);
+      log.debug("Leaving AccessRequests.decidingOnce(). Refused; given " +
+                "back.");
+      return answer;
+    }
+    log.debug("Leaving AccessRequests.decidingOnce(). Decided.");
+    return answer;
+  }
+
+  /**
+   * `decide()` through the task's one decision claim: what every door that
+   * a person decides through calls (#1590).
+   *
+   * @param id - the task id
+   * @param decision - `approve`, `deny` or `revoke`
+   * @param approver - who decides, and through which door
+   * @returns a promise of `decide()`'s answer, or a coded refusal
+   */
+  decideOnce(id: string, decision: string, approver: Approver):
+    Promise<Json> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.decideOnce(). " + decision);
+    const act = function (): Json {
+      return self.decide(id, decision, approver);
+    };
+    log.debug("Leaving AccessRequests.decideOnce().");
+    return decision === 'revoke' ? Promise.resolve(act())
+                                 : self.decidingOnce(id, act);
+  }
+
+  /**
+   * `cancelByAdministrator()` through the task's one decision claim.
+   *
+   * @param id - the task id
+   * @param actor - the administrator
+   * @returns a promise of the answer
+   */
+  cancelByAdministratorOnce(id: string, actor: string): Promise<Json> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.cancelByAdministratorOnce().");
+    log.debug("Leaving AccessRequests.cancelByAdministratorOnce().");
+    return self.decidingOnce(id, function (): Json {
+      return self.cancelByAdministrator(id, actor);
+    });
+  }
+
   /**
    * An administrator's cancellation of a pending request.
    *
@@ -2060,8 +2300,10 @@ class AccessRequests {
       ? approval.id.slice(0, MAX_ID) : '';
     const held = self.recalled('approval', id);
     const task = held ? self.task(String(held.task)) : null;
-    if (!task || !task.approval || task.approval.id !== id ||
-        task.requester !== callerName) {
+    // AN APPROVAL COUNTS ONLY ON AN APPROVED TASK (#1590): a copy that a
+    // denial or a cancellation overtook can still carry the approval.
+    if (!task || task.status !== 'approved' || !task.approval ||
+        task.approval.id !== id || task.requester !== callerName) {
       log.debug("Leaving AccessRequests.verify(). Unverifiable.");
       return { ok: false, reason: 'approval_unverifiable' };
     }
@@ -2348,6 +2590,9 @@ export = {
   verify: slot.forward('verify'),
   decide: slot.forward('decide'),
   cancelByAdministrator: slot.forward('cancelByAdministrator'),
+  // Through the task's one decision claim (#1590).
+  decideOnce: slot.forward('decideOnce'),
+  cancelByAdministratorOnce: slot.forward('cancelByAdministratorOnce'),
   viewOf: slot.forward('viewOf'),
   list: slot.forward('list'),
   awaiting: slot.forward('awaiting'),
