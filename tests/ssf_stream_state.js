@@ -34,6 +34,8 @@
 //   I  the store is declared with the merge (`mergeRow`, `mergeOnApply`)
 //   J  the poll job purges a marker a day old
 //   K  a relationship made again (discovery) ends its marker
+//   L  a relationship made again inherits nothing a stale node merged into
+//      its marker under a later stamp
 // ===========================================================================
 
 const fs = require('fs');
@@ -487,6 +489,109 @@ function sectionK(t) {
   log.debug("Leaving sectionK().");
 }
 
+async function sectionL(t) {
+  log.debug("Entering sectionL().");
+  const realms = require('../common/realms');
+  const handle = realms.handleFor('ssf.relationshipStreams');
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  const record = { fedId: 'l1', fedPeer: 'https://p.test' };
+  const doc = { issuer: 'https://p.test', jwks_uri: 'https://p.test/jwks',
+                configuration_endpoint: 'https://p.test/ssf/stream' };
+  Object.assign(tx.deps, {
+    federation: function () {
+      return { signalsIssuerOf: function () {
+        return 'https://p.test';
+      }, get: function () {
+        return record;
+      } };
+    },
+    fedHttp: function () {
+      return { fetchPublished: function () {
+        return Promise.resolve({ ok: true,
+                                 body: Buffer.from(JSON.stringify(doc)) });
+      } };
+    },
+    jwks: function () {
+      return { ensure: function () {
+        return Promise.resolve({ ok: true });
+      } };
+    }
+  });
+  tx.heldTo = function () {
+    return undefined;
+  };
+  tx.audited = function () {
+    return undefined;
+  };
+  tx.receives = function () {
+    return true;
+  };
+  // The answer's view reads the federation module; what is held is the row.
+  tx.view = function () {
+    return {};
+  };
+  seed(tx, 'l1', clock);
+  // B had not heard of the forget: it rotated the secret on its old copy,
+  // stamped later than the marker A is about to write.
+  const atB = stored(tx, 'l1');
+  tx.markForgotten('l1');
+  const later = clock.ms + 60000;
+  Object.assign(atB, { delivery: 'push', pushSecretDigest:
+                       SsfTransmitters.digest('Bearer B-ROTATED'),
+                       streamId: 's-B' });
+  atB.at = Object.assign({}, atB.at, { delivery: later,
+                                       pushSecretDigest: later,
+                                       streamId: later });
+  const marker = stored(tx, 'l1');
+  const merged = handle.mergeRow(marker, atB);
+  handle.restore('', 'l1', merged);
+  clock.ms += 10;
+  const found = await tx.discover(record, { actor: 'tester' });
+  const row = tx.storedRowForTests('l1');
+  let status = 0;
+  const res = { status: function (n) {
+    status = n;
+    return res;
+  }, json: function () {
+    return res;
+  }, setHeader: function () {
+    return res;
+  } };
+  await tx.pushRoute({ params: { id: 'l1' }, headers: {
+    authorization: 'Bearer B-ROTATED' }, body: 'x' }, res);
+  t.check(merged.deleted === true && merged.streamId === 's-B' &&
+          found.ok === true && row && !row.deleted && !row.streamId &&
+          !row.pushSecretDigest && !row.delivery &&
+          row.state === 'discovered' && row.epoch !== marker.epoch &&
+          row.epoch !== atB.epoch && status === 404,
+          'L1. a relationship made again inherits nothing a node that had ' +
+          'not heard of its deletion merged into the marker: no stream, no ' +
+          'delivery, and the old push secret refused',
+          canon([found.ok, row, status]));
+  // Counts of an older epoch are not kept, however often it is made again.
+  for (let i = 0; i < 5; i++) {
+    const s = tx.stateOf('l1');
+    s.counts.received = (s.counts.received || 0) + 1;
+    tx.save(s);
+    tx.markForgotten('l1');
+    clock.ms += 10;
+    await tx.discover(record, { actor: 'tester' });
+  }
+  const last = tx.storedRowForTests('l1');
+  const legacy = SsfTransmitters.mergeStreams(
+    Object.assign({}, last, { countsByEpoch: { old: { received: 9 } } }),
+    last);
+  t.check(!('countsByEpoch' in last) && Object.keys(last.counts).every(function (k) {
+            return last.counts[k] === 0;
+          }) &&
+          !('countsByEpoch' in legacy),
+          'L2. the counts of an older epoch are not kept: five deletions ' +
+          'and re-creations leave only the standing one\'s',
+          canon([last.counts, Object.keys(last)]));
+  log.debug("Leaving sectionL().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   sectionA(t);
@@ -500,6 +605,7 @@ async function run(t) {
   sectionI(t);
   await sectionJ(t);
   sectionK(t);
+  await sectionL(t);
   log.debug("Leaving run().");
 }
 
