@@ -22,8 +22,9 @@
 //       sign-in, and linkStart refuses as the portal's connect refuses
 //   B4  `MAIL` is the address: the domain check, the existence check and
 //       the create read it, and a body naming it twice is refused
-//   B5  six registrations of one address at once make ONE person, and four
-//       of one name make one
+//   B5  one sign-up link submitted six times at once makes ONE person
+//       (the others refused for the link, never the address), and four
+//       links naming one username make one
 //   B6  the expiry job reads a person again under the person's lock and
 //       spares one who became active since the scan; approve and reject
 //       race to exactly one decision; a status changed between the read
@@ -32,8 +33,6 @@
 //       retention job spares an account that is enabled again
 //   B8  the expiry job's interval is fixed, whatever the default realm's
 //       expiration says
-//   B9  an address already held gets the same answer as a new one, nobody
-//       is created, and the holder is sent the notice
 //   S1  RegistrationGate.blocks() blocks when the lookup throws
 //   S2  a person cannot set a claim source (title, employeeType,
 //       employeeNumber, departmentNumber, uid) at registration or on the
@@ -50,11 +49,6 @@
 //   D1  an address given as a list (`['', victim]`, `[null, victim]`), and
 //       an empty or null value in any field, are refused, and the victim's
 //       address gains no holder
-//   D2  a username a held-address answer was given is reserved: using it
-//       again with a fresh address answers 409, as after a real create
-//   D3  the held-address answer hashes the password as a create does
-//   D4  a relay that cannot mail, and a link that could not be queued,
-//       answer a held address and a new one alike
 //   D5  an enable through SCIM cancels the deletion request, and a later
 //       disable does not let the retention job delete the account
 //   D6  a verify while the expiry job holds the person's lock is refused,
@@ -65,8 +59,8 @@
 //       fold is asked of the username index (round three)
 //   D8  a forbidden name under `attributes`, `attributes` as a list, and a
 //       `__proto__` key are refused, not dropped
-//   D9  the address claim alone keeps six concurrent registrations to one
-//       holder (the directory lookup made blind, the claim held longer);
+//   D9  the address claim alone keeps six concurrent social registrations
+//       to one holder (the directory lookup made blind, the claim held longer);
 //       approve's compare-and-set refuses a status changed under it; the
 //       provider finish refuses another browser, a context is spent once,
 //       and the link is the verified subject; isDisabled() fails closed;
@@ -74,20 +68,38 @@
 //
 // AND THE THIRD ROUND:
 //
-//   R2-2  a decoy reserves at most three names per held address, each for
-//         a day at most, and a name registers once its hold lapses
 //   R2-5  the retention job keeps an account it cannot tell is disabled
 //   R2-6  the anonymous resend answers one 202 for every address and mails
 //         only a registration waiting for verification
 //
 // AND THE FOURTH:
 //
-//   R4-1  with verification required, the held-address answer hashes a
-//         link token as a new registration does (counted, not timed)
 //   R4-2  past selfService.maxPendingRegistrations a registration that
-//         would add an unactivated account is refused alike, held address
-//         or not; an administrator's create is not; activating one frees a
-//         place; 0 is no limit
+//         would add an unactivated account is refused; an administrator's
+//         create is not; activating one frees a place; 0 is no limit
+//
+// AND THE SIXTH, EMAIL-FIRST NATIVE REGISTRATION (rcbj): the decoy answer,
+// its name reservations and its equalised work are gone (B9, D2, D3, D4,
+// R2-2 and R4-1 tested them), and every native registration here is step
+// 2 of a link minted for its address.
+//
+//   E1  step 1 answers a free, a held, a disabled and a pending address
+//       alike and writes nobody; the free one is mailed a link, the
+//       others' holders the notice; the record holds the token's digest,
+//       never the token; the link makes the person, verified, once
+//   E3  step 2 says a name is taken and leaves the link to be retried;
+//       five refused submits spend it
+//   E4  native registration cannot be turned on without a mail provider
+//       (STS-SREG-0033); mail removed later refuses both steps and the
+//       discovery document stops offering it
+//   E5  a social sign-up with no mail provider succeeds
+//   E6  two nodes open one link at once: one holds it; a link another
+//       node spent is refused by its spent mark; a link past its time is
+//       refused at the read
+//   E7  step 2 against an administrator's create of the same name on
+//       another node makes nobody
+//   E8  at selfService.maxPendingSignups step 1 is refused whatever the
+//       address
 //
 // D9's and R2-5's "cannot be read" cases STUB the credential read to throw.
 // Credentials.accountDisabled() itself answers false when the directory
@@ -212,6 +224,28 @@ async function child() {
   set('security.rateLimitPerAddress', 10000);
   set('security.rateLimitPerIdentity', 1000);
   set('selfService.attemptsPerAddress', 0);
+  // NATIVE REGISTRATION NEEDS A MAIL PROVIDER (round six): the child has
+  // no relay and no public base URL, so mail is made ready, and every
+  // sign-up link step 1 sends is kept here instead of mailed.
+  const realBlockedTop = mailUses.verificationBlocked;
+  const notBlocked = function () {
+    return null;
+  };
+  const blockedNoMail = function () {
+    return require('../common/error_codes').mark({ ok: false,
+      errors: ['No verification link was sent: no mail transport is ' +
+               'configured.'] }, 'STS-MAIL-0001');
+  };
+  mailUses.verificationBlocked = notBlocked;
+  const mailModule = require('../common/mail');
+  const signupMails = [];
+  mailModule.sendToSignupAddress = function (spec) {
+    signupMails.push({ address: String(spec.address),
+                       link: String((spec.links || {}).link || '') });
+    return { ok: true };
+  };
+  const signupsMod = require('../authn/registration_signups');
+  const signups = signupsMod.shared();
   set('selfService.enabled', true);
   set('selfService.nativeRegistration', true);
   set('selfService.socialRegistration', true);
@@ -239,9 +273,39 @@ async function child() {
              a: a };
   };
   const native = '/authn-api/register/native';
+  const start = '/authn-api/register/start';
   const body = function (name, extra) {
     return Object.assign({ username: name, password: PASSWORD, sn: 'S',
                            cn: 'C S', givenName: 'C' }, extra || {});
+  };
+  // The address a step-2 body's link is minted for: the one it names, or
+  // one made from its username.
+  const addressOf = function (b) {
+    if (typeof b === 'string') {
+      const named = /"mail":"([^"]+)"/.exec(b);
+      const user = /"username":"([^"]+)"/.exec(b);
+      return named ? named[1] : (user ? user[1] : 'x') + '@reg.example';
+    }
+    const nested = b && b.attributes && typeof b.attributes === 'object' ?
+      b.attributes : {};
+    const given = [b.mail, b.MAIL, b.email, nested.mail, nested.MAIL]
+      .filter(function (one) {
+        return typeof one === 'string' && one;
+      })[0];
+    return given || String(b.username || 'x').toLowerCase() + '@reg.example';
+  };
+  const tokenOfLink = function (link) {
+    return decodeURIComponent(String(link).slice(
+      String(link).indexOf('#token=') + 7));
+  };
+  // STEP 2 with a link minted for the body's address (or the token
+  // given): what step 1 would have mailed.
+  const nat = async function (b, arrived, token) {
+    const tok = token || signups.mint(addressOf(b)).token;
+    const sent = typeof b === 'string' ?
+      '{"token":' + JSON.stringify(tok) + ',' + b.slice(1) :
+      Object.assign({ token: tok }, b);
+    return post(native, sent, arrived);
   };
   const entry = function (name) {
     const e = ldap.existingUserEntry(name);
@@ -255,55 +319,98 @@ async function child() {
              unrouted: /Cannot POST/.test(forged.text) };
 
   // B2
-  const withMail = await post(native, body('mailone',
+  const withMail = await nat(body('mailone',
     { mail: 'mailone@x.example' }));
   out.b2 = { status: withMail.status,
-             mail: entry('mailone') ? entry('mailone').mail : null };
+             mail: entry('mailone') ? entry('mailone').mail : null,
+             verified: String(((entry('mailone') || {}).stsmailverified ||
+                               [''])[0]) };
 
-  // B9: an address already held, and one nobody holds.
+  // E1: STEP 1 answers a free, a held, a disabled and a pending address
+  // alike and writes nothing to the directory; the free one is mailed a
+  // link, the others' holders the notice. Then the free one's link makes
+  // the person, the address verified.
   const told = [];
   const realNotice = mailUses.notice;
   mailUses.notice = function (kind, who) {
     told.push(kind + ':' + who);
     return { ok: true };
   };
-  const fresh = await post(native, body('oracle1',
-    { mail: 'nobody-yet@x.example' }));
-  const held = await post(native, body('oracle2',
-    { mail: 'MailOne@X.example' }));
+  ldap.createUser('heldone', { invent: false, attributes: { sn: 'H',
+    cn: 'H', mail: 'held1@x.example' } });
+  ldap.createUser('offone', { invent: false, attributes: { sn: 'O',
+    cn: 'O', mail: 'off1@x.example' } });
+  accountState.setDisabled('offone', true, { actor: 'admin', via: 'api' });
+  ldap.createUser('pendone', { invent: false, attributes: { sn: 'P',
+    cn: 'P', mail: 'pend1@x.example' } });
+  ldap.setRegistrationFacts('pendone', { status: 'pending-verification' });
+  signupMails.length = 0;
+  const e1 = [];
+  for (const address of ['free1@x.example', 'Held1@X.example',
+                         'off1@x.example', 'pend1@x.example']) {
+    const r = await post(start, { mail: address });
+    e1.push(r.status + ' ' + r.text);
+  }
   mailUses.notice = realNotice;
-  out.b9 = { fresh: fresh.status + ' ' + JSON.stringify(fresh.json),
-             held: held.status + ' ' + JSON.stringify(held.json),
-             created: !!entry('oracle2'), told: told };
+  const mailed = signupMails.slice();
+  const e1rows = signupsMod.testOnlyRows();
+  const freeLink = mailed.length ? mailed[0].link : '';
+  const freeToken = tokenOfLink(freeLink);
+  const writtenBefore = ldap.peopleByMail('free1@x.example').length;
+  const finishedE1 = await nat(body('freeone'), null, freeToken);
+  const again = await nat(body('freeone2'), null, freeToken);
+  out.e1 = {
+    answers: e1, told: told.sort(), mailed: mailed.map(function (one) {
+      return one.address + ' ' + /^\/authn\/register#token=/.test(one.link);
+    }),
+    writtenBefore: writtenBefore,
+    noRawToken: !!freeToken && e1rows.every(function (one) {
+      return String(one.key) !== freeToken &&
+        JSON.stringify(one.row).indexOf(freeToken) === -1;
+    }) && e1rows.length > 0,
+    finished: finishedE1.status,
+    verified: String(((entry('freeone') || {}).stsmailverified ||
+                      [''])[0]),
+    mail: String(((entry('freeone') || {}).mail || [''])[0]),
+    again: again.status
+  };
 
   // B4
   set('selfService.allowedEmailDomains', 'ok.example');
-  const upper = await post(native, body('case1',
+  const upper = await nat(body('case1',
     { MAIL: 'victim@corp.example' }));
   set('selfService.allowedEmailDomains', '');
-  const twice = await post(native, body('case2',
+  const twice = await nat(body('case2',
     { mail: 'me@ok.example', attributes: { MAIL: 'other@corp.example' } }));
-  const upperHeld = await post(native, body('case3',
+  const upperHeld = await nat(body('case3',
     { MAIL: 'MAILONE@x.example' }));
   out.b4 = { upper: upper.status, upperCreated: !!entry('case1'),
              twice: twice.status, twiceCreated: !!entry('case2'),
              upperHeld: upperHeld.status, upperHeldCreated: !!entry('case3') };
 
   // B5
+  // B5 and E2: ONE LINK submitted six times at once makes one person;
+  // the others are refused for the link (held, or spent), never for the
+  // address. Four links naming one username make one.
   const arrivals = await Promise.all([0, 1, 2, 3, 4, 5].map(function () {
     return arrive();
   }));
+  const raceToken = signups.mint('race@x.example').token;
   const raced = await Promise.all(arrivals.map(function (a, k) {
-    return post(native, body('race' + k, { mail: 'race@x.example' }), a);
+    return nat(body('race' + k), a, raceToken);
   }));
   const names = await Promise.all([0, 1, 2, 3].map(function () {
     return arrive();
   }));
-  const sameName = await Promise.all(names.map(function (a) {
-    return post(native, body('samename'), a);
+  const nameTokens = [0, 1, 2, 3].map(function (k) {
+    return signups.mint('samename' + k + '@x.example').token;
+  });
+  const sameName = await Promise.all(names.map(function (a, k) {
+    return nat(body('samename'), a, nameTokens[k]);
   }));
   out.b5 = { mailStatuses: raced.map(function (r) {
-    return r.status;
+    return r.status + ' ' + String((r.json && r.json.errors &&
+      r.json.errors[0]) || '');
   }), holders: ldap.peopleByMail('race@x.example').length,
              nameStatuses: sameName.map(function (r) {
                return r.status;
@@ -313,24 +420,24 @@ async function child() {
   const reserved = [];
   for (const name of ['admin', 'Adm1n', 'ADMINISTRATOR', 'krbtgt', 'root',
                       'post.master', 'admin2']) {
-    const r = await post(native, body(name, {}));
+    const r = await nat(body(name, {}));
     reserved.push(name + '=' + r.status + (entry(name) &&
       String((entry(name).stsregistrationstatus || [''])[0]) ? '+created'
       : ''));
   }
   const shapes = [];
   for (const name of ['аdmin', 'a@b.example', 'x​z', '-lead']) {
-    const r = await post(native, body(name, {}));
+    const r = await nat(body(name, {}));
     shapes.push(r.status);
   }
   out.s3 = { reserved: reserved, shapes: shapes,
              plain: policy.usernameProblem('alice.smith') };
 
   // S2 at registration
-  const titled = await post(native, body('titled', { title: 'CFO' }));
-  const typed = await post(native, body('typed',
+  const titled = await nat(body('titled', { title: 'CFO' }));
+  const typed = await nat(body('typed',
     { attributes: { employeeType: 'admin' } }));
-  const uid = await post(native, body('aliased',
+  const uid = await nat(body('aliased',
     { attributes: { uid: ['aliased', 'ceo'] } }));
   out.s2reg = { title: titled.status, employeeType: typed.status,
                 uid: uid.status, created: !!entry('titled') ||
@@ -563,7 +670,7 @@ async function child() {
                        { mail: [null, 'victim@corp.example'] },
                        { givenName: null }, { sn: ['S', ''] }]) {
     const k = d1.length;
-    const r = await post(native, body('listy' + k, extra));
+    const r = await nat(body('listy' + k, extra));
     d1.push(r.status + (entry('listy' + k) ? '+created' : ''));
   }
   out.d1 = { statuses: d1,
@@ -580,74 +687,69 @@ async function child() {
     '{"username":"hidden4","password":"' + PASSWORD + '","sn":"S",' +
       '"cn":"C S","attributes":{"__proto__":{"title":"CEO"}}}'];
   for (let k = 0; k < d8bodies.length; k++) {
-    const r = await post(native, d8bodies[k]);
+    const r = await nat(d8bodies[k]);
     d8.push(r.status + (entry('hidden' + k) ? '+created' : ''));
   }
   out.d8 = d8;
 
-  // D2 and D3: a held address, then the same name with a fresh one; a
-  // new address, then the same name with a fresh one. The hash count.
-  const realHash = stsCrypto.hashPassword;
-  let hashes = 0;
-  stsCrypto.hashPassword = function () {
-    hashes += 1;
-    return realHash.apply(this, arguments);
-  };
-  hashes = 0;
-  const heldFirst = await post(native, body('reuser1',
-    { mail: 'mailone@x.example' }));
-  const heldHashes = hashes;
-  const heldAgain = await post(native, body('reuser1',
-    { mail: 'reuser1-b@x.example' }));
-  hashes = 0;
-  const newFirst = await post(native, body('reuser2',
-    { mail: 'reuser2-a@x.example' }));
-  const newHashes = hashes;
-  const newAgain = await post(native, body('reuser2',
-    { mail: 'reuser2-b@x.example' }));
-  stsCrypto.hashPassword = realHash;
-  out.d2 = { held: [heldFirst.status, heldAgain.status],
-             fresh: [newFirst.status, newAgain.status],
-             heldCreated: !!entry('reuser1') };
-  out.d3 = { held: heldHashes, fresh: newHashes };
+  // E3: AT STEP 2 A TAKEN NAME IS SAID, and the refused submit leaves
+  // the link to be tried again; five refused submits spend it. A link for
+  // an address that gained an account since step 1 is refused as such.
+  await nat(body('takenname'));
+  const retryToken = signups.mint('retry@x.example').token;
+  const takenOnce = await nat(body('takenname'), null, retryToken);
+  const retried = await nat(body('retryname'), null, retryToken);
+  const tiredToken = signups.mint('tired@x.example').token;
+  const tired = [];
+  for (let k = 0; k < 6; k++) {
+    const r = await nat(body('takenname'), null, tiredToken);
+    tired.push(r.status);
+  }
+  const tiredLast = await nat(body('tiredname'), null, tiredToken);
+  out.e3 = { taken: takenOnce.status + ' ' + say0(takenOnce.json &&
+                                                 takenOnce.json.errors),
+             retried: retried.status, tired: tired,
+             tiredLast: tiredLast.status + ' ' + say0(tiredLast.json &&
+                                                     tiredLast.json.errors),
+             tiredCreated: !!entry('tiredname') };
 
-  // D4: emailVerificationRequired, and a link that could not be queued
-  set('selfService.emailVerificationRequired', true);
-  set('selfService.registrationExpiration', 0);
-  const realStart = mailUses.startVerification;
-  const realBlocked = mailUses.verificationBlocked;
-  const realNotice2 = mailUses.notice;
-  mailUses.notice = function () {
-    return { ok: true };
+  // E4: NO MAIL PROVIDER, NO NATIVE REGISTRATION. Turning it on is
+  // refused; mail removed after it was on refuses both steps and the
+  // discovery document stops offering it. Social is unaffected (below).
+  mailUses.verificationBlocked = blockedNoMail;
+  const offAgain = config.setOverride('selfService.nativeRegistration',
+    false);
+  const onWithout = config.setOverride('selfService.nativeRegistration',
+    true);
+  mailUses.verificationBlocked = notBlocked;
+  const onWith = config.setOverride('selfService.nativeRegistration', true);
+  mailUses.verificationBlocked = blockedNoMail;
+  const noMailToken = signups.mint('nomail2@x.example').token;
+  const startNoMail = await post(start, { mail: 'nomail@x.example' });
+  const nativeNoMail = await nat(body('nomail2'), null, noMailToken);
+  const discNoMail = await screen.call({ port: port, method: 'GET',
+    path: '/authn-api/register/discovery' });
+  mailUses.verificationBlocked = notBlocked;
+  const discMail = await screen.call({ port: port, method: 'GET',
+    path: '/authn-api/register/discovery' });
+  const parsed = function (r) {
+    try {
+      return JSON.parse(String(r.text));
+    } catch (e) {
+      log.debug("Caught in child(): " + ((e && e.message) || e));
+      return {};
+    }
   };
-  mailUses.verificationBlocked = function () {
-    return null;
+  out.e4 = {
+    off: !!(offAgain && offAgain.ok !== false),
+    onWithout: (onWithout && onWithout.ok === false) + ' ' +
+      require('../common/error_codes').codeOf(onWithout),
+    onWith: !!(onWith && onWith.ok !== false),
+    start: startNoMail.status, native: nativeNoMail.status,
+    nativeCreated: !!entry('nomail2'),
+    offered: [parsed(discNoMail).nativeRegistration,
+              parsed(discMail).nativeRegistration]
   };
-  mailUses.startVerification = function () {
-    return { ok: false, errors: ['No verification link was sent: the ' +
-      'relay is down.'] };
-  };
-  const relayNew = await post(native, body('relay1',
-    { mail: 'relay1@x.example' }));
-  const relayHeld = await post(native, body('relay2',
-    { mail: 'mailone@x.example' }));
-  mailUses.startVerification = realStart;
-  mailUses.verificationBlocked = function () {
-    return require('../common/error_codes').mark({ ok: false,
-      errors: ['No verification link was sent: no mail transport is ' +
-               'configured.'] }, 'STS-MAIL-0001');
-  };
-  const downNew = await post(native, body('relay3',
-    { mail: 'relay3@x.example' }));
-  const downHeld = await post(native, body('relay4',
-    { mail: 'mailone@x.example' }));
-  mailUses.verificationBlocked = realBlocked;
-  mailUses.notice = realNotice2;
-  set('selfService.emailVerificationRequired', false);
-  out.d4 = { queued: [relayNew.status + ' ' + say0(relayNew.json),
-                      relayHeld.status + ' ' + say0(relayHeld.json)],
-             down: [downNew.status + ' ' + say0(downNew.json),
-                    downHeld.status + ' ' + say0(downHeld.json)] };
 
   // D7 and R2-3: against the people already here, case and separators
   // only, through the username index; the reserved list, aggressively.
@@ -670,37 +772,12 @@ async function child() {
   const d7 = [];
   for (const name of ['Al.ice', 'al_ice', '0admin', 'root2', 'guest1',
                       'sts-admin2', 'alice2', 'bili', 'a1ice']) {
-    const r = await post(native, body(name, {}));
+    const r = await nat(body(name, {}));
     d7.push(name + '=' + r.status);
   }
   ldap.personNames = realNames;
   ldap.personFoldTaken = realFold;
   out.d7 = { names: d7, listed: namesListed, folded: folded };
-
-  // D9: the address claim alone. The directory is made blind to the
-  // address (another node's write not replicated yet), and every claim
-  // is held a second longer, so only the claim keeps them apart.
-  const realByMail = ldap.peopleByMail;
-  const realRelease = claims.release;
-  ldap.peopleByMail = function () {
-    return [];
-  };
-  claims.release = async function (handle) {
-    await sleep(1000);
-    return realRelease.call(this, handle);
-  };
-  const blindArrivals = await Promise.all([0, 1, 2, 3, 4, 5].map(
-    function () {
-      return arrive();
-    }));
-  const blind = await Promise.all(blindArrivals.map(function (a, k) {
-    return post(native, body('blind' + k, { mail: 'blind@x.example' }), a);
-  }));
-  ldap.peopleByMail = realByMail;
-  claims.release = realRelease;
-  out.d9claim = { statuses: blind.map(function (r) {
-    return r.status;
-  }), holders: ldap.peopleByMail('blind@x.example').length };
 
   // D9: approve's compare-and-set, the status changed between its read
   // and its write by something that did not take the lock.
@@ -747,6 +824,56 @@ async function child() {
                  attributes: { sn: 'S', cn: 'C' }, mail: '',
                  subject: 'forged-subject', issuer: 'https://evil.example' },
       subject: 'verified-sub', issuer: 'https://idp.example', bag: {} });
+  // D9: the address claim alone, on the social finish now (a native step
+  // 2 names a link, and one address has one link). The directory is made
+  // blind to the address (another node's write not replicated yet), and
+  // every claim is held a second longer, so only the claim keeps them
+  // apart.
+  const realByMail = ldap.peopleByMail;
+  const realRelease = claims.release;
+  ldap.peopleByMail = function () {
+    return [];
+  };
+  claims.release = async function (handle) {
+    await sleep(1000);
+    return realRelease.call(this, handle);
+  };
+  const blind = [0, 1, 2, 3, 4, 5].map(function () {
+    return fakeRes();
+  });
+  await Promise.all(blind.map(function (r, k) {
+    return registration.finishFromProvider({ headers: {} }, r, record,
+      { connect: { purpose: 'registration', username: 'blind' + k,
+                   attributes: { sn: 'S', cn: 'C' },
+                   mail: 'blind@x.example' },
+        subject: 'blind-sub-' + k, issuer: 'https://idp.example',
+        bag: {} });
+  }));
+  ldap.peopleByMail = realByMail;
+  claims.release = realRelease;
+  out.d9claim = { statuses: blind.map(function (r) {
+    return r.statusCode;
+  }), holders: ldap.peopleByMail('blind@x.example').length,
+    made: [0, 1, 2, 3, 4, 5].filter(function (k) {
+      return !!entry('blind' + k);
+    }).length };
+
+  // E5: SOCIAL SIGN-UP WITHOUT MAIL SUCCEEDS (rcbj, round six): native
+  // needs a mail provider, a provider's sign-up does not.
+  mailUses.verificationBlocked = blockedNoMail;
+  const noMailSocial = fakeRes();
+  await registration.finishFromProvider({ headers: {} }, noMailSocial,
+    record, { connect: { purpose: 'registration', username: 'socnomail',
+                         attributes: { sn: 'S', cn: 'C' },
+                         mail: 'socnomail@x.example' },
+              subject: 'nomail-sub', issuer: 'https://idp.example',
+              bag: {} });
+  mailUses.verificationBlocked = notBlocked;
+  out.e5 = { status: noMailSocial.statusCode,
+             location: String(noMailSocial.headers.location || ''),
+             created: !!entry('socnomail'),
+             status2: String(((entry('socnomail') || {})
+               .stsregistrationstatus || [''])[0]) };
   fedSp.registrationProviders = realProviders;
   const socEntry = entry('socok');
   out.d9finish = {
@@ -874,54 +1001,6 @@ async function child() {
   set('selfService.registrationExpiration', 0);
   out.d6 = d6;
 
-  // R2-2: a decoy's reservation is capped per held address, held at most
-  // a day, and lapses.
-  const claimsMod = require('../cluster/cluster_claims');
-  const realClaim = claimsMod.claim;
-  const decoyTtls = [];
-  claimsMod.claim = function (opts) {
-    if (opts && opts.scope === 'registration.decoy-name') {
-      decoyTtls.push(opts.ttlMs);
-    }
-    return realClaim.apply(this, arguments);
-  };
-  ldap.createUser('capholder', { invent: false, attributes: { sn: 'C',
-    cn: 'C', mail: 'cap@x.example' } });
-  const capFirst = [];
-  for (let k = 0; k < 4; k++) {
-    const r = await post(native, body('capname' + k,
-      { mail: 'cap@x.example' }));
-    capFirst.push(r.status);
-  }
-  claimsMod.claim = realClaim;
-  const capAgain = [];
-  for (let k = 0; k < 4; k++) {
-    const r = await post(native, body('capname' + k,
-      { mail: 'capname' + k + '@x.example' }));
-    capAgain.push(r.status);
-  }
-  // Another name reserved, then the clock a day and an hour on.
-  ldap.createUser('lapseholder', { invent: false, attributes: { sn: 'L',
-    cn: 'L', mail: 'lapse@x.example' } });
-  await post(native, body('lapsename', { mail: 'lapse@x.example' }));
-  const lapseHeld = await post(native, body('lapsename',
-    { mail: 'lapse1@x.example' }));
-  const realNow = Date.now;
-  const skew = 25 * 60 * 60 * 1000;
-  Date.now = function () {
-    return realNow() + skew;
-  };
-  let lapsed = null;
-  try {
-    lapsed = await post(native, body('lapsename',
-      { mail: 'lapse2@x.example' }));
-  } finally {
-    Date.now = realNow;
-  }
-  out.r22 = { first: capFirst, again: capAgain, ttls: decoyTtls,
-              held: lapseHeld.status, lapsed: lapsed && lapsed.status,
-              created: !!entry('lapsename') };
-
   // R2-5: the retention job, when whether the account is disabled cannot
   // be read.
   ldap.createUser('unreadable', { invent: false, attributes: { sn: 'U',
@@ -941,60 +1020,25 @@ async function child() {
   credentials.accountDisabled = realDisabled2;
   out.r25 = { kept: !!entry('unreadable') };
 
-  // R4-1: with verification required, the held-address answer does the
-  // link's hashing as a new registration does.
-  set('selfService.emailVerificationRequired', true);
-  set('selfService.registrationExpiration', 0);
-  stsMail.available = function () {
-    return true;
-  };
-  stsMail.send = function () {
-    return { ok: true, refused: [] };
-  };
-  const realSecret = stsCrypto.hashSecret;
-  let secrets = 0;
-  stsCrypto.hashSecret = function () {
-    secrets += 1;
-    return realSecret.apply(this, arguments);
-  };
-  secrets = 0;
-  const linkFresh = await post(native, body('linkfresh',
-    { mail: 'linkfresh@x.example' }));
-  const freshSecrets = secrets;
-  ldap.createUser('linkholder', { invent: false, attributes: { sn: 'L',
-    cn: 'L', mail: 'linkheld@x.example' } });
-  secrets = 0;
-  const linkHeld = await post(native, body('linkheld',
-    { mail: 'linkheld@x.example' }));
-  const heldSecrets = secrets;
-  stsCrypto.hashSecret = realSecret;
-  stsMail.send = realSend;
-  stsMail.available = realAvailable;
-  set('selfService.emailVerificationRequired', false);
-  out.r41 = { statuses: [linkFresh.status, linkHeld.status],
-              fresh: freshSecrets, held: heldSecrets };
-
   // R4-2: the quota on registrations nobody has activated.
   set('selfService.defaultAccountStatus', 'inactive');
   const before = ldap.unactivatedRegistrationCount(1000);
   set('selfService.maxPendingRegistrations', before + 1);
-  const q1 = await post(native, body('quota1', {}));
-  const q2 = await post(native, body('quota2',
+  const q1 = await nat(body('quota1', {}));
+  const q2 = await nat(body('quota2',
     { mail: 'quota2@x.example' }));
-  const q3 = await post(native, body('quota3',
-    { mail: 'mailone@x.example' }));
   const adminMade = ldap.createUser('quotaadmin', { invent: false,
     attributes: { sn: 'Q', cn: 'Q' } });
   const qApprove = fakeRes();
   await api.approve(qApprove, { username: 'quota1' });
-  const q4 = await post(native, body('quota4', {}));
+  const q4 = await nat(body('quota4', {}));
   set('selfService.maxPendingRegistrations', 0);
-  const q5 = await post(native, body('quota5', {}));
+  const q5 = await nat(body('quota5', {}));
   set('selfService.maxPendingRegistrations', 200);
   set('selfService.defaultAccountStatus', 'active');
   out.r42 = { before: before, first: q1.status,
-              full: [q2.status + ' ' + q2.text, q3.status + ' ' + q3.text],
-              heldCreated: !!entry('quota3'), admin: !!adminMade &&
+              full: q2.status + ' ' + q2.text,
+              fullCreated: !!entry('quota2'), admin: !!adminMade &&
                 !!entry('quotaadmin'),
               approved: qApprove.statusCode, afterApprove: q4.status,
               unlimited: q5.status,
@@ -1028,6 +1072,105 @@ async function child() {
   set('selfService.emailVerificationRequired', false);
   out.r26 = { answers: rAnswers, mailed: resent, bad: rBad.status };
 
+  // E6: TWO NODES, ONE LINK. Two instances over one claim registry (a
+  // stub with the store's semantics, slow enough that both ask at once):
+  // one opens it, the other is told it is busy; once spent, it is gone. A
+  // link another node spent, its delete not replicated here yet, is
+  // refused by the spent mark. A link past its time is refused at the
+  // read, whenever the job last ran.
+  const shared = (function () {
+    const held = new Map();
+    return {
+      held: held,
+      claim: async function (o) {
+        await sleep(30);
+        const k = o.scope + '|' + o.value;
+        if (held.has(k)) {
+          return { ok: false, reason: 'used' };
+        }
+        held.set(k, true);
+        return { ok: true, handle: k };
+      },
+      isClaimed: async function (o) {
+        return held.has(o.scope + '|' + o.value);
+      },
+      release: async function (h) {
+        held.delete(h);
+      }
+    };
+  })();
+  const Signups = signupsMod.RegistrationSignups;
+  const node = function (shift) {
+    return new Signups(Object.assign(Signups.defaultDeps(), {
+      claims: function () {
+        return shared;
+      },
+      now: function () {
+        return Date.now() + (shift || 0);
+      }
+    }));
+  };
+  const nodeA = node(0);
+  const nodeB = node(0);
+  const twoToken = nodeA.mint('nodes@x.example').token;
+  const both = await Promise.all([nodeA.open(twoToken),
+                                  nodeB.open(twoToken)]);
+  const winner = both[0].ok ? both[0] : both[1];
+  const spentMark = winner.ok ? await (both[0].ok ? nodeA : nodeB)
+    .spend(winner) : false;
+  const afterSpend = await nodeB.open(twoToken);
+  const lagToken = nodeA.mint('lag@x.example').token;
+  shared.held.set(signupsMod.SPENT_SCOPE + '|' +
+    stsCrypto.credentialDigest(lagToken), true);
+  const lagged = await nodeB.open(lagToken);
+  const lagRow = signupsMod.testOnlyRows().some(function (one) {
+    return String(one.row && one.row.mail) === 'lag@x.example';
+  });
+  const oldToken = nodeA.mint('late@x.example').token;
+  const late = await node(nodeA.lifetimeMs() + 60000).open(oldToken);
+  const lateRow = signupsMod.testOnlyRows().some(function (one) {
+    return String(one.row && one.row.mail) === 'late@x.example';
+  });
+  out.e6 = {
+    both: both.map(function (one) {
+      return one.ok ? 'ok' : one.reason + ' ' + one.code;
+    }).sort(),
+    spent: spentMark, afterSpend: afterSpend.ok + ' ' + afterSpend.code,
+    lagged: lagged.ok + ' ' + lagged.code, lagRow: lagRow,
+    late: late.ok + ' ' + late.code, lateRow: lateRow
+  };
+
+  // E7: STEP 2 AGAINST AN ADMINISTRATOR'S CREATE of the same name, held
+  // on another node (its directory create claim, which step 2 takes too):
+  // nobody is made here, and the name is said to be taken.
+  const realClaimCreate = ldap.claimCreate;
+  ldap.claimCreate = async function (o) {
+    if (String(o && o.username).toLowerCase() === 'adminrace') {
+      return { ok: false, reason: 'used' };
+    }
+    return realClaimCreate.apply(this, arguments);
+  };
+  const adminRace = await nat(body('adminrace'));
+  ldap.claimCreate = realClaimCreate;
+  out.e7 = { status: adminRace.status, created: !!entry('adminrace'),
+             said: say0(adminRace.json && adminRace.json.errors) };
+
+  // E8: THE SIGN-UP CAP. At selfService.maxPendingSignups unopened links
+  // step 1 is refused, whatever the address, and nothing older is dropped.
+  const waiting = signups.count();
+  set('selfService.maxPendingSignups', Math.max(1, waiting));
+  if (waiting < 1) {
+    signups.mint('capfill@x.example');
+  }
+  signupMails.length = 0;
+  const capped = await post(start, { mail: 'capped@x.example' });
+  const cappedHeld = await post(start, { mail: 'held1@x.example' });
+  const keptAfter = signups.count();
+  set('selfService.maxPendingSignups', 500);
+  out.e8 = { status: capped.status, held: cappedHeld.status,
+             mailed: signupMails.length, kept: keptAfter >= waiting };
+
+  mailUses.verificationBlocked = realBlockedTop;
   server.close();
   process.stdout.write('RESULT ' + JSON.stringify(out) + '\n');
   log.debug("Leaving child().");
@@ -1070,8 +1213,9 @@ async function run(t) {
           'social finish is not routed, and a forged provider subject ' +
           'creates nobody', say(got.b1));
   t.check(got.b2.status === 201 && say(got.b2.mail) ===
-          say(['mailone@x.example']), 'B2. a registration naming a free ' +
-          'address creates the person with it', say(got.b2));
+          say(['mailone@x.example']) && got.b2.verified !== '',
+          'B2. step 2 of a link for a free address creates the person ' +
+          'with it, verified', say(got.b2));
   t.check(got.b3.count === 10 && got.b3.unmarked.length === 0,
           'B3. all ten self-service operations ask for a recent sign-in',
           say(got.b3));
@@ -1084,13 +1228,20 @@ async function run(t) {
           say(got.b4));
   t.check(got.b4.twice === 400 && !got.b4.twiceCreated,
           'B4. a body naming the address twice is refused', say(got.b4));
-  t.check(got.b4.upperHeld === 201 && !got.b4.upperHeldCreated,
+  t.check(got.b4.upperHeld === 409 && !got.b4.upperHeldCreated,
           'B4. MAIL naming a held address is found held: nobody created',
           say(got.b4));
-  t.check(got.b5.holders === 1 && got.b5.mailStatuses.every(function (s) {
-    return s === 201;
-  }), 'B5. six registrations of one address at once: one holder, six ' +
-          'identical answers', say(got.b5));
+  const wins = got.b5.mailStatuses.filter(function (one) {
+    return /^201 /.test(one);
+  });
+  t.check(got.b5.holders === 1 && wins.length === 1 &&
+          got.b5.mailStatuses.every(function (one) {
+            return /^201 /.test(one) ||
+              /^409 This link is being used/.test(one) ||
+              /^400 This link is not valid/.test(one);
+          }), 'B5/E2. one link submitted six times at once makes one ' +
+          'person; the others are refused for the link, never the address',
+          say(got.b5));
   t.check(say(got.b5.nameStatuses) === say([201, 409, 409, 409]),
           'B5. four registrations of one name at once: one created',
           say(got.b5));
@@ -1115,16 +1266,24 @@ async function run(t) {
   t.check(got.b8.atZero === 300000 && got.b8.atDay === 300000,
           'B8. the expiry job runs every five minutes whatever the default ' +
           'realm says', say(got.b8));
-  const fresh = String(got.b9.fresh).replace(/^\d+ /, '');
-  const held = String(got.b9.held).replace(/^\d+ /, '');
-  t.check(String(got.b9.fresh).slice(0, 3) === '201' &&
-          String(got.b9.held).slice(0, 3) === '201' && fresh === held,
-          'B9. an address already held gets the answer a new one gets',
-          say(got.b9));
-  t.check(!got.b9.created && say(got.b9.told) ===
-          say(['registration-attempted:mailone']),
-          'B9. nobody is created for a held address, and its holder is ' +
-          'sent the notice', say(got.b9));
+  t.check(got.e1.answers.length === 4 && /^202 /.test(got.e1.answers[0]) &&
+          got.e1.answers.every(function (one) {
+            return one === got.e1.answers[0];
+          }), 'E1. step 1 answers a free, a held, a disabled and a pending ' +
+          'address alike', say(got.e1.answers));
+  t.check(got.e1.writtenBefore === 0 && say(got.e1.mailed) ===
+          say(['free1@x.example true']) && say(got.e1.told) ===
+          say(['registration-attempted:heldone',
+               'registration-attempted:offone',
+               'registration-attempted:pendone']),
+          'E1. step 1 writes nobody; the free address is mailed a link, ' +
+          'the others\' holders the notice', say(got.e1));
+  t.check(got.e1.noRawToken === true, 'E1. the sign-up record holds the ' +
+          'token\'s digest, never the token', say(got.e1));
+  t.check(got.e1.finished === 201 && got.e1.verified !== '' &&
+          got.e1.mail === 'free1@x.example' && got.e1.again === 400,
+          'E1. the mailed link makes the person with its address ' +
+          'verified, once', say(got.e1));
   t.check(got.s1.blocksWhenThrown === true && got.s1.blocksActive === false,
           'S1. the registration gate blocks when the lookup throws',
           say(got.s1));
@@ -1172,20 +1331,22 @@ async function run(t) {
     return one === '400';
   }), 'D8. userPassword or memberOf under attributes, attributes as a ' +
           'list, and a __proto__ key are refused, not dropped', say(got.d8));
-  t.check(say(got.d2.held) === say([201, 409]) &&
-          say(got.d2.fresh) === say([201, 409]) && !got.d2.heldCreated,
-          'D2. a name a held-address answer was given answers 409 when ' +
-          'used again, as after a real create', say(got.d2));
-  t.check(got.d3.fresh >= 1 && got.d3.held === got.d3.fresh,
-          'D3. the held-address answer does the hash a create does',
-          say(got.d3));
-  t.check(got.d4.queued[0] === got.d4.queued[1] &&
-          /^201 /.test(got.d4.queued[0]),
-          'D4. a link that could not be queued answers a held address and ' +
-          'a new one alike', say(got.d4));
-  t.check(got.d4.down[0] === got.d4.down[1] && /^409 /.test(got.d4.down[0]),
-          'D4. a relay that cannot mail refuses a held address and a new ' +
-          'one alike', say(got.d4));
+  t.check(/^409 \["That username is taken/.test(got.e3.taken) &&
+          got.e3.retried === 201, 'E3. step 2 says a name is taken, and ' +
+          'the link can be tried again', say(got.e3));
+  t.check(say(got.e3.tired) === say([409, 409, 409, 409, 409, 400]) &&
+          /^400 \["This link is not valid/.test(got.e3.tiredLast) &&
+          !got.e3.tiredCreated, 'E3. five refused submits spend the link',
+          say(got.e3));
+  t.check(got.e4.off && got.e4.onWithout === 'true STS-SREG-0033' &&
+          got.e4.onWith, 'E4. native registration cannot be turned on ' +
+          'without a mail provider (STS-SREG-0033), and can with one',
+          say(got.e4));
+  t.check(got.e4.start === 403 && got.e4.native === 403 &&
+          !got.e4.nativeCreated && say(got.e4.offered) ===
+          say([false, true]), 'E4. mail removed later refuses both ' +
+          'steps and the discovery document stops offering native ' +
+          'registration', say(got.e4));
   t.check(got.d5.id && got.d5.stampedBefore && got.d5.cleared &&
           got.d5.kept && say(got.d5.put) === say([200, 200]),
           'D5. an enable through SCIM cancels the deletion request, and a ' +
@@ -1209,29 +1370,15 @@ async function run(t) {
   t.check(got.d7.listed === 0 && got.d7.folded >= 9,
           'D7. the fold is asked of the username index, never by listing ' +
           'the realm\'s names', say(got.d7));
-  t.check(say(got.r22.first) === say([201, 201, 201, 201]) &&
-          say(got.r22.again) === say([409, 409, 409, 201]),
-          'R2-2. one held address reserves at most three names; past the ' +
-          'cap the answer is still 201 and nothing is reserved', say(got.r22));
-  t.check(got.r22.ttls.length > 0 && got.r22.ttls.every(function (ms) {
-    return ms > 0 && ms <= 86400000;
-  }), 'R2-2. a decoy reservation is held a day at most', say(got.r22.ttls));
-  t.check(say(got.r41.statuses) === say([201, 201]) && got.r41.fresh >= 1 &&
-          got.r41.held === got.r41.fresh, 'R4-1. with verification ' +
-          'required, a held address costs the token hashes a new one does',
-          say(got.r41));
-  t.check(got.r42.first === 201 && /^409 /.test(got.r42.full[0]) &&
-          got.r42.full[0] === got.r42.full[1] && !got.r42.heldCreated,
-          'R4-2. past selfService.maxPendingRegistrations every registration ' +
-          'that would add an unactivated account is refused alike, the ' +
-          'address held or not', say(got.r42));
+  t.check(got.r42.first === 201 && /^409 /.test(got.r42.full) &&
+          !got.r42.fullCreated,
+          'R4-2. past selfService.maxPendingRegistrations a registration ' +
+          'that would add an unactivated account is refused', say(got.r42));
   t.check(got.r42.admin === true, 'R4-2. an administrator\'s create is ' +
           'not refused by the quota', say(got.r42));
   t.check(got.r42.approved === 200 && got.r42.afterApprove === 201 &&
           got.r42.unlimited === 201, 'R4-2. activating one frees a place, ' +
           'and 0 is no limit', say(got.r42));
-  t.check(got.r22.held === 409 && got.r22.lapsed === 201 && got.r22.created,
-          'R2-2. after the hold lapses the name registers', say(got.r22));
   t.check(got.r25.kept === true, 'R2-5. the retention job keeps an account ' +
           'when the disabled read throws (stubbed, as for D9)', say(got.r25));
   t.check(got.r26.answers.length === 3 && /^202 /.test(got.r26.answers[0]) &&
@@ -1244,11 +1391,33 @@ async function run(t) {
           'verification', say(got.r26.mailed));
   t.check(got.r26.bad === 400, 'R2-6. a body that is not one address is ' +
           'refused', say(got.r26.bad));
-  t.check(got.d9claim.holders === 1 && got.d9claim.statuses.every(
-    function (s) {
-      return s === 201;
-    }), 'D9. the address claim alone keeps six concurrent registrations ' +
-          'to one holder', say(got.d9claim));
+  t.check(got.d9claim.holders === 1 && got.d9claim.made === 1 &&
+          got.d9claim.statuses.every(function (s) {
+            return s === 303;
+          }), 'D9. the address claim alone keeps six concurrent social ' +
+          'registrations to one holder', say(got.d9claim));
+  t.check(got.e5.created && got.e5.status === 303 &&
+          got.e5.status2 !== '', 'E5. a social sign-up in a realm with no ' +
+          'mail provider succeeds', say(got.e5));
+  t.check(say(got.e6.both) === say(['busy STS-SREG-0037', 'ok']) &&
+          got.e6.spent === true && got.e6.afterSpend ===
+          'false STS-SREG-0035', 'E6. two nodes open one link at once: ' +
+          'one holds it, the other is told it is busy; spent, it is gone',
+          say(got.e6));
+  t.check(got.e6.lagged === 'false STS-SREG-0035' && got.e6.lagRow,
+          'E6. a link another node spent, its delete not here yet, is ' +
+          'refused by the spent mark', say(got.e6));
+  t.check(got.e6.late === 'false STS-SREG-0035' && !got.e6.lateRow,
+          'E6. a link past its time is refused at the read and deleted',
+          say(got.e6));
+  t.check(got.e7.status === 409 && !got.e7.created &&
+          /That username is taken/.test(got.e7.said), 'E7. step 2 against ' +
+          'an administrator\'s create of the name on another node: nobody ' +
+          'is made, the name is taken', say(got.e7));
+  t.check(got.e8.status === 503 && got.e8.held === 503 &&
+          got.e8.mailed === 0 && got.e8.kept, 'E8. at ' +
+          'selfService.maxPendingSignups step 1 is refused whatever the ' +
+          'address, and nothing older is dropped', say(got.e8));
   t.check(got.d9cas.status === 409 && got.d9cas.final === 'rejected',
           'D9. approve refuses a status changed between its read and its ' +
           'write', say(got.d9cas));

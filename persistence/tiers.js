@@ -468,6 +468,10 @@ const CELL_MINTED = [
   // of this cell, and no other cell's.
   'credentials.pendingAdminKeys',
   'credentials.pendingTotp', 'delegation.acts', 'devices.challenges',
+  // A pending self-registration sign-up (#1395, email-first): somebody's
+  // address and the digest of the link mailed to it, minted here; its
+  // token is stamped with this cell, and step 2 is relayed to it.
+  'registration.signups',
   // What the Android attestation recheck last covered in this cell (#615).
   'devices.androidRecheck',
   'devices.events', 'dpop.issuedNonces', 'federation.signalBlocks',

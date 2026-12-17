@@ -12,6 +12,31 @@
 // switches say so. The arrival cookie is the browser. It stays an arrival
 // session: nothing here calls startSession().
 //
+// NATIVE REGISTRATION IS EMAIL FIRST (rcbj's decision on PR #2754's sixth
+// round), in two steps:
+//
+//   STEP 1, POST /authn-api/register/start, names an address and nothing
+//   else. The answer is ALWAYS the same 202 "check your mail", whether the
+//   address is free, held, disabled or pending, and nothing is written to
+//   the directory and no name is reserved. A free address is mailed a
+//   single-use link (authn/registration_signups.ts keeps its digest, the
+//   address and an expiry); a held one's holders are mailed the
+//   registration-attempted notice instead. Both paths queue one message.
+//   The per-client and per-address limits stop mail-bombing.
+//
+//   STEP 2, POST /authn-api/register/native, carries the link's token and
+//   the username, password and profile. The link is held against every
+//   other submit across the cluster for its length, and spent only when
+//   the account is made; a submit that fails gives it back, and it can be
+//   tried again until it expires. The name checks — taken, reserved, a
+//   lookalike, a fold — happen HERE, and say which, because the caller has
+//   proved the address. The account is created with its address verified.
+//
+// A REALM WITH NO MAIL PROVIDER HAS NO NATIVE REGISTRATION: it cannot be
+// turned on there (RegistrationPolicy.nativeMailRule(), STS-SREG-0033), and
+// both steps are refused while mail is missing (STS-SREG-0034). Social
+// registration does not ask.
+//
 // THE POST, IN THIS ORDER, and not a shorter one. Step 4 applies decide()'s
 // allowed flag and the bot arm and does not call admit. admit runs once,
 // after registrationRisk when the risk arm is required, and is not called
@@ -23,7 +48,8 @@
 //   3. websecurity.attemptShared('registration'), then the per-address cap
 //      when selfService.attemptsPerAddress is not 0.
 //   4. decide. Switch off is STS-SREG-0001. A required bot with the empty
-//      verifier is STS-SREG-0006. Neither calls admit.
+//      verifier is STS-SREG-0006. Neither calls admit. Native: no mail is
+//      STS-SREG-0034.
 //   5. Shape, in both modes, before any existence lookup. sn, and cn or
 //      givenName. STS-LDAP-0162 later maps to STS-SREG-0005, not 0015.
 //   6. admit once.
@@ -32,15 +58,17 @@
 //   8. The password policy's own check, before createUser.
 //   9. A stored default role or group that is administrative refuses the
 //      whole registration (STS-SREG-0011). Nobody is created.
-//  10. Existence lookups, all of them, even after the first hit.
-//  11. claim scope registration.create, released after commitThrough,
-//      including when that commit fails.
-//  12. createUser({ invent: false }) with provisionedBy self-registration.
-//  13. setPassword. An unexpected failure deletePerson's the entry this
+//  10. Native: the sign-up link opened and held (STS-SREG-0035, 0037).
+//  11. claim scope registration.create and the directory's own create
+//      claim (the one an administrator's create takes), released after
+//      commitThrough, including when that commit fails.
+//  12. Existence lookups, all of them, even after the first hit.
+//  13. createUser({ invent: false }) with provisionedBy self-registration.
+//  14. setPassword. An unexpected failure deletePerson's the entry this
 //      request just created and has not handed to anyone.
-//  14. setRegistrationFacts for status and consent.
-//  15. mail_uses when verification is still required.
-//  16. registration.create. 201. No sign-on session.
+//  15. setRegistrationFacts for status, consent and, native, the address
+//      verified.
+//  16. registration.create. 201. No sign-on session. The link is spent.
 //
 // The anonymous JSON is ok, errors and error. It never carries an STS-*
 // code. The code is marked on the response and written on the audit row.
@@ -64,7 +92,8 @@ import authnApi = require('./authn_api');
 import authnTransactions = require('./authn_transactions');
 import transactions = require('../common/transactions');
 import websecurity = require('../common/websecurity');
-import CommonProperties = require('../common/properties');
+import registrationSignups = require('./registration_signups');
+import stsCrypto = require('../common/crypto');
 import RegistrationLock = require('../common/registration_lock');
 
 const { log } = helpers;
@@ -77,40 +106,31 @@ const FAILED = 'registration_failed';
 const OFF = 'registration_unavailable';
 const CLAIM_SCOPE = 'registration.create';
 const CLAIM_TTL_MS = 30000;
-// A USERNAME A DECOY ANSWERED (#1395's review, D2). decoy() creates nobody,
-// so without this the name stayed free, and registering it again with a
-// fresh address answered 201 where a real create would have answered 409:
-// [409, 201] said the first address was held. The name is reserved in the
-// claim registry under this scope, folded as usernameFold() folds it (the
-// EXACT folded name, never its lookalikes), and claimAll() reads the
-// reservation as a taken name.
-//
-// WHY A CLAIM THAT EXPIRES, NOT A PLACEHOLDER ENTRY. A placeholder would be
-// a directory entry nobody owns, which every listing, export, SCIM read and
-// count would have to know to skip. A claim is invisible to all of them.
-//
-// HOW LONG, AND HOW MANY (rcbj's decision on the third round). Anybody who
-// knows one held address could reserve names with it, so a reservation is
-// held for at most a day (REGISTRATION_DECOY_HOLD_MS), or the registration
-// expiration when that is shorter (an unverified registration is deleted
-// then, so its name lapses too), and one held address holds at most
-// REGISTRATION_DECOY_NAMES_PER_ADDRESS names at once: past that a decoy
-// still answers 201 and reserves nothing. After the hold, or past the cap,
-// using the name again answers as a free name would, which is the accepted
-// cost; docs/v1.2.0/self-registration.md, *Not done*, records it.
-const DECOY_SCOPE = 'registration.decoy-name';
-const DECOY_SLOT_SCOPE = 'registration.decoy-slot';
-const DECOY_HOLD_MS = CommonProperties.REGISTRATION_DECOY_HOLD_MS;
-const DECOY_NAMES_PER_ADDRESS =
-  CommonProperties.REGISTRATION_DECOY_NAMES_PER_ADDRESS;
 const PROVISIONAL = 'urn:iya:sts:registration:';
 
+const OP_START = 'postAuthnRegisterStart';
 const OP_NATIVE = 'postAuthnRegisterNative';
 const OP_SOCIAL_START = 'postAuthnRegisterSocialStart';
 const OP_VERIFY = 'postAuthnRegisterVerify';
 const OP_RESEND = 'postAuthnRegisterResend';
 const RESENT = 'If a registration waiting for verification holds that ' +
   'address, a new link was sent to it.';
+const CHECK_MAIL = 'Check your mail. A message about registering was sent ' +
+  'to that address, if it can receive one.';
+const LINK_INVALID = 'This link is not valid: it has expired, was used, ' +
+  'or was replaced by a newer one. Start the registration again.';
+const LINK_BUSY = 'This link is being used by another request. Try again ' +
+  'in a moment.';
+const TOO_MANY_SIGNUPS = 'Too many registrations are waiting to be ' +
+  'finished. Try again later.';
+// What step 2 may say about a name or an address (the caller proved the
+// address, so the answer is told), by the collision's code.
+const TAKEN: { [code: string]: string } = {
+  'STS-SREG-0002': 'That username is taken, or is too like one that is.',
+  'STS-SREG-0003': 'That email address already has an account here. ' +
+    'Sign in, or reset its password.',
+  'STS-SREG-0029': 'That username cannot be used.'
+};
 
 // Controls that are not directory attributes. `email` is the form's name
 // for `mail`. A creatable attribute may also be sent at the top level.
@@ -222,6 +242,10 @@ class Registration {
       function (req: Json, res: Json): void {
         self.status(req, res);
       });
+    app.post('/authn-api/register/start',
+      function (req: Json, res: Json): void {
+        self.settle(self.postStart(req, res), res);
+      });
     app.post('/authn-api/register/native',
       function (req: Json, res: Json): void {
         self.settle(self.postNative(req, res), res);
@@ -293,15 +317,7 @@ class Registration {
     const found = this.arrival(req);
     const name = found && found.session ?
       String(found.session.registrationUsername || '') : '';
-    let value = '';
-    if (name) {
-      value = this.storedStatus(name);
-    } else if (found && found.session &&
-               found.session.registrationDecoyStatus) {
-      // An address already held was answered as a new registration, and
-      // its poll answers the same (decoy()).
-      value = String(found.session.registrationDecoyStatus);
-    }
+    const value = name ? this.storedStatus(name) : '';
     // The hosted page's POSTs are bound to this arrival session. The
     // token is not a failure and is not an STS-* code. A throw leaves
     // it empty; the POST is then refused by the binding, not by this GET.
@@ -318,7 +334,200 @@ class Registration {
   }
 
   /**
-   * Creates one person from a password and the names the shape requires.
+   * STEP 1 OF A NATIVE REGISTRATION: an address, and the same 202 for
+   * every address (the header). Nothing is written to the directory and no
+   * name is reserved. A refusal here is about the request or the realm —
+   * its shape, its domain, the limits, the switches, mail, the sign-up cap
+   * — and is decided before the address is looked up.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns nothing
+   */
+  async postStart(req: Json, res: Json): Promise<void> {
+    log.debug("Entering Registration.postStart().");
+    const ready = await this.prepare(req, res, OP_START, 'registerNative');
+    if (!ready) {
+      log.debug("Leaving Registration.postStart(). Prelude.");
+      return;
+    }
+    if (!this.mailReady(res)) {
+      log.debug("Leaving Registration.postStart(). No mail.");
+      return;
+    }
+    const read = this.fieldsOf(ready.body, ['mail']);
+    if (read.problem || !read.mail || read.forbidden.length > 0) {
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', FAILED,
+        ['Name one email address.'], 'registerNative');
+      log.debug("Leaving Registration.postStart(). Shape.");
+      return;
+    }
+    const address = String(read.mail);
+    const shape = this.mailShape(address);
+    if (!shape.ok) {
+      // error-code: none — refuse() marks the code it is handed
+      this.refuse(res, shape.status, shape.code, FAILED, shape.errors,
+        'registerNative');
+      log.debug("Leaving Registration.postStart(). Address.");
+      return;
+    }
+    const admitted = await this.admitAfter(req, res, ready,
+      'registerNative', '', address);
+    if (!admitted) {
+      log.debug("Leaving Registration.postStart(). Not admitted.");
+      return;
+    }
+    const signups = registrationSignups.shared();
+    if (!signups.hasRoom()) {
+      this.refuse(res, HttpStatus.SERVICE_UNAVAILABLE, 'STS-SREG-0036',
+        FAILED, [TOO_MANY_SIGNUPS], 'registerNative');
+      log.debug("Leaving Registration.postStart(). Full.");
+      return;
+    }
+    const dir = this.directory();
+    const held = dir ? this.mailTaken(dir, address) :
+      { taken: false, holders: [], failed: true };
+    let code = '';
+    if (held.failed) {
+      // Recorded, never sent: the answer is the same, and nothing is
+      // mailed to an address whose holders could not be asked about.
+      code = 'STS-SREG-0015';
+      this.note('registration.refuse', code, 'refused', '',
+        'The address could not be looked up; nothing was mailed.',
+        { operation: 'registerNative', step: 1 });
+    } else if (held.taken) {
+      code = this.tellHolders(address, held.holders || []);
+    } else {
+      code = this.mailSignup(address);
+    }
+    if (code) {
+      errorCodes.mark(res, code);
+    }
+    res.status(HttpStatus.ACCEPTED).set('Cache-Control', 'no-store')
+      .json({ ok: true, message: CHECK_MAIL });
+    log.debug("Leaving Registration.postStart().");
+  }
+
+  /**
+   * A held address at step 1: each holder is sent the
+   * registration-attempted notice, and a token is drawn and digested as a
+   * free address's is, so the two paths do the same work (each queues one
+   * message). STS-SREG-0003 is recorded, never sent.
+   *
+   * @param address - the address
+   * @param holders - the usernames holding it
+   * @returns the code recorded
+   */
+  private tellHolders(address: string, holders: string[]): string {
+    log.debug("Entering Registration.tellHolders().");
+    const mail = this.mailUses();
+    void stsCrypto.credentialDigest(stsCrypto.randomBytes(32)
+      .toString('base64url'));
+    for (let i = 0; i < holders.length && mail; i++) {
+      try {
+        mail.notice('registration-attempted', holders[i], {
+          dedupKey: 'registration-attempted:' + holders[i],
+          via: 'self-registration'
+        });
+      } catch (e) {
+        // notice() does not throw. The answer stays the uniform one.
+        log.debug("Caught in Registration.tellHolders(): " +
+          ((e && e.message) || e));
+      }
+    }
+    this.note('registration.collision', 'STS-SREG-0003', 'refused', '',
+      'A sign-up named an address an account holds; its holders were told.',
+      { code: 'STS-SREG-0003', step: 1, holdersTold: holders.length,
+        address: address.length });
+    log.debug("Leaving Registration.tellHolders().");
+    return 'STS-SREG-0003';
+  }
+
+  /**
+   * A free address at step 1: a sign-up record, and its link mailed to
+   * the address. A link that could not be queued is recorded under the
+   * mail module's code, and the record expires unused.
+   *
+   * @param address - the address
+   * @returns the code recorded, or empty
+   */
+  private mailSignup(address: string): string {
+    log.debug("Entering Registration.mailSignup().");
+    const minted = registrationSignups.shared().mint(address);
+    if (!minted.ok) {
+      // The realm filled up between hasRoom() and here.
+      this.note('registration.refuse', 'STS-SREG-0036', 'refused', '',
+        'Too many sign-ups are waiting; nothing was mailed.',
+        { operation: 'registerNative', step: 1 });
+      log.debug("Leaving Registration.mailSignup(). Full.");
+      return 'STS-SREG-0036';
+    }
+    let sent: Json = null;
+    try {
+      sent = this.mailModule().sendToSignupAddress({
+        template: 'registration-signup',
+        address: address,
+        values: { address: address,
+                  expiresMinutes: String(minted.expiresMinutes) },
+        links: { link: '/authn/register#token=' +
+                       encodeURIComponent(String(minted.token)) },
+        via: 'self-registration',
+        actor: ''
+      });
+    } catch (e) {
+      log.debug("Caught in Registration.mailSignup(): " +
+        ((e && e.message) || e));
+      sent = null;
+    }
+    if (!sent || sent.ok !== true) {
+      const code = (sent && sent.refused && sent.refused[0] &&
+        sent.refused[0].code) || 'STS-MAIL-0001';
+      log.warn(errorCodes.tag(code) + 'registration: a sign-up link was ' +
+               'not queued: ' + String((sent && sent.error) || 'refused') +
+               '.');
+      this.note('registration.verify', code, 'refused', '',
+        'The sign-up link was not sent.', { step: 1 });
+      log.debug("Leaving Registration.mailSignup(). Not queued.");
+      return code;
+    }
+    this.note('registration.verify', '', 'success', '',
+      'A sign-up link was sent.', { step: 1 });
+    log.debug("Leaving Registration.mailSignup().");
+    return '';
+  }
+
+  /**
+   * Whether native registration can mail in this realm now. A realm that
+   * lost its transport, or its public base URL, after native registration
+   * was turned on refuses both steps (STS-SREG-0034), with the sentence a
+   * switched-off door gives.
+   *
+   * @param res - the response
+   * @returns whether the step may go on
+   */
+  private mailReady(res: Json): boolean {
+    log.debug("Entering Registration.mailReady().");
+    const blocked = RegistrationPolicy.nativeMailBlocked();
+    if (blocked) {
+      log.warn(errorCodes.tag('STS-SREG-0034') + 'registration: native ' +
+               'self-registration was refused: ' + blocked.problem + ' (' +
+               blocked.code + ').');
+      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0034', OFF,
+        [UNAVAILABLE], 'registerNative');
+      log.debug("Leaving Registration.mailReady(). Blocked.");
+      return false;
+    }
+    log.debug("Leaving Registration.mailReady().");
+    return true;
+  }
+
+  /**
+   * STEP 2 OF A NATIVE REGISTRATION: the link's token, and the username,
+   * password and profile. The shape, the admission, the body's privileges,
+   * the password and the stored defaults are checked first; then the link
+   * is opened and held (registration_signups.ts), the account made with
+   * the link's address verified, and the link spent — or, when anything
+   * refused, given back to be tried again.
    *
    * @param req - the request
    * @param res - the response
@@ -331,7 +540,25 @@ class Registration {
       log.debug("Leaving Registration.postNative(). Prelude.");
       return;
     }
-    const shaped = this.shapeNative(ready);
+    if (!this.mailReady(res)) {
+      log.debug("Leaving Registration.postNative(). No mail.");
+      return;
+    }
+    const token = this.textOf(ready.body, 'token');
+    if (!token) {
+      this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', FAILED,
+        ['The field "token" is missing.'], 'registerNative');
+      log.debug("Leaving Registration.postNative(). No token.");
+      return;
+    }
+    // THE LINK IS SPENT WHERE IT WAS MINTED (#98 D10): its token carries
+    // that cell's stamp, and a step 2 that reached another cell is sent
+    // there whole.
+    if (this.relayElsewhere(req, res, token)) {
+      log.debug("Leaving Registration.postNative(). Relayed.");
+      return;
+    }
+    const shaped = this.shapeNative(ready, true);
     if (!shaped.ok) {
       // error-code: none — refuse() marks the code it is handed
       this.refuse(res, shaped.status, shaped.code, shaped.error,
@@ -358,14 +585,76 @@ class Registration {
       log.debug("Leaving Registration.postNative(). Defaults.");
       return;
     }
-    // The existence checks run in createNative(), under the claims.
-    const made = await this.createNative(req, res, shaped, defaults,
-      ready);
-    if (!made) {
-      log.debug("Leaving Registration.postNative(). Not created.");
+    const signups = registrationSignups.shared();
+    const opened = await signups.open(token);
+    if (!opened.ok) {
+      const busy = opened.reason === 'busy';
+      const status = busy ? HttpStatus.CONFLICT :
+        opened.reason === 'store' ? HttpStatus.SERVICE_UNAVAILABLE :
+        HttpStatus.BAD_REQUEST;
+      this.refuse(res, status, String(opened.code || 'STS-SREG-0035'),
+        FAILED, [busy ? LINK_BUSY : opened.reason === 'store' ? GENERIC :
+          LINK_INVALID], 'registerNative');
+      log.debug("Leaving Registration.postNative(). Link.");
       return;
     }
-    log.debug("Leaving Registration.postNative().");
+    let made = false;
+    try {
+      const address = String((opened.row && opened.row.mail) || '');
+      if (shaped.mail && shaped.mail.toLowerCase() !== address.toLowerCase()) {
+        this.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', FAILED,
+          ['The address is the one the link was sent to; leave it out.'],
+          'registerNative');
+        log.debug("Leaving Registration.postNative(). Another address.");
+        return;
+      }
+      const mailOk = this.mailShape(address);
+      if (!address || !mailOk.ok) {
+        // error-code: none — refuse() marks the code it is handed
+        this.refuse(res, mailOk.status || HttpStatus.BAD_REQUEST,
+          mailOk.code || 'STS-SREG-0005', FAILED,
+          mailOk.errors || [GENERIC], 'registerNative');
+        log.debug("Leaving Registration.postNative(). Address.");
+        return;
+      }
+      shaped.mail = address;
+      const attributes = shaped.attributes;
+      attributes.mail = [address];
+      made = await this.createNative(req, res, shaped, defaults, ready);
+    } finally {
+      if (made) {
+        await signups.spend(opened);
+      } else {
+        await signups.failed(opened);
+      }
+    }
+    log.debug("Leaving Registration.postNative(). " + made);
+  }
+
+  /**
+   * Relays a step 2 whose link another cell minted. Single-cell mode, and
+   * a request already relayed, pass.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param token - the link's token
+   * @returns whether the request was relayed (the handler stops)
+   */
+  private relayElsewhere(req: Json, res: Json, token: string): boolean {
+    log.debug("Entering Registration.relayElsewhere().");
+    let relayed = false;
+    try {
+      relayed = require('../common/cell_placement').relayIfElsewhere(req,
+        res, token, 'registration:sign-up');
+    } catch (e) {
+      // A placement that cannot be asked serves here: the link is then
+      // not found unless this cell minted it, which refuses, never grants.
+      log.debug("Caught in Registration.relayElsewhere(): " +
+        ((e && e.message) || e));
+      relayed = false;
+    }
+    log.debug("Leaving Registration.relayElsewhere(). " + relayed);
+    return relayed;
   }
 
   /**
@@ -1176,26 +1465,30 @@ class Registration {
   }
 
   /**
-   * Step 10. Every configured lookup runs, including after a hit, so
-   * the answer does not say which one matched. One public body.
+   * Step 12. Every configured lookup runs, including after a hit.
    *
    * It runs UNDER THE CLAIMS (claimAll(), #1395's review, blocker 5):
    * two requests for one name or one address cannot both find it free.
    *
-   * AN ADDRESS ALREADY HELD IS NOT A REFUSAL (blocker 9). A request whose
-   * only hit is the address is answered `mail`, and the caller answers it
-   * as it answers a new registration, creates nobody, and tells the
-   * holders (decoy()). A reserved username is a hit like a taken one.
+   * A HIT IS A REFUSAL, AND NATIVE STEP 2 SAYS WHICH (email-first): its
+   * caller proved the address, so "that name is taken" and "that address
+   * has an account" are told (TAKEN). A social finish is a redirect, and
+   * the status poll is empty. A held address's holders are sent the
+   * registration-attempted notice on the social path, as they are at step
+   * 1; at step 2 the caller IS the address's owner, and is told instead.
+   * A reserved username is a hit like a taken one.
    *
    * @param res - the response
    * @param username - the submitted name
-   * @param mail - the submitted address, or empty
+   * @param mail - the address, or empty
    * @param link - the external subject, or empty (social)
-   * @returns `{ verdict: '' | 'sent' | 'mail', holders }`
+   * @param operation - the policy operation
+   * @param how - json or redirect
+   * @returns whether the create may go on
    */
   private collisions(res: Json, username: string, mail: string,
                      link: string, operation?: string,
-                     how?: string, mailHeld?: boolean): Json {
+                     how?: string): boolean {
     const op = operation || 'registerNative';
     const social = op === 'registerSocialFinish';
     log.debug("Entering Registration.collisions().");
@@ -1204,7 +1497,7 @@ class Registration {
       this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
         [GENERIC], op, how);
       log.debug("Leaving Registration.collisions(). No directory.");
-      return { verdict: 'sent', holders: [] };
+      return false;
     }
     const codes: string[] = [];
     let userHit = false;
@@ -1224,10 +1517,7 @@ class Registration {
     }
     if (mail) {
       const mailAnswer = this.mailTaken(dir, mail);
-      // An address another request has claimed is held too (claimAll()),
-      // and is answered as one, AFTER the name is checked: a taken name
-      // answers 409 whatever the address (#1395's review, D2).
-      mailHit = mailAnswer.taken === true || mailHeld === true;
+      mailHit = mailAnswer.taken === true;
       holders = mailAnswer.holders || [];
       if (mailAnswer.failed) {
         failed = true;
@@ -1244,7 +1534,7 @@ class Registration {
       this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
         [GENERIC], op, how);
       log.debug("Leaving Registration.collisions(). Lookup.");
-      return { verdict: 'sent', holders: [] };
+      return false;
     }
     if (reserved) {
       codes.push('STS-SREG-0029');
@@ -1252,17 +1542,40 @@ class Registration {
     if (userHit) {
       codes.push(social ? 'STS-SREG-0027' : 'STS-SREG-0002');
     }
+    if (mailHit) {
+      codes.push('STS-SREG-0003');
+    }
     if (linkHit) {
       codes.push(social ? 'STS-SREG-0017' : 'STS-SREG-0004');
     }
     if (!codes.length) {
-      log.debug("Leaving Registration.collisions(). " +
-        (mailHit ? 'Address held.' : 'None.'));
-      return { verdict: mailHit ? 'mail' : '', holders: holders };
+      log.debug("Leaving Registration.collisions(). None.");
+      return true;
     }
-    if (mailHit) {
-      codes.push('STS-SREG-0003');
+    if (mailHit && social) {
+      this.noticeHolders(holders);
     }
+    this.taken(res, username, codes, op, how);
+    log.debug("Leaving Registration.collisions(). Taken.");
+    return false;
+  }
+
+  /**
+   * The answer to a name, an address or a link already held: one audit
+   * row per code, the first code marked, and a 409 whose sentence is
+   * TAKEN's for native step 2 and the generic one otherwise (a social
+   * finish redirects).
+   *
+   * @param res - the response
+   * @param username - the submitted name
+   * @param codes - the collisions found
+   * @param op - the policy operation
+   * @param how - json or redirect
+   * @returns nothing
+   */
+  private taken(res: Json, username: string, codes: string[], op: string,
+                how?: string): void {
+    log.debug("Entering Registration.taken().");
     for (let i = 0; i < codes.length; i++) {
       this.note('registration.collision', codes[i], 'refused', username,
         'Registration could not be completed.', { code: codes[i] });
@@ -1271,32 +1584,60 @@ class Registration {
     if (how === 'redirect') {
       this.redirectRegister(res);
     } else if (!res.headersSent) {
+      const said = op === 'registerNative' && TAKEN[codes[0]] ?
+        TAKEN[codes[0]] : GENERIC;
       res.status(HttpStatus.CONFLICT).json({
-        ok: false, errors: [GENERIC], error: FAILED
+        ok: false, errors: [said], error: FAILED
       });
     }
-    log.debug("Leaving Registration.collisions(). Taken.");
-    return { verdict: 'sent', holders: [] };
+    log.debug("Leaving Registration.taken().");
+  }
+
+  /**
+   * Sends each holder of an address the registration-attempted notice.
+   *
+   * @param holders - the usernames holding it
+   * @returns nothing
+   */
+  private noticeHolders(holders: string[]): void {
+    log.debug("Entering Registration.noticeHolders().");
+    const mail = this.mailUses();
+    for (let i = 0; i < holders.length && mail; i++) {
+      try {
+        mail.notice('registration-attempted', holders[i], {
+          dedupKey: 'registration-attempted:' + holders[i],
+          via: 'self-registration'
+        });
+      } catch (e) {
+        // notice() does not throw. The refusal stands either way.
+        log.debug("Caught in Registration.noticeHolders(): " +
+          ((e && e.message) || e));
+      }
+    }
+    log.debug("Leaving Registration.noticeHolders().");
   }
 
   /**
    * Claims the name, the address and the link this request would create,
-   * each one atomically across nodes, then catches up with the store so
+   * each one atomically across nodes, then the directory's own create
+   * claim on the name — the one an administrator's create and SCIM's take
+   * (`ldap_server.claimCreate()`), so a registration and one of theirs
+   * cannot both make the name — and catches up with the store so
    * collisions() reads what the last holder of a claim wrote (#1395's
    * review, blocker 5). The pattern is common/holder_lock.js's: claim,
    * persistence.syncNow(), check again.
    *
-   * A name or a link another request holds is refused like a taken one.
-   * An address another request holds is answered `mailHeld`, the uniform
-   * answer of blocker 9. A claim store that cannot be asked refuses.
+   * A name, an address or a link another request holds is refused like a
+   * taken one. A claim store that cannot be asked refuses.
    *
    * @param res - the response
    * @param username - the submitted name
-   * @param mail - the submitted address, or empty
+   * @param mail - the address, or empty
    * @param link - the external subject, or empty
    * @param op - the policy operation
    * @param how - json or redirect
-   * @returns `{ handles, sent, mailHeld }`
+   * @returns `{ handles, created, sent }`; `created` is the directory
+   *   claim to settle, or null
    */
   private async claimAll(res: Json, username: string, mail: string,
                          link: string, op: string,
@@ -1321,7 +1662,6 @@ class Registration {
     }
     let lost = false;
     let used = '';
-    let mailHeld = false;
     for (let i = 0; i < wanted.length; i++) {
       const claimed = await this.claimOne(wanted[i].value);
       if (claimed && claimed.handle) {
@@ -1331,22 +1671,31 @@ class Registration {
         continue;
       }
       if (claimed && claimed.reason === 'used') {
-        if (wanted[i].kind === 'mail') {
-          mailHeld = true;
-        } else if (!used) {
+        if (!used) {
           used = wanted[i].kind;
         }
       } else {
         lost = true;
       }
     }
-    if (!lost && !used && await this.decoyReserved(userValue)) {
-      used = 'user';
+    let created: Json = null;
+    if (!lost && !used) {
+      created = await this.claimDirectoryCreate(username);
+      if (!created || created.ok !== true) {
+        if (created && created.reason === 'used') {
+          used = 'user';
+        } else {
+          lost = true;
+        }
+        created = null;
+      }
     }
     if (lost || used) {
       let code = 'STS-SREG-0015';
       if (!lost && used === 'user') {
         code = social ? 'STS-SREG-0027' : 'STS-SREG-0002';
+      } else if (!lost && used === 'mail') {
+        code = 'STS-SREG-0003';
       } else if (!lost && used === 'link') {
         code = social ? 'STS-SREG-0017' : 'STS-SREG-0004';
       }
@@ -1354,19 +1703,10 @@ class Registration {
         this.refuse(res, HttpStatus.CONFLICT, code, FAILED, [GENERIC], op,
           how);
       } else {
-        this.note('registration.collision', code, 'refused', username,
-          GENERIC, { code: code, claim: used });
-        errorCodes.mark(res, code);
-        if (how === 'redirect') {
-          this.redirectRegister(res);
-        } else if (!res.headersSent) {
-          res.status(HttpStatus.CONFLICT).json({
-            ok: false, errors: [GENERIC], error: FAILED
-          });
-        }
+        this.taken(res, username, [code], op, how);
       }
       log.debug("Leaving Registration.claimAll(). Not claimed.");
-      return { handles: handles, sent: true, mailHeld: false };
+      return { handles: handles, created: null, sent: true };
     }
     const store = this.persistence();
     try {
@@ -1381,193 +1721,58 @@ class Registration {
         ((e && e.message) || e));
     }
     log.debug("Leaving Registration.claimAll().");
-    return { handles: handles, sent: false, mailHeld: mailHeld };
+    return { handles: handles, created: created, sent: false };
   }
 
   /**
-   * THE ANSWER AN ADDRESS ALREADY HELD GETS (#1395's review, blocker 9):
-   * the 201 (or the redirect) a new registration gets, with the status it
-   * would have been given, so the door cannot be asked whether somebody
-   * holds an address. Nobody is created and nothing is mailed to the
-   * address on this request's behalf; each person holding it is sent the
-   * registration-attempted security notice instead. The audit row keeps
-   * STS-SREG-0003.
+   * The directory's create claim on a name (`ldap_server.claimCreate()`),
+   * the one an administrator's create takes. Inert — held at once — in a
+   * process whose creates cannot race. A claim store that cannot be asked
+   * is `{ ok: false, reason: 'store' }`.
    *
-   * ALIKE IN WHAT FOLLOWS, NOT ONLY IN THE BODY (the review's second
-   * round). The username is reserved as a real create would hold it (D2,
-   * DECOY_SCOPE). The password is hashed exactly as the create hashes it,
-   * through Credentials.preparePassword() and the realm's password policy,
-   * because the hash is nearly all of a create's time and a 3 ms answer
-   * beside a 165 ms one said which was which (D3). A relay that cannot
-   * mail a link refused both before this is reached (verificationReady(),
-   * D4).
-   *
-   * @param req - the request
-   * @param res - the response
-   * @param username - the submitted name
-   * @param password - the submitted password, or empty (social)
-   * @param address - the held address
-   * @param status - the status a new person would have been given
-   * @param holders - the usernames holding the address, when known
-   * @param op - the policy operation
-   * @param how - json or redirect
-   * @returns whether the uniform answer was sent
+   * @param username - the name
+   * @returns the claim, to settle with the create's outcome
    */
-  private async decoy(req: Json, res: Json, username: string,
-                      password: string, address: string, status: string,
-                      holders: string[], op: string,
-                      how: string): Promise<boolean> {
-    log.debug("Entering Registration.decoy().");
-    const needs = status === 'pending' || status === 'pending-verification';
-    const mail = this.mailUses();
-    if (password) {
-      this.decoyHash(username, password);
+  private async claimDirectoryCreate(username: string): Promise<Json> {
+    log.debug("Entering Registration.claimDirectoryCreate().");
+    const dir = this.directory();
+    if (!dir || typeof dir.claimCreate !== 'function') {
+      log.debug("Leaving Registration.claimDirectoryCreate(). None.");
+      return { ok: true, settle: function (): void {} };
     }
-    // AND THE LINK'S WORK (#1395's review, round four): a new registration
-    // that needs verification draws and hashes a token (startVerification),
-    // which the decoy skipped, so a held address answered about 70 ms
-    // sooner. The directory writes and the mail are still not done here.
-    if (needs && mail && typeof mail.verificationWork === 'function') {
-      try {
-        mail.verificationWork(address);
-      } catch (e) {
-        // The work was the point, not its answer.
-        log.debug("Caught in Registration.decoy(): " +
-          ((e && e.message) || e));
-      }
+    let held: Json = null;
+    try {
+      held = await dir.claimCreate({ username: username });
+    } catch (e) {
+      log.debug("Caught in Registration.claimDirectoryCreate(): " +
+        ((e && e.message) || e));
+      held = { ok: false, reason: 'store' };
     }
-    await this.reserveDecoyName(username, address, status);
-    this.note('registration.collision', 'STS-SREG-0003', 'refused',
-      username, 'Registration could not be completed.',
-      { code: 'STS-SREG-0003', answered: 'as a new registration',
-        holdersTold: holders.length });
-    errorCodes.mark(res, 'STS-SREG-0003');
-    for (let i = 0; i < holders.length && mail; i++) {
-      try {
-        mail.notice('registration-attempted', holders[i], {
-          dedupKey: 'registration-attempted:' + holders[i],
-          via: 'self-registration'
-        });
-      } catch (e) {
-        // notice() does not throw. The answer stays the uniform one.
-        log.debug("Caught in Registration.decoy(): " +
-          ((e && e.message) || e));
-      }
-    }
-    this.rememberDecoy(req, status);
-    this.createdAnswer(res, how, status, needs ? 'mailed' : 'not-required');
-    log.debug("Leaving Registration.decoy().");
-    return true;
+    log.debug("Leaving Registration.claimDirectoryCreate().");
+    return held || { ok: false, reason: 'store' };
   }
 
   /**
-   * The password work a create does, done and thrown away: the policy
-   * profile, the breach verdict and the hash, through the same
-   * Credentials.preparePassword() setPassword() calls. Its answer is not
-   * read; a refusal there was already given by passwordShape().
+   * Settles the directory's create claim: given back once the write has
+   * committed, or at once when nothing was made. Never rejects.
    *
-   * @param username - the submitted name
-   * @param password - the submitted password
+   * @param created - the claim, or null
+   * @param succeeded - whether the person was made
    * @returns nothing
    */
-  private decoyHash(username: string, password: string): void {
-    log.debug("Entering Registration.decoyHash().");
-    const credentials = this.credentials();
+  private async settleCreate(created: Json,
+                             succeeded: boolean): Promise<void> {
+    log.debug("Entering Registration.settleCreate().");
     try {
-      if (credentials && typeof credentials.preparePassword === 'function') {
-        credentials.preparePassword(username, password,
-          { current: '', history: [] });
+      if (created && typeof created.settle === 'function') {
+        await created.settle(succeeded);
       }
     } catch (e) {
-      // The work was the point, not the answer.
-      log.debug("Caught in Registration.decoyHash(): " +
+      // A claim not given back lapses at its own ttl.
+      log.debug("Caught in Registration.settleCreate(): " +
         ((e && e.message) || e));
     }
-    log.debug("Leaving Registration.decoyHash().");
-  }
-
-  /**
-   * Reserves a name a decoy answered (DECOY_SCOPE's comment): first one of
-   * the held address's DECOY_NAMES_PER_ADDRESS slots, then the exact
-   * folded name, both for the same time. With no slot free nothing is
-   * reserved.
-   *
-   * @param username - the submitted name
-   * @param address - the held address the decoy answered for
-   * @param status - the status a new person would have been given
-   * @returns whether the name was reserved
-   */
-  private async reserveDecoyName(username: string, address: string,
-                                 status: string): Promise<boolean> {
-    log.debug("Entering Registration.reserveDecoyName().");
-    const claims = this.claims();
-    if (!claims || typeof claims.claim !== 'function') {
-      log.debug("Leaving Registration.reserveDecoyName(). No registry.");
-      return false;
-    }
-    const minutes = RegistrationPolicy.integer(
-      'selfService.registrationExpiration');
-    const expires = (status === 'pending' ||
-      status === 'pending-verification') && minutes > 0;
-    const ttlMs = expires ? Math.min(DECOY_HOLD_MS, minutes * 60000) :
-      DECOY_HOLD_MS;
-    const realm = this.deps.realms.currentId();
-    const held = String(address || '').trim().toLowerCase();
-    let reserved = false;
-    try {
-      let slot = false;
-      for (let i = 0; i < DECOY_NAMES_PER_ADDRESS && !slot; i += 1) {
-        const taken = await claims.claim({ scope: DECOY_SLOT_SCOPE,
-          value: 'mail:' + held + '#' + i,
-          ttlMs: ttlMs, realm: realm });
-        slot = !!taken && taken.ok === true;
-      }
-      if (!slot) {
-        log.debug("Leaving Registration.reserveDecoyName(). No slot.");
-        return false;
-      }
-      const named = await claims.claim({
-        scope: DECOY_SCOPE,
-        value: 'user:' + RegistrationPolicy.usernameFold(username),
-        ttlMs: ttlMs,
-        realm: realm
-      });
-      reserved = !!named && named.ok === true;
-    } catch (e) {
-      // claim() does not reject. Unreserved, the name answers as free
-      // again, which is the gap this closes and not a wrong answer now.
-      log.debug("Caught in Registration.reserveDecoyName(): " +
-        ((e && e.message) || e));
-      reserved = false;
-    }
-    log.debug("Leaving Registration.reserveDecoyName(). " + reserved);
-    return reserved;
-  }
-
-  /**
-   * Whether a decoy reserved this folded name.
-   *
-   * @param userValue - `user:` and the folded name
-   * @returns whether the name is reserved
-   */
-  private async decoyReserved(userValue: string): Promise<boolean> {
-    log.debug("Entering Registration.decoyReserved().");
-    const claims = this.claims();
-    let held = false;
-    try {
-      held = !!claims && typeof claims.isClaimed === 'function' &&
-        await claims.isClaimed({ scope: DECOY_SCOPE,
-                                 value: userValue,
-                                 realm: this.deps.realms.currentId() });
-    } catch (e) {
-      // A registry that cannot be asked reserves nothing; the claim the
-      // caller already holds keeps two requests apart.
-      log.debug("Caught in Registration.decoyReserved(): " +
-        ((e && e.message) || e));
-      held = false;
-    }
-    log.debug("Leaving Registration.decoyReserved(). " + held);
-    return held;
+    log.debug("Leaving Registration.settleCreate().");
   }
 
   /**
@@ -1622,55 +1827,6 @@ class Registration {
   }
 
   /**
-   * Whether a link could be mailed at all, asked of a create that needs
-   * one BEFORE it knows whether the address is held, so the real path and
-   * the decoy refuse alike when the relay cannot mail (#1395's review,
-   * D4). The refusal is the one the create gave after the fact.
-   *
-   * @param res - the response
-   * @param status - the status a new person would have been given
-   * @param op - the policy operation
-   * @param how - json or redirect
-   * @returns whether the create may go on
-   */
-  private verificationReady(res: Json, status: string, op: string,
-                            how: string): boolean {
-    log.debug("Entering Registration.verificationReady().");
-    if (status !== 'pending' && status !== 'pending-verification') {
-      log.debug("Leaving Registration.verificationReady(). Not needed.");
-      return true;
-    }
-    const mail = this.mailUses();
-    if (!mail) {
-      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
-        [GENERIC], op, how);
-      log.debug("Leaving Registration.verificationReady(). No mail.");
-      return false;
-    }
-    let blocked: Json = null;
-    try {
-      blocked = typeof mail.verificationBlocked === 'function' ?
-        mail.verificationBlocked() : null;
-    } catch (e) {
-      log.debug("Caught in Registration.verificationReady(): " +
-        ((e && e.message) || e));
-      blocked = errorCodes.mark({ ok: false, errors: [GENERIC] },
-        'STS-SREG-0015');
-    }
-    if (blocked) {
-      const code = errorCodes.codeOf(blocked) || 'STS-MAIL-0001';
-      const sentence = blocked.errors && blocked.errors[0] ?
-        String(blocked.errors[0]) : GENERIC;
-      this.refuse(res, HttpStatus.CONFLICT, code, FAILED, [sentence], op,
-        how);
-      log.debug("Leaving Registration.verificationReady(). Blocked.");
-      return false;
-    }
-    log.debug("Leaving Registration.verificationReady().");
-    return true;
-  }
-
-  /**
    * Whether an existing person's username folds as this one does (#1395's
    * review, D7; the fold is rcbj's third-round decision: case and the
    * separators `.`, `-` and `_`, nothing else). `Al.ice` beside `alice` is
@@ -1700,9 +1856,11 @@ class Registration {
   }
 
   /**
-   * Steps 11 to 16. The claim is released after the directory commit,
-   * including when the commit fails. A failure after createUser and
-   * before the person is handed on deletes that entry with deletePerson.
+   * Steps 11 to 16 of native step 2. The claims are released after the
+   * directory commit, including when the commit fails. A failure after
+   * createUser and before the person is handed on deletes that entry with
+   * deletePerson. The address is the sign-up link's, so it is stored
+   * verified and the status is the one a verified address gets.
    *
    * @param req - the request
    * @param res - the response
@@ -1715,6 +1873,7 @@ class Registration {
       Promise<boolean> {
     log.debug("Entering Registration.createNative().");
     const handles: Json[] = [];
+    let created: Json = null;
     let dn = '';
     let handed = false;
     let wrote = false;
@@ -1724,14 +1883,15 @@ class Registration {
       held.handles.forEach(function (one: Json) {
         handles.push(one);
       });
+      created = held.created;
       if (held.sent) {
         log.debug("Leaving Registration.createNative(). Claim.");
         return false;
       }
-      const status = String(ready.decision.initialStatus || '');
-      const seen = this.collisions(res, shaped.username, shaped.mail, '',
-        'registerNative', 'json', held.mailHeld);
-      if (seen.verdict === 'sent') {
+      const status = RegistrationPolicy.initialStatus(ready.switches, true,
+        RegistrationPolicy.accountStatus());
+      if (!this.collisions(res, shaped.username, shaped.mail, '',
+          'registerNative', 'json')) {
         log.debug("Leaving Registration.createNative(). Collision.");
         return false;
       }
@@ -1739,19 +1899,8 @@ class Registration {
         log.debug("Leaving Registration.createNative(). Quota.");
         return false;
       }
-      if (!this.verificationReady(res, status, 'registerNative', 'json')) {
-        log.debug("Leaving Registration.createNative(). No relay.");
-        return false;
-      }
-      if (seen.verdict === 'mail') {
-        const answered = await this.decoy(req, res, shaped.username,
-          shaped.password, shaped.mail, status, seen.holders,
-          'registerNative', 'json');
-        log.debug("Leaving Registration.createNative(). Address held.");
-        return answered;
-      }
       const dir = this.directory();
-      const created = dir.createUser(shaped.username, {
+      const made = dir.createUser(shaped.username, {
         invent: false,
         origin: 'self-registration',
         provisionedBy: 'self-registration',
@@ -1762,12 +1911,12 @@ class Registration {
         channel: 'https',
         actor: ''
       });
-      if (!created || created.ok !== true) {
-        this.mapCreate(res, created);
+      if (!made || made.ok !== true) {
+        this.mapCreate(res, made);
         log.debug("Leaving Registration.createNative(). Create.");
         return false;
       }
-      dn = String(created.dn || '');
+      dn = String(made.dn || '');
       wrote = true;
       if (!this.finishPassword(res, shaped, dn)) {
         log.debug("Leaving Registration.createNative(). Password.");
@@ -1778,7 +1927,7 @@ class Registration {
         return false;
       }
       const stored = this.writeFacts(shaped.username, status,
-        shaped.consent);
+        shaped.consent, shaped.mail);
       if (!stored) {
         this.compensate(dn);
         this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', FAILED,
@@ -1786,17 +1935,11 @@ class Registration {
         log.debug("Leaving Registration.createNative(). Facts.");
         return false;
       }
-      const verification = await this.verificationOf(shaped, status, dn,
-        res);
-      if (!verification) {
-        log.debug("Leaving Registration.createNative(). Mail.");
-        return false;
-      }
       handed = true;
       this.remember(req, shaped.username);
       this.note('registration.create', '', 'success', shaped.username,
         shaped.username + ' self-registered.',
-        { status: status, dn: dn });
+        { status: status, dn: dn, mailVerified: true });
       if (shaped.consent && shaped.consent.length) {
         this.note('registration.consent', '', 'success', shaped.username,
           'Registration consent was recorded.',
@@ -1804,7 +1947,7 @@ class Registration {
       }
       log.info("registration: created " + shaped.username + '.');
       res.status(HttpStatus.CREATED).json({
-        ok: true, status: status, verification: verification
+        ok: true, status: status, verification: 'satisfied'
       });
       log.debug("Leaving Registration.createNative().");
       return true;
@@ -1826,6 +1969,7 @@ class Registration {
       if (wrote) {
         await this.commitWrites();
       }
+      await this.settleCreate(created, handed);
       await this.releaseAll(handles);
     }
   }
@@ -1894,6 +2038,7 @@ class Registration {
       return;
     }
     const handles: Json[] = [];
+    let claimed: Json = null;
     let dn = '';
     let handed = false;
     let wrote = false;
@@ -1903,13 +2048,13 @@ class Registration {
       held.handles.forEach(function (one: Json) {
         handles.push(one);
       });
+      claimed = held.created;
       if (held.sent) {
         log.debug("Leaving Registration.createSocial(). Claim.");
         return;
       }
-      const seen = this.collisions(res, username, mail, String(link.value),
-        op, how, held.mailHeld);
-      if (seen.verdict === 'sent') {
+      if (!this.collisions(res, username, mail, String(link.value), op,
+          how)) {
         log.debug("Leaving Registration.createSocial(). Collision.");
         return;
       }
@@ -1918,16 +2063,6 @@ class Registration {
         RegistrationPolicy.accountStatus());
       if (!this.withinQuota(res, planned, op, how)) {
         log.debug("Leaving Registration.createSocial(). Quota.");
-        return;
-      }
-      if (!this.verificationReady(res, planned, op, how)) {
-        log.debug("Leaving Registration.createSocial(). No relay.");
-        return;
-      }
-      if (seen.verdict === 'mail') {
-        await this.decoy(req, res, username, '', mail, planned,
-          seen.holders, op, how);
-        log.debug("Leaving Registration.createSocial(). Address held.");
         return;
       }
       const fedId = String(spec.fedId || '');
@@ -2023,6 +2158,7 @@ class Registration {
       if (wrote) {
         await this.commitWrites();
       }
+      await this.settleCreate(claimed, handed);
       await this.releaseAll(handles);
     }
   }
@@ -2283,13 +2419,14 @@ class Registration {
       return 'satisfied';
     }
     if (!sent || sent.ok !== true) {
-      // A LINK THAT COULD NOT BE QUEUED FOR THIS ONE PERSON is recorded,
-      // and the answer is the one a held address gets (#1395's review,
-      // D4): a 409 here, where the decoy answers 201, said the address was
-      // free. What a whole realm cannot mail was refused for both before
-      // the address was looked at (verificationReady()). The person stays
-      // pending verification, cannot sign in, and the expiry job removes
-      // them; the operator finds the code on the audit row.
+      // A LINK THAT COULD NOT BE QUEUED is recorded, and the registration
+      // stands (#1395's review, D4). Only a social registration comes
+      // here — a native one is made with its address already proved — and
+      // social registration does not need mail (rcbj, PR #2754's sixth
+      // round). The person stays pending verification, cannot sign in,
+      // can ask again at /authn-api/register/resend once mail works, and
+      // the expiry job removes them otherwise; the operator finds the
+      // code on the audit row.
       const code = errorCodes.codeOf(sent) || 'STS-MAIL-0001';
       log.warn(errorCodes.tag(code) + 'registration: the verification ' +
                'link for ' + shaped.username + ' was not queued: ' +
@@ -2329,7 +2466,8 @@ class Registration {
         this.redirectRegister(res);
       } else if (!res.headersSent) {
         res.status(HttpStatus.CONFLICT).json({
-          ok: false, errors: [GENERIC], error: FAILED
+          ok: false, errors: [social ? GENERIC : TAKEN[mapped]],
+          error: FAILED
         });
       }
       log.debug("Leaving Registration.mapCreate(). Username.");
@@ -2377,8 +2515,9 @@ class Registration {
   }
 
   /**
-   * Writes status and consent. Mail is not marked verified here: a
-   * native registration has not proved the address.
+   * Writes status and consent, and the address as verified when the
+   * caller proved it: native step 2 always (the sign-up link), a social
+   * finish when its provider did.
    *
    * @param username - the person
    * @param status - the initial status
@@ -2406,44 +2545,6 @@ class Registration {
   }
 
   /**
-   * Records, on the arrival session, the status a registration answered
-   * as new when its address was already held (decoy()), so the status
-   * poll answers what a new registration's would. No name is recorded:
-   * nobody was created.
-   *
-   * @param req - the request
-   * @param status - the status the answer named
-   * @returns nothing
-   */
-  private rememberDecoy(req: Json, status: string): void {
-    const { authn: door } = this.deps;
-    log.debug("Entering Registration.rememberDecoy().");
-    let found: Json = null;
-    try {
-      found = door.cookieSession(req, door.SESSION_COOKIE);
-    } catch (e) {
-      // The poll then answers empty, as it does with no session.
-      log.debug("Caught in Registration.rememberDecoy(): " +
-        ((e && e.message) || e));
-      found = null;
-    }
-    if (!found || !found.session) {
-      log.debug("Leaving Registration.rememberDecoy(). No session.");
-      return;
-    }
-    found.session.registrationUsername = '';
-    found.session.registrationDecoyStatus = String(status || '');
-    try {
-      door.noteSessionChanged(found.session);
-    } catch (e) {
-      // This process still answers the poll from the live row.
-      log.debug("Caught in Registration.rememberDecoy(): " +
-        ((e && e.message) || e));
-    }
-    log.debug("Leaving Registration.rememberDecoy().");
-  }
-
-  /**
    * Remembers the username on the arrival session so GET status can
    * answer without a query. This does not authenticate the session.
    *
@@ -2468,7 +2569,6 @@ class Registration {
       return;
     }
     found.session.registrationUsername = username;
-    found.session.registrationDecoyStatus = '';
     try {
       door.noteSessionChanged(found.session);
     } catch (e) {
@@ -2662,7 +2762,10 @@ class Registration {
     log.debug("Leaving Registration.discoveryDocument().");
     return {
       enabled: on,
-      nativeRegistration: on && switches.nativeRegistration === true,
+      // Native registration mails a link first, so a realm that cannot
+      // mail does not offer it (STS-SREG-0034 refuses it there).
+      nativeRegistration: on && switches.nativeRegistration === true &&
+        !RegistrationPolicy.nativeMailBlocked(),
       socialRegistration: social,
       identityLinking: on && switches.identityLinking === true,
       emailVerificationRequired: on &&
@@ -3651,6 +3754,17 @@ class Registration {
     }
     log.debug("Leaving Registration.claims().");
     return mod;
+  }
+
+  /**
+   * The mail module, for the sign-up link (`sendToSignupAddress()`).
+   *
+   * @returns the module
+   */
+  private mailModule(): Json {
+    log.debug("Entering Registration.mailModule().");
+    log.debug("Leaving Registration.mailModule().");
+    return require('../common/mail');
   }
 
   /**

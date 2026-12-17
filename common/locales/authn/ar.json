@@ -263,5 +263,8 @@
   "register.submit": "Create account",
   "register.with": "Register with",
   "register.status": "Registration status",
-  "register.unavailable": "Registration is not available."
+  "register.unavailable": "Registration is not available.",
+  "register.startLead": "Enter your email address. A link to finish registering will be sent to it.",
+  "register.startSubmit": "Email me a link",
+  "register.finishLead": "Choose a username and a password to finish creating your account."
 }

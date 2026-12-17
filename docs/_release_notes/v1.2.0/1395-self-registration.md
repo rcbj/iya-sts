@@ -8,16 +8,23 @@ A realm can let a person create their own account. Every self-service
 switch starts off, including in a realm that already exists. Turning
 `selfService.enabled` on does not turn the others on.
 
-Native registration is a password and the name fields the directory
-requires. Social registration starts at a relationship an administrator
+Native registration is email first. The person gives an address
+(`POST /authn-api/register/start`), and every address gets the same
+"check your mail" answer: a free one is mailed a single-use link, a held
+one's owner a notice. The link opens a page where the person chooses a
+username and a password (`POST /authn-api/register/native`), and the
+account is created with that address verified. Until then nothing is in
+the directory; the pending sign-up keeps only the link token's hash, the
+address and an expiry, and the link is spent once across every node.
+Native registration needs a mail provider: it cannot be turned on in a
+realm without one, and is refused if mail is removed later. Social
+registration does not need mail. Social registration starts at a relationship an administrator
 marked for it, and finishes on that relationship's existing callback;
 there is no anonymous JSON finish. The new account is not an
 administrator. A matching email does not join an existing account and
 does not prove that the person owns it.
 
-An address already held gets the answer a new one gets, with the same
-password work and the username briefly reserved as a create would, nobody is
-created, and its holder is sent a security notice. A field given as a
+A field given as a
 list, an empty value, or an attribute nobody may set is refused rather
 than dropped. Reserved usernames and
 their lookalikes are refused, and a person can set only the attributes
@@ -35,9 +42,10 @@ the disabled-account flag. The jobs that delete an expired registration
 or an account that asked to be deleted read the person again under a
 lock first, verifying an address takes the same lock at every door, and
 enabling such an account by any door, SCIM and LDAP included, cancels its
-deletion. A person whose verification link was lost can ask for a new
-one at `POST /authn-api/register/resend`, which answers the same 202 for
-any address. A realm holds at most `selfService.maxPendingRegistrations`
+deletion. A realm holds at most `selfService.maxPendingSignups` (500 by default)
+unopened sign-up links. A social registration whose verification link was
+lost can ask for a new one at `POST /authn-api/register/resend`, which
+answers the same 202 for any address. A realm holds at most `selfService.maxPendingRegistrations`
 (200 by default) self-registered accounts nobody has activated; past it a
 registration that would add one is refused, and an administrator's own
 create is not affected. After the upgrade, a one-time scheduler job

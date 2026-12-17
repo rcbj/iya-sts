@@ -26041,15 +26041,22 @@ const SETTINGS = [
     env: 'STS_SELF_SERVICE_NATIVE_REGISTRATION', type: 'bool', dflt: false,
     runtime: true,
     description: 'A person may create an account with a username and a ' +
-                 'password. Off unless Self-service is also on. It does ' +
-                 'not turn social registration on.' },
+                 'password, email first: the address is mailed a ' +
+                 'single-use link, and the account is made when the link ' +
+                 'is opened. Off unless Self-service is also on. It does ' +
+                 'not turn social registration on. NEEDS A MAIL PROVIDER: ' +
+                 'it cannot be turned on while this realm has no mail ' +
+                 'transport, or no global.publicBaseUrl to build the link ' +
+                 'on (STS-SREG-0033), and a registration is refused while ' +
+                 'either is missing (STS-SREG-0034).' },
   { key: 'selfService.socialRegistration', group: 'Self-service',
     label: 'Social self-registration',
     env: 'STS_SELF_SERVICE_SOCIAL_REGISTRATION', type: 'bool', dflt: false,
     runtime: true,
     description: 'A person may create an account through a federation ' +
                  'relationship this realm offers for registration. Off ' +
-                 'unless Self-service is also on.' },
+                 'unless Self-service is also on. It does not need a mail ' +
+                 'provider.' },
   { key: 'selfService.identityLinking', group: 'Self-service',
     label: 'Identity linking',
     env: 'STS_SELF_SERVICE_IDENTITY_LINKING', type: 'bool', dflt: false,
@@ -26176,6 +26183,17 @@ const SETTINGS = [
                  'registration that would add one is refused alike. An ' +
                  'administrator\'s own create is not counted or refused. ' +
                  '0 is no limit.' },
+  { key: 'selfService.maxPendingSignups', group: 'Self-service',
+    label: 'Sign-up links outstanding at most',
+    env: 'STS_SELF_SERVICE_MAX_PENDING_SIGNUPS', type: 'int',
+    dflt: 500, min: 1, max: 10000, runtime: true,
+    description: 'How many native sign-up links a realm holds unopened at ' +
+                 'most. Each is the first step of a native registration: ' +
+                 'an address that was mailed a link, kept until the link ' +
+                 'is used or expires (mail.verificationTtlMinutes). One ' +
+                 'address holds one. Past it a new sign-up is refused, ' +
+                 'whatever the address (STS-SREG-0036), and nothing older ' +
+                 'is dropped.' },
   { key: 'selfService.allowedEmailDomains', group: 'Self-service',
     label: 'Allowed email domains',
     env: 'STS_SELF_SERVICE_ALLOWED_EMAIL_DOMAINS', type: 'csv', dflt: '',

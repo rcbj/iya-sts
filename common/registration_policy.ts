@@ -1137,6 +1137,89 @@ class RegistrationPolicy {
   }
 
   /**
+   * WHY NATIVE SELF-REGISTRATION CANNOT RUN IN THIS REALM NOW, or null
+   * (#1395, email-first; rcbj's decision on PR #2754's sixth round: a
+   * realm with no mail provider has no business doing native
+   * registration). Its first step mails a link, so it needs a transport
+   * and a base to build the link on: `MailUses.verificationBlocked()`'s
+   * two reasons, word for word. Social registration does not ask this.
+   *
+   * mail_uses is required here, when asked, and never at load: this
+   * module is a leaf the settings table loads.
+   *
+   * @returns `{ problem, code }` with the mail module's code, or null
+   */
+  static nativeMailBlocked(): { problem: string; code: string } | null {
+    log.debug('Entering RegistrationPolicy.nativeMailBlocked().');
+    let blocked: any = null;
+    try {
+      blocked = require('./mail_uses').verificationBlocked();
+    } catch (e) {
+      // A mail module that cannot be asked cannot send the link either.
+      log.debug('Caught in RegistrationPolicy.nativeMailBlocked(): ' +
+        ((e && e.message) || e));
+      blocked = { errors: ['the mail module could not be asked'] };
+    }
+    if (!blocked) {
+      log.debug('Leaving RegistrationPolicy.nativeMailBlocked(). Ready.');
+      return null;
+    }
+    const why = blocked.errors && blocked.errors[0] ?
+      String(blocked.errors[0]) : 'no mail transport is configured';
+    log.debug('Leaving RegistrationPolicy.nativeMailBlocked(). Blocked.');
+    let code = '';
+    try {
+      code = String(require('./error_codes').codeOf(blocked) || '');
+    } catch (e) {
+      log.debug('Caught in RegistrationPolicy.nativeMailBlocked(): ' +
+        ((e && e.message) || e));
+    }
+    return { problem: why, code: code || 'STS-MAIL-0001' };
+  }
+
+  /**
+   * The write rule that keeps native registration off where it cannot
+   * mail. A write that would leave the master and the native switch both
+   * on is refused while `nativeMailBlocked()` answers; a write turning
+   * either off, or one that leaves the other off, is not asked.
+   *
+   * @param key - selfService.enabled or selfService.nativeRegistration
+   * @param parsed - the value being written
+   * @param beside - the other switch as this write leaves it
+   * @returns `{ problem, code: 'STS-SREG-0033' }`, or null
+   */
+  static nativeMailRule(key: string, parsed: unknown,
+                        beside?: (other: string) => unknown):
+      { problem: string; code: string } | null {
+    log.debug('Entering RegistrationPolicy.nativeMailRule().');
+    if (parsed !== true) {
+      log.debug('Leaving RegistrationPolicy.nativeMailRule(). Not on.');
+      return null;
+    }
+    const other = key === 'selfService.enabled' ?
+      'selfService.nativeRegistration' : 'selfService.enabled';
+    const otherOn = typeof beside === 'function' ? beside(other) === true :
+      config.value(other) === true;
+    if (!otherOn) {
+      log.debug('Leaving RegistrationPolicy.nativeMailRule(). Other off.');
+      return null;
+    }
+    const blocked = RegistrationPolicy.nativeMailBlocked();
+    if (!blocked) {
+      log.debug('Leaving RegistrationPolicy.nativeMailRule(). Mail ready.');
+      return null;
+    }
+    log.debug('Leaving RegistrationPolicy.nativeMailRule(). Refused.');
+    return {
+      problem: 'Native self-registration needs a mail provider in this ' +
+        'realm, because its first step mails a link: ' + blocked.problem +
+        ' Configure mail first, or leave native registration off. Social ' +
+        'registration does not need mail.',
+      code: 'STS-SREG-0033'
+    };
+  }
+
+  /**
    * The setting write rule for the four guarded keys. Every other key is
    * null. The type check has already accepted the value.
    *
@@ -1144,9 +1227,17 @@ class RegistrationPolicy {
    * @param parsed - the parsed value
    * @returns a problem and a code, or null
    */
-  static writeRule(key: string, parsed: unknown):
+  static writeRule(key: string, parsed: unknown, inRealm?: boolean,
+                   beside?: (other: string) => unknown):
       { problem: string; code: string } | null {
     log.debug('Entering RegistrationPolicy.writeRule().');
+    void inRealm;
+    if (key === 'selfService.nativeRegistration' ||
+        key === 'selfService.enabled') {
+      const answer = RegistrationPolicy.nativeMailRule(key, parsed, beside);
+      log.debug('Leaving RegistrationPolicy.writeRule(). Native and mail.');
+      return answer;
+    }
     if (key === 'selfService.defaultAccountStatus') {
       if (parsed !== 'inactive' && parsed !== 'active') {
         log.debug('Leaving RegistrationPolicy.writeRule(). Status.');
@@ -1218,8 +1309,10 @@ class RegistrationPolicy {
 
 // Once, when the module loads. Node caches the module, so a second require
 // does not add a second rule.
-config.addWriteRule(function (key: string, parsed: unknown) {
-  return RegistrationPolicy.writeRule(key, parsed);
+config.addWriteRule(function (key: string, parsed: unknown,
+                              inRealm?: boolean,
+                              beside?: (other: string) => unknown) {
+  return RegistrationPolicy.writeRule(key, parsed, inRealm, beside);
 });
 
 export = RegistrationPolicy;

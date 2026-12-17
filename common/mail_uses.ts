@@ -562,11 +562,10 @@ class MailUses {
    * the link on. The refusal is the one `send()` and startVerification()
    * give for the same reason, word for word.
    *
-   * SELF-REGISTRATION ASKS IT ON BOTH OF ITS PATHS (#1395's review, D4):
-   * a registration naming an address nobody holds, and one naming an
-   * address somebody holds, which is answered as if it were new and mails
-   * nothing. Before, only the first could find the relay down, so a 409
-   * said the address was free.
+   * NATIVE SELF-REGISTRATION ASKS IT (#1395, email-first): its first step
+   * mails a link, so a realm where this answers cannot be given native
+   * registration (`RegistrationPolicy.nativeMailRule()`, STS-SREG-0033),
+   * and a registration is refused while it answers (STS-SREG-0034).
    *
    * @returns a coded refusal, or null
    */
@@ -585,26 +584,6 @@ class MailUses {
     }
     log.debug("Leaving MailUses.verificationBlocked().");
     return null;
-  }
-
-  /**
-   * The work startVerification() does for a link, done and thrown away:
-   * the token drawn, its lifetime read, and the token bound to the address
-   * and hashed (`crypto.hashSecret()`), with no directory write and nothing
-   * mailed. authn/registration.ts's held-address answer does this where a
-   * new registration would have been sent a link, so the two take the same
-   * hashing time (#1395's review, round four). Its result is not kept.
-   *
-   * @param address - the address the link would have been bound to
-   * @returns nothing
-   */
-  verificationWork(address: string): void {
-    const { log, config, crypto } = this.deps;
-    log.debug("Entering MailUses.verificationWork().");
-    const token = stsCrypto.randomBytes(32).toString('base64url');
-    const ttl = Number(config.value('mail.verificationTtlMinutes'));
-    crypto.hashSecret(this.boundToken(token, String(address || '')));
-    log.debug("Leaving MailUses.verificationWork(). " + (ttl > 0));
   }
 
   /**
@@ -1984,7 +1963,6 @@ export = {
   resetNeedsRecoveryCode: slot.forward('resetNeedsRecoveryCode'),
   startVerification: slot.forward('startVerification'),
   verificationBlocked: slot.forward('verificationBlocked'),
-  verificationWork: slot.forward('verificationWork'),
   startAddressChange: slot.forward('startAddressChange'),
   checkVerification: slot.forward('checkVerification'),
   completeVerification: slot.forward('completeVerification'),

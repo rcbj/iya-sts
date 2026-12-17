@@ -2127,6 +2127,10 @@
     "en": "87a9ce95e474ca3c",
     "text": "What self-registration offers"
   },
+  "endpoints.route./authn-api/register/start.name": {
+    "en": "1bdc4ab5106a5971",
+    "text": "Start a native registration with an address"
+  },
   "endpoints.route./authn-api/register/native.name": {
     "en": "8656f7f5685242c6",
     "text": "Register with a password"

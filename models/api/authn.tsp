@@ -4642,6 +4642,16 @@ model RegistrationStatusBody {
   `csrf`?: string;
 }
 
+model RegistrationStartBody {
+  // The one address step 1 of a native registration names.
+  `mail`: string;
+}
+
+model RegistrationStarted {
+  `ok`: boolean;
+  `message`: string;
+}
+
 model RegistrationResendBody {
   // The one address a new verification link is asked for.
   `mail`: string;
@@ -4723,13 +4733,97 @@ op getAuthnRegisterStatus(
   `exception`: false,
   `reason`: ""
 })
+@endpoint("/authn-api/register/start",
+  "post",
+  #{
+    `operationId`: "postAuthnRegisterStart",
+    `tags`: #["Sign-in"],
+    `summary`: "Start a native registration with an address",
+    `description`: "Step 1 of email-first native registration (#1395). Names one address and nothing else. The answer is the same 202 whatever the address: free, held, disabled or pending. A free address is mailed a single-use link to step 2; a held one's holders are mailed a notice instead. Nothing is written to the directory and no username is reserved. Refused, before the address is looked at, while the realm has no mail provider, or holds selfService.maxPendingSignups unopened links. Limited per client and per address.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `parameters`: #[
+      #{
+        `name`: "X-CSRF-Token",
+        `in`: "header",
+        `required`: false,
+        `description`: "The csrf bound to the browser's sts_session cookie.",
+        `schema`: null
+      }
+    ],
+    `responses`: #{
+      `202`: #{
+        `description`: "Asked. What was mailed, and to whom, is not said.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `400`: #{
+        `description`: "The body is not one address, or its domain is not accepted.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `401`: #{
+        `description`: "No caller the registry can bind.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `403`: #{
+        `description`: "Native registration is not available (it is off, or the realm has no mail provider), or the browser is not bound.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `409`: #{
+        `description`: "Registration could not be completed.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `415`: #{
+        `description`: "Not a JSON body.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `429`: #{
+        `description`: "Too many registration attempts.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `503`: #{
+        `description`: "Too many registrations are waiting to be finished, or the registry could not be asked.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      },
+      `default`: #{
+        `description`: "A refusal or a failure.",
+        `content`: #{`application/json`: #{`schema`: null}}
+      }
+    },
+    `security`: #[],
+    `requestBody`: #{
+      `required`: true,
+      `content`: #{`application/json`: #{
+        `schema`: null,
+        `example`: #{`mail`: "person@example.com"}
+      }}
+    }
+  })
+op postAuthnRegisterStart(
+  `parameters/0/schema`: string,
+  `requestBody/content/application~1json/schema`: RegistrationStartBody,
+  `responses/202/content/application~1json/schema`: RegistrationStarted,
+  `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
 @endpoint("/authn-api/register/native",
   "post",
   #{
     `operationId`: "postAuthnRegisterNative",
     `tags`: #["Sign-in"],
     `summary`: "Register with a password",
-    `description`: "Creates one person when native registration is on (#1395). Anonymous, bound to the arrival session. Does not start a session. A collision, a required bot with no verifier, and a risk refusal share one sentence.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
+    `description`: "Step 2 of email-first native registration (#1395): the sign-up link's token, and the username, password and profile. Creates one person, its address the link's and verified, when native registration is on and the realm has a mail provider. Anonymous, bound to the arrival session. Does not start a session. The link is held for the submit and spent only when the person is made; a refused submit can be tried again until the link expires. A taken or reserved name, or an address that now has an account, is said. A required bot with no verifier and a risk refusal share one sentence.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token`.",
     `parameters`: #[
       #{
         `name`: "X-CSRF-Token",
@@ -4741,11 +4835,11 @@ op getAuthnRegisterStatus(
     ],
     `responses`: #{
       `201`: #{
-        `description`: "The person was created.",
+        `description`: "The person was created, its address verified.",
         `content`: #{`application/json`: #{`schema`: null}}
       },
       `400`: #{
-        `description`: "The body, the terms or the password was refused.",
+        `description`: "The body, the terms, the password or the link was refused.",
         `content`: #{`application/json`: #{`schema`: null}}
       },
       `401`: #{
@@ -4753,11 +4847,11 @@ op getAuthnRegisterStatus(
         `content`: #{`application/json`: #{`schema`: null}}
       },
       `403`: #{
-        `description`: "Registration is not available, or the browser is not bound.",
+        `description`: "Native registration is not available (it is off, or the realm has no mail provider), or the browser is not bound.",
         `content`: #{`application/json`: #{`schema`: null}}
       },
       `409`: #{
-        `description`: "Registration could not be completed.",
+        `description`: "The username is taken or reserved, the address now has an account, another submit holds the link, or registration could not be completed.",
         `content`: #{`application/json`: #{`schema`: null}}
       },
       `415`: #{
@@ -4783,6 +4877,7 @@ op getAuthnRegisterStatus(
       `content`: #{`application/json`: #{
         `schema`: null,
         `example`: #{
+          `token`: "no-such-token",
           `username`: "ada",
           `password`: "not-a-password",
           `sn`: "Lovelace",

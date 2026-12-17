@@ -80,6 +80,11 @@
       "text": "À {{when}}, quelqu'un a essayé de créer un nouveau compte avec l'adresse e-mail du compte {{username}}. Aucun compte n'a été créé et rien n'a changé dans votre compte.\n\nSi c'était vous, connectez-vous plutôt avec votre compte existant. Sinon, vous n'avez rien à faire.\n",
       "html": "<p>À {{when}}, quelqu'un a essayé de créer un nouveau compte avec l'adresse e-mail du compte <strong>{{username}}</strong>. Aucun compte n'a été créé et rien n'a changé dans votre compte.</p><p>Si c'était vous, connectez-vous plutôt avec votre compte existant. Sinon, vous n'avez rien à faire.</p>"
     },
+    "registration-signup": {
+      "subject": "Terminez la création de votre compte {{service}}",
+      "text": "Quelqu'un a demandé à créer un compte avec {{address}}.\n\nPour choisir un nom d'utilisateur et un mot de passe et le créer, ouvrez ce lien dans les {{expiresMinutes}} minutes :\n\n{{link}}\n\nIl ne fonctionne qu'une fois. Si vous ne l'avez pas demandé, ignorez ce message : aucun compte n'est créé si le lien n'est pas utilisé.\n",
+      "html": "<p>Quelqu'un a demandé à créer un compte avec {{address}}.</p><p><a href=\"{{link}}\">Choisissez un nom d'utilisateur et un mot de passe</a> dans les {{expiresMinutes}} minutes. Le lien ne fonctionne qu'une fois.</p><p>Si vous ne l'avez pas demandé, ignorez ce message : aucun compte n'est créé si le lien n'est pas utilisé.</p>"
+    },
     "access-request": {
       "subject": "{{service}} : une application demande un accès",
       "text": "L’application {{client}} demande un accès au nom du compte {{username}} : {{rights}}.\n\nRien n’est autorisé tant que vous ne l’avez pas approuvé. Pour approuver ou refuser la demande, connectez-vous et ouvrez cette page dans les {{expiresMinutes}} minutes :\n\n{{link}}\n\nSi vous ne reconnaissez pas cette demande, refusez-la sur cette page ou ignorez ce message : elle expire d’elle-même.\n",

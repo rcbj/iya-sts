@@ -18,11 +18,55 @@ links recorded on directory entries. An administrator can approve or reject
 a registration, and can revoke a link, after the master switch is off, so a
 pending person is not stuck. The same acts are on `/admin-api/registration`.
 
-The public doors are anonymous. A native registration asks for a password
-and the names the realm requires. A social registration uses a relationship
-an administrator marked for it. Verification, consent, profile changes,
+The public doors are anonymous. A native registration is **email first**:
+the person gives an address, is mailed a link, and chooses a username and a
+password when they open it. A social registration uses a relationship an
+administrator marked for it. Verification, consent, profile changes,
 linking, export, session management and account deletion are each their own
 switch, and each stays off until it is turned on.
+
+## Native registration, email first
+
+1. **Step 1, the address.** The registration page asks for an email address
+   only, and sends it to `POST /authn-api/register/start` as
+   `{"mail": "<address>"}`. The answer is always the same `202` "check your
+   mail", whether the address is free, held by an account, disabled or
+   pending. Nothing is written to the directory and no username is
+   reserved.
+   * An address nobody holds is mailed a single-use link to
+     `/authn/register#token=...`. It lasts `mail.verificationTtlMinutes`.
+     Asking again for the same address replaces the link; the older one
+     stops working.
+   * An address an account holds is mailed the *Somebody tried to register
+     your address* notice instead, which tells its owner to sign in or
+     reset their password. Only the owner can read it.
+   * Both paths queue one message, so they take about the same time.
+2. **Step 2, the account.** The link opens the registration page, which
+   takes the token off the address bar and asks for a username, a password
+   and the names the realm requires, with the consent boxes. They are sent
+   with the token to `POST /authn-api/register/native`. The address is the
+   link's: the form has no box for it, and a body naming another address is
+   refused. The person is created with that address **verified**, and then
+   takes the usual status: `pending-approval` when approval is required,
+   otherwise `selfService.defaultAccountStatus`.
+   * Here a name that is taken, reserved or too like another is said to be
+     so, and so is an address that has gained an account since step 1:
+     the caller has proved they own the address.
+   * The link is held for the length of one submit, on every node: two
+     submits of one link cannot both create an account, and the second is
+     told the link is in use. It is spent only when the account is made. A
+     submit that is refused (a taken name, a weak password) leaves it
+     usable until it expires, five refusals at most.
+
+**A realm with no mail provider has no native registration.** Native
+registration cannot be turned on (the master switch and
+`selfService.nativeRegistration` both on) while the realm has no mail
+transport, or no `global.publicBaseUrl` to build the link on: the console's
+Save and `POST /admin-api/config/set` refuse it (`STS-SREG-0033`). If mail
+is removed later, both steps are refused as unavailable (`STS-SREG-0034`,
+on the audit row and in the log), and the discovery document stops
+offering native registration. Social registration does not need mail, and
+signing in with an account already linked to a provider is not affected.
 
 ## The settings
 
@@ -35,12 +79,12 @@ console's **Configuration** page in the *Self-service* group, and in
 | Setting | Default | What it does |
 |---|---|---|
 | `selfService.enabled` | off | The master switch. While it is off no self-service door answers, whatever the switches below say. |
-| `selfService.nativeRegistration` | off | A person may create an account with a username and a password (`POST /authn-api/register/native`). |
+| `selfService.nativeRegistration` | off | A person may create an account with a username and a password, email first (`POST /authn-api/register/start`, then `POST /authn-api/register/native`). Needs a mail provider in the realm (above). |
 | `selfService.socialRegistration` | off | A person may create an account through a federation relationship this realm offers for registration. It starts at `POST /authn-api/register/social/start` and finishes only at the relationship's own callback. |
 | `selfService.identityLinking` | off | A signed-in person may link or unlink a provider subject through `/account-api/self-service/links`. |
 | `selfService.profileManagement` | off | A signed-in person may change their own profile through `/account-api/self-service/profile`. |
 | `selfService.authenticationManagement` | off | A signed-in person may list and remove their own authentication mechanisms. The last usable one cannot be removed. |
-| `selfService.emailVerificationRequired` | off | A new account stays `pending-verification` until the person follows the link mailed to the address. An address the provider proved skips this. |
+| `selfService.emailVerificationRequired` | off | A new social account stays `pending-verification` until the person follows the link mailed to the address. An address the provider proved skips this. A native account's address is always verified: it was proved at step 1. |
 | `selfService.administratorApprovalRequired` | off | A new account stays `pending-approval` until an administrator approves it. Approval does not skip an unverified address. |
 | `selfService.termsAcceptanceRequired` | off | A registration must carry the current `selfService.termsVersion`. |
 | `selfService.privacyConsentRequired` | off | A registration must carry the current `selfService.privacyVersion`. |
@@ -59,16 +103,17 @@ console's **Configuration** page in the *Self-service* group, and in
 | `selfService.defaultGroups` | empty | Groups a person who registers is put in. An administrative group is refused when the setting is written. |
 | `selfService.registrationExpiration` | `1440` | Minutes an unverified `pending` or `pending-verification` registration is kept. `0` deletes nobody. Each realm's own value is read when the job runs. |
 | `selfService.maxPendingRegistrations` | `200` | How many self-registered accounts nobody has activated (`pending`, `pending-verification`, `pending-approval`, `inactive`) the realm holds at most, 0 to 1000. Past it every registration that would add one is refused with the same answer, whether its address is held or not. An administrator's own create is not counted or refused. `0` is no limit. |
+| `selfService.maxPendingSignups` | `500` | How many native sign-up links the realm holds unopened at most, 1 to 10000. One address holds one. Past it a new step 1 is refused (`503`), whatever the address, before the address is looked at; nothing older is dropped. Expired links are removed by the scheduler and are never accepted after their time. |
 | `selfService.allowedEmailDomains` | empty | The domains an address may use. Empty accepts any. |
 | `selfService.requiredAttributes` | empty | Attributes a registration must send, besides `sn` and `cn` or `givenName`. Only the attributes a person may assert about themselves (below). |
 | `selfService.identitiesPerProvider` | `1` | How many subjects of one relationship one person may link (1 to 10). |
 | `selfService.deletionRetentionDays` | `30` | Days a deletion request waits before the job deletes the account. `0` means the next run. |
-| `selfService.attemptsPerAddress` | `10` | Registration attempts one address may make in the shared attempt window, beside the shared cap. `0` skips only this cap. |
+| `selfService.attemptsPerAddress` | `10` | Registration attempts one address may make in the shared attempt window, beside the shared cap. `0` skips only this cap. With the per-client cap it is what stops step 1 being used to mail-bomb an address. |
 | `selfService.termsVersion`, `selfService.termsUrl` | empty | The terms a registration accepts, and where they are published. Both are public on the discovery document while terms are required. |
 | `selfService.privacyVersion`, `selfService.privacyUrl` | empty | The same for the privacy notice. |
 
-The hosted registration page draws the terms and privacy boxes above both
-the native form and the provider buttons, so a realm that requires them can
+The hosted registration page draws the terms and privacy boxes on native
+step 2 and above the provider buttons, so a realm that requires them can
 still be registered with at a provider.
 
 ## What a person may set
@@ -76,9 +121,10 @@ still be registered with at a provider.
 A registration, and a later profile change, may set only what a person
 asserts about themselves: `givenName`, `sn`, `cn`, `displayName`,
 `middleName`, `telephoneNumber`, `mobile`, `preferredLanguage`, `timeZone`,
-`street`, `l`, `st`, `postalCode`, `c` and `postalAddress`. A registration
-may also give `mail`; a profile change may not (an address changes through
-the portal's verified address change).
+`street`, `l`, `st`, `postalCode`, `c` and `postalAddress`. A native
+registration's `mail` is the address its link was sent to; a social one
+may give `mail`; a profile change may not (an address changes through the
+portal's verified address change).
 
 Anything else is refused with a 400, not silently dropped. That includes
 `title`, `employeeType`, `employeeNumber`, `departmentNumber`, `o`, `ou`
@@ -118,35 +164,36 @@ reserved names only.
 
 ## Security behaviour
 
-**The same answer for an address that is held and one that is not.** A
-registration that names an address somebody in the realm already holds is
-answered exactly as a new registration is: the same status code and the
-same body. Nobody is created. When `mail.securityNotices` is on and mail
-is configured, each person holding the address is sent the
-*Somebody tried to register your address* notice instead. The audit log
-records the attempt under `STS-SREG-0003`. A username that is taken or
-reserved is still refused, with one sentence for every reason, and the
-username is checked before the address.
+**Step 1 says nothing about the address.** Its answer is the same `202`
+for every address, and what is mailed goes to the address itself, so only
+its owner learns whether it holds an account. The attempt on a held
+address is recorded under `STS-SREG-0003`. A refusal at step 1 is about the
+request or the realm (its shape, the domain list, the rate limits, the
+switches, mail, `selfService.maxPendingSignups`) and is decided before the
+address is looked up.
 
-The likeness goes past the first answer. The password is hashed as a
-create would hash it, so the two take about the same time. The username is
-reserved as a create would take it, so registering it again with another
-address is refused as a taken name, for a day at most (the registration
-expiration when that is shorter). One held address reserves at most three
-names at a time; past that the answer is still the same and nothing is
-reserved.
-When verification is required and no link can be mailed in the realm (no
-mail transport, or no public base URL), both are refused alike. When a link
-for one person cannot be queued, the registration still answers 201; the
-person stays pending verification, and the audit log records the mail code.
+**Sign-up links are kept as hashes.** A pending sign-up is a record, not a
+directory entry: the digest of its link's token, the address, the realm,
+the expiry and how many submits have failed. The token is in the mail and
+nowhere in the store. The records are per realm and, in a service deployed
+as cells, kept in the cell that mailed the link; step 2 is sent there.
 
-**A new link can be asked for.** `POST /authn-api/register/resend` with
-`{"mail": "<address>"}` mails a new verification link when a registration
-waiting for verification holds the address, and answers the same 202
-whether or not one does. It is limited per client and per address as
-registration is.
+**Step 2 is where a name is judged.** A username that is taken, reserved
+or too like an existing one is refused with a sentence that says so, and
+an address that gained an account after step 1 is refused too. The name is
+claimed across the cluster with the same claim an administrator's create
+takes, so a registration and an administrator creating the same name at
+the same moment make one person.
 
-**Each field is one value.** `mail` is exactly one address. A list, an
+**A new link can be asked for.** For native registration, step 1 again
+mails a new link and the old one stops working. For a social registration
+waiting for verification, `POST /authn-api/register/resend` with
+`{"mail": "<address>"}` mails a new verification link when such a
+registration holds the address, and answers the same 202 whether or not
+one does. Both are limited per client and per address.
+
+**Each field is one value.** `mail` is exactly one address, at step 1 and
+on a social start. A list, an
 empty or null entry, a value that is not text, `attributes` that is not an
 object, and an attribute nobody may set (top level or under `attributes`,
 including `__proto__`) are refused with 400 rather than dropped.
@@ -155,7 +202,9 @@ including `__proto__`) are refused with 400 rather than dropped.
 claims its username, its address and, for a social registration, its
 provider subject in the cluster's claim store before it looks for a holder,
 catches up with the store, and then checks. Two registrations of one
-address at the same time, on one node or two, make one person.
+address or one name at the same time, on one node or two, make one person.
+A social registration naming an address an account holds is refused, and
+the holders are sent the notice.
 
 **Pending accounts cannot sign in.** Until the account's status is
 `active`, it is refused at every door: the sign-in screen (with a password
@@ -200,23 +249,13 @@ again later is kept by the retention job; the person has to ask again.
 
 * No challenge is mailed to an address that is already held; its holder is
   told instead.
-* The time a held-address answer takes is made close to a create's, not
-  equal. What is equalised: the password hash, and, when verification is
-  required, the link token drawn and hashed. What is not: the directory
-  writes (the entry, its groups, the link's three flags) and queuing the
-  mail, which a held address never does.
-* **The username check can be forced into an answer about the address.**
-  Whoever spends an address's three name reservations (three held-address
-  registrations with three names) can then register a fourth name with
-  that address and the same name again with another one: a 201 the second
-  time says the address is held. This takes a handful of requests, inside
-  the default rate limits. It is the accepted cost of the reservation cap,
-  which stops one known address from reserving names without limit.
-* A username a held-address answer reserved is free again after a day (or
-  the registration expiration), and past three names per held address
-  nothing is reserved, while a real account keeps its name. Registering the
-  name again then shows the address was held; that is the accepted cost of
-  not letting one known address reserve names for long.
+* The two step-1 paths each queue one message, but they are not timed to be
+  equal: a held address looks up its holders, a free one writes a record.
+  The mail's own dedup window can make a repeated held-address request
+  queue nothing.
+* A name is compared with existing people's folds when step 2 runs; an
+  administrator creating a name that only FOLDS to the one being registered
+  at the same moment is not kept apart (the exact name is).
 * In a process that reads the directory through a database window (a
   postgres store, `ldap.workerDirectory=auto`), a name is compared with
   the people already in the realm through a key the store holds for each
@@ -231,5 +270,8 @@ again later is kept by the retention job; the person has to ask again.
   it never expires; it counts against `selfService.maxPendingRegistrations`
   instead. Two registrations at the same moment can each take the last
   place, so the realm can pass the quota by the registrations in flight.
+* A social registration that needs a verification link in a realm that
+  cannot mail is still created, and waits `pending-verification` until mail
+  works and a link is asked for, or until the expiry job removes it.
 * The resend answers at once either way, but a link is queued only for a
   pending registration, so its timing is not made equal.

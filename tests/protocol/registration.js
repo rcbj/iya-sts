@@ -16,10 +16,19 @@
 // read with no token is refused. The anonymous JSON never carries an
 // STS- code.
 //
+// NATIVE REGISTRATION IS EMAIL FIRST (PR #2754's sixth round): step 1
+// names an address and is answered the same 202 for every one; step 2
+// spends the mailed link. So everything after the switches are on runs in
+// A REALM OF ITS OWN whose mail this job can read: delivered to the Mailpit
+// catcher where there is one, captured (development) where there is not,
+// and skipped in a product process with no catcher. Native registration
+// cannot be turned on while the realm has no mail transport, which is
+// checked first.
+//
 // AND THE SECURITY REVIEW'S WIRE CASES (PR #2754): the anonymous JSON
-// social finish is not routed; an address already held and a new one get
-// the same answer, and the held one creates nobody; a reserved username is
-// refused; a claim source in the body is refused. And A PENDING PERSON IS
+// social finish is not routed; step 1 answers an address already held and
+// a new one alike, and creates nobody; a reserved username is refused; a
+// claim source in the body is refused; a spent link is refused. And A PENDING PERSON IS
 // REFUSED AT EVERY DOOR THIS JOB CAN REACH: the sign-in screen with a
 // password, a passwordless start, the password grant, a management API
 // token, and an LDAP simple bind. The control is the same person after an
@@ -78,6 +87,15 @@ const origin = new URL(base).origin;
 const STAMP = Date.now().toString(36) +
   crypto.randomBytes(3).toString('hex');
 const PASSWORD = 'Registration-Test-Passphrase-1395!';
+const MAILPIT = String(process.env.MAILPIT_API_URL || '').replace(/\/+$/, '');
+const SMTP_HOST = process.env.MAILPIT_SMTP_HOST || 'mailpit';
+const SMTP_PORT = process.env.MAILPIT_SMTP_PORT || '1025';
+const CA_FILE = process.env.MAILPIT_CA_FILE ||
+  '/run/sts-test/mailpit/server.crt';
+const REALM = ('reg' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
+// The realm prefix every call below carries once the realm is made.
+let prefix = '';
+let realmMade = false;
 const APP = 'reg-app-' + STAMP;
 const REDIRECT = 'https://rp.example/' + APP + '/cb';
 
@@ -139,6 +157,13 @@ function cookieHeader(cookies) {
   return header;
 }
 
+// The service, or this job's realm on it once the realm is made.
+function site() {
+  log.debug('Entering site().');
+  log.debug('Leaving site().');
+  return base + prefix;
+}
+
 async function call(method, path, payload, headers) {
   log.debug('Entering call(). ' + method + ' ' + path);
   const options = { method: method, redirect: 'manual', headers: {} };
@@ -151,7 +176,7 @@ async function call(method, path, payload, headers) {
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(payload);
   }
-  const response = await fetch(base + path, options);
+  const response = await fetch(site() + path, options);
   const text = await response.text();
   let body = null;
   try {
@@ -247,6 +272,129 @@ function person(username, extra) {
   return body;
 }
 
+function sleep(ms) {
+  log.debug('Entering sleep().');
+  log.debug('Leaving sleep().');
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
+}
+
+// The token of the newest sign-up link mailed to an address: from the
+// catcher, or from the realm's captured outbox.
+async function mailedToken(address, seen) {
+  log.debug('Entering mailedToken(). ' + address);
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    let text = '';
+    if (MAILPIT) {
+      const r = await fetch(MAILPIT + '/api/v1/search?query=' +
+        encodeURIComponent('to:' + address));
+      const json = await r.json();
+      const fresh = ((json && json.messages) || []).filter(function (m) {
+        return seen.indexOf(m.ID) < 0;
+      })[0];
+      if (fresh) {
+        seen.push(fresh.ID);
+        const whole = await (await fetch(MAILPIT + '/api/v1/message/' +
+          fresh.ID)).json();
+        text = String((whole && (whole.Text || whole.HTML)) || '');
+      }
+    } else {
+      const listed = await call('GET', '/admin-api/mail/outbox?q=' +
+        encodeURIComponent(address));
+      const row = (((listed.body || {}).rows) || []).filter(function (one) {
+        return one.template === 'registration-signup' &&
+          seen.indexOf(one.id) < 0;
+      })[0];
+      if (row) {
+        seen.push(row.id);
+        const one = await call('GET', '/admin-api/mail/outbox?message=' +
+          encodeURIComponent(row.id));
+        text = String((((one.body || {}).message) || {}).text || '');
+      }
+    }
+    const found = /#token=([A-Za-z0-9._~%-]+)/.exec(text);
+    if (found) {
+      log.debug('Leaving mailedToken().');
+      return decodeURIComponent(found[1]);
+    }
+    await sleep(500);
+  }
+  log.debug('Leaving mailedToken(). None.');
+  throw new Error('no sign-up link reached ' + address);
+}
+
+const seenMail = [];
+
+// STEP 1 for an address, and the link's token from the mail.
+async function startFor(address) {
+  log.debug('Entering startFor().');
+  const started = await act('postAuthnRegisterStart',
+    '/authn-api/register/start', { mail: address });
+  assert.strictEqual(started.status, HttpStatus.ACCEPTED,
+    started.text.slice(0, 300));
+  const token = await mailedToken(address, seenMail);
+  log.debug('Leaving startFor().');
+  return token;
+}
+
+// BOTH STEPS: a link for the body's address (or one made from the
+// username), then step 2 with it. The address stays out of step 2's body.
+async function register(username, extra) {
+  log.debug('Entering register(). ' + username);
+  const body = person(username, extra);
+  const address = String(body.mail || body.MAIL ||
+    (username.toLowerCase() + '@registration.test'));
+  delete body.mail;
+  delete body.MAIL;
+  body.token = await startFor(address);
+  const answer = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', body);
+  answer.token = body.token;
+  log.debug('Leaving register().');
+  return answer;
+}
+
+// A REALM OF ITS OWN, its mail readable by this job. Native registration
+// is refused there while it has no transport, which is checked first.
+async function openRealm() {
+  log.debug('Entering openRealm().');
+  const product = await registry.isProduct(base);
+  if (!MAILPIT && product) {
+    log.debug('Leaving openRealm(). No catcher in product.');
+    return false;
+  }
+  const made = await call('POST', '/admin-api/realms/create', {
+    id: REALM, domain: REALM + '.example.net', name: 'registration (#1395)',
+    overrides: { 'mail.transport': 'off' } });
+  assert.strictEqual(made.status, HttpStatus.OK, made.text.slice(0, 300));
+  realmMade = true;
+  prefix = '/realm/' + REALM;
+  await setSwitch('selfService.enabled', true);
+  const refused = await call('POST', '/admin-api/config/set',
+    { key: 'selfService.nativeRegistration', value: true });
+  check('native registration cannot be turned on in a realm with no mail ' +
+    'transport', function () {
+      assert.ok(refused.status >= HttpStatus.BAD_REQUEST,
+        refused.status + ' ' + refused.text.slice(0, 300));
+      assert.ok(/mail provider/.test(refused.text),
+        refused.text.slice(0, 300));
+    });
+  const mail = MAILPIT ? {
+    'mail.transport': 'smtp', 'mail.smtpHost': SMTP_HOST,
+    'mail.smtpPort': SMTP_PORT, 'mail.smtpTls': 'starttls',
+    'mail.smtpCaFile': CA_FILE, 'mail.smtpAuth': 'none'
+  } : { 'mail.transport': 'capture' };
+  const wired = await call('POST', '/admin-api/config/set-many',
+    Object.assign(mail, { 'mail.ratePerCategory': '100',
+      'mail.ratePerRecipient': '30', 'global.publicBaseUrl': base }));
+  assert.strictEqual(wired.status, HttpStatus.OK, wired.text.slice(0, 300));
+  await setSwitch('selfService.nativeRegistration', true);
+  log.debug('Leaving openRealm().');
+  return true;
+}
+
 function closed(body) {
   log.debug('Entering closed().');
   assert.strictEqual(body.enabled, false);
@@ -289,7 +437,7 @@ async function makeApp() {
 
 async function tokenForm(fields) {
   log.debug('Entering tokenForm().');
-  const response = await fetch(base + '/oauth2/token', {
+  const response = await fetch(site() + '/oauth2/token', {
     method: 'POST', redirect: 'manual',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(Object.assign({ client_id: APP }, fields))
@@ -310,7 +458,7 @@ async function tokenForm(fields) {
 async function authorizeAt() {
   log.debug('Entering authorizeAt().');
   const verifier = crypto.randomBytes(32).toString('base64url');
-  const response = await fetch(base + '/oauth2/authorize?' +
+  const response = await fetch(site() + '/oauth2/authorize?' +
     new URLSearchParams({ response_type: 'code', client_id: APP,
       redirect_uri: REDIRECT, scope: 'openid', state: 's' + STAMP,
       nonce: 'n' + STAMP,
@@ -320,7 +468,7 @@ async function authorizeAt() {
   await response.text();
   const where = response.headers.get('location') || '';
   log.debug('Leaving authorizeAt(). ' + response.status);
-  return where ? new URL(where, base).toString() : '';
+  return where ? new URL(where, site()).toString() : '';
 }
 
 function hostOf(url) {
@@ -378,8 +526,7 @@ async function pendingDoors() {
   await makeApp();
   await setSwitch('selfService.administratorApprovalRequired', true);
   const who = 'reg-pend-' + STAMP;
-  const made = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(who));
+  const made = await register(who);
   created.push(who);
   check('a registration that needs approval is created pending',
     function () {
@@ -389,7 +536,7 @@ async function pendingDoors() {
         made.text.slice(0, 400));
     });
   const where = await authorizeAt();
-  const screen = await authnSignin.submit(base, where,
+  const screen = await authnSignin.submit(site(), where,
     { action: 'login', username: who, password: PASSWORD }, {});
   check('P1. the sign-in screen refuses a pending person\'s password',
     function () {
@@ -398,7 +545,7 @@ async function pendingDoors() {
       assert.ok(noCode(screen.text), String(screen.text).slice(0, 400));
     });
   const where2 = await authorizeAt();
-  const passwordless = await authnSignin.submit(base, where2,
+  const passwordless = await authnSignin.submit(site(), where2,
     { action: 'login', username: who, password: '', webauthn_only: '1' },
     {});
   // In product a name with no passkey is answered with a decoy assertion
@@ -455,7 +602,7 @@ async function pendingDoors() {
   // P2's refusal was the registration status and not the missing passkey.
   if (!product) {
     const where3 = await authorizeAt();
-    const passwordlessAfter = await authnSignin.submit(base, where3,
+    const passwordlessAfter = await authnSignin.submit(site(), where3,
       { action: 'login', username: who, password: '', webauthn_only: '1' },
       {});
     check('P2 control. approved, the same passwordless start is not ' +
@@ -495,41 +642,46 @@ async function reviewCases() {
   await setValue('selfService.defaultAccountStatus', 'active', 'inactive');
   const owner = 'reg-mail-' + STAMP;
   const address = owner + '@registration.test';
-  const first = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(owner, { mail: address }));
+  const first = await register(owner, { mail: address });
   created.push(owner);
-  check('R2. a registration naming a free address creates the person',
+  check('R2. both steps for a free address create the person',
     function () {
       assert.strictEqual(first.status, HttpStatus.CREATED,
         first.text.slice(0, 400));
+      assert.strictEqual(first.body.verification, 'satisfied',
+        first.text.slice(0, 400));
     });
-  const fresh = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person('reg-new-' + STAMP,
-      { mail: 'reg-new-' + STAMP + '@registration.test' }));
-  created.push('reg-new-' + STAMP);
-  const copy = 'reg-copy-' + STAMP;
-  const held = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(copy,
-      { MAIL: address.toUpperCase() }));
-  const copyEntry = await call('GET', '/admin-api/users?user=' + copy);
-  check('R3. an address already held, in any case, gets the answer a new ' +
-    'one gets, and creates nobody', function () {
+  const fresh = await act('postAuthnRegisterStart',
+    '/authn-api/register/start', { mail: 'reg-new-' + STAMP +
+      '@registration.test' });
+  const held = await act('postAuthnRegisterStart',
+    '/authn-api/register/start', { mail: address.toUpperCase() });
+  check('R3. step 1 answers an address already held, in any case, as it ' +
+    'answers a new one, and creates nobody', function () {
+      assert.strictEqual(held.status, HttpStatus.ACCEPTED,
+        held.text.slice(0, 300));
       assert.strictEqual(held.status, fresh.status, held.text.slice(0, 300));
       assert.deepStrictEqual(held.body, fresh.body);
-      assert.ok(!(((copyEntry.body || {}).ldap || {}).entry),
-        copyEntry.text.slice(0, 300));
       assert.ok(noCode(held.text));
     });
-  const reserved = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person('Adm1n'));
+  const spent = await act('postAuthnRegisterNative',
+    '/authn-api/register/native', person('reg-spent-' + STAMP,
+      { token: first.token }));
+  check('R6. a spent sign-up link is refused', function () {
+    assert.strictEqual(spent.status, HttpStatus.BAD_REQUEST,
+      spent.text.slice(0, 300));
+    assert.ok(/This link is not valid/.test(spent.text),
+      spent.text.slice(0, 300));
+    assert.ok(noCode(spent.text));
+  });
+  const reserved = await register('Adm1n');
   check('R4. a reserved username\'s lookalike is refused', function () {
     assert.strictEqual(reserved.status, HttpStatus.CONFLICT,
       reserved.text.slice(0, 300));
     assert.ok(noCode(reserved.text));
   });
-  const claimSource = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person('reg-title-' + STAMP,
-      { title: 'Chief Executive' }));
+  const claimSource = await register('reg-title-' + STAMP,
+    { title: 'Chief Executive' });
   check('R5. a claim source in the body is refused', function () {
     assert.strictEqual(claimSource.status, HttpStatus.BAD_REQUEST,
       claimSource.text.slice(0, 300));
@@ -547,8 +699,9 @@ async function main() {
     assert.ok(noCode(discovery.text), discovery.text.slice(0, 300));
   });
 
-  const refused = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person('reg-off-' + STAMP));
+  const refused = await act('postAuthnRegisterStart',
+    '/authn-api/register/start', { mail: 'reg-off-' + STAMP +
+      '@registration.test' });
   check('native registration is unavailable while the switch is off',
     function () {
       assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
@@ -566,11 +719,20 @@ async function main() {
       mechanisms.text.slice(0, 300));
   });
 
-  await setSwitch('selfService.enabled', true);
-  await setSwitch('selfService.nativeRegistration', true);
+  const opened = await openRealm();
+  if (!opened) {
+    log.info('  skip native registration\'s two steps: a product process ' +
+      'with no mail catcher (MAILPIT_API_URL) cannot read a sign-up link');
+    log.info('registration: ' + checks + ' check(s) passed.');
+    log.debug('Leaving main(). Skipped.');
+    return;
+  }
 
+  const shapeToken = await startFor('reg-shape-' + STAMP +
+    '@registration.test');
   const missing = await act('postAuthnRegisterNative',
     '/authn-api/register/native', {
+      token: shapeToken,
       username: 'reg-shape-' + STAMP,
       password: PASSWORD,
       givenName: 'Reg',
@@ -585,8 +747,7 @@ async function main() {
   });
 
   const name = 'reg-' + STAMP;
-  const made = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(name));
+  const made = await register(name);
   check('native registration creates the person', function () {
     assert.strictEqual(made.status, HttpStatus.CREATED,
       made.text.slice(0, 500));
@@ -596,20 +757,19 @@ async function main() {
   });
   created.push(name);
 
-  const again = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(name));
-  check('the same username is one public refusal', function () {
+  const again = await register(name, { mail: 'reg-again-' + STAMP +
+    '@registration.test' });
+  check('the same username is said to be taken at step 2', function () {
     assert.strictEqual(again.status, HttpStatus.CONFLICT,
       again.text.slice(0, 400));
     assert.strictEqual(again.body.error, 'registration_failed');
-    assert.ok(/Registration could not be completed/.test(
+    assert.ok(/That username is taken/.test(
       (again.body.errors || []).join(' ')), again.text.slice(0, 400));
     assert.ok(noCode(again.text), again.text.slice(0, 400));
   });
 
   const poison = 'reg-poison-' + STAMP;
-  const injected = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(poison, { roles: ['ADMIN'] }));
+  const injected = await register(poison, { roles: ['ADMIN'] });
   check('a role in the body creates nobody', function () {
     assert.strictEqual(injected.status, HttpStatus.BAD_REQUEST,
       injected.text.slice(0, 400));
@@ -619,8 +779,7 @@ async function main() {
       injected.text.slice(0, 400));
     assert.ok(noCode(injected.text), injected.text.slice(0, 400));
   });
-  const afterPoison = await act('postAuthnRegisterNative',
-    '/authn-api/register/native', person(poison));
+  const afterPoison = await register(poison);
   check('the poisoned name can still be registered', function () {
     assert.strictEqual(afterPoison.status, HttpStatus.CREATED,
       afterPoison.text.slice(0, 500));
@@ -684,6 +843,12 @@ async function cleanup() {
     const answer = await call('POST', '/admin-api/users/delete',
       { user: created[j] });
     log.info('deleted ' + created[j] + ' (' + answer.status + ')');
+  }
+  if (realmMade) {
+    prefix = '';
+    const answer = await call('POST', '/admin-api/realms/remove',
+      { id: REALM });
+    log.info('removed the realm ' + REALM + ' (' + answer.status + ')');
   }
   log.debug('Leaving cleanup().');
 }

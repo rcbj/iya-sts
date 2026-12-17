@@ -231,6 +231,9 @@ class AuthnSurface extends WebSurface {
   private certHandoff: string;
   // Discovery, only when native or social registration is effectively on.
   private registrationOffer: Json;
+  // The sign-up link's token (#1395, email-first step 2), taken off the
+  // address bar as soon as it is read and kept only in memory.
+  private signupToken: string;
 
   /**
    * Makes the runtime.
@@ -256,6 +259,7 @@ class AuthnSurface extends WebSurface {
     this.certxfer = '';
     this.certHandoff = '';
     this.registrationOffer = null;
+    this.signupToken = '';
   }
 
   /**
@@ -425,6 +429,7 @@ class AuthnSurface extends WebSurface {
       await this.loadRegistrationOffer();
     }
     if (path === '/authn/register') {
+      this.keepSignupToken();
       await this.routeRegister();
       return;
     }
@@ -508,10 +513,38 @@ class AuthnSurface extends WebSurface {
       page: page,
       query: query,
       json: Object.assign({}, discovery, {
-        ceremonyStatus: ceremonyStatus
+        ceremonyStatus: ceremonyStatus,
+        signupStep: this.signupToken ? 2 : 1
       })
     };
     this.drawView();
+  }
+
+  /**
+   * Reads a sign-up link's `token` from the fragment and takes it off the
+   * address bar, so it is in no history entry and no later page's
+   * address (#1395, email-first). It is kept only in memory.
+   */
+  private keepSignupToken(): void {
+    const loc = this.env.location;
+    const hash = String((loc && loc.hash) || '').replace(/^#/, '');
+    if (!hash) {
+      return;
+    }
+    const params = new URLSearchParams(hash);
+    const token = params.get('token');
+    if (!token) {
+      return;
+    }
+    this.signupToken = String(token);
+    params.delete('token');
+    const rest = params.toString();
+    const next = String(loc.pathname || '') + String(loc.search || '') +
+      (rest ? '#' + rest : '');
+    if (this.env.history && this.env.history.replaceState) {
+      this.env.history.replaceState(null, '', next);
+    }
+    loc.hash = rest ? '#' + rest : '';
   }
 
   /**
@@ -556,20 +589,30 @@ class AuthnSurface extends WebSurface {
           username: typed.username, sn: typed.sn,
           givenName: typed.givenName, cn: typed.cn, mail: typed.mail }),
         { operationId: 'postAuthnRegisterSocialStart', type: 'api' });
-    } else {
-      const body: Json = {
-        username: typed.username,
-        password: typed.password,
-        sn: typed.sn,
-        givenName: typed.givenName,
-        cn: typed.cn
-      };
-      if (typed.mail) {
-        body.mail = typed.mail;
-      }
+    } else if (this.signupToken) {
+      // STEP 2: the link's token, and the name and password chosen now.
+      // The address is the link's; the form has no box for it.
       answer = await this.sendProtected('/authn-api/register/native',
-        this.consentOf(typed, body),
+        this.consentOf(typed, {
+          token: this.signupToken,
+          username: typed.username,
+          password: typed.password,
+          sn: typed.sn,
+          givenName: typed.givenName,
+          cn: typed.cn
+        }),
         { operationId: 'postAuthnRegisterNative', type: 'api' });
+    } else {
+      // STEP 1: the address only. The answer is the same for every one.
+      answer = await this.sendProtected('/authn-api/register/start',
+        { mail: typed.startMail },
+        { operationId: 'postAuthnRegisterStart', type: 'api' });
+      const said = answer && answer.json;
+      if (said && said.ok === true) {
+        this.flash = { message: String(said.message || '') };
+        await this.route();
+        return;
+      }
     }
     const json = answer && answer.json;
     if (json && json.location) {
@@ -577,6 +620,7 @@ class AuthnSurface extends WebSurface {
       return;
     }
     if (json && json.ok === true) {
+      this.signupToken = '';
       await this.route();
       return;
     }
@@ -631,6 +675,7 @@ class AuthnSurface extends WebSurface {
       givenName: read('reg-given'),
       cn: read('reg-cn'),
       mail: read('reg-mail'),
+      startMail: read('reg-start-mail'),
       termsVersion: ticked('reg-terms'),
       privacyVersion: ticked('reg-privacy'),
       marketing: !!(box && box.checked)

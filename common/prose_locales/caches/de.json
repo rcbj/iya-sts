@@ -1255,6 +1255,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 Minuten"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "2322914c537911ae",
+    "text": "Enforced: selfService.maxPendingSignups per realm, refused at the insert; one per address."
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "Abgerufene Ausstellerzertifikate"
@@ -1563,6 +1579,22 @@
     "en": "33e19c1540ed3a70",
     "text": "Kein Ablauf: bei jedem Dead-Letter-Durchlauf neu gezählt, ein Eintrag je Stream."
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "Ausgestellte SSH-Benutzerzertifikate"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "Eine Zeile je OpenSSH-Benutzerzertifikat, das die SSH-Benutzer-CA dieses Realms ausgestellt hat, nach Seriennummer: wem es gehört (urn:uuid), der Schlüssel-Fingerabdruck, seine Principals, seine Laufzeit und ob es widerrufen wurde. Niemals ein Schlüssel."
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "Durchgesetzt: Die Zeilen, die ein Prozess hält, sind ein bei Bedarf gefülltes Fenster von 5.000 je Realm; eine Zeile verlässt den Speicher, wenn ihr Zertifikat abläuft."
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "Bis das Zertifikat abläuft."
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "Identitäten von Clientzertifikaten"
@@ -1786,21 +1818,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "veraltet: die Anmeldedaten wurden aberkannt"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "Ausgestellte SSH-Benutzerzertifikate"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "Eine Zeile je OpenSSH-Benutzerzertifikat, das die SSH-Benutzer-CA dieses Realms ausgestellt hat, nach Seriennummer: wem es gehört (urn:uuid), der Schlüssel-Fingerabdruck, seine Principals, seine Laufzeit und ob es widerrufen wurde. Niemals ein Schlüssel."
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "Durchgesetzt: Die Zeilen, die ein Prozess hält, sind ein bei Bedarf gefülltes Fenster von 5.000 je Realm; eine Zeile verlässt den Speicher, wenn ihr Zertifikat abläuft."
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "Bis das Zertifikat abläuft."
   }
 }

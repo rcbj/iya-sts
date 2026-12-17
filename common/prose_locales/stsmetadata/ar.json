@@ -3451,9 +3451,13 @@
     "en": "74ea4615d24e39c9",
     "text": "NON-SPEC (#1395). The closed discovery document. Public. It names no client, secret, role or rate limit."
   },
+  "stsmetadata.endpoints./authn-api/register/start.what": {
+    "en": "ddbdac364ce8e201",
+    "text": "NON-SPEC (#1395). Step 1 of email-first native registration: mails a single-use link to a free address, or a notice to a held one's holders. Anonymous. Always the same 202."
+  },
   "stsmetadata.endpoints./authn-api/register/native.what": {
-    "en": "81a367b45dc5136b",
-    "text": "NON-SPEC (#1395). Creates one person when native registration is on. Anonymous. Does not start a session."
+    "en": "a6523221e161e976",
+    "text": "NON-SPEC (#1395). Step 2 of email-first native registration: spends the sign-up link and creates one person, its address verified. Anonymous. Does not start a session."
   },
   "stsmetadata.endpoints./authn-api/register/social/start.what": {
     "en": "fdb629f2bad9694a",

@@ -10126,10 +10126,16 @@ const ENDPOINTS: EndpointEntry[] = [
     name: 'What self-registration offers', specs: [],
     what: 'NON-SPEC (#1395). The closed discovery document. Public. ' +
           'It names no client, secret, role or rate limit.' },
+  { path: '/authn-api/register/start', group: 'Authentication',
+    name: 'Start a native registration with an address', specs: [],
+    what: 'NON-SPEC (#1395). Step 1 of email-first native registration: ' +
+          'mails a single-use link to a free address, or a notice to a ' +
+          'held one\'s holders. Anonymous. Always the same 202.' },
   { path: '/authn-api/register/native', group: 'Authentication',
     name: 'Register with a password', specs: [],
-    what: 'NON-SPEC (#1395). Creates one person when native registration ' +
-          'is on. Anonymous. Does not start a session.' },
+    what: 'NON-SPEC (#1395). Step 2 of email-first native registration: ' +
+          'spends the sign-up link and creates one person, its address ' +
+          'verified. Anonymous. Does not start a session.' },
   { path: '/authn-api/register/social/start', group: 'Authentication',
     name: 'Start registration at a provider', specs: [],
     what: 'NON-SPEC (#1395). Returns the provider authorization URL when ' +

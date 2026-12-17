@@ -34769,15 +34769,19 @@ const CODES = [
     spec: 'HTTP 403 "Registration is not available."' },
   { code: 'STS-SREG-0002',
     summary: 'A registration was refused because the username is already ' +
-      'a person in this realm. The public body does not say which lookup ' +
-      'hit.',
-    spec: 'HTTP 409 "Registration could not be completed."' },
+      'a person in this realm, or folds or looks like one. Native step 2 ' +
+      'says the name is taken (its caller proved the address); a social ' +
+      'finish does not say which lookup hit.',
+    spec: 'HTTP 409' },
   { code: 'STS-SREG-0003',
     summary: 'A registration named a mail address already held by a ' +
-      'person in this realm. Nobody was created; the holders were sent ' +
-      'the registration-attempted notice.',
-    spec: 'The answer a new registration gets (HTTP 201), so the door ' +
-      'does not say the address is held. Audit row only.' },
+      'person in this realm. Nobody was created. At native step 1 the ' +
+      'holders were sent the registration-attempted notice and the answer ' +
+      'is the one every address gets; at native step 2 the caller, who ' +
+      'proved the address, is told; a social finish is refused and the ' +
+      'holders are sent the notice.',
+    spec: 'Step 1: HTTP 202 "Check your mail", audit row only. Step 2: ' +
+      'HTTP 409. Social: the redirect.' },
   { code: 'STS-SREG-0004',
     summary: 'A registration was refused because the external subject is ' +
       'already linked to a person in this realm.',
@@ -34904,7 +34908,42 @@ const CODES = [
       'has activated (or the count could not be read). The refusal is the ' +
       'same whether the address is held or not; an administrator\'s create ' +
       'is not counted.',
-    spec: 'HTTP 409 "Registration could not be completed."' }
+    spec: 'HTTP 409 "Registration could not be completed."' },
+  { code: 'STS-SREG-0033',
+    summary: 'A write that would turn native self-registration on (with ' +
+      'self-service on) was refused because the realm has no mail ' +
+      'provider: no mail transport, or no global.publicBaseUrl to build ' +
+      'the sign-up link on. Native registration mails a link first. ' +
+      'Social registration does not need mail.',
+    spec: 'The setting write is refused with a sentence naming the missing ' +
+      'piece (the console\'s Save, POST /admin-api/config/set)' },
+  { code: 'STS-SREG-0034',
+    summary: 'A native self-registration (step 1 or step 2) was refused ' +
+      'because the realm has no mail provider now: the transport or ' +
+      'global.publicBaseUrl was removed after native registration was ' +
+      'turned on. The log line names which.',
+    spec: 'HTTP 403 "Registration is not available."' },
+  { code: 'STS-SREG-0035',
+    summary: 'Native step 2 named a sign-up link that is not valid: never ' +
+      'minted, expired, already spent, replaced by a newer sign-up for ' +
+      'the same address, or failed too many times.',
+    spec: 'HTTP 400 "This link is not valid..."' },
+  { code: 'STS-SREG-0036',
+    summary: 'A native sign-up (step 1) was refused because the realm ' +
+      'already holds selfService.maxPendingSignups unopened sign-up ' +
+      'links. Decided before the address is looked at; nothing older is ' +
+      'dropped.',
+    spec: 'HTTP 503 "Too many registrations are waiting to be finished."' },
+  { code: 'STS-SREG-0037',
+    summary: 'Native step 2 named a sign-up link another submit is using ' +
+      'now, on this node or another; the link is held for the length of ' +
+      'one submit, so two cannot both create an account.',
+    spec: 'HTTP 409 "This link is being used by another request."' },
+  { code: 'STS-SREG-0038',
+    summary: 'Native step 2 could not hold its sign-up link, or read ' +
+      'whether it was spent, because the claim store could not be asked. ' +
+      'Refused rather than risk spending the link twice.',
+    spec: 'HTTP 503 "Registration could not be completed."' }
   // ===== END ===============================================================
 ];
 

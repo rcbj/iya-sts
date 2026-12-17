@@ -80,6 +80,11 @@
       "text": "Noong {{when}}, may sumubok na gumawa ng bagong account gamit ang email address ng account na {{username}}. Walang account na nagawa at walang nagbago sa iyong account.\n\nKung ikaw ito, mag-sign in na lang gamit ang iyong kasalukuyang account. Kung hindi, wala kang kailangang gawin.\n",
       "html": "<p>Noong {{when}}, may sumubok na gumawa ng bagong account gamit ang email address ng account na <strong>{{username}}</strong>. Walang account na nagawa at walang nagbago sa iyong account.</p><p>Kung ikaw ito, mag-sign in na lang gamit ang iyong kasalukuyang account. Kung hindi, wala kang kailangang gawin.</p>"
     },
+    "registration-signup": {
+      "subject": "Tapusin ang paggawa ng iyong {{service}} account",
+      "text": "May humiling na gumawa ng account gamit ang {{address}}.\n\nPara pumili ng username at password at gawin ito, buksan ang link na ito sa loob ng {{expiresMinutes}} minuto:\n\n{{link}}\n\nGumagana ito nang isang beses. Kung hindi ikaw ang humiling nito, huwag pansinin ang mensaheng ito: walang account na gagawin maliban kung gamitin ang link.\n",
+      "html": "<p>May humiling na gumawa ng account gamit ang {{address}}.</p><p><a href=\"{{link}}\">Pumili ng username at password</a> sa loob ng {{expiresMinutes}} minuto. Gumagana ang link nang isang beses.</p><p>Kung hindi ikaw ang humiling nito, huwag pansinin ang mensaheng ito: walang account na gagawin maliban kung gamitin ang link.</p>"
+    },
     "access-request": {
       "subject": "{{service}}: may application na humihingi ng access",
       "text": "Humihingi ang application na {{client}} ng access para sa account na {{username}}: {{rights}}.\n\nWalang papayagan hangga't hindi mo ito inaaprubahan. Para aprubahan o tanggihan ito, mag-sign in at buksan ang pahinang ito sa loob ng {{expiresMinutes}} minuto:\n\n{{link}}\n\nKung hindi mo kilala ang kahilingan, tanggihan ito roon o balewalain ang mensaheng ito: kusa itong mag-e-expire.\n",

@@ -376,6 +376,28 @@ const BUILT_IN: TemplateSpec[] = [
           'account instead. If it was not, there is nothing you need to ' +
           'do.</p>' },
   // -------------------------------------------------------------------------
+  // #1395, EMAIL-FIRST NATIVE REGISTRATION: the link step 1 mails to an
+  // address nobody holds. Sent to that address alone
+  // (`Mail.sendToSignupAddress()`), never to an entry: there is none yet.
+  // It names no username, because none has been chosen, and says what to
+  // do when it was not asked for: nothing.
+  // -------------------------------------------------------------------------
+  { id: 'registration-signup', category: 'account',
+    title: 'A link to finish registering',
+    values: ['address', 'expiresMinutes'],
+    links: ['link'],
+    subject: 'Finish creating your {{service}} account',
+    text: 'Somebody asked to create an account with {{address}}.\n\nTo ' +
+          'choose a username and a password and create it, open this link ' +
+          'within {{expiresMinutes}} minutes:\n\n{{link}}\n\nIt works ' +
+          'once. If you did not ask for this, ignore this message: no ' +
+          'account is created unless the link is used.\n',
+    html: '<p>Somebody asked to create an account with {{address}}.</p>' +
+          '<p><a href="{{link}}">Choose a username and a password</a> ' +
+          'within {{expiresMinutes}} minutes. The link works once.</p>' +
+          '<p>If you did not ask for this, ignore this message: no account ' +
+          'is created unless the link is used.</p>' },
+  // -------------------------------------------------------------------------
   // #432 PHASE 6: A GNAP GRANT WAITING FOR ITS RESOURCE OWNER (RFC 9635
   // section 1.4). A NOTIFICATION, the one category a person may decline: the
   // request waits on /portal/ciba whether or not this is sent, nothing is

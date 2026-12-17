@@ -779,13 +779,16 @@ class CommonProperties {
   static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
   // common/registration_jobs.ts: the expiry job's fixed interval
   static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
-  // authn/registration.ts: the longest a username an address-held decoy
-  // answered stays reserved (rcbj's decision on #1395's third round: a
-  // day, or the registration expiration when that is shorter)
-  static readonly REGISTRATION_DECOY_HOLD_MS = 24 * 60 * 60 * 1000;
-  // authn/registration.ts: how many names the decoys for one held address
-  // may hold reserved at once; past it a decoy reserves nothing new
-  static readonly REGISTRATION_DECOY_NAMES_PER_ADDRESS = 3;
+  // authn/registration_signups.ts: how long one step-2 submit holds a
+  // sign-up link against a second (#1395, email-first); a submit that dies
+  // without giving it back frees it after this
+  static readonly REGISTRATION_SIGNUP_ATTEMPT_MS = 60 * 1000;
+  // authn/registration_signups.ts: how many failed step-2 submits a sign-up
+  // link survives; the link is gone at this many
+  static readonly REGISTRATION_SIGNUP_ATTEMPTS = 5;
+  // authn/registration_signups.ts: how long a spent link's mark outlives
+  // the link's own expiry, so a copy replicated late is still refused
+  static readonly REGISTRATION_SIGNUP_SPENT_SLACK_MS = 60 * 1000;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

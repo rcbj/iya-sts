@@ -531,6 +531,7 @@
   "endpoints.route./authn-api/openapi.json.name": "The sign-in API's OpenAPI document",
   "endpoints.route./authn/register.name": "The self-registration shell",
   "endpoints.route./authn-api/register/discovery.name": "What self-registration offers",
+  "endpoints.route./authn-api/register/start.name": "Start a native registration with an address",
   "endpoints.route./authn-api/register/native.name": "Register with a password",
   "endpoints.route./authn-api/register/social/start.name": "Start registration at a provider",
   "endpoints.route./authn/register/verify.name": "Follow a registration verification link",

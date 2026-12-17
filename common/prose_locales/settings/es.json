@@ -14412,16 +14412,16 @@
     "text": "Native self-registration"
   },
   "selfService.nativeRegistration|description": {
-    "en": "5bae0c8fda4baaa3",
-    "text": "A person may create an account with a username and a password. Off unless Self-service is also on. It does not turn social registration on."
+    "en": "7b99b95ab30f346a",
+    "text": "A person may create an account with a username and a password, email first: the address is mailed a single-use link, and the account is made when the link is opened. Off unless Self-service is also on. It does not turn social registration on. NEEDS A MAIL PROVIDER: it cannot be turned on while this realm has no mail transport, or no global.publicBaseUrl to build the link on (STS-SREG-0033), and a registration is refused while either is missing (STS-SREG-0034)."
   },
   "selfService.socialRegistration|label": {
     "en": "310ec881e1b30d9d",
     "text": "Social self-registration"
   },
   "selfService.socialRegistration|description": {
-    "en": "cc0be15136e26b77",
-    "text": "A person may create an account through a federation relationship this realm offers for registration. Off unless Self-service is also on."
+    "en": "414c607f4dbc1f52",
+    "text": "A person may create an account through a federation relationship this realm offers for registration. Off unless Self-service is also on. It does not need a mail provider."
   },
   "selfService.identityLinking|label": {
     "en": "5bc85b501dca156e",
@@ -14558,6 +14558,14 @@
   "selfService.maxPendingRegistrations|description": {
     "en": "9b33ac5dd45c8e52",
     "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
+  },
+  "selfService.maxPendingSignups|label": {
+    "en": "6a3d082472a97e02",
+    "text": "Sign-up links outstanding at most"
+  },
+  "selfService.maxPendingSignups|description": {
+    "en": "98989419ef144345",
+    "text": "How many native sign-up links a realm holds unopened at most. Each is the first step of a native registration: an address that was mailed a link, kept until the link is used or expires (mail.verificationTtlMinutes). One address holds one. Past it a new sign-up is refused, whatever the address (STS-SREG-0036), and nothing older is dropped."
   },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",

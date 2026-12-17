@@ -578,11 +578,14 @@ class WebAuthnLogin {
   }
 
   /**
-   * The registration page. Native fields when that door is on, one form
-   * per provider, and a noscript line. No account is created by a
-   * document POST: the script sends the JSON.
+   * The registration page (#1395). Native registration is email first:
+   * step 1 is one address box; step 2, reached from the mailed link, is
+   * the name, the password and the consent boxes, with no address box (the
+   * link's is used). Social registration keeps its own name boxes, consent
+   * boxes and one form per provider. No account is created by a document
+   * POST: the script sends the JSON.
    *
-   * @param view - discovery plus ceremonyStatus
+   * @param view - discovery, ceremonyStatus and signupStep (1 or 2)
    * @param ctx - the context
    * @returns the body
    */
@@ -599,25 +602,51 @@ class WebAuthnLogin {
       : '';
     const nativeOn = v.nativeRegistration === true;
     const socialOn = v.socialRegistration === true;
-    const names = nativeOn || socialOn
-      ? WebAuthnLogin.registerNames(t) : '';
-    const native = nativeOn ? WebAuthnLogin.registerForm(v, t) : '';
+    const tail = '<noscript><p>' + t.html('authn.register.needsScript') +
+      '</p></noscript>';
+    const heading = '<h1>' + t.html('authn.register.heading') + '</h1>' +
+      status;
+    if (nativeOn && v.signupStep === 2) {
+      return heading + '<p class="sub">' +
+        t.html('authn.register.finishLead') + '</p>' +
+        WebAuthnLogin.registerNames(t, false) +
+        WebAuthnLogin.registerConsent(v, t) +
+        WebAuthnLogin.registerForm(v, t) + tail;
+    }
+    const start = nativeOn ? WebAuthnLogin.registerStart(t) : '';
     // THE CONSENT BOXES ARE SHARED (#1395's review): a provider button
     // sends them as the native form does, so a realm that requires terms
     // or privacy consent can be registered with at a provider at all.
-    const consent = nativeOn || socialOn
-      ? WebAuthnLogin.registerConsent(v, t) : '';
-    const providers = socialOn
-      ? WebAuthnLogin.registerProviders(v, t) : '';
-    const off = names ? '' : '<p class="sub">' +
+    const social = socialOn
+      ? WebAuthnLogin.registerNames(t, true) +
+        WebAuthnLogin.registerConsent(v, t) +
+        WebAuthnLogin.registerProviders(v, t)
+      : '';
+    const off = nativeOn || socialOn ? '' : '<p class="sub">' +
       t.html('authn.register.unavailable') + '</p>';
-    return '<h1>' + t.html('authn.register.heading') + '</h1>' + status +
-      off + names + consent + native + providers + '<noscript><p>' +
-      t.html('authn.register.needsScript') + '</p></noscript>';
+    return heading + off + start + social + tail;
   }
 
   /**
-   * The native registration form. The script intercepts the submit.
+   * Step 1 of native registration: one address box. The script
+   * intercepts the submit.
+   *
+   * @param t - the translator
+   * @returns the form
+   */
+  static registerStart(t: Json): string {
+    return '<form method="post" action="/authn/register" id="reg-start">' +
+      '<p class="sub">' + t.html('authn.register.startLead') + '</p>' +
+      '<label for="reg-start-mail">' + t.html('authn.register.mail') +
+      '</label><input type="email" id="reg-start-mail" name="mail" ' +
+      'autocomplete="email">' +
+      '<div class="row"><button type="submit" id="reg-start-submit" ' +
+      'name="step" value="start">' + t.html('authn.register.startSubmit') +
+      '</button></div></form>';
+  }
+
+  /**
+   * Step 2's password and submit. The script intercepts the submit.
    *
    * @param v - the view
    * @param t - the translator
@@ -670,12 +699,18 @@ class WebAuthnLogin {
   }
 
   /**
-   * The name fields, shared by the native form.
+   * The name fields: native step 2's, without an address box, and a
+   * social start's, with one.
    *
    * @param t - the translator
+   * @param withMail - whether to draw the address box
    * @returns the inputs
    */
-  static registerNames(t: Json): string {
+  static registerNames(t: Json, withMail: boolean): string {
+    const mail = withMail
+      ? '<label for="reg-mail">' + t.html('authn.register.mail') +
+        '</label><input type="email" id="reg-mail" name="mail">'
+      : '';
     return '<label for="reg-username">' + t.html('authn.login.username') +
       '</label><input type="text" id="reg-username" name="username" ' +
       'autocomplete="username">' +
@@ -684,9 +719,7 @@ class WebAuthnLogin {
       '<label for="reg-given">' + t.html('authn.register.givenName') +
       '</label><input type="text" id="reg-given" name="givenName">' +
       '<label for="reg-cn">' + t.html('authn.register.cn') +
-      '</label><input type="text" id="reg-cn" name="cn">' +
-      '<label for="reg-mail">' + t.html('authn.register.mail') +
-      '</label><input type="email" id="reg-mail" name="mail">';
+      '</label><input type="text" id="reg-cn" name="cn">' + mail;
   }
 
   /**

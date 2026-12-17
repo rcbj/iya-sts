@@ -825,9 +825,11 @@ class AuthnApi {
     } catch (e) {
       log.debug("Caught in AuthnApi.index(): " + ((e && e.message) || e));
     }
-    // The four register POSTs live on Registration, which registers after
+    // The five register POSTs live on Registration, which registers after
     // this module. Listing them here does not register a second route.
     const registered = [
+      { method: 'POST', path: '/authn-api/register/start',
+        operationId: 'postAuthnRegisterStart', access: 'public' },
       { method: 'POST', path: '/authn-api/register/native',
         operationId: 'postAuthnRegisterNative', access: 'public' },
       { method: 'POST', path: '/authn-api/register/social/start',

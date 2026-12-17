@@ -1751,6 +1751,71 @@ class Mail {
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // THE ONE MESSAGE SENT TO AN ADDRESS NO ENTRY HOLDS (#1395, email-first
+  // native registration): the sign-up link, to the address step 1 named.
+  // One template only, `registration-signup`, and only a link this service
+  // drew. The recipient key — the dedup window's and the ceilings' — is the
+  // address's digest, so a person cannot be mail-bombed under several names
+  // and no person's name is borrowed. Nothing is encrypted: there is no
+  // entry, and so no key, to encrypt to.
+  // -------------------------------------------------------------------------
+  /**
+   * Sends the sign-up link to an address no entry holds; only the
+   * `registration-signup` template.
+   *
+   * @param req - as for `send()`, with `address`
+   * @returns as for `send()`
+   */
+  sendToSignupAddress(req: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Mail.sendToSignupAddress().");
+    const out: Json = { ok: false, queued: [], refused: [], duplicates: [] };
+    const spec = MailTemplates.builtIn('registration-signup');
+    if (!req || req.template !== 'registration-signup' ||
+        !this.available()) {
+      out.error = 'no mail transport is configured';
+      log.debug("Leaving Mail.sendToSignupAddress(). Not this template, or " +
+                "no transport.");
+      return out;
+    }
+    const base = this.linkBase();
+    if (!base) {
+      out.error = 'global.publicBaseUrl is not set';
+      log.debug("Leaving Mail.sendToSignupAddress(). No link base.");
+      return out;
+    }
+    const address = String(req.address || '').trim();
+    const key = 'signup:' + stsCrypto.digest('sha256',
+      address.toLowerCase(), 'base64url').slice(0, 22);
+    try {
+      const one = this.queueOne(req, spec, key, base, undefined,
+                                { username: key, address: address,
+                                  verified: false, language: '',
+                                  name: '', group: false });
+      if (one.refused) {
+        out.refused.push(one.refused);
+        out.error = one.refused.why;
+      } else if (one.duplicate) {
+        out.duplicates.push(one.duplicate);
+      } else {
+        out.queued.push(one.queued);
+      }
+      out.ok = out.queued.length + out.duplicates.length > 0;
+      Object.defineProperty(out, 'delivered',
+                            { value: this.dispatch(out.queued),
+                              enumerable: false });
+    } catch (e) {
+      log.debug("Caught in Mail.sendToSignupAddress(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-MAIL-0031') + 'mail: a sign-up link ' +
+               'could not be queued: ' + ((e && e.message) || e));
+      out.error = String((e && e.message) || e);
+    }
+    log.debug("Leaving Mail.sendToSignupAddress().");
+    return out;
+  }
+
   /**
    * Sends the `address-changed` notice to the address the entry had, handed in
    * by the directory; only that template.
@@ -3138,6 +3203,7 @@ export = {
   sendToFormerAddress: slot.forward('sendToFormerAddress'),
   sendToPendingAddress: slot.forward('sendToPendingAddress'),
   sendToPseudonymAddress: slot.forward('sendToPseudonymAddress'),
+  sendToSignupAddress: slot.forward('sendToSignupAddress'),
   attempt: slot.forward('attempt'),
   dispatch: slot.forward('dispatch'),
   retry: slot.forward('retry'),
