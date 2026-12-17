@@ -27455,8 +27455,8 @@ const CODES = [
     summary: 'A token revoke or restore was given a value that is not a jti ' +
       'this realm knows, nor a token it can read a jti out of (an opaque ' +
       'handle it did not issue, an encrypted token that will not open, a ' +
-      'JWT with no jti). Nothing was changed, and the value was neither ' +
-      'kept nor logged (#2863).',
+      'JWT with no jti). Nothing was changed, and the action neither kept ' +
+      'nor logged the value (#2863).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
