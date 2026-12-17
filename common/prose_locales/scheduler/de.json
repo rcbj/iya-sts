@@ -836,8 +836,8 @@
     "text": "Shared Signals-Poll der Föderationspartner"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Ruft jede Föderationsbeziehung ab, deren Shared Signals-Stream des Partners ein Poll-Stream ist (RFC 8936): die Security Event Tokens, die er hält, werden verifiziert, behandelt und bestätigt."
+    "en": "82fb8976a2ca5609",
+    "text": "Ruft jede Föderationsbeziehung ab, deren Shared Signals-Stream des Partners ein Poll-Stream ist (RFC 8936): die Security Event Tokens, die er hält, werden verifiziert, behandelt und bestätigt. Zuvor löscht er die Stream-Markierungen von Beziehungen, die vor einem Tag vergessen wurden."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",

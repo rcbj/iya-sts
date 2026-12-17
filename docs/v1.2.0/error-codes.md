@@ -151,6 +151,7 @@ Raised from: common/app.js, common/cors.js, common/validation.js, common/websecu
 | `STS-HTTP-0035` | An outbound request was not sent: its request-target (path and query) is over 8 KiB, the bound RFC 9110 section 4.1 asks a server to accept. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
 | `STS-HTTP-0036` | An outbound request was not sent: its header fields come to more than 16 KiB, Node.js's own default bound on a request's headers. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
 | `STS-HTTP-0037` | TRACE, or a method the matched route does not implement (ASVS 5.0.0 4.1.4, RFC 9110 sections 9.3.8 and 15.5.6). The answer is 405 text/plain with Allow. A path no route matches is still Express's own 404. | HTTP 405 text/plain, with Allow. The code is recorded, never sent. |
+| `STS-HTTP-0038` | The count of refused passwords every node keeps could not be read from the shared store, so the sign-in attempt waited the longest wait rather than this node's count alone (#1590, ASVS 5.0.0 6.3.1). | none (logged); the attempt is answered as usual, after the wait |
 
 ## STS-PROXY
 

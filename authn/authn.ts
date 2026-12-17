@@ -20823,7 +20823,7 @@ class Authn {
         { via: 'the sign-in screen', allowPasswordReset: true,
           secondFactor: 'asked-next' });
       if (!credential.ok) {
-        websecurity.noteFailure(username);
+        await websecurity.noteFailure(username);
         log.info('authn: the sign-in for "' + username + '" was refused (' +
                  credential.reason + '): ' + credential.detail);
         log.debug("Leaving Authn.screenAct(). The credential was " +
@@ -20841,7 +20841,7 @@ class Authn {
       // their password four times is not one attempt from a lockout the
       // moment they get it right.
       await websecurity.succeededShared('sign-in', req, username);
-      websecurity.forgetFailures(username);
+      await websecurity.forgetFailures(username);
       // A PASSWORD KNOWN FROM A DATA BREACH MUST BE CHANGED BEFORE THIS
       // SIGN-IN FINISHES (#62 P6, `risk.breachCheckAtSignIn`). It verified,
       // so it is this person's — and it is on a list people guess from.
@@ -21343,7 +21343,7 @@ class Authn {
       String(body.password || ''),
       { via: 'the password-factor screen', secondFactor: 'asked-next' });
     if (!credential.ok) {
-      websecurity.noteFailure(step.username);
+      await websecurity.noteFailure(step.username);
       log.info('authn: the password second factor for "' + step.username +
                '" was refused (' + credential.reason + ').');
       this.noteSecondFactorRefused(step, 'password');
@@ -21355,7 +21355,7 @@ class Authn {
       return;
     }
     await websecurity.succeededShared('sign-in', req, step.username);
-    websecurity.forgetFailures(step.username);
+    await websecurity.forgetFailures(step.username);
     pendingMfa.delete(mfaId);
     const amr = this.firstAmrOf(step).concat(['pwd']);
     // A PROOF BEFORE AN ENROLMENT (#475): no session yet; the set-up step.
