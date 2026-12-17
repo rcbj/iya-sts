@@ -699,7 +699,7 @@ class SigningRotation {
       // (#704), not on the loop of the process running the job.
       const madeKeys = await helpers.makeRefreshTokenEncryptionKeysAsync(
         realmId);
-      const r = helpers.rotateRefreshTokenKeys(realmId,
+      const r = await helpers.rotateRefreshTokenKeys(realmId,
         o.emergency ? 0 : this.refreshGraceMs(),
         'a rotation of the refresh-token keys (' +
         String(o.reason || 'scheduled') + ')', madeKeys);
@@ -711,7 +711,11 @@ class SigningRotation {
         throw errorCodes.mark(new Error('the rotation was refused: ' + r.why),
                               'STS-KEYS-0063');
       }
-      rotated.push({ unit: 'refresh:enc', from: r.from, to: r.to });
+      // Only what this run installed: a set another process offered first
+      // may already have rotated them (#1392's review).
+      if (!r.skipped) {
+        rotated.push({ unit: 'refresh:enc', from: r.from, to: r.to });
+      }
       generation = r.generation;
     }
     const graces = Object.keys(byGrace);
@@ -1296,9 +1300,10 @@ class SigningRotation {
    *
    * @param realmId - the realm id
    * @param ctx - optional scheduler context carrying `nowMs`
-   * @returns `{ dropped, superseded, generation, pinnedDropped, pinnedWarned }`
+   * @returns a promise of `{ dropped, superseded, generation, pinnedDropped,
+   *   pinnedWarned }`
    */
-  retireDue(realmId: string, ctx?: Json): Json {
+  async retireDue(realmId: string, ctx?: Json): Promise<Json> {
     const { log, helpers, pki, revocation, audit } = this.deps;
     log.debug("Entering SigningRotation.retireDue(). realm=" + realmId);
     const now = ctx && ctx.nowMs ? ctx.nowMs() : this.deps.now();
@@ -1311,7 +1316,9 @@ class SigningRotation {
                pinnedDropped: 0, pinnedWarned: 0 };
     }
     const scope = String(keys.realm || realmId);
-    const done = helpers.retireExpiredGenerations(realmId, now);
+    // Agreed before it is used (#1392's review): only what was taken is
+    // in `dropped`, so no certificate is superseded over a key still held.
+    const done = await helpers.retireExpiredGenerations(realmId, now);
     let superseded = 0;
     (done.dropped || []).forEach(function (one: Json): void {
       let held: Json = null;

@@ -643,7 +643,7 @@ function childMain() {
       return one.kid === joseKid;
     })[0];
     const nearEnd = new Date(joseView.notAfter).getTime() - 5 * 86400000;
-    const warned = rotation.retireDue(ON, { nowMs: function () {
+    const warned = await rotation.retireDue(ON, { nowMs: function () {
       return nearEnd;
     } });
     note(warned.pinnedWarned >= 1,
@@ -784,7 +784,7 @@ function childMain() {
     const graceEnd = new Date(pki.pinnedSignersFor(ON).filter(function (one) {
       return one.kid === joseKid;
     })[0].retiredUntil).getTime();
-    const dropped = rotation.retireDue(ON, { nowMs: function () {
+    const dropped = await rotation.retireDue(ON, { nowMs: function () {
       return graceEnd + 1000;
     } });
     note(dropped.pinnedDropped >= 1 &&

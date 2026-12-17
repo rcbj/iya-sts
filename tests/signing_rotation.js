@@ -159,7 +159,7 @@ function childMain() {
     const bare = 'srbare' + Date.now().toString(36);
     realms.create({ id: bare, name: 'rotation, no keys' });
     const bareRotate = await own.rotateDue(bare);
-    const bareRetire = own.retireDue(bare);
+    const bareRetire = await own.retireDue(bare);
     note(!helpers.stsKeysFor.existing().has(bare) &&
          bareRotate.minted.length === 0 && bareRetire.dropped.length === 0,
          'A5. a realm with no key set yet is left without one by both jobs',
@@ -288,14 +288,16 @@ function childMain() {
     const joseCert = pki.certificateFor(scope, 'jose', 'RS256', joseBefore);
     // The keys were retired on the real clock (`helpers.js` stamps them), so
     // the retirement is asked on it too.
-    const early = own.retireDue(REALM, { nowMs: function () {
+    const early = await own.retireDue(REALM, { nowMs: function () {
       return Date.now();
     } });
     note(early.dropped === 0, 'F1. inside the grace nothing is dropped',
          JSON.stringify(early));
     clock = Math.max(Number(retiredJose.retiredUntil),
                      Number(retiredXml && retiredXml.retiredUntil) || 0) + 1;
-    const late = own.retireDue(REALM, { nowMs: function () { return clock; } });
+    const late = await own.retireDue(REALM, { nowMs: function () {
+      return clock;
+    } });
     note(late.dropped >= 2 &&
          !helpers.standbyOf(keysNow(), 'jose:RS256').some(function (one) {
            return one.kid === joseBefore;
@@ -454,7 +456,7 @@ function childMain() {
       return out;
     };
     const slotsBefore = slotsOf();
-    const retiring = own.retireDue(REALM, { nowMs: function () {
+    const retiring = await own.retireDue(REALM, { nowMs: function () {
       return Date.now() + 400 * DAY;
     } });
     await settled();
@@ -555,7 +557,7 @@ function childMain() {
          'retires the old one as revoked',
          joseKidNow + ' -> ' + keysNow().kid + ' ' +
          (retiredLive && retiredLive.reason));
-    const afterGrace = own.retireDue(REALM, { nowMs: function () {
+    const afterGrace = await own.retireDue(REALM, { nowMs: function () {
       return Date.now() + 400 * DAY;
     } });
     await settled();
@@ -993,6 +995,64 @@ function childMain() {
            'and taken',
            JSON.stringify({ offers: encOffers, done: encDone,
                             before: roBefore, after: roAfter }));
+    } finally {
+      ks.setKeyProposer(null);
+    }
+
+    // --- K12d–K12e. the retirement and the refresh-token key rotation ----
+    // The same race for the last two writers of a generation: each is
+    // offered, and one that lost to a rival is built again on the rival's
+    // set and taken; only what was taken is reported.
+    try {
+      const retiredIn = function (blob) {
+        return ((blob && blob.generations && blob.generations.standby) || [])
+          .filter(function (one) {
+            return one.role === 'retired';
+          }).length;
+      };
+      const retiredBefore = retiredIn(ks.sharedBlobFor(REALM));
+      const retires = rivalFirst(function (blob) {
+        return retiredIn(blob) < retiredBefore;
+      });
+      const retiredNow = await helpers.retireExpiredGenerations(REALM,
+        Date.now() + 400 * DAY);
+      const stillHeld = helpers.standbyOf(keysNow()).map(function (one) {
+        return one.kid;
+      });
+      note(retiredBefore > 0 && retiredNow.ok && retires.length === 2 &&
+           retires[1] === retires[0] + 1 && retiredNow.dropped.length > 0 &&
+           retiredNow.dropped.every(function (one) {
+             return stillHeld.indexOf(one.kid) < 0;
+           }),
+           'K12d. a retirement is offered to the front process, and one ' +
+           'that lost to a rival is worked out again and taken',
+           JSON.stringify({ before: retiredBefore, offers: retires,
+                            dropped: retiredNow.dropped.length,
+                            ok: retiredNow.ok, why: retiredNow.why }));
+      const refreshRetired = function (blob) {
+        return ((blob && blob.generations &&
+                 blob.generations.retiredRefresh) || []).length;
+      };
+      const refreshBefore = refreshRetired(ks.sharedBlobFor(REALM));
+      const refreshKidBefore = helpers.refreshTokenKeysFor(keysNow())
+        .secretKid;
+      const refreshes = rivalFirst(function (blob) {
+        return refreshRetired(blob) > refreshBefore;
+      });
+      const turned = await helpers.rotateRefreshTokenKeys(REALM, DAY,
+                                                          'K12e');
+      const refreshKidAfter = helpers.refreshTokenKeysFor(keysNow())
+        .secretKid;
+      note(turned.ok && !turned.skipped && refreshes.length === 2 &&
+           refreshes[1] === refreshes[0] + 1 &&
+           turned.from === refreshKidBefore &&
+           turned.to === refreshKidAfter &&
+           refreshKidAfter !== refreshKidBefore,
+           'K12e. a refresh-token key rotation is offered to the front ' +
+           'process, and one that lost to a rival is built again and taken',
+           JSON.stringify({ offers: refreshes, turned: turned,
+                            before: refreshKidBefore,
+                            after: refreshKidAfter }));
     } finally {
       ks.setKeyProposer(null);
     }

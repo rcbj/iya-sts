@@ -350,8 +350,8 @@ function childMain() {
          'D10. and the document says which is which');
 
     // --- E. retire --------------------------------------------------------------
-    const dropped = helpers.retireExpiredGenerations(REALM,
-                                                     Date.now() + 7200000);
+    const dropped = await helpers.retireExpiredGenerations(REALM,
+      Date.now() + 7200000);
     note(dropped.ok && dropped.dropped.some(function (one) {
       return one.kid === joseKid;
     }) && dropped.dropped.some(function (one) {

@@ -8144,9 +8144,34 @@ function keySetIfMade(realmId) {
   return stsKeysFor.of(id);
 }
 
-function retireExpiredGenerations(realmId, nowMs) {
+async function retireExpiredGenerations(realmId, nowMs) {
   log.debug("Entering retireExpiredGenerations(). realm=" + realmId);
-  const id = String(realmId || '');
+  // On the mint's queue, as a promotion is: a retirement copies the set and
+  // writes a generation, and a mint finishing in between wrote one from the
+  // same copy (#1392's review).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return retireExpiredGenerationsNow(realmId, nowMs, 0);
+    });
+    log.debug("Leaving retireExpiredGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in retireExpiredGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving retireExpiredGenerations(). Failed.");
+    throw e;
+  }
+}
+
+// AGREED, NOT INSTALLED AND PUBLISHED (#1392's review): in a request worker
+// another worker's mint may already be the generation the front process
+// holds, and a set published over it is refused there while this run had
+// already reported its keys dropped and superseded their certificates. A
+// retirement that lost is worked out again on the set the winner made (what
+// is past its grace there), and `dropped` names only what was taken.
+async function retireExpiredGenerationsNow(realmId, nowMs, attempt) {
+  log.debug("Entering retireExpiredGenerationsNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
   const now = nowMs || Date.now();
   const keys = stsKeysFor.of(id);
   const expired = standbyOf(keys).filter(function (one) {
@@ -8164,7 +8189,7 @@ function retireExpiredGenerations(realmId, nowMs) {
       return Number(one.retiredUntil) > 0 && Number(one.retiredUntil) <= now;
     });
   if (!expired.length && !refreshGone.length && !encGone.length) {
-    log.debug("Leaving retireExpiredGenerations(). Nothing due.");
+    log.debug("Leaving retireExpiredGenerationsNow(). Nothing due.");
     return { ok: true, dropped: [],
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
@@ -8190,10 +8215,15 @@ function retireExpiredGenerations(realmId, nowMs) {
     .filter(function (one) {
       return encKids.indexOf(one.kid) < 0;
     });
-  const answer = replaceGeneration(id, copy, (gone.length +
+  const answer = await replaceGenerationAgreed(id, copy, (gone.length +
     refreshKids.length + encKids.length) +
     ' retired key(s) past their grace dropped');
-  log.debug("Leaving retireExpiredGenerations(). " + gone.length +
+  if (lostTheOffer(answer) &&
+      (Number(attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving retireExpiredGenerationsNow(). Lost; asking again.");
+    return retireExpiredGenerationsNow(id, nowMs, (Number(attempt) || 0) + 1);
+  }
+  log.debug("Leaving retireExpiredGenerationsNow(). " + gone.length +
             " signing and " + refreshKids.length + " refresh set(s) dropped.");
   return { ok: answer.ok, generation: answer.generation, why: answer.reason,
            dropped: answer.ok ? expired.map(function (one) {
@@ -8224,13 +8254,46 @@ function retireExpiredGenerations(realmId, nowMs) {
  * @param why - the reason, for the log
  * @param madeKeys - a set already made off the event loop, to install in
  *   place of making one here
- * @returns what storing the new generation answered
+ * @returns a promise of what storing the new generation answered, with
+ *   `skipped` when a set another process offered first had already rotated
+ *   them
  */
-function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
+async function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
   log.debug("Entering rotateRefreshTokenKeys(). realm=" + realmId);
-  const id = String(realmId || '');
+  // On the mint's queue, as a promotion is (#1392's review).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys,
+                                       null);
+    });
+    log.debug("Leaving rotateRefreshTokenKeys().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in rotateRefreshTokenKeys(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving rotateRefreshTokenKeys(). Failed.");
+    throw e;
+  }
+}
+
+// Agreed before it is used, as a promotion is (#1392's review). `retry` is
+// this function's own: the attempt, and the key set's kid it was moving on
+// from at the first one. A rotation that lost is built again on the set the
+// winner made, unless that set has already moved on from that kid — then
+// nothing is rotated here (`skipped`), and the caller says nothing rotated.
+async function rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys,
+                                         retry) {
+  log.debug("Entering rotateRefreshTokenKeysNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
   const old = refreshTokenKeysFor(keys);
+  if (retry && retry.from !== old.secretKid) {
+    log.debug("Leaving rotateRefreshTokenKeysNow(). Already rotated by " +
+              "the set that won.");
+    return { ok: true, skipped: true, generation: Number(keys.generations &&
+             keys.generations.generation) || 0, from: retry.from,
+             to: old.secretKid };
+  }
   const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
   // `madeKeys`, when given, is the set `makeRefreshTokenEncryptionKeysAsync()`
   // made off the event loop (#704); a caller that has none gets one made here.
@@ -8243,9 +8306,17 @@ function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
     { kid: old.secretKid, retiredAt: now,
       retiredUntil: now + Math.max(0, Number(graceMs) || 0), keys: old }]);
   copy.generations.rotated['refresh:enc'] = now;
-  const answer = replaceGeneration(id, copy, why ||
-                                   'a rotation of the refresh-token keys');
-  log.debug("Leaving rotateRefreshTokenKeys(). " + JSON.stringify(answer));
+  const answer = await replaceGenerationAgreed(id, copy, why ||
+    'a rotation of the refresh-token keys');
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateRefreshTokenKeysNow(). Lost; asking again.");
+    // The keys made for the lost offer were never installed, so the same
+    // ones are offered again.
+    return rotateRefreshTokenKeysNow(id, graceMs, why, made, {
+      attempt: attempt + 1, from: old.secretKid });
+  }
+  log.debug("Leaving rotateRefreshTokenKeysNow(). " + JSON.stringify(answer));
   return { ok: answer.ok, why: answer.reason, generation: answer.generation,
            from: old.secretKid, to: made.secretKid };
 }
