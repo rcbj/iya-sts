@@ -127,7 +127,6 @@ interface GnapStoreDeps {
   clusterClaims: {
     claim(ask: object): Promise<any>;
     release(handle: unknown): any;
-    releaseOnRollback(handle: unknown): boolean;
   };
   errorCodes: { tag(code: string): string };
   stores: GnapStores;
@@ -1658,7 +1657,9 @@ class GnapStore {
     const { log, clusterClaims } = this.deps;
     log.debug("Entering GnapStore.unspendOnRollback().");
     log.debug("Leaving GnapStore.unspendOnRollback().");
-    return clusterClaims.releaseOnRollback(handle);
+    return writeScope.compensate(function () {
+      return clusterClaims.release(handle);
+    });
   }
 
   // -------------------------------------------------------------------------

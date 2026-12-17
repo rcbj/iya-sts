@@ -55,6 +55,7 @@ import config = require('../common/config');
 import realms = require('../common/realms');
 import loopSlices = require('../common/loop_slices');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -363,7 +364,9 @@ class DeviceAuthorization {
       return false;
     }
     // A redemption that is rolled back can be made again (#1590).
-    claims.releaseOnRollback(claimed.handle);
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
     record.state = 'redeemed';
     record.redeemedAt = now();
     this.save(record);

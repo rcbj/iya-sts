@@ -745,7 +745,7 @@ A store that cannot be asked refuses with `STS-GNAP-0716`. What is decided:
   to the grant (a start link, a user code, a decision on the page or the
   portal, a continuation, an interaction reference). The grant is undone, so
   it waits again, and the claim must not stop the next answer
-  (`cluster/CLAUDE.md`, `releaseOnRollback()`).
+  (`cluster/CLAUDE.md`, the claims).
 * **The replay cache's cluster half is at the ASYNC BOUNDARY.**
   `store.remember()` stays synchronous and first, deep inside a synchronous
   verification; the keys it remembered are collected on the context

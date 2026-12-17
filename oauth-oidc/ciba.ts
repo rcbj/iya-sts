@@ -77,6 +77,7 @@ import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 import fedHttp = require('../federation/federation_http');
 import credentials = require('../common/credentials');
 import stsCrypto = require('../common/crypto');
@@ -748,7 +749,9 @@ class Ciba {
       return false;
     }
     // A redemption that is rolled back can be made again (#1590).
-    claims.releaseOnRollback(claimed.handle);
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
     record.state = 'redeemed';
     record.redeemedAt = this.deps.now();
     this.save(record);
