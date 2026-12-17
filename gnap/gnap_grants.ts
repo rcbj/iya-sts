@@ -4104,6 +4104,10 @@ class GnapGrants {
                                     'STS-GNAP-0714');
     if (spent.ok) {
       spentBox.handle = spent.handle;
+      // Rolled back, the rotation or revocation is undone and the token is
+      // live again, so the spend is given back with it: a claim is in the
+      // store at once, not with the operation (#1590).
+      store.unspendOnRollback(spent.handle);
       log.debug("Leaving GnapGrants.spendManagement(). Spent.");
       return { ok: true };
     }
