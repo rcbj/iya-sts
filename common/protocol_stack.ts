@@ -176,6 +176,14 @@ class ProtocolStack {
                         return row.what + ' (' + row.origin + ')';
                       }).join(', '));
     }
+    // A slot that fails open when nothing fills it: `isRevoked()` would
+    // accept a revoked grant's tokens, and say nothing.
+    if (!require('./admin_stats').hasEndedGrantCheck()) {
+      helpers.log.debug("Leaving ProtocolStack.checkOrigins(). A slot.");
+      throw new Error('nothing answers whether a token\'s OAuth grant was ' +
+                      'revoked: oauth-oidc/grant_management.ts did not fill ' +
+                      'admin_stats.js\'s setEndedGrantCheck()');
+    }
     helpers.log.debug("Leaving ProtocolStack.checkOrigins().");
   }
 
@@ -648,8 +656,9 @@ class ProtocolStack {
                require('../oauth-oidc/device_authorization'),
                'DeviceAuthorization');
     // Grant Management (#142): a library `oauth2` reads at every issuance,
-    // whose wire step registers the `oauth2.grant-management-purge` job; its
-    // routes (/oauth2/grants/{id}) are registered just after `oauth2`'s.
+    // whose wire step registers the `oauth2.grant-management-purge` and
+    // `oauth2.grant-management-ended` jobs; its routes (/oauth2/grants/{id})
+    // are registered just after `oauth2`'s.
     this.build('oauth-oidc/grant_management',
                require('../oauth-oidc/grant_management'), 'GrantManagement');
     // Claims Aggregation (#147): the Claims Provider register, a person's
