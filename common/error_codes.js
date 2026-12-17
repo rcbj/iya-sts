@@ -2622,9 +2622,11 @@ const CODES = [
     spec: 'none — recorded on an audit row, never sent' },
   { code: 'STS-STORE-0202',
     summary: 'A flush of the realms, the settings and the directory in one ' +
-      'transaction met a permanent data error. Nothing of it committed; it ' +
-      'was written again step by step, which drops only the rows that can ' +
-      'never commit (#1590).',
+      'transaction met a permanent data error. It was written again step ' +
+      'by step, which drops only the rows that can never commit. The ' +
+      'merges of rows another node had changed run after that ' +
+      'transaction\'s COMMIT, so an error there is met after the rest ' +
+      'committed, and the steps write the same rows again (#1590).',
     spec: 'none — logged, never sent' },
   { code: 'STS-STORE-0203',
     summary: 'A COMMIT\'s answer was lost (the connection failed or the ' +

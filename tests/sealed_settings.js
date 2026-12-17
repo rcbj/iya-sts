@@ -25,6 +25,8 @@
 //   F. the used-assertion history in a database: issuer, id, client and
 //      subject sealed, a replay still refused and its row opened, a look
 //      opened, and the text search done in memory;
+//   H. saveTogether() (#1590 P4a): the settings and the realms written in
+//      the directory's transaction are sealed as the two saves are;
 //   G. a directory entry (#391 phase 6): one blob under the realm's
 //      directory key, opening to its attributes with an inner sealed value
 //      still sealed, refused on another entry's row; keyed-digest lookup
@@ -109,6 +111,10 @@ function childMain() {
       },
       loadRealms: function () {
         return Promise.resolve(held.realms);
+      },
+      saveTogether: function (plan) {
+        held.together = plan;
+        return Promise.resolve({ outcomes: [] });
       }
     };
   }
@@ -201,6 +207,45 @@ function childMain() {
     note(realmsBack[0].overrides['scim.digestPassword'] === 'acme-pw' &&
          row.overrides['scim.digestPassword'] === 'acme-pw',
          'B3. loading opens it, and the caller\'s row is not changed');
+
+    // ------------------------------------------------------------------ H
+    // THE TOGETHER PATH (#1590 P4a review): the realms, the settings and the
+    // directory written in one transaction are sealed as the two saves are.
+    const tLive = { 'scim.digestPassword': 'together-pw',
+                    'scim.maxResults': 9 };
+    const tRow = { id: 'acme', name: 'Acme',
+                   overrides: { 'scim.digestPassword': 'acme-together' } };
+    const directoryPart = { marker: true };
+    await d.saveTogether({
+      realms: { rows: [tRow], delta: { upserts: [{ row: tRow, name: true,
+        description: false, set: { 'scim.digestPassword': 'acme-together' },
+        cleared: [] }], removed: [] } },
+      overrides: { map: tLive, delta: { set: tLive, cleared: [],
+                                        live: tLive } },
+      directory: directoryPart });
+    const tp = d.held.together;
+    const tValues = [tp.overrides.map['scim.digestPassword'],
+                     tp.overrides.delta.set['scim.digestPassword'],
+                     tp.overrides.delta.live['scim.digestPassword'],
+                     tp.realms.rows[0].overrides['scim.digestPassword'],
+                     tp.realms.delta.upserts[0].set['scim.digestPassword'],
+                     tp.realms.delta.upserts[0].row.overrides[
+                       'scim.digestPassword']];
+    note(tValues.every(function (v) {
+      return SEALED.test(v) && String(v).indexOf('together') < 0;
+    }) && tp.overrides.map['scim.maxResults'] === 9 &&
+         tp.directory === directoryPart,
+         'H1. saveTogether(): every secret in the settings and the realms is ' +
+         'sealed, the rest and the directory part handed on as they were',
+         JSON.stringify(tValues.map(function (v) {
+           return String(v).slice(0, 12);
+         })));
+    note(crypto.dekIdOf(tp.realms.rows[0].overrides['scim.digestPassword']) ===
+         realmDek,
+         'H2. a realm\'s secret under that realm\'s data key');
+    note(tLive['scim.digestPassword'] === 'together-pw' &&
+         tRow.overrides['scim.digestPassword'] === 'acme-together',
+         'H3. the caller\'s plan is not changed');
 
     // ------------------------------------------------------------------ C
     d.held.overrides = { 'scim.digestPassword':

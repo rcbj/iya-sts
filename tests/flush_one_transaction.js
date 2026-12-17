@@ -22,6 +22,7 @@
 //      transaction of realms and settings; the cells driver does not offer
 //      it (it would put global rows in the cell); MariaDB's statements do
 //      not either
+//   G  `persistence.atomicUnits` off: the separate steps, as before
 //   F  CONCURRENCY: ten flushes asked at once while realms, settings and
 //      entries keep changing: every transaction that touched more than
 //      one of them touched all it carried between one BEGIN and COMMIT,
@@ -306,6 +307,25 @@ async function childMain() {
           >= 0 || JSON.stringify(storedSetting || '')
       .indexOf(String(1000 + n)) >= 0,
           'F. and so did the last setting', JSON.stringify(storedSetting));
+
+    // G. `persistence.atomicUnits` off is the way back to the steps.
+    config.setOverride('persistence.atomicUnits', false);
+    await persistence.flush();
+    mark = db.trace.length;
+    stats = persistence.togetherStats();
+    writeEntry();
+    changeRealm();
+    changeSetting();
+    await persistence.flush();
+    const gTx = since(mark);
+    check(gTx.length >= 3 && gTx.every(function (one) {
+      return one.tables.length === 1 && one.end === 'COMMIT';
+    }) && persistence.togetherStats().committed === stats.committed,
+          'G. with persistence.atomicUnits off, the realm, the setting and ' +
+          'the entry go step by step, each its own transaction',
+          JSON.stringify(gTx));
+    config.setOverride('persistence.atomicUnits', true);
+    await persistence.flush();
   } catch (e) {
     log.debug("Caught in childMain(): " + ((e && e.message) || e));
     threw = (e && e.stack) || String(e);
