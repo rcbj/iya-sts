@@ -1176,7 +1176,7 @@ so must `admin-ui/admin.ts`.
    live under that name (`/{id}/oauth2/…`, registered in one block in
    `oauth2.ts` so the prefixed set cannot drift from the unprefixed one); and
    the capabilities in its document DRIVE those endpoints. A library requiring
-   only `helpers.js`, `config.js`, `realms.js` and `mode.js`. Nine things:
+   only `common/` libraries, the claims and the unit of work. Twelve things:
 
    **EVERY AUTHORIZATION SERVER STARTS EQUAL, and every name is one.** An
    unconfigured profile has the defaults `asMetadata()` builds, and a name
@@ -1249,6 +1249,42 @@ so must `admin-ui/admin.ts`.
    with the issuer taken from the path, which is what this service has always
    done — so adding this feature changed nothing for any existing caller, and a
    deleted profile leaves its URLs answering.
+
+   **SEVERAL NODES CHANGE ONE PROFILE (#1590).** A profile is one row and each
+   change writes all of it, so of two made at once at two nodes the second
+   dropped the first, though both were answered 200 — a lost `fapi` among them
+   — and a change made behind a deletion brought the profile back with its
+   other members gone. An administrator's change goes through `change()`: it
+   claims the step from this count of changes (`rev`) to the next, for every
+   cell. Who comes second waits for the first change and makes its own on top,
+   up to two seconds, then 409 `STS-ADMIN-0989`; no claim store is 503
+   `STS-ADMIN-0990`. `create()` and the rest stay synchronous and hold no
+   claim: a new door wraps them in `change()`. The stored row is merged by
+   `rev`, so a row `ensure()` makes from a caller's URL never replaces a
+   configured one.
+   **A change's claim is held for five minutes once it is made**
+   (`PROFILE_CHANGE_CLAIM_MS`, longer than another node can take to read
+   it). A node that stops after its change and before the row reaches the
+   store leaves the next change of that profile answering 409 for up to
+   those five minutes; the claim is given back at once only when the change
+   is refused, or rolled back with its unit.
+
+   **A DELETION LEAVES A MARKER**, which no reader shows or counts. Until
+   somebody creates the name again, `ensure()` records nothing for it: a
+   client still calling a deleted server does not put it back on the page.
+   **The marker lasts while clients ask for the name**: each asking refreshes
+   it (`askedAt`, at most once an hour), and it is dropped only once it is a
+   day old and nobody has asked for the name for a day, on the next deletion
+   of any profile. **After that the name can come back**: a client's next
+   request creates it again, with the defaults and no `fapi`, as any name a
+   caller invents. A marker dropped sooner would let that happen while a
+   client still used the name. A
+   node on an older build lists the marker as a profile with no members, and
+   writes its own copy whole: none of this is settled until every node is
+   upgraded.
+
+   **`create` ANSWERS 400 FOR A NAME A CLIENT ASKED FOR FIRST**, with the
+   sentence that says to change it instead: `ensure()` has made the profile.
 
 
 ---
