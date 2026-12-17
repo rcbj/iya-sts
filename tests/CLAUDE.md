@@ -1154,7 +1154,7 @@ Three rules that are not optional here:
 | `oid_register_append_only.js` | **THE OID REGISTER IS APPEND-ONLY** (#1579's review): `models/directory/oid_register.json` against its frozen copy `oid_register.released.json` (v1.0.0's numbers and 746–749) — a released name renumbered or gone, the root moved, one number on two names (two branches both took 746), a new name at or below a released number, each refused; and, on a checkout with history, the frozen copy against the `v1.0.0` tag's register. Mutants: the duplicate check off, a new name renumbered into a released one, a released one renumbered — all caught |
 | `upgrade_script_release.js` | **AN UPGRADE SCRIPT IS NEVER A PATCH RELEASE** (rcbj, 2026-11-13): every `postgres/upgrade-X.Y.Z.sql` and `mariadb/upgrade-X.Y.Z.sql` upgrades from X.Y.Z, so VERSION's major.minor must be above X.Y; a VERSION left at the patch line would ship the script as X.Y.(Z+1). Mutant: VERSION back to 1.0.0 fails both scripts' checks |
 | `release_changelog.js` | **THE CHANGELOG A RELEASE PRINTS** (rcbj, 2026-11-20): `tools/release-changelog.js` rewrites GitHub's generated release notes so that each entry starts with its pull request as a linked `#NNNN` and names one ticket: a bracket of ticket numbers in the title, `(#1668)` or `(#1878, #1880)`, is dropped, and a ticket named inside the sentence is linked where it stands. Covered: those cases, a bracket with words kept, a `#` inside a word or an entity left alone, the *Full Changelog* and *New Contributors* lines, another repository's pull request untouched, a malformed `--repo` refused, and the command line rewriting stdin to stdout. |
-| `release_gate.js` | **NOTHING IRREVERSIBLE FOR A RELEASE WITHOUT AN APPROVAL** (#2806, rcbj 2026-12-17: "since we can't undo a release on several platforms, let's have control gates"): in `build-container.yml` and `release-published.yml`, every job with a step that pushes an image or a registry tag (`docker push`, `imagetools create`, `oras push`, `publish-images.sh push|artifacthub`), makes or moves a git tag (`git/refs`, `git push`, `git tag`, `publish-images.sh git-tag`) or creates or edits a GitHub release declares `environment: release`; `build` publishes nothing; `release`'s `if` never admits a candidate; and the ONE exception, `candidate`, has no environment and an `if` that is exactly `kind == 'candidate'`. Comments are not steps. Four mutants caught: the environment line removed from `release` and from `floats`, a push in `build`, `candidate` widened |
+| `release_gate.js` | **NOTHING IRREVERSIBLE FOR A RELEASE WITHOUT AN APPROVAL** (#2806, rcbj 2026-12-17: "since we can't undo a release on several platforms, let's have control gates"): EVERY workflow parsed as YAML and every step's `run`, `uses` and `with` read (`tests/tools/shell-commands.js` for the shell). A job outside `environment: release` publishes only its allow-list (`candidate`: `M.N.O.<build>`, `M.N.O-candidate`, `v<M.N.O>.<build>` once, `v<M.N.O>-candidate` moved); a job that could publish runs nothing that cannot be judged; `secrets: inherit` and unjudgeable reusable calls refused; `release`'s, `candidate`'s and `floats`'s `if` and environment exact, their Docker Hub logins required, optional, required; `publish-images.sh` publishes in its own functions only. Twenty-four mutants caught, among them the candidate pushing `latest`, moving `v<M.N.O>` or making a release, `build` pushing by `docker image push`, `buildx --push`, `build-push-action` with an expression, github-script, crane or skopeo, a command in a variable, a reusable workflow with `secrets: inherit`, a flow-mapping job, `if: ${{ true }}`. The section *THE RELEASE APPROVAL GATE* below |
 | `release_floats.js` | **WHICH FLOATING IMAGE TAGS A PUBLISHED RELEASE MAY MOVE** (#2806, rcbj 2026-12-17): `tools/release-floats.js`'s rule for `release-published.yml`, with several release lines patched at once. Only a PUBLISHED GitHub release (`vX.Y.Z`, drafts and pre-releases left out) moves anything; `latest` only when it is at least every published release, `M.N` only when it is at least every published release of its line, and NEITHER to a lower M.N.O than the image it names now, released or not (a build number ignored). Cases: a draft moves nothing; 1.1.1 published while `latest` is the 1.2.0 candidate 1.2.0.20261214144905 moves `1.1` and leaves `latest`; 1.2.0 then published moves both (equal M.N.O); 1.1.2 after 1.2.0 and 1.2.1 after 2.0.0 move their line only; 2.0.0 itself; a re-run equal moves both; a re-run of an OLDER run moves neither back; a `M.N` holding a higher unreleased patch is not taken back; another line's image under `M.N` holds nothing; numbers not text; build, candidate and malformed tags ignored; **1.1.2 and 1.2.1 published at once in either order** ending with `latest` and `1.2` at 1.2.1 and `1.1` at 1.1.2; the registry holding `latest` even when the releases list misses the higher one. And `lineBelowMain()`: 1.1.x beside main 1.2 or 2.0 may release, 1.2.x beside main 1.2 and 3.0.x beside main 2.0 may not. Malformed input refused; the command line prints its outputs alone on stdout |
 | `release_number.js` | **THE NEXT PATCH FOR A BUILD OF main** (rcbj, 2026-11-11): `tools/release-number.js`'s rule over chosen tags — no tags is VERSION as written, the published `v1.0.0` elsewhere is `1.0.1`, the highest patch compared as a number, VERSION ahead (a patch, a minor, a major) as written, a re-run of a tagged commit reusing its (highest) tag, four-component build tags, malformed tags and other M.N lines ignored, a malformed VERSION refused — `ls-remote`'s output read with an annotated tag's `^{}` line winning, and the command line printing the release alone on stdout. `version.js` holds the stamp's half, `STS_VERSION_RELEASE` (accepted M.N.O stamped, anything else `STS-CORE-0175` writing nothing, unset or empty VERSION's). Mutants: build tags counted, no re-run reuse, `>=` for `>`, other lines counted, the peeled line ignored, a noisy stdout, the first re-run tag not the highest — all caught; the no-tags branch and a textual patch are equivalent |
 | `directory_indexes.js` | that the two caches over the directory never cost the property they exist beside: a write is visible to the very next read, however many kept-index writes surround it. The username index across creates, `invent: true`, and the TWO-WRITE shape a SCIM create actually is; the group index across a group create, a membership write and person writes on either side of it; and that the two answer separately, since one shared "is it current" flag is the tidy-looking mistake |
@@ -5291,6 +5291,64 @@ the candidate's. How the others stay out of it:
 
 `tests/release_gate.js` holds all three. A new job or step that publishes
 belongs in a gated job, or the test fails.
+
+**`release_gate.js` READS EVERY WORKFLOW AS YAML (#2806, second review)**,
+with the `yaml` package (a direct dependency of `tests/package.json` for
+it), and every step's `run` through `tests/tools/shell-commands.js`, a
+reader of bash far enough to name each simple command (quotes,
+continuations, `$( )`, heredocs; it expands nothing). Its rules are in its
+header; the ones that change what you may write:
+
+* **A job outside `environment: release` publishes only its allow-list**
+  (`ALLOWED`, keyed `file/job`, with the reason). `candidate`'s is the
+  images' `M.N.O.<build>` and `M.N.O-candidate` and the git tags
+  `v<M.N.O>.<build>` (once) and `v<M.N.O>-candidate` (moved): no bare
+  release tag, no `latest`, no Artifact Hub push. The ECR pushes of
+  `aws-cluster.yml` and `testidp-deploy.yml` are listed; the private mirror
+  jobs are listed by the scripts they run. An entry nothing uses fails too.
+* **A job that could publish** (a token writing contents, packages or
+  actions, the default token, a secret other than GITHUB_TOKEN and the AWS
+  key, or secrets passed to a called workflow) **runs nothing the gate
+  cannot judge**: no command named by `$VAR` or `${{ }}`, no `eval`, no
+  `bash -c` of a variable, no shell but bash. Outside `release` it also
+  runs only commands the gate knows (`SAFE`), scripts its allow-list names
+  and actions in `SAFE_ACTIONS`. A new command there is either added to
+  `SAFE` with the certainty that it publishes nothing, or to the job's
+  list. Text that cannot be judged is refused, not evaluated.
+* **`secrets: inherit` is refused** anywhere, and so is a call to a
+  reusable workflow that is not in `.github/workflows`.
+* **The release path is held exactly**: `release`'s and `floats`'s `if`
+  strings and environment, `candidate`'s `if` and lack of one, the required
+  Docker Hub login of `release` and `floats` and the `optional` one of
+  `candidate`.
+* **`tests/tools/publish-images.sh` is judged too**: each publishing command
+  in one function only, and `push` tags exactly `"${version}" "$@"`.
+
+So `.dockerignore` admits all of `.github/workflows/` to the tests image.
+
+**OPERATIONS THAT THE WORKFLOWS CANNOT DO FOR THEMSELVES** (#2806; the
+user-facing steps are `docs/v1.2.0/branching.md`, *Versions and tags*):
+
+* **1.2.0.** The `v1.2.0` tag and draft on a `develop` commit (899c08fd)
+  predate the gate. `main`'s build counts a release tag on another commit
+  as taken (`tests/tools/release-number.js`) and would number its release
+  1.2.1, so the tag and draft are deleted before `develop` goes into
+  `main`; `main`'s build then makes `v1.2.0` on its own commit, which has
+  `release-published.yml`. If publishing the draft starts no move:
+  `gh workflow run release-published.yml --ref main -f tag=v1.2.0`.
+* **1.1.1, on `1.1.x`.** `VERSION` (and the manifests,
+  `node common/version.js --sync-manifests`) is bumped to 1.1.1, with the
+  `## 1.1.1` section first in `docs/v1.1.0/release-notes.md`, before the
+  dispatch with `release`.
+* **The `release` environment** must also admit the tags `v*`, or the
+  automatic `release: released` run is refused and every move is a
+  dispatch.
+* **A failed `release` job** is re-run with *Re-run failed jobs* (the
+  approved build, kept seven days as an artifact); a full re-run builds a
+  new build and is refused at `:M.N.O`, which is made once.
+* **Docker Hub's secrets** may move into the `release` environment: a
+  candidate then publishes to ghcr.io alone and says so in its summary,
+  and a release still fails without them.
 
 ## CI: `.github/workflows/tests.yml` (2026-11-14)
 

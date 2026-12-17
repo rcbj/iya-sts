@@ -17,7 +17,7 @@
 #
 # NEITHER EVER MOVES TO A LOWER VERSION THAN THE ONE IT HOLDS NOW (rcbj,
 # 2026-12-17). The rule is tests/tools/release-floats.js, held by
-# tests/release_floats.js; this job hands it the release, the PUBLISHED
+# tests/release_floats.js; this job hands it a release, the PUBLISHED
 # releases (drafts and pre-releases left out), and what the registries'
 # `latest` and `M.N` images report NOW (their version.json, the higher of
 # the two registries), all read immediately before the move. Only M.N.O is
@@ -28,12 +28,21 @@
 # draft's build never moves either; 1.1.2 after 1.2.0, or 1.2.1 after 2.0.0,
 # moves its line only.
 #
+# EVERY RUN DOES EVERY LINE (#2806, second review). Whatever release started
+# it, a run takes each line's newest published release, oldest line first,
+# and applies the rule to it — so `latest` is decided last, by the newest
+# line. A run that finds a tag already right moves it onto the same
+# manifest, which changes nothing. That is what makes the queue below safe:
+#
 # ONE AT A TIME ACROSS EVERY LINE AND MAIN: the workflow's one concurrency
-# group, queued and never cancelled in progress. Two lines published at once
-# (1.1.2 and 1.2.1, in either order) are decided one after the other, each
-# from what the other left in the registry. GitHub keeps one WAITING run per
-# group, so a third publish while one runs and one waits cancels the waiting
-# one: re-run it (or dispatch it), which is safe because it decides afresh.
+# group, never cancelled in progress. Two lines published at once (1.1.2
+# and 1.2.1, in either order) are decided one after the other, each from
+# what the other left in the registry. GitHub keeps ONE waiting run per
+# group and has no setting to queue more: a third publish, while one runs
+# and one waits, CANCELS the waiting one. Nothing is lost by it, because the
+# run that cancelled it does every line, the cancelled run's included, and
+# the summary lists each line it decided. A run that FAILS is different: it
+# says so, and is re-run or dispatched (below).
 #
 # BEHIND THE `release` ENVIRONMENT, as the build's `release` job is: moving a
 # floating tag is a publish no one can take back from everybody who pulled
@@ -41,28 +50,39 @@
 #
 # TWO WAYS IN, and one setting decides which works:
 #
-#   * `release: published`, the automatic one. GitHub runs it on the tag's
-#     ref (refs/tags/vM.N.O), from this file as it is at the tag's commit.
-#     The `release` environment admits the branches `main` and `*.x`; for
-#     this path it must ALSO admit the tags `v*` (Settings -> Environments
-#     -> release -> Deployment branches and tags), or GitHub refuses the job.
-#     A release whose tagged commit predates this file starts nothing.
+#   * `release: released`, the automatic one. GitHub sends it when a release
+#     is published as a full release — a draft published, or a pre-release
+#     edited into a release — and never for a pre-release, so a pre-release
+#     edited into a release moves the tags then. (`published` is not
+#     listed as well: it fires for pre-releases too, and alongside
+#     `released` for every full release, which would ask for two approvals
+#     of one publish.) GitHub runs it on the tag's ref (refs/tags/vM.N.O),
+#     from this file as it is at the tag's commit. The `release`
+#     environment admits the branches `main` and `*.x`; for this path it
+#     must ALSO admit the tags `v*` (Settings -> Environments -> release ->
+#     Deployment branches and tags), or GitHub refuses the job. A release
+#     whose tagged commit predates this file starts nothing: dispatch it.
 #   * `workflow_dispatch` with `tag`, from `main` or the line's `M.N.x`:
 #     `gh workflow run release-published.yml --ref 1.1.x -f tag=v1.1.1`. The
-#     way in when the first cannot run, and to re-run a cancelled one.
+#     way in when the first cannot run, and after a failed run.
 #
 # THE IMAGES IT RETAGS ARE THE RELEASE'S OWN, `:M.N.O` in each registry,
-# which the approved `release` job pushed; both registries must hold a
-# build of M.N.O under it, the same build, or nothing moves. `imagetools
-# create --prefer-index=false` makes the floating tag the very manifest of
-# `:M.N.O`; nothing is pulled into a build or rebuilt. Both images, the
-# service and the remote XACML PEP, move together, decided by the service
-# image.
+# which the approved `release` job pushed: both registries must hold one
+# build of M.N.O under it for the release that started the run, or nothing
+# moves (another line whose images are not all there is left, with a
+# warning). The tag is read ONCE, as a manifest digest; the version is read
+# from the image AT THAT DIGEST, and `imagetools create --prefer-index=false`
+# makes the floating tag that very digest. So `latest` names exactly the
+# build that was checked, even if `:M.N.O` moved meanwhile (which the
+# `release` job refuses anyway: a release's `:M.N.O` is made once). Nothing
+# is pulled into a build or rebuilt. Both images, the service and the
+# remote XACML PEP, move together, decided by the service image. The
+# commands are tests/tools/publish-images.sh's `floats`.
 name: Move floating image tags
 
 on:
   release:
-    types: [published]
+    types: [released]
   workflow_dispatch:
     inputs:
       tag:
@@ -79,8 +99,8 @@ permissions: {}
 jobs:
   floats:
     name: Move M.N and latest
-    # A pre-release is never a real release; a draft cannot be published
-    # as one (it has no `published` event until it is not a draft).
+    # A pre-release is never a real release (`released` is not sent for
+    # one; the test is kept so the rule is readable here).
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
       github.event.release.prerelease == false }}
@@ -95,11 +115,13 @@ jobs:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      # The rule alone; nothing is built here.
+      # The rule and the commands alone; nothing is built here.
       - name: Check out the rule
         uses: actions/checkout@v7
         with:
-          sparse-checkout: tests/tools/release-floats.js
+          sparse-checkout: |
+            tests/tools/release-floats.js
+            tests/tools/publish-images.sh
           sparse-checkout-cone-mode: false
 
       # For `imagetools`, which reads and retags in the registry.
@@ -110,165 +132,13 @@ jobs:
         run: echo "${{ secrets.GITHUB_TOKEN }}" |
              docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      # Required: a release's floating tags move in both registries or in
+      # neither, so a job without the secrets fails here.
       - name: Log in to Docker Hub
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "${DOCKERHUB_USERNAME}" ] || [ -z "${DOCKERHUB_TOKEN}" ]; then
-            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must both be" \
-                 "set as repository secrets to publish to docker.io/iyasec."
-            exit 1
-          fi
-          echo "${DOCKERHUB_TOKEN}" |
-            docker login docker.io -u "${DOCKERHUB_USERNAME}" --password-stdin
+        run: bash tests/tools/publish-images.sh docker-hub-login
 
-      - name: Decide and move M.N and latest
-        run: |
-          set -euo pipefail
-          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo "::error::${TAG} is not a release tag vM.N.O."
-            exit 1
-          }
-          release="${TAG#v}"
-          line="${release%.*}"
-          # Asked of the release itself: published, not a pre-release (a
-          # dispatch names a tag, and a draft has none to be found by).
-          state="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" \
-                   --jq '[.draft, .prerelease] | @tsv')" || {
-            echo "::error::${TAG} has no published GitHub release."
-            exit 1
-          }
-          test "${state}" = "$(printf 'false\tfalse')" || {
-            echo "::error::${TAG} is a draft or a pre-release (${state})."
-            exit 1
-          }
-
-          # Whether a tag exists, by the registry's own answer: 200 is
-          # there, 404 (MANIFEST_UNKNOWN) is not, and anything else fails
-          # the run rather than reading as "not there".
-          manifest_status() {
-            local registry="$1" repo="$2" tag="$3" host token
-            case "${registry}" in
-              ghcr.io)
-                host=ghcr.io
-                token="$(curl -fsS \
-                  "https://ghcr.io/token?scope=repository:${repo}:pull" |
-                  jq -r .token)" ;;
-              docker.io)
-                host='registry-1.docker.io'
-                token="$(curl -fsS \
-                  "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" |
-                  jq -r .token)" ;;
-            esac
-            curl -sS -o /dev/null -w '%{http_code}' -I \
-              -H "Authorization: Bearer ${token}" \
-              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
-              "https://${host}/v2/${repo}/manifests/${tag}"
-          }
-          # What an image reports (its version.json), or nothing when the
-          # tag does not exist.
-          version_of() {
-            local registry="$1" repo="$2" tag="$3" code img
-            code="$(manifest_status "${registry}" "${repo}" "${tag}")"
-            case "${code}" in
-              200) ;;
-              404) return 0 ;;
-              *) echo "::error::${registry}/${repo}:${tag} answered" \
-                      "${code}; nothing was moved." >&2
-                 exit 1 ;;
-            esac
-            img="${registry}/${repo}:${tag}"
-            img="${img#docker.io/}"
-            docker pull -q "${img}" >/dev/null
-            docker run --rm --entrypoint cat "${img}" version.json |
-              jq -r .version
-          }
-          higher() {
-            printf '%s\n%s\n' "$1" "$2" | sed '/^$/d' | sort -V | tail -n 1
-          }
-
-          # The release's own images, in both registries: one build of it.
-          built=""
-          for registry in ghcr.io docker.io; do
-            ns=rcbj
-            if [ "${registry}" = docker.io ]; then
-              ns=iyasec
-            fi
-            for name in iya-sts iya-sts-xacml-pep; do
-              v="$(version_of "${registry}" "${ns}/${name}" "${release}")"
-              case "${v}" in
-                "${release}".*) ;;
-                *) echo "::error::${registry}/${ns}/${name}:${release}" \
-                        "reports '${v}', not a build of ${release}."
-                   exit 1 ;;
-              esac
-              if [ "${name}" = iya-sts ]; then
-                if [ -n "${built}" ] && [ "${built}" != "${v}" ]; then
-                  echo "::error::The registries hold different builds of" \
-                       "${release}: ${built} and ${v}."
-                  exit 1
-                fi
-                built="${v}"
-              fi
-            done
-          done
-
-          # What `latest` and `M.N` hold now, the higher of the two
-          # registries, and the published releases, all read now.
-          current_latest=""
-          current_line=""
-          for registry in ghcr.io docker.io; do
-            ns=rcbj
-            if [ "${registry}" = docker.io ]; then
-              ns=iyasec
-            fi
-            # Assigned alone, so a registry that cannot be asked fails the
-            # run here instead of reading as "no such tag".
-            v_latest="$(version_of "${registry}" "${ns}/iya-sts" latest)"
-            v_line="$(version_of "${registry}" "${ns}/iya-sts" "${line}")"
-            current_latest="$(higher "${current_latest}" "${v_latest}")"
-            current_line="$(higher "${current_line}" "${v_line}")"
-          done
-          released="$(gh api --paginate \
-            "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.draft == false and .prerelease == false)
-                  | .tag_name')"
-          decided="$(printf '%s\n' "${released}" |
-            node tests/tools/release-floats.js --release "${release}" \
-              --current-latest "${current_latest}" \
-              --current-line "${current_line}")"
-          moves=()
-          if printf '%s\n' "${decided}" | grep -qx 'line=true'; then
-            moves+=("${line}")
-          fi
-          if printf '%s\n' "${decided}" | grep -qx 'latest=true'; then
-            moves+=(latest)
-          fi
-          for registry in ghcr.io/rcbj docker.io/iyasec; do
-            for name in iya-sts iya-sts-xacml-pep; do
-              for tag in "${moves[@]}"; do
-                docker buildx imagetools create --prefer-index=false \
-                  --tag "${registry}/${name}:${tag}" \
-                  "${registry}/${name}:${release}"
-              done
-            done
-          done
-          {
-            echo "### Floating image tags for ${TAG} (\`${built}\`)"
-            echo ""
-            echo "* \`${line}\`: was ${current_line:-none};" \
-                 "$(printf '%s\n' "${moves[@]}" | grep -qx "${line}" &&
-                    echo "moved to ${built}" || echo "NOT moved")."
-            echo "* \`latest\`: was ${current_latest:-none};" \
-                 "$(printf '%s\n' "${moves[@]}" | grep -qx latest &&
-                    echo "moved to ${built}" || echo "NOT moved")."
-            echo ""
-            if printf '%s\n' "${moves[@]}" | grep -qx latest; then
-              echo "Mark the GitHub release the latest:" \
-                   "\`gh release edit ${TAG} --latest\`."
-            else
-              echo "Leave the GitHub release unmarked as the latest."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Decide and move M.N and latest, line by line
+        run: bash tests/tools/publish-images.sh floats "${TAG}"

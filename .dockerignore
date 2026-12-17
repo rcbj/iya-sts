@@ -59,6 +59,9 @@ node-ldapjs/.github
 # AND THE FLOATING-TAG WORKFLOW (#2806): tests/release_gate.js holds it and
 # build-container.yml to the release approval gate.
 !.github/workflows/release-published.yml
+# AND, SINCE #2806's SECOND REVIEW, EVERY WORKFLOW: tests/release_gate.js
+# reads each file in .github/workflows, not only the release path's.
+!.github/workflows/*.yml
 # ./run-jsdoc.sh's output, never read by an image.
 apidocs
 CLAUDE.md

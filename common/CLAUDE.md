@@ -11446,7 +11446,7 @@ below, once the release is approved (*The approval gate*, below).
 **A RELEASE CANDIDATE (rcbj, 2026-11-19)**, the parent project's arrangement
 (its `dockerimage.yml`, ad5d2f03): `gh workflow run build-container.yml --ref
 develop -f candidate=true` publishes that branch's two images, to both
-registries, as `:<M.N.O.build>` and `:<M.N.O>-candidate`, so the live-site
+registries (below), as `:<M.N.O.build>` and `:<M.N.O>-candidate`, so the live-site
 suites have an image before the release exists. It never publishes the bare
 `:<M.N.O>` or `:latest`. Its release is `VERSION` as written, as on any
 develop build, and the suffix is only in the tag: the image reports
@@ -11457,7 +11457,13 @@ counts `vM.N.P` exactly, so the real release later finds no `v<M.N.O>` and
 makes it as usual. No GitHub release is made, because a release is
 permanent; the notes it would carry, GitHub's generated list since the
 previous `vM.N.P` included, go to the run's summary. The input is ignored on
-`main`.
+`main`. **Ticked with `release` elsewhere the run is refused (#2806)**: the
+pair stamps a release build, and the candidate would push `:<M.N.O>.0` and
+tag `v<M.N.O>.0`, the release's own names. **Docker Hub only when the job
+can read its secrets**: they may live in the `release` environment, which a
+candidate never enters, and then it publishes to ghcr.io alone and says so
+(`publish-images.sh docker-hub-login optional`); a release fails without
+them.
 
 **THE GITHUB RELEASE OF A BUILD OF `main` IS A DRAFT (rcbj, 2026-11-20):** "for
 each new release I want to review exactly what gets printed in the change
@@ -11485,10 +11491,14 @@ the image IDs `build` checked, and only then pushes `:<M.N.O.build>` and
 `:<M.N.O>`, makes `v<M.N.O>.<build>` and `v<M.N.O>` and the draft release;
 `candidate` has no environment and never waits. `release-published.yml`,
 which moves the floating tags, runs in the same environment. A develop
-build never reaches a publishing job. `tests/release_gate.js` fails if a
-step that pushes, tags or creates a release is in a job without
-`environment: release`, the candidate job (held to candidates by its `if`)
-excepted.
+build never reaches a publishing job. `tests/release_gate.js` reads every
+workflow as YAML and fails if a job outside `environment: release`
+publishes anything its allow-list does not name (the candidate's: its two
+image tags and two git tags), or if a job that could publish runs text it
+cannot judge (`tests/CLAUDE.md`, *THE RELEASE APPROVAL GATE*). Before its
+first push `release` checks that `v<M.N.O>` and `v<M.N.O.build>` name no
+other commit and that neither registry holds another build as `:<M.N.O>`,
+which is made once (#2806, second review).
 
 **SEVERAL RELEASE LINES (#2806, rcbj 2026-12-17).** An older line is patched
 on a maintenance branch `M.N.x`. A run there started with `release` (and a
@@ -11500,8 +11510,9 @@ and a draft release whose notes are the `## M.N.O` section of the branch's
 `VERSION`'s M.N is not the branch's or is not below the line of main's
 `VERSION`. A push there builds and checks only. **The floating tags move
 when a release is PUBLISHED** (`release-published.yml`, on `release:
-published` or dispatched with `tag`), one release at a time across every
-line: `:<M.N>` is the line's newest published release and `:latest` the
+released` or dispatched with `tag`), one run at a time, each run deciding
+EVERY line from its newest published release (so a run GitHub cancels
+while it waits loses nothing) and copying by the digest it checked: `:<M.N>` is the line's newest published release and `:latest` the
 newest of all, and NEITHER EVER MOVES TO A LOWER M.N.O THAN THE IMAGE IT
 NAMES NOW, released or not, a build number ignored
 (`tests/tools/release-floats.js`, `tests/release_floats.js`). So with
