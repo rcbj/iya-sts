@@ -447,26 +447,21 @@ class SsfTransmitters {
       }
       at[key] = stamp;
     });
-    // THE COUNTS, per epoch: what this caller added to what it read, onto
-    // what the row holds for the epoch it has after this save.
+    // THE COUNTS, of the epoch the row has after this save only: what this
+    // caller added to what it read, onto what the row holds. A new epoch
+    // begins them again, and nothing of an older one is kept.
     const epoch = String(next.epoch || '');
-    const byEpoch: Json = Object.assign({}, (held && held.countsByEpoch) ||
-                                           {});
-    if (held && !held.countsByEpoch && held.counts) {
-      byEpoch[String(held.epoch || '')] = held.counts;
-    }
     const sameEpoch = !!held && epoch === String(held.epoch || '');
     const readCounts: Json = read && sameEpoch
       ? JSON.parse(read.counts || '{}') || {} : {};
     const counts: Json = Object.assign({}, (sameEpoch && read &&
-                                            byEpoch[epoch]) || {});
+                                            held.counts) || {});
     Object.keys(state.counts || {}).forEach(function (key: string): void {
       const added = (Number(state.counts[key]) || 0) -
                     (Number(readCounts[key]) || 0);
       counts[key] = (Number(counts[key]) || 0) + added;
     });
-    byEpoch[epoch] = counts;
-    next.countsByEpoch = byEpoch;
+    delete next.countsByEpoch;
     next.counts = counts;
     next.fedId = id;
     next.at = at;
@@ -538,32 +533,28 @@ class SsfTransmitters {
         at[key] = Math.max(a, b);
       }
     });
-    // THE COUNTS of every epoch either copy holds, each the larger.
-    const byEpoch: Json = {};
-    const note = function (epoch: string, c: Json): void {
-      // Empty counts name no epoch: an empty entry would depend on which
-      // copies a grouping met first.
-      if (!c || typeof c !== 'object' || !Object.keys(c).length) {
+    // THE COUNTS of the epoch that stands, each the larger; a copy of
+    // another epoch adds none. An epoch is written once, by the forget or
+    // the discovery that begins it, so which one stands is the same in any
+    // grouping, and an older one's counts are never kept.
+    const standing = String(out.epoch || '');
+    const counts: Json = {};
+    [mine, theirs].forEach(function (row: Json): void {
+      const c = row.counts;
+      if (String(row.epoch || '') !== standing || !c ||
+          typeof c !== 'object') {
         return;
       }
-      const into: Json = byEpoch[epoch] = byEpoch[epoch] || {};
       Object.keys(c).forEach(function (key: string): void {
-        into[key] = Math.max(Number(into[key]) || 0, Number(c[key]) || 0);
+        counts[key] = Math.max(Number(counts[key]) || 0, Number(c[key]) || 0);
       });
-    };
-    [mine, theirs].forEach(function (row: Json): void {
-      const all: Json = row.countsByEpoch || {};
-      Object.keys(all).forEach(function (epoch: string): void {
-        note(epoch, all[epoch]);
-      });
-      note(String(row.epoch || ''), row.counts);
     });
     const sorted: Json = {};
-    Object.keys(byEpoch).sort().forEach(function (epoch: string): void {
-      sorted[epoch] = byEpoch[epoch];
+    Object.keys(counts).sort().forEach(function (key: string): void {
+      sorted[key] = counts[key];
     });
-    out.countsByEpoch = sorted;
-    out.counts = Object.assign({}, sorted[String(out.epoch || '')] || {});
+    delete out.countsByEpoch;
+    out.counts = sorted;
     out.at = at;
     out.updatedAt = Math.max(Number(mine.updatedAt) || 0,
                              Number(theirs.updatedAt) || 0);
@@ -595,6 +586,23 @@ class SsfTransmitters {
     return text(a) === text(b);
   }
 
+  // A fresh state that, saved, writes EVERY field the row holds: the
+  // fresh ones, and every other one removed. It read nothing, so `save()`
+  // stamps all of it (#1590).
+  private clearedState(fedId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering SsfTransmitters.clearedState(). " + fedId);
+    const cleared = this.freshState(fedId);
+    const held = streams.get(String(fedId)) || {};
+    Object.keys(held).forEach(function (key: string): void {
+      if (!(key in cleared) && BOOKKEEPING.indexOf(key) < 0) {
+        cleared[key] = undefined;
+      }
+    });
+    log.debug("Leaving SsfTransmitters.clearedState().");
+    return cleared;
+  }
+
   // A FORGOTTEN RELATIONSHIP LEAVES A MARKER (#1590): its stream cleared,
   // its counts begun again under a new `epoch`, every field stamped now, so
   // a node's late write merges into it and loses, and a save read before
@@ -604,14 +612,7 @@ class SsfTransmitters {
   private markForgotten(fedId: string): void {
     const { log, now } = this.deps;
     log.debug("Entering SsfTransmitters.markForgotten(). " + fedId);
-    const marker = this.freshState(fedId);
-    // Every other field the row holds goes too.
-    const held = streams.get(String(fedId)) || {};
-    Object.keys(held).forEach(function (key: string): void {
-      if (!(key in marker) && BOOKKEEPING.indexOf(key) < 0) {
-        marker[key] = undefined;
-      }
-    });
+    const marker = this.clearedState(fedId);
     marker.state = 'forgotten';
     marker.deleted = true;
     marker.deletedAt = now();
@@ -865,7 +866,7 @@ class SsfTransmitters {
                 ((e && e.message) || e));
       doc = null;
     }
-    const state = this.stateOf(record.fedId);
+    let state = this.stateOf(record.fedId);
     if (!doc) {
       state.lastError = 'discovery: ' + String(fetched.why || fetched.status);
       this.save(state);
@@ -916,10 +917,22 @@ class SsfTransmitters {
     if (state.state === 'new' || state.deleted) {
       state.state = 'discovered';
     }
-    // A FORGOTTEN RELATIONSHIP MADE AGAIN (#1590): discovery is where its
-    // stream state begins anew, so the marker ends here.
-    state.deleted = undefined;
-    state.deletedAt = undefined;
+    if (state.deleted) {
+      // A FORGOTTEN RELATIONSHIP MADE AGAIN (#1590): its stream state
+      // begins anew. A node that had not heard of the forget may have
+      // merged a stream, a delivery or a push secret into the marker under
+      // a later stamp, so EVERY field is written fresh in this one save,
+      // under a stamp later than any the row holds, and a new epoch: the
+      // new relationship inherits nothing.
+      const anew = this.clearedState(record.fedId);
+      const found = state;
+      ['config', 'discoveryUrl', 'discoveredAt', 'state']
+        .forEach(function (key: string): void {
+          anew[key] = found[key];
+        });
+      anew.epoch = stsCrypto.randomBytes(8).toString('base64url');
+      state = anew;
+    }
     state.lastError = '';
     this.save(state);
     this.audited('ssf.signals.discover', ctx, record, 'discovered from ' +

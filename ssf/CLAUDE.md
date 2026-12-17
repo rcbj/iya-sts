@@ -2863,11 +2863,12 @@ of this directory needs:
   old secret was accepted again. Now `stateOf()` hands out a deep copy and
   keeps what it read; `save()` applies only the fields the caller changed
   since, onto the row as held NOW, all under ONE stamp in `at` later than
-  any the row holds, and the counts as the increments they are, per epoch
-  (`countsByEpoch`). `mergeStreams()` (`mergeRow`, `mergeOnApply`) is
+  any the row holds, and the counts as the increments they are, of the
+  standing epoch only (an older epoch's are never kept, so the row does not
+  grow with each deletion). `mergeStreams()` (`mergeRow`, `mergeOnApply`) is
   associative: each field, a REMOVED one included (its stamp stays in
   `at`), from the copy that stamped it later, a tie by its text; each
-  epoch's counts the larger. **`save()` and `purgeMarkers()` are the only
+  the standing epoch's counts the larger. **`save()` and `purgeMarkers()` are the only
   writers of the store**, so a new act cannot write a field unstamped;
   `tests/ssf_stream_state.js` F scans for it, and H fuzzes the merge.
   **A forgotten relationship (`forget()`) leaves a MARKER**, not a delete:
@@ -2878,7 +2879,10 @@ of this directory needs:
   flight across the forget is dropped, and a `createStream()` or stream act
   whose partner answered meanwhile is refused (STS-SSF-0113), the stream at
   the partner left for an administrator to delete there. Discovery makes
-  the relationship anew and ends the marker; a view shows a marker as
+  the relationship anew and ends the marker, writing EVERY field fresh
+  under a new epoch in that one save, because a node that had not heard of
+  the forget may have merged a stream, a delivery or a push secret into the
+  marker under a later stamp, and a deleted relationship passes nothing on; a view shows a marker as
   `new`. The `ssf.foreign-poll` job deletes markers a day old
   (`SsfProperties.STREAM_MARKER_KEEP_MS`); the store has no cap for them to
   count against. **Limits**: two nodes changing the SAME field at once keep
