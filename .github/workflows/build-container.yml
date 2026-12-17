@@ -949,6 +949,12 @@ jobs:
       #     A RUN STARTED BEFORE THIS CHECK LANDED RUNS ITS OWN COMMIT'S
       #     COPY OF THIS FILE, WHICH HAS NO SUCH CHECK: it protects only
       #     the runs started after it.
+      #     THE "BEGUN" SKIP TRUSTS A v<M.N.O> TAG ANYBODY WITH WRITE ACCESS
+      #     CAN CREATE: such a tag, made by hand on this run's commit, lets
+      #     a stale run skip this check. The approval still stands in front
+      #     of it, and creating v* tags stays open by rcbj's choice (the
+      #     rulesets forbid only updating and deleting one), so it is
+      #     documented here, not fixed.
       - name: Check the release is still this run's
         id: held
         run: |
