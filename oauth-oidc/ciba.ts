@@ -82,6 +82,7 @@ import credentials = require('../common/credentials');
 import stsCrypto = require('../common/crypto');
 import applications = require('../common/applications');
 import outbound = require('./outbound_delivery');
+import PolledRequest = require('./polled_request');
 
 type Json = any;
 
@@ -93,6 +94,9 @@ type Json = any;
 const requests = realms.map({
   persist: 'oauth2.cibaRequests',
   retain: 'age',
+  // An answer is not undone by a poll at another node (polled_request.ts).
+  mergeRow: PolledRequest.merge,
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (record: Json): number | null {
     const ended = Number(record && (record.finishedAt || record.redeemedAt ||
