@@ -4136,6 +4136,16 @@ with `Cannot find module` naming a file the operator never mentioned.
    functions. A throw is logged (STS-OAUTH-0978) and never undoes the
    revocation; introspection still refuses the token.
 
+   **`setEndedGrantCheck()` (#1590, 2026-12-16) IS A FOURTH.** `isRevoked()`
+   asks it whether the grant a jti was minted under was revoked, so every door
+   of the cell that refuses a revoked token refuses every token of a revoked
+   grant. `oauth-oidc/grant_management.ts` fills it when it
+   loads, and requires this file, so a require from here closes a cycle; and
+   the two slots above are told of a revocation, where this one is a question
+   about a token nobody has revoked yet. It answers true only for a grant
+   known to be revoked, never for one that is absent. Unfilled it would fail
+   open, so `protocol_stack.ts` does not start without it.
+
    **ITS ONE OBSERVER SLOT NOW CARRIES THREE KINDS OF EVENT, AND THAT IS NOT A
    SIXTH HOOK.** `setUserObserver()` is still one slot filled by one module at
    its require time; what changed is that `ldap_server.js` is offered an `event`

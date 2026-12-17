@@ -1196,6 +1196,7 @@ row's body runs on a request worker except those marked **front**:
 | `gnap.grant-expiry` | cluster, realm; every five minutes — finalizes each GNAP grant whose interaction or grant lifetime (`gnap.grantLifetimeS`) ended with no request touching it, recording `expired` or `rejected` (#432 phase 7) | `gnap/gnap_grants.ts` |
 | `gnap.spend-purge` | cluster, realm; hourly — deletes the running totals kept for a GNAP grant's limits once the grant has ended, in `sts_cluster_budgets` and in the ledger a store that cannot be shared keeps (#432 phase 5) | `gnap/gnap_spend.ts` |
 | `oauth2.grant-management-purge` | cluster, realm; hourly — removes each Grant Management grant past its last token's exp, and each token row past its own (#142) | `oauth-oidc/grant_management.ts` |
+| `oauth2.grant-management-ended` | cluster, realm; every minute — revokes, once per revoked Grant Management grant, each token still recorded as good under it, for the status list (#1590) | `oauth-oidc/grant_management.ts` |
 | `oauth2.ciba-sweep` | cluster, service; `oauth2.cibaSweepS` | `oauth-oidc/ciba.ts` (#131): CIBA pings and pushes due, requests nobody answered expired |
 | `oauth2.device-code-sweep` | cluster, per realm, every 300 s | `oauth-oidc/device_authorization.ts` (#150): expired and answered RFC 8628 device codes removed |
 | `oauth2.command-sweep` | cluster, service; `oauth2.commandSweepS` | `oauth-oidc/provider_commands.ts` (#151): Command Token deliveries due (the shared outbound queue), expired callback tokens and finished tenant runs dropped |
