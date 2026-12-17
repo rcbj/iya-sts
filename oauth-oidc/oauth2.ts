@@ -481,6 +481,7 @@ interface OAuth2ServerDeps {
   certificateHeaderFor: typeof helpers.certificateHeaderFor;
   publishedKidFor: typeof helpers.publishedKidFor;
   nameForSubject: typeof helpers.nameForSubject;
+  subjectIsGone: typeof helpers.subjectIsGone;
   hasSubjectResolver: typeof helpers.hasSubjectResolver;
   LEGACY_SUBJECT_PREFIX: typeof helpers.LEGACY_SUBJECT_PREFIX;
   requestObjectKeysFor: typeof helpers.requestObjectKeysFor;
@@ -1566,6 +1567,7 @@ class OAuth2Server {
       certificateHeaderFor: helpers.certificateHeaderFor,
       publishedKidFor: helpers.publishedKidFor,
       nameForSubject: helpers.nameForSubject,
+      subjectIsGone: helpers.subjectIsGone,
       hasSubjectResolver: helpers.hasSubjectResolver,
       LEGACY_SUBJECT_PREFIX: helpers.LEGACY_SUBJECT_PREFIX,
       requestObjectKeysFor: helpers.requestObjectKeysFor,
@@ -14045,6 +14047,21 @@ class OAuth2Server {
     // THE SUBJECT NAMES NOW (2026-09-14), so a person renamed since the token
     // was issued is answered with their current entry rather than with the
     // attributes of whoever holds the old name.
+    //
+    // A SUBJECT THAT NAMES NOBODY NOW IS A PERSON WHO WAS DELETED (#2402),
+    // and the username beside it is not a fallback: a new person may have
+    // been given that name since, and the token would then be answered with
+    // somebody else's claims. Asked first, as `/account-api`, `/report-api`
+    // and `/admin-api` ask it (`mode.refusesTokenForGoneSubject()`), and
+    // refused `invalid_token` (RFC 6750 section 3.1): the token stopped being
+    // a credential when its subject went.
+    if (this.deps.subjectIsGone(claims.sub) &&
+        this.deps.mode.refusesTokenForGoneSubject()) {
+      errorCodes.mark(res, 'STS-OAUTH-1030');
+      log.debug("Leaving OAuth2Server.userinfoResponse().");
+      return challenge(401, 'invalid_token',
+        'The person this access token was issued for no longer exists.');
+    }
     const user = self.personFromDirectory(userFor(nameForSubject(claims.sub) ||
                                              claims.username));
     const username = String(user.username || claims.username || '');
