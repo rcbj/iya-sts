@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **61** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **62** subsystems.
 
 ## Where a code appears
 
@@ -110,6 +110,7 @@ is an ordinary outcome.
 * [Data retention (`STS-RETAIN`)](#sts-retain)
 * [Transaction replay protection (`STS-TXN`)](#sts-txn)
 * [Conditional access (`STS-CA`)](#sts-ca)
+* [Self-registration (`STS-SREG`)](#sts-sreg)
 
 ## STS-HTTP
 
@@ -151,6 +152,7 @@ Raised from: common/app.js, common/cors.js, common/validation.js, common/websecu
 | `STS-HTTP-0035` | An outbound request was not sent: its request-target (path and query) is over 8 KiB, the bound RFC 9110 section 4.1 asks a server to accept. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
 | `STS-HTTP-0036` | An outbound request was not sent: its header fields come to more than 16 KiB, Node.js's own default bound on a request's headers. It was destroyed before it was sent, and the caller's own failure path ran (#2247, ASVS 5.0.0 4.2.5). | the caller's own refusal for a failed request |
 | `STS-HTTP-0037` | TRACE, or a method the matched route does not implement (ASVS 5.0.0 4.1.4, RFC 9110 sections 9.3.8 and 15.5.6). The answer is 405 text/plain with Allow. A path no route matches is still Express's own 404. | HTTP 405 text/plain, with Allow. The code is recorded, never sent. |
+| `STS-HTTP-0038` | The count of refused passwords every node keeps could not be read from the shared store, so the sign-in attempt waited the longest wait rather than this node's count alone (#1590, ASVS 5.0.0 6.3.1). | none (logged); the attempt is answered as usual, after the wait |
 
 ## STS-PROXY
 
@@ -516,6 +518,8 @@ Raised from: persistence/.
 | `STS-STORE-0199` | An operation was rolled back, and a compensation registered for a step no before-image could put back (a realm's creation, a step a checkpoint committed) failed. What it was to undo still stands; the line names the operation (#1590). | none — an error in the log |
 | `STS-STORE-0200` | A row an open operation wrote was held out of the store until its answer was handed over, and noting it again for the flush failed. It is written with the next write of the same key (#1590). | none — an error in the log |
 | `STS-STORE-0201` | An operation that had written was rolled back, and its writes were undone. Recorded on the persistence.unit-rolled-back audit row when the rollback carried no code of its own (#1590). | none — recorded on an audit row, never sent |
+| `STS-STORE-0202` | A run of the persistence.username-fold-key-backfill job, which gives the directory entries written before #1395 their usernamefold and registrationpending index keys, stopped on a store error; the pages it finished are kept, and the next run resumes after the last one. | none — logged; until the walk finishes, self-registration's lookalike refusal in a windowed process misses the people not yet reached |
+| `STS-STORE-0203` | The username fold key backfill (#1395) skipped a directory entry whose sealed attributes do not open in this process, even after the data-key rows were read again; the walk finishes and writes its mark, and the entry is keyed when it is next written. The first few are named, then a count per run. | — |
 
 ## STS-CLUSTER
 
@@ -4815,6 +4819,8 @@ Raised from: common/mail.ts, common/mail_transports.ts, common/mail_uses.ts, com
 | `STS-MAIL-0248` | Product mode: mail.transport is default and more than one transport's settings are configured in the realm, so default resolves to off and nothing is sent until mail.transport names one. Logged when the state changes; Monitoring → Mail names the candidates and the settings that made each one. | none — logged; a message is refused STS-MAIL-0001 |
 | `STS-MAIL-0249` | Product mode: mail.transport is default, one transport's settings are configured, and it cannot be built at start. The service starts (a transport nobody named does not stop it, as STS-MAIL-0002 does a named one); each message becomes a dead letter until the transport can be built. | none — logged at every start |
 | `STS-MAIL-0250` | The SMTP relay (mail.smtpHost) cannot be dialled under the outbound policy: its host is not in security.outboundAllowedHosts, or, in product mode, it is a cloud metadata address or could not be resolved (#2481). Nothing is sent until the list names it. | none — the message is dead-lettered |
+| `STS-MAIL-0251` | A followed verification link was not spent: the person's registration lock was held by another act (an approval, the expiry job) or the claim registry could not be asked (#1395). The link is unchanged and can be followed again. | HTTP 409 "Another change to this account is in progress. Try again." |
+| `STS-MAIL-0252` | A sign-up mail still waiting to be sent was withdrawn: the link it carried was spent, replaced or expired before it went, so it is finished dead with no body rather than sent (#1395, round seven). | none: an outbox state, no response |
 
 ## STS-I18N
 
@@ -7384,6 +7390,56 @@ Raised from: conditional-access/, common/issuance_gate.js.
 | `STS-CA-0017` | A management request to clear conditional access restrictions and signals named nobody this realm holds. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
 | `STS-CA-0018` | Saving or importing conditional access policies would put the realm past conditionalAccess.maxPolicies, so nothing changed. | HTTP 400 { ok: false, errors }. The sentences do not carry the code. |
 | `STS-CA-0019` | The home cell of the person a shared signal names could not be found, so the conditional access signal was not recorded. | Log line. Nothing is sent to anybody. |
+
+## STS-SREG
+
+**Self-registration.** A realm's self-registration, social registration, linking, consent, deletion and the approval of a pending person (#1395).
+
+Raised from: common/registration_policy.ts, common/registration_gate.ts, common/registration_jobs.ts, authn/registration.ts, portal/portal_registration.ts, admin-ui/web_registration.ts, mgmt-api/registration_api.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-SREG-0001` | A new self-service operation was refused because the master switch, or the child that operation needs, is off. | HTTP 403 "Registration is not available." |
+| `STS-SREG-0002` | A registration was refused because the username is already a person in this realm, or folds or looks like one. Native step 2 says the name is taken (its caller proved the address); a social finish does not say which lookup hit. | HTTP 409 |
+| `STS-SREG-0003` | A registration named a mail address already held by a person in this realm. Nobody was created. At native step 1 the holders were sent the registration-attempted notice and the answer is the one every address gets; at native step 2 the caller, who proved the address, is told; a social finish is refused and the holders are sent the notice. | Step 1: HTTP 202 "Check your mail", audit row only. Step 2: HTTP 409. Social: the redirect. |
+| `STS-SREG-0004` | A registration was refused because the external subject is already linked to a person in this realm. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0005` | A registration body failed the shape check, or omitted an attribute the realm requires, before any existence lookup. | HTTP 400, naming the field |
+| `STS-SREG-0006` | Registration required a bot verifier and the hook is empty or the verifier did not pass. The door fails closed. | HTTP 200 is not sent; the generic completion sentence |
+| `STS-SREG-0007` | Registration required a risk assessment and the engine was off, returned null, or did not allow the create. | The generic completion sentence |
+| `STS-SREG-0008` | Terms acceptance was required and the body omitted the current terms version or sent a different one. | HTTP 400, terms have changed |
+| `STS-SREG-0009` | Privacy consent was required and the body omitted the current privacy-notice version or sent a different one. | HTTP 400, notice has changed |
+| `STS-SREG-0010` | A registration body tried to set an administrative attribute, a role, a group or a roster membership. | HTTP 400 "That field cannot be set." |
+| `STS-SREG-0011` | A stored default role or default group is administrative, so registration created nobody. | The generic completion sentence |
+| `STS-SREG-0012` | A settings write named an administrative role or group as a self-registration default. The console may draw this code. | The settings API's problem sentence |
+| `STS-SREG-0013` | The mail address's domain is not in the realm's allowed email domains. | HTTP 400, domain not accepted |
+| `STS-SREG-0014` | Authentication was refused because the person's registration status is not active. The account is not disabled. | The door's existing public failure. Audit row only. |
+| `STS-SREG-0015` | A registration claim was lost, a person's registration lock was held by another act or could not be taken, or the directory refused the create for a reason that is not a collision or a missing name. | The generic completion sentence |
+| `STS-SREG-0016` | The named relationship is not a registration provider for this realm. | HTTP 403 "Registration is not available." |
+| `STS-SREG-0017` | Social registration found the provider subject already linked. The existing person was not modified and no session started. | The generic completion sentence |
+| `STS-SREG-0018` | The new self-service API refused to remove the person's last usable authentication mechanism. | The portal's last-mechanism sentence, to the signed-in person |
+| `STS-SREG-0019` | A link would exceed the realm's identities-per-provider limit. Links already stored above the limit stay. | The authenticated refusal, which names the limit |
+| `STS-SREG-0020` | The signed-in person asked for their account to be deleted. The entry stays until the retention job. | The authenticated acknowledgement |
+| `STS-SREG-0021` | The expiry job deleted an incomplete registration whose mail was never verified. | Audit row |
+| `STS-SREG-0022` | A registration attempt exceeded the shared attempt cap or the per-address cap. | HTTP 429 |
+| `STS-SREG-0023` | A session-end request named a session that is not one of the caller's. | The authenticated refusal |
+| `STS-SREG-0024` | selfService.requiredAttributes named an attribute outside the creatable person allowlist, so the setting was not stored. | The settings API's problem sentence |
+| `STS-SREG-0025` | selfService.defaultAccountStatus was neither inactive nor active, so the setting was not stored. | The settings API's problem sentence |
+| `STS-SREG-0026` | Mail was required and neither the person nor the provider offered an address. | HTTP 400 "An email address is required." |
+| `STS-SREG-0027` | A registration ceremony would have modified a person who already exists. Nobody was changed and no session started. | The generic completion sentence |
+| `STS-SREG-0028` | An administrator approved or rejected a person who is not awaiting that act, or whose status changed between the read and the write. | The admin API's refusal |
+| `STS-SREG-0029` | A registration named a reserved username (an administrator's, the KDC's, a role mailbox's, the bootstrap administrator's) or a lookalike of one. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0030` | A request for a new registration verification link was refused (a body that is not one address) or sent nothing (nobody pending verification holds the address, or the link could not be queued). The answer is the same 202 whether or not a link was sent; this code is on the audit row only. | HTTP 400 for a body that is not one address, else HTTP 202 |
+| `STS-SREG-0031` | The retention job could not tell whether an account that asked to be deleted is still disabled (the directory could not be read), so it kept the account. The next run asks again. | none: a scheduler job, no response |
+| `STS-SREG-0032` | A registration was refused because the realm already holds selfService.maxPendingRegistrations self-registered accounts nobody has activated (or the count could not be read). The refusal is the same whether the address is held or not; an administrator's create is not counted. | HTTP 409 "Registration could not be completed." |
+| `STS-SREG-0033` | A write that would turn native self-registration on (with self-service on) was refused because the realm has no mail provider: no mail transport, or no global.publicBaseUrl to build the sign-up link on. Native registration mails a link first. Social registration does not need mail. | The setting write is refused with a sentence naming the missing piece (the console's Save, POST /admin-api/config/set) |
+| `STS-SREG-0034` | A native self-registration (step 1 or step 2) was refused because the realm has no mail provider now: the transport or global.publicBaseUrl was removed after native registration was turned on. The log line names which. | HTTP 403 "Registration is not available." |
+| `STS-SREG-0035` | Native step 2 named a sign-up link that is not valid: never minted, expired, already spent, replaced by a newer sign-up for the same address, or failed too many times. | HTTP 400 "This link is not valid..." |
+| `STS-SREG-0036` | A native sign-up (step 1) was refused because the realm already admitted selfService.maxSignupsPerHour of them in the last sixty minutes, or because the store that counts them could not be asked (refused rather than admitted uncounted). Decided before the address is looked at; nothing older is dropped. | HTTP 503 "Too many registrations are waiting to be finished." |
+| `STS-SREG-0037` | Native step 2 named a sign-up link another submit is using now, on this node or another; the link is held for the length of one submit, so two cannot both create an account. | HTTP 409 "This link is being used by another request." |
+| `STS-SREG-0038` | Native step 2 could not hold its sign-up link, or read whether it was spent, because the claim store could not be asked. Refused rather than risk spending the link twice. | HTTP 503 "Registration could not be completed." |
+| `STS-SREG-0039` | A native sign-up (step 1) was refused because the client address it came from already made selfService.maxSignupsPerHourPerClient of them in the last sixty minutes. Decided before the address is looked at. | HTTP 429 "Too many registrations are waiting to be finished." |
+| `STS-SREG-0040` | The work a registration door does after its uniform answer (step 1's lookup and mail, the resend's new link) failed. The answer was already sent; the person asks again. | log only |
+| `STS-SREG-0041` | Native step 2 was refused because the directory is a window onto a store whose username fold keys are still being written (persistence.username-fold-key-backfill has not finished), so a name that folds to an existing person's could not be ruled out. The link is not spent. | HTTP 503 "The directory is being indexed. Try again in a few minutes." |
 
 ## Adding a code
 

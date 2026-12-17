@@ -64,6 +64,9 @@ import stats = require('./admin_stats');
 // Where a disabled account is SAID, so a refresh grant waits for it (the
 // review of #879). A leaf over `helpers`.
 import RevokingWrites = require('./revoking_writes');
+// A self-service deletion request is cleared by an enable (#1395). A leaf
+// over the registration policy that reads the directory from the cache.
+import RegistrationGate = require('./registration_gate');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
 
@@ -206,7 +209,11 @@ class AccountState {
    * Says whether an account is disabled; the question every door asks.
    *
    * Never throws. The anonymous principal and an empty name are never
-   * disabled; a directory that cannot be read answers disabled.
+   * disabled. A directory that cannot be read answers DISABLED (#2865,
+   * and #1395's review): a door that cannot tell is not left open. A
+   * caller for whom "disabled" is permission to act, not a refusal, must
+   * ask disabledState() instead (the retention job deletes a disabled
+   * account, so this answer would make it fail open).
    *
    * @param who - the name a door has in hand: a username, a token `sub` or a
    *   Kerberos principal
@@ -430,6 +437,13 @@ class AccountState {
     if (disabled) {
       RevokingWrites.note('an account disabled');
     }
+    // AN ENABLE CANCELS A SELF-SERVICE DELETION REQUEST (#1395's review,
+    // blocker 7). The request disabled the account; whoever enables it
+    // again has decided it stays, so the retention job must not delete it.
+    if (!disabled && RegistrationGate.clearDeletionRequest(name)) {
+      log.info('account state: enabling ' + name + ' cancelled the ' +
+               'deletion the person had asked for.');
+    }
     const ended = disabled
       ? this.endEverything(name, {
           actor: o.actor || '', channel: o.via || 'http',
@@ -520,6 +534,16 @@ class AccountState {
       realms.run(realm, function (): void {
         if (c.disabled) {
           self.mailNotice(name, '', false);
+        }
+        // AN ENABLE BY ANY DOOR CANCELS A DELETION REQUEST (#1395's
+        // review, D5): SCIM's `active: true` and an `ldapmodify` arrive
+        // here, not through setDisabled(), and left the request in place,
+        // so a later unrelated disable let the retention job delete the
+        // account.
+        if (!c.disabled && RegistrationGate.clearDeletionRequest(name)) {
+          log.info('account_state: ' + name + '\'s deletion request was ' +
+                   'cancelled: the account was enabled by a directory ' +
+                   'write.');
         }
         const ended = c.disabled
           ? self.endEverything(name, {

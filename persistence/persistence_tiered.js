@@ -1268,50 +1268,65 @@ function create(options) {
   // complete only when both are. Every cell's leader walks the global tier
   // too until its mark is written: the writes are compare-and-set and any
   // cursor names a finished prefix, so two walkers cost time, never keys.
-  driver.indexGrantingKeys = function (options) {
-    log.debug("Entering tiered indexGrantingKeys().");
-    const backfill = require('./granting_index_backfill');
-    const each = function (one, what) {
-      log.debug("Entering each().");
-      log.debug("Leaving each().");
-      return typeof one.indexGrantingKeys === 'function'
-        ? one.indexGrantingKeys(Object.assign({}, options || {},
-                                              { what: what }))
-        : Promise.resolve({ complete: true, already: true });
+  // ONE PAIR PER WALK (#1395): the granting walk's methods and the username
+  // fold walk's (`fold_index_backfill.js`) are the same two functions over
+  // each tier's own method of that name.
+  const tieredWalk = function (runMethod) {
+    log.debug("Entering tieredWalk(). " + runMethod);
+    log.debug("Leaving tieredWalk().");
+    return function (options) {
+      log.debug("Entering tiered " + runMethod + "().");
+      const backfill = require('./granting_index_backfill');
+      const each = function (one, what) {
+        log.debug("Entering each().");
+        log.debug("Leaving each().");
+        return typeof one[runMethod] === 'function'
+          ? one[runMethod](Object.assign({}, options || {}, { what: what }))
+          : Promise.resolve({ complete: true, already: true });
+      };
+      log.debug("Leaving tiered " + runMethod + "().");
+      return each(globalDriver, 'the global tier').then(function (first) {
+        return each(cellDriver, 'this cell\'s database')
+          .then(function (second) {
+            return backfill.combined(first, second);
+          });
+      });
     };
-    log.debug("Leaving tiered indexGrantingKeys().");
-    return each(globalDriver, 'the global tier').then(function (first) {
-      return each(cellDriver, 'this cell\'s database')
-        .then(function (second) {
-          return backfill.combined(first, second);
-        });
-    });
   };
   // Whether its walk is done (#1316): true only when BOTH databases' marks
   // are written, so the job is off in a cell only once the global tier and
   // the cell's own database are keyed. A tier that cannot be walked answers yes, as
   // `indexGrantingKeys()` above counts it complete.
-  driver.grantingKeysComplete = function () {
-    log.debug("Entering tiered grantingKeysComplete().");
-    const markOf = function (one) {
-      log.debug("Entering markOf().");
-      if (typeof one.grantingKeysComplete === 'function') {
-        log.debug("Leaving markOf(). Asked.");
-        return Promise.resolve(one.grantingKeysComplete());
-      }
-      log.debug("Leaving markOf(). Not walked.");
-      return Promise.resolve(typeof one.indexGrantingKeys !== 'function');
-    };
-    log.debug("Leaving tiered grantingKeysComplete().");
-    return markOf(globalDriver).then(function (first) {
-      if (first !== true) {
-        return false;
-      }
-      return markOf(cellDriver).then(function (second) {
-        return second === true;
+  const tieredMarks = function (runMethod, completeMethod) {
+    log.debug("Entering tieredMarks(). " + completeMethod);
+    log.debug("Leaving tieredMarks().");
+    return function () {
+      log.debug("Entering tiered " + completeMethod + "().");
+      const markOf = function (one) {
+        log.debug("Entering markOf().");
+        if (typeof one[completeMethod] === 'function') {
+          log.debug("Leaving markOf(). Asked.");
+          return Promise.resolve(one[completeMethod]());
+        }
+        log.debug("Leaving markOf(). Not walked.");
+        return Promise.resolve(typeof one[runMethod] !== 'function');
+      };
+      log.debug("Leaving tiered " + completeMethod + "().");
+      return markOf(globalDriver).then(function (first) {
+        if (first !== true) {
+          return false;
+        }
+        return markOf(cellDriver).then(function (second) {
+          return second === true;
+        });
       });
-    });
+    };
   };
+  driver.indexGrantingKeys = tieredWalk('indexGrantingKeys');
+  driver.grantingKeysComplete = tieredMarks('indexGrantingKeys',
+                                            'grantingKeysComplete');
+  driver.indexFoldKeys = tieredWalk('indexFoldKeys');
+  driver.foldKeysComplete = tieredMarks('indexFoldKeys', 'foldKeysComplete');
   driver.resealSealed = function (dekIds, reseal, options) {
     log.debug("Entering tiered resealSealed().");
     log.debug("Leaving tiered resealSealed().");

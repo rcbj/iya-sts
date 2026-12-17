@@ -216,5 +216,22 @@
   "nav.broadcast": "廣播公告",
   "nav.sign-in-appearance": "登入外觀",
   "nav.post-login-activities": "登入後活動",
-  "nav.xacml-pep-clusters": "PEP 叢集"
+  "nav.xacml-pep-clusters": "PEP 叢集",
+  "registration.heading": "Registration",
+  "registration.lead": "People who registered themselves and are not yet active, and the provider subjects linked to accounts.",
+  "registration.pending": "Pending",
+  "registration.verification": "Awaiting verification",
+  "registration.approval": "Awaiting approval",
+  "registration.inactive": "Inactive",
+  "registration.person": "Person",
+  "registration.status": "Status",
+  "registration.origin": "Origin",
+  "registration.approve": "Approve",
+  "registration.reject": "Reject",
+  "registration.links": "Linked identities",
+  "registration.relationship": "Relationship",
+  "registration.subject": "Subject",
+  "registration.revoke": "Revoke",
+  "registration.empty": "None.",
+  "registration.needsWrite": "Approving, rejecting and revoking need Admin Write."
 }

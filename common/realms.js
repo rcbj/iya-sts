@@ -1872,9 +1872,15 @@ function setOverride(id, key, raw) {
     : null;
   const batch = Object.assign({}, realm.overrides, enclosing || {},
                               { [key]: raw });
-  const checked = config.withWriteBatch(batch, function () {
-    return { problem: checkRealmOverride(key, raw),
-             code: checkRealmOverrideCode(key, raw) };
+  // IN THE REALM THE WRITE LANDS IN (#1395, round seven): a rule that
+  // reads more than the batch — whether this realm can MAIL, for native
+  // self-registration (STS-SREG-0033) — read the caller's realm, so a
+  // write from one realm into another was judged by the wrong one's mail.
+  const checked = run(realm, function () {
+    return config.withWriteBatch(batch, function () {
+      return { problem: checkRealmOverride(key, raw),
+               code: checkRealmOverrideCode(key, raw) };
+    });
   });
   const problem = checked.problem;
   if (problem) {

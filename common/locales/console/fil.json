@@ -216,5 +216,22 @@
   "nav.broadcast": "Mag-broadcast ng Anunsyo",
   "nav.sign-in-appearance": "Itsura ng pag-sign in",
   "nav.post-login-activities": "Mga aktibidad pagkatapos mag-sign in",
-  "nav.xacml-pep-clusters": "Mga PEP cluster"
+  "nav.xacml-pep-clusters": "Mga PEP cluster",
+  "registration.heading": "Registration",
+  "registration.lead": "People who registered themselves and are not yet active, and the provider subjects linked to accounts.",
+  "registration.pending": "Pending",
+  "registration.verification": "Awaiting verification",
+  "registration.approval": "Awaiting approval",
+  "registration.inactive": "Inactive",
+  "registration.person": "Person",
+  "registration.status": "Status",
+  "registration.origin": "Origin",
+  "registration.approve": "Approve",
+  "registration.reject": "Reject",
+  "registration.links": "Linked identities",
+  "registration.relationship": "Relationship",
+  "registration.subject": "Subject",
+  "registration.revoke": "Revoke",
+  "registration.empty": "None.",
+  "registration.needsWrite": "Approving, rejecting and revoking need Admin Write."
 }

@@ -1657,159 +1657,173 @@ function create(deps) {
   // `value_keys`.
   // -------------------------------------------------------------------------
   const grantingBackfill = require('./granting_index_backfill');
-  const GRANTING_STEP = 'the grantinggroup key backfill';
 
-  function grantingAsk(name, text, values) {
+  function grantingAsk(step, name, text, values) {
     log.debug("Entering grantingAsk(). " + name);
     log.debug("Leaving grantingAsk().");
-    return maintenance(GRANTING_STEP, function () {
+    return maintenance(step, function () {
       return send(pool, name, text, values);
     });
   }
 
-  function grantingMarkRows(client, deleteKey, insertKey, insertValue) {
+  function grantingMarkRows(client, walker, deleteKey, insertKey,
+                            insertValue) {
     log.debug("Entering grantingMarkRows().");
     log.debug("Leaving grantingMarkRows().");
     return send(client, 'granting.mark', 'INSERT IGNORE INTO ' +
       'sts_minted_index (handle, realm, index_key, `key`) VALUES (?, \'\', ' +
-      '?, ?)', [grantingBackfill.HANDLE, insertKey, insertValue])
+      '?, ?)', [walker.HANDLE, insertKey, insertValue])
       .then(function () {
         return send(client, 'granting.unmark', 'DELETE FROM ' +
           'sts_minted_index WHERE handle = ? AND realm = \'\' AND ' +
           'index_key = ? AND `key` <> ?',
-          [grantingBackfill.HANDLE, deleteKey, insertValue]);
+          [walker.HANDLE, deleteKey, insertValue]);
       });
   }
 
-  const grantingOps = {
-    readState: function () {
-      log.debug("Entering grantingOps.readState().");
-      log.debug("Leaving grantingOps.readState().");
-      return grantingAsk('granting.state', 'SELECT index_key, `key` FROM ' +
-        'sts_minted_index WHERE handle = ? AND realm = \'\' AND index_key ' +
-        'IN (?, ?)', [grantingBackfill.HANDLE, grantingBackfill.MARK_KEY,
-                       grantingBackfill.CURSOR_KEY]).then(function (r) {
-        const rows = dialect.rowsOf(r);
-        const mark = rows.some(function (row) {
-          return row.index_key === grantingBackfill.MARK_KEY;
-        });
-        const at = rows.filter(function (row) {
-          return row.index_key === grantingBackfill.CURSOR_KEY;
-        })[0];
-        return { done: mark,
-                 cursor: at ? grantingBackfill.cursorOf(at.key) : null };
-      });
-    },
-    readPage: function (cursor, limit) {
-      log.debug("Entering grantingOps.readPage().");
-      const granting = JSON.stringify(
-        require('./directory_codec').BACKFILL_ATTRIBUTES);
-      const pick = 'SELECT realm, dn_key, CASE WHEN JSON_OVERLAPS(' +
-        'attr_names, ?) THEN attrs END AS attrs, CASE WHEN JSON_OVERLAPS(' +
-        'attr_names, ?) THEN value_keys END AS value_keys FROM ' +
-        'sts_ldap_entries';
-      const order = ' ORDER BY realm, dn_key LIMIT ?';
-      log.debug("Leaving grantingOps.readPage().");
-      return (cursor
-        ? grantingAsk('granting.page', pick + ' WHERE realm > ? OR (realm = ' +
-            '? AND dn_key > ?)' + order,
-            [granting, granting, cursor.realm, cursor.realm, cursor.dnKey,
-             limit])
-        : grantingAsk('granting.page', pick + order,
-            [granting, granting, limit])).then(function (r) {
-        return dialect.rowsOf(r).map(function (row) {
-          const out = shaped(row);
-          out.value_keys = jsonOf(out.value_keys);
-          return out;
-        });
-      });
-    },
-    writeKeys: function (items) {
-      log.debug("Entering grantingOps.writeKeys(). " + items.length);
-      const sorted = items.slice().sort(function (a, b) {
-        const left = a.realm + '\n' + a.dnKey;
-        const right = b.realm + '\n' + b.dnKey;
-        return left < right ? -1 : (left > right ? 1 : 0);
-      });
-      log.debug("Leaving grantingOps.writeKeys().");
-      return maintenance(GRANTING_STEP, function () {
-        return deps.withTransaction(async function (client) {
-          const values = [];
-          sorted.forEach(function (one) {
-            values.push(one.realm, one.dnKey);
+  // ONE SET OF STATEMENTS PER WALK (#1395): `walker` is the walk's module
+  // (`granting_index_backfill.js`, `fold_index_backfill.js`). The statement
+  // names stay `granting.*` for both: they name the statements' shape.
+  function backfillOps(walker) {
+    log.debug("Entering backfillOps(). " + walker.HANDLE);
+    const step = walker.LABEL;
+    log.debug("Leaving backfillOps().");
+    return {
+      label: walker.LABEL,
+      skippedCode: walker.SKIPPED_CODE,
+      readState: function () {
+        log.debug("Entering grantingOps.readState().");
+        log.debug("Leaving grantingOps.readState().");
+        return grantingAsk(step, 'granting.state', 'SELECT index_key, ' +
+          '`key` FROM sts_minted_index WHERE handle = ? AND realm = \'\' ' +
+          'AND index_key IN (?, ?)', [walker.HANDLE, walker.MARK_KEY,
+                                      walker.CURSOR_KEY]).then(function (r) {
+          const rows = dialect.rowsOf(r);
+          const mark = rows.some(function (row) {
+            return row.index_key === walker.MARK_KEY;
           });
-          const locked = new Map();
-          rowsOf(await send(client, 'granting.lock', 'SELECT realm, dn_key, ' +
-            'attrs FROM sts_ldap_entries WHERE (realm, dn_key) IN (' +
-            sorted.map(function () {
-              return '(?, ?)';
-            }).join(', ') + ') ORDER BY realm, dn_key FOR UPDATE', values))
-            .forEach(function (row) {
-              locked.set(String(row.realm) + '\n' + String(row.dn_key), row);
+          const at = rows.filter(function (row) {
+            return row.index_key === walker.CURSOR_KEY;
+          })[0];
+          return { done: mark,
+                   cursor: at ? grantingBackfill.cursorOf(at.key) : null };
+        });
+      },
+      readPage: function (cursor, limit) {
+        log.debug("Entering grantingOps.readPage().");
+        const granting = JSON.stringify(walker.ATTRIBUTES);
+        const pick = 'SELECT realm, dn_key, CASE WHEN JSON_OVERLAPS(' +
+          'attr_names, ?) THEN attrs END AS attrs, CASE WHEN JSON_OVERLAPS(' +
+          'attr_names, ?) THEN value_keys END AS value_keys FROM ' +
+          'sts_ldap_entries';
+        const order = ' ORDER BY realm, dn_key LIMIT ?';
+        log.debug("Leaving grantingOps.readPage().");
+        return (cursor
+          ? grantingAsk(step, 'granting.page', pick + ' WHERE realm > ? ' +
+              'OR (realm = ? AND dn_key > ?)' + order,
+              [granting, granting, cursor.realm, cursor.realm, cursor.dnKey,
+               limit])
+          : grantingAsk(step, 'granting.page', pick + order,
+              [granting, granting, limit])).then(function (r) {
+          return dialect.rowsOf(r).map(function (row) {
+            const out = shaped(row);
+            out.value_keys = jsonOf(out.value_keys);
+            return out;
+          });
+        });
+      },
+      writeKeys: function (items) {
+        log.debug("Entering grantingOps.writeKeys(). " + items.length);
+        const sorted = items.slice().sort(function (a, b) {
+          const left = a.realm + '\n' + a.dnKey;
+          const right = b.realm + '\n' + b.dnKey;
+          return left < right ? -1 : (left > right ? 1 : 0);
+        });
+        log.debug("Leaving grantingOps.writeKeys().");
+        return maintenance(step, function () {
+          return deps.withTransaction(async function (client) {
+            const values = [];
+            sorted.forEach(function (one) {
+              values.push(one.realm, one.dnKey);
             });
-          let written = 0;
-          for (const one of sorted) {
-            const row = locked.get(one.realm + '\n' + one.dnKey);
-            // Compare-and-set: a writer that changed the entry since the
-            // page was read wrote its own keys, and wins.
-            if (!row || JSON.stringify(row.attrs) !==
-                JSON.stringify(one.attrs)) {
-              continue;
-            }
-            await send(client, 'granting.write', 'UPDATE sts_ldap_entries ' +
-              'SET value_keys = ? WHERE realm = ? AND dn_key = ?',
-              [JSON.stringify(one.valueKeys), one.realm, one.dnKey]);
-            await send(client, 'granting.keys.delete', 'DELETE FROM ' +
-              'sts_ldap_entry_keys WHERE realm = ? AND dn_key = ? AND ' +
-              'kind = \'value\'', [one.realm, one.dnKey]);
-            const keys = Array.from(new Set(one.valueKeys.map(function (k) {
-              return mariadbQueries.tableKey(k);
-            })));
-            if (keys.length) {
-              const rows = [];
-              keys.forEach(function (k) {
-                rows.push(one.realm, 'value', k, one.dnKey);
+            const locked = new Map();
+            rowsOf(await send(client, 'granting.lock', 'SELECT realm, ' +
+              'dn_key, attrs FROM sts_ldap_entries WHERE (realm, dn_key) IN (' +
+              sorted.map(function () {
+                return '(?, ?)';
+              }).join(', ') + ') ORDER BY realm, dn_key FOR UPDATE', values))
+              .forEach(function (row) {
+                locked.set(String(row.realm) + '\n' + String(row.dn_key),
+                           row);
               });
-              await send(client, 'granting.keys.insert', 'INSERT INTO ' +
-                'sts_ldap_entry_keys (realm, kind, k, dn_key) VALUES ' +
-                keys.map(function () {
-                  return '(?, ?, ?, ?)';
-                }).join(', '), rows);
+            let written = 0;
+            for (const one of sorted) {
+              const row = locked.get(one.realm + '\n' + one.dnKey);
+              // Compare-and-set: a writer that changed the entry since the
+              // page was read wrote its own keys, and wins.
+              if (!row || JSON.stringify(row.attrs) !==
+                  JSON.stringify(one.attrs)) {
+                continue;
+              }
+              await send(client, 'granting.write', 'UPDATE ' +
+                'sts_ldap_entries SET value_keys = ? WHERE realm = ? AND ' +
+                'dn_key = ?',
+                [JSON.stringify(one.valueKeys), one.realm, one.dnKey]);
+              await send(client, 'granting.keys.delete', 'DELETE FROM ' +
+                'sts_ldap_entry_keys WHERE realm = ? AND dn_key = ? AND ' +
+                'kind = \'value\'', [one.realm, one.dnKey]);
+              const keys = Array.from(new Set(one.valueKeys.map(
+                function (k) {
+                  return mariadbQueries.tableKey(k);
+                })));
+              if (keys.length) {
+                const rows = [];
+                keys.forEach(function (k) {
+                  rows.push(one.realm, 'value', k, one.dnKey);
+                });
+                await send(client, 'granting.keys.insert', 'INSERT INTO ' +
+                  'sts_ldap_entry_keys (realm, kind, k, dn_key) VALUES ' +
+                  keys.map(function () {
+                    return '(?, ?, ?, ?)';
+                  }).join(', '), rows);
+              }
+              written += 1;
             }
-            written += 1;
-          }
-          return written;
+            return written;
+          });
         });
-      });
-    },
-    saveCursor: function (realmId, dnKey) {
-      log.debug("Entering grantingOps.saveCursor().");
-      const value = grantingBackfill.cursorValue(realmId, dnKey);
-      log.debug("Leaving grantingOps.saveCursor().");
-      return maintenance(GRANTING_STEP, function () {
-        return deps.withTransaction(function (client) {
-          return grantingMarkRows(client, grantingBackfill.CURSOR_KEY,
-                                  grantingBackfill.CURSOR_KEY, value);
+      },
+      saveCursor: function (realmId, dnKey) {
+        log.debug("Entering grantingOps.saveCursor().");
+        const value = grantingBackfill.cursorValue(realmId, dnKey);
+        log.debug("Leaving grantingOps.saveCursor().");
+        return maintenance(step, function () {
+          return deps.withTransaction(function (client) {
+            return grantingMarkRows(client, walker, walker.CURSOR_KEY,
+                                    walker.CURSOR_KEY, value);
+          });
         });
-      });
-    },
-    saveDone: function () {
-      log.debug("Entering grantingOps.saveDone().");
-      log.debug("Leaving grantingOps.saveDone().");
-      return maintenance(GRANTING_STEP, function () {
-        return deps.withTransaction(function (client) {
-          return grantingMarkRows(client, grantingBackfill.CURSOR_KEY,
-                                  grantingBackfill.MARK_KEY,
-                                  grantingBackfill.MARK_KEY);
+      },
+      saveDone: function () {
+        log.debug("Entering grantingOps.saveDone().");
+        log.debug("Leaving grantingOps.saveDone().");
+        return maintenance(step, function () {
+          return deps.withTransaction(function (client) {
+            return grantingMarkRows(client, walker, walker.CURSOR_KEY,
+                                    walker.MARK_KEY,
+                                    walker.MARK_KEY);
+          });
         });
-      });
-    },
-    open: function (row) {
-      log.debug("Entering grantingOps.open().");
-      log.debug("Leaving grantingOps.open().");
-      return entryCodec.openAttributes(row.dn_key, row.attrs);
-    }
-  };
+      },
+      open: function (row) {
+        log.debug("Entering grantingOps.open().");
+        log.debug("Leaving grantingOps.open().");
+        return entryCodec.openAttributes(row.dn_key, row.attrs);
+      }
+    };
+  }
+  const grantingOps = backfillOps(grantingBackfill);
+  const foldOps = backfillOps(require('./fold_index_backfill'));
 
   log.debug("Leaving create().");
   return {
@@ -1824,6 +1838,8 @@ function create(deps) {
     resealSealed: resealSealed,
     // The `grantinggroup` key backfill's statements (#1311).
     grantingOps: grantingOps,
+    // The `usernamefold` key backfill's (#1395).
+    foldOps: foldOps,
     // For the tests: what a row contributes, and the bases of a parent.
     basesOf: basesOf
   };
