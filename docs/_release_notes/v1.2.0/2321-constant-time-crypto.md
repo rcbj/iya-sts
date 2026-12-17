@@ -2,6 +2,7 @@
 title: "Constant-time comparisons and a native X25519 for X-Wing"
 kind: security
 issue: 2321
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 Every constant-time comparison of a secret, MAC or digest now computes an

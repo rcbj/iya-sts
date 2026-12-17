@@ -304,6 +304,7 @@ macOS apps.
 
 **For contributors** —
 [Repository layout](layout.md) ·
+[Branches and releases](branching.md) ·
 [Parent project migration](parent-project-migration.md)
 
 ### Protocols, by the admin console's Protocols menu

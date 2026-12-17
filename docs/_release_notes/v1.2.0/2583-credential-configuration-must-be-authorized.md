@@ -2,6 +2,7 @@
 title: "a credential configuration must be authorized by the access token"
 kind: security
 issue: 2583
+backport: "1.1.x"
 ---
 
 In product mode, the OpenID4VCI credential endpoint now issues a

@@ -2,6 +2,7 @@
 title: "every page names its scripts by hash and nonce"
 kind: security
 issue: 2402
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 Every page that runs a script now names that script in its

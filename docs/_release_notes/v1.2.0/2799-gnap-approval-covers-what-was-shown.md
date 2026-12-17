@@ -2,6 +2,7 @@
 title: A GNAP approval covers only what the resource owner was shown
 kind: security
 issue: 2799
+backport: "1.1.x"
 ---
 
 When a client changes a GNAP request while its resource owner is being asked
