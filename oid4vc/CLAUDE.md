@@ -634,6 +634,72 @@ revoked it — so `/admin/tokens`, `/admin/vc/monitor`, an administrator's
 global sign-out and the sign-in door cannot disagree. The person's own
 Global logout on `/logout` sets no bit.
 
+**INVALID IS FINAL ON EVERY NODE (#1590).** An entry is one row every node
+and cell holds a copy of, and `setStatus()` can only read its own. Until the
+merge below, a suspension or a reinstatement made at another node at the same
+moment could be written over a revocation. Two parts, and the lifetime:
+
+* **The merge** (`VcStatus.mergeEntries()`, at the save and at the apply):
+  INVALID wins whoever says it; otherwise the copy that counts more changes
+  (`gen`, never a clock) does, and the latest expiry is kept. A copy of
+  another allocation of the index is another credential, and the later one
+  is kept — **but if the earlier one was revoked and still lives, the index
+  reads INVALID until it expires** (`earlier`, logged `STS-VC-0199`): one
+  index given to two live credentials happens only when cells or builds
+  allocated apart, and a verifier cannot tell the two apart. `earlier` is
+  kept per allocation, so the merge stays the same in any order.
+* **The doors** (`changeStatus()`: the management API, which the console
+  uses, and the VC API): a suspension or reinstatement claims its step from
+  one status to the next, so of two made at once one answers 409
+  `STS-VC-0197`, or 503 `STS-VC-0198` when the claim store cannot be asked.
+  **A revocation is never refused for either.** One that meets a
+  reinstatement which was first follows it: both answer 200 and the
+  credential ends revoked. The holder's removal and an administrator's
+  sign-out only ever revoke, and call `setStatus()`. No job changes a status.
+  A revocation of a revoked credential succeeds and changes nothing.
+* **A revocation in the issued register comes FIRST** (`statusOf()`, the
+  lists and `counts()`): a credential revoked there and suspended reads
+  INVALID, not SUSPENDED, so a verifier reading only the revocation bits
+  finds it; and the doors refuse to suspend or reinstate it (`revoked`).
+**The lists follow the merged entry**: each is computed from this process's
+copy when it is asked for, and a signed one is served again only while the
+bytes are the same. A verifier may keep the list it has for
+`oid4vci.statusListTtlS` (300 s by default) from when it was fetched.
+
+**AN ENTRY LASTS AS LONG AS ITS CREDENTIAL** (#1590). It was given the
+plain `oid4vci.credentialLifetimeS` whatever the format, so an mdoc
+(`oid4vci.mdocValidityDays`, a year) outlived its entry by eleven months and
+a JWT (whose `exp` is rounded up to the hour) by up to an hour; once the
+entry was ejected the list said VALID for a revoked credential, and the
+index could be given to another one. `VcIssuer.statusExpiryFor()` gives each
+format's own expiry and a minute for the signing, and `attach()` raises it to
+what was signed. **An entry made before reads the same**: `liveUntil()`
+takes an mdoc's validity from its allocation and a JWT's expiry rounded up to
+the hour, so every entry still held at the upgrade lasts as long as its
+credential; only one already ejected is lost (the release note says what an
+operator does then). An mdoc's comes from the setting as it is now, so
+lowering `oid4vci.mdocValidityDays` shortens the entries made before; a
+JWT's gets an hour past its rounded hour, because its `exp` was taken a
+moment after the entry's expiry and can round to the next hour.
+**A credential with no end has an entry with none** (`expiresAt: 0`): the VC
+API's credential with no `validUntil` never expires, and its revocation must
+not lapse either. Its document is never given a `validUntil`, which would
+change what the caller asked to have signed. Each holds one of the list's
+131,072 indexes for good (`STS-VC-0075` when none is free), and the issued
+register keeps it for good too, within `MAX_ISSUED`.
+
+**An index, and a change of its status, are claimed in the GLOBAL tier**
+(`persistence/tiers.js`), as the entries are: the index claim was the cell's,
+so two cells could give one index to two credentials inside the replication
+delay. The claim lasts as long as the credential, at most 30 days, which is
+the longest a claim can; after that the entry itself keeps the index taken.
+**So allocating an index needs the global tier's claim store**: a cell that
+cannot reach it issues no credential with a status (`STS-VC-0075`).
+
+**During an upgrade** a node on an older build writes its own copy whole. A
+node that holds the revocation keeps it and puts it back with its next write
+of that entry, so a revocation is final once every node is upgraded.
+
 **The Verifier CONSULTS it** for every presentation that otherwise verified
 (section 8.3's order): a credential this realm signed is read from this realm's
 own entries; one a TRUSTED FOREIGN issuer signed has its list fetched through
@@ -1529,6 +1595,31 @@ second catalogue. What is more than a number, and what
   unnamed client, because giving them a defined value would judge an
   unregistered client as if it were one. `tests/protocol/sts_oid4vci_preauth_subject.js`
   holds both.
+* **A TOKEN BUYS ONLY THE CONFIGURATIONS IT AUTHORIZES (#2583, ASVS 5.0.0
+  10.3.2), IN PRODUCT** (1.1.1). Until #2583 a `credential_configuration_id`
+  was checked for EXISTENCE only, so any verified token addressed to this
+  issuer — one a relying party got for `openid profile` — bought any
+  credential about its subject. `VcIssuer.configurationRefusal()` now asks
+  that the token's `scope` carry the configuration's `scope` (section 8.2) or
+  that its `authorization_details` hold an `openid_credential` entry for that
+  id, and refuses anything else `unknown_credential_configuration`
+  (`STS-VC-0188`). What each grant puts there: the authorization code
+  carries the scope the wallet asked for, narrowed in product by its
+  client's declaration (a client declaring no list may have the default set,
+  which holds every credential scope); `authorization_details` grant
+  identifiers, which never reach this check; the pre-authorized code carries
+  the OFFER's configurations' scopes (`OAuth2Server.offerScopesOf()`, from
+  #2169; it minted `identity_credential` whatever the offer was for, which
+  this check would have refused for every other configuration), narrowed by
+  `tokenSet()` like any grant. **Development issues whatever exists**
+  (`mode.issuesUnauthorizedCredentialConfigurations()`): it reads a token
+  from any authorization server unverified, and such a token's `scope`
+  names that server's scopes. The DEFERRED endpoint asks nothing again: its
+  `transaction_id` was minted by a Credential Request that passed this
+  check. `tests/oauth_oid4vc_hardcoded.js` (6k–6k-v),
+  `tests/preauth_offer_scopes.js` and
+  `tests/protocol/sts_oauth_oid4vc_hardcoded.js` (6b, 6g–6g-iv) hold both
+  halves.
 * **THE `wallet` PARAMETER IS AN OPEN REDIRECT IN PRODUCT** and is refused unless
   it is the configured wallet or listed in `oid4vci.allowedWalletUrls` /
   `oid4vp.allowedWalletUrls` (`mode.acceptsUnregisteredAddresses()`).
@@ -1898,7 +1989,7 @@ ADAPTER — and what it adapts to is this directory's machinery, not a copy:
 the cryptosuites are `vc_data_integrity.ts`'s, the keys are the realm key
 set's Ed25519, P-256 and P-384 members (`realmKeyFor()`, named by their
 did:key), a credential's status is an index `vc_status.ts` allocates, and a
-status change is `vc_status.setStatus()` — the act `/admin/vc/monitor`
+status change is `vc_status.changeStatus()` — the act `/admin/vc/monitor`
 performs, one of the three that DISOWN a credential (*Disowned*, above).
 
 **A PRODUCT SURFACE SINCE #598 (rcbj's decision 2 on #591), AND OFF BY

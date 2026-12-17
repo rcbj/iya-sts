@@ -3346,15 +3346,19 @@ class AdminApi {
       ApiRows.actions({ method: 'POST', route: BASE + '/vc-status/:action',
         tag: 'Credential status',
         mirrors: 'POST /admin/vc/monitor',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API credential status action.");
-          const result = vcStatusAdmin.statusAction(
+          const result = await vcStatusAdmin.statusAction(
             self.withAction(req, parseBody(req)),
             'the management API at /admin-api/vc-status');
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-VC-0082');
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          const status = result.ok ? 200 : (result.status || 400);
+          if (!result.ok) {
+            delete result.status;
+          }
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API credential status action.");
         },
         // The publish action below carries a body of another shape; each
@@ -7242,15 +7246,19 @@ class AdminApi {
         route: BASE + '/authorization-servers/:action',
         tag: 'Authorization servers',
         mirrors: 'POST /admin/authorization-servers',
-        handler: function (req, res) {
+        handler: async function (req, res) {
           log.debug("Entering the management API authorization servers " +
                     "action endpoint.");
           const body = parseBody(req);
-          const result = adminActions.asAction(self.withAction(req, body));
+          const result: any =
+            await adminActions.asAction(self.withAction(req, body));
+          const status = result.ok ? 200
+            : (result.status || 400);
           if (!result.ok) {
             errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0049');
+            delete result.status;
           }
-          self.sendJson(res, result.ok ? 200 : 400, result);
+          self.sendJson(res, status, result);
           log.debug("Leaving the management API authorization servers action " +
                     "endpoint.");
         },

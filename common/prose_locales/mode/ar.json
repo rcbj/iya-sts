@@ -35,6 +35,18 @@
     "en": "557e937f9ef07afe",
     "text": "يُرفض الرمز الذي لا يُتحقق منه بمفتاح توقيع نطاق الثقة هذا، أو الذي أبطله نطاق الثقة هذا، بـ invalid_token (HTTP 401) قبل إصدار أي شيء."
   },
+  "mode.requirements.credential-configuration-authorized.what": {
+    "en": "371d4f6b2a4b0bfd",
+    "text": "لا تُصدر نقطة نهاية بيانات الاعتماد إلا تهيئةً يأذن بها رمز الوصول"
+  },
+  "mode.requirements.credential-configuration-authorized.development": {
+    "en": "f362a12b3be903b9",
+    "text": "تُصدَر credential_configuration_id التي يعرضها هذا المُصدِر مقابل أي رمز وصول، لأن الرمز الصادر عن خادم تفويض آخر يُقرأ دون تحقق ويسمّي نطاقه (scope) نطاقاتِ ذلك الخادم."
+  },
+  "mode.requirements.credential-configuration-authorized.product": {
+    "en": "77cdeaade307027d",
+    "text": "يجب أن يتضمن نطاق (scope) الرمز نطاقَ التهيئة، أو أن تتضمن authorization_details الخاصة به إدخال openid_credential لتلك credential_configuration_id؛ وإلا يُرفض الطلب بـ unknown_credential_configuration ‏(HTTP 400، STS-VC-0188) ولا يُصدَر شيء (#2583)."
+  },
   "mode.requirements.unverified-signals.what": {
     "en": "8bba1b51797ebea8",
     "text": "يُرفض Security Event Token مستلَم لا يُتحقق من توقيعه"

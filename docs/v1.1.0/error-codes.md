@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5755** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5772** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -57,28 +57,28 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 188
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 189
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 275
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
 * [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 436
-* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 760
+* [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 761
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 83
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 259
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 177
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 178
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
-* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 35
-* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
+* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
+* [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 86
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 155
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 63
-* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 174
+* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 178
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 142
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
@@ -86,12 +86,12 @@ is an ordinary outcome.
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap) — 362
 * [Device register (`STS-DEVICE`)](#sts-device) — 53
 * [Service accounts (`STS-SVCACCT`)](#sts-svcacct) — 44
-* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 224
-* [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 137
+* [XACML and access policy (`STS-XACML`)](#sts-xacml) — 225
+* [Remote XACML PEP (container) (`STS-XPEP`)](#sts-xpep) — 141
 * [AuthZEN Authorization API (`STS-AUTHZEN`)](#sts-authzen) — 98
 * [Fine-grained authorization (`STS-FGA`)](#sts-fga) — 34
 * [User-Managed Access 2.0 (`STS-UMA`)](#sts-uma) — 73
-* [Admin console (`STS-ADMIN`)](#sts-admin) — 299
+* [Admin console (`STS-ADMIN`)](#sts-admin) — 301
 * [Management API (`STS-API`)](#sts-api) — 97
 * [User portal (`STS-PORTAL`)](#sts-portal) — 122
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 23
@@ -825,6 +825,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0197` | The service did not start because, in product mode, a key-encryption key was to be read from a file rather than a secret store or a key management service. | ASVS 5.0.0 13.3.1 |
 | `STS-KEYS-0198` | The Azure Key Vault or Managed HSM key named as the key-encryption key (azure-keys) was answered with no key version, or one that is not letters and digits. A wrapped data key is stored with the version that wrapped it, so nothing is wrapped and the service does not start. | — |
 | `STS-KEYS-0199` | A stored signing-key, certificate-authority or data-key row belongs to a realm that no longer exists — a write that landed after the realm was removed — and was skipped and deleted rather than refusing the start or kept. | — |
+| `STS-KEYS-0254` | A caller asked the shared JWT verifier (`verifyJws()` or `verifyJwsAsync()`) to verify a token without naming the algorithms it accepts. Nothing was verified: the list may never come from the token itself (RFC 8725 section 3.1). A defect in the caller. | the verification fails as an invalid token would |
 
 ## STS-PKI
 
@@ -2569,6 +2570,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1010` | An access-token status index handed out without waiting for its own commit (#884's review: a block already proven durable, this process's origin claim fresh) was found, at the response's commit, not to have been written: its block claim's fence was gone, or the write failed. The response carrying the token is refused (STS-CLUSTER-0166), and the block is handed out from no more. | none (recorded; the response is the 503 STS-CLUSTER-0166 names) |
 | `STS-OAUTH-1011` *(retired)* | An assertion's x5c leaf, issued by this realm, names its holder as a service account (urn:sts:sa:<name>, #1827), and in this realm that entry is not one. RETIRED before release (#1827, rcbj 2026-11-16): the assertion grant follows WS-Trust and authenticates the person whichever spelling names them. | — |
 | `STS-OAUTH-1012` | A token request through sts-remote-pep, the public client a remote PEP presents its RFC 7523 self-assertion through, carried no DPoP proof: every token issued to that client is DPoP-bound (RFC 9449) to the PEP's assertion key (#1827's follow-up). | invalid_dpop_proof (HTTP 400) |
+| `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
 
 ## STS-SAML
 
@@ -3599,6 +3601,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0221` | A person import created the entry but could not write the credentials the file carried. The person is there without them. | none (a console or management API refusal, HTTP 400) |
 | `STS-LDAP-0222` | Something a deleted person held outside their entry, under their name or DN (devices, post-login progress, mail preferences, federation blocks, GNAP approvals, the identity register, pending enrolments, rich authorization Allows, the risk standing; the RISC register row, moved out of the name when it is taken again), could not be forgotten, so a person made again under the name may inherit it. The delete itself stands. | — |
 | `STS-LDAP-0223` | An LDAP operation's handler threw after the cluster read barrier it waited for (active-active), where the socket's own handling can no longer catch it: the client is answered operationsError (1) rather than left without a result (run #510). | RFC 4511 section 4.1.9 |
+| `STS-LDAP-0226` | An LDAP search was refused before it read any entry: one of its substring assertions held more components (initial, any, final) than the limit of 32 (#2137). | LDAP adminLimitExceeded (11) |
 
 ## STS-ATTR
 
@@ -3692,6 +3695,8 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0033` | An outbound SCIM client act named a `cell` it cannot go to (#553): the service is not deployed as cells, the service has no such cell, or the act is on the client itself (add, change, remove, issue a certificate, test the connection) rather than on a cell's queue. Nothing was done. | HTTP 400 (/admin-api) |
 | `STS-SCIMC-0034` | In a service deployed as cells, another cell did not answer scim-client-summary or scim-client-act (#553): the console draws that cell as unreachable, never leaves it off, and an act sent to it was not done there (an act sent to every cell reports that cell's result as unreachable). | HTTP 400 (/admin-api) when the act named that cell; none otherwise |
 | `STS-SCIMC-0035` | A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person's User that deprovisioning left there, or another client's — so it was not adopted (a person made again under a deleted person's name inherits nothing, #1612); dead-lettered for an operator. | none |
+| `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, a person pushed before is deprovisioned as the client's deprovision setting says, and a group pushed before loses the members this client linked and is never deleted there. Logged at info each time such a delivery is made. | none — nothing is sent |
+| `STS-SCIMC-0038` | An outbound SCIM client could not read whether a person administers the realm, or whether a group confers one of this service's own roles. Nothing is sent and nothing is deprovisioned: the delivery is retried, the service provider is not paused, and a cell asked for its share of such a group refuses to answer. | none — nothing is sent |
 
 ## STS-SCIM
 
@@ -3786,6 +3791,7 @@ Raised from: scim/.
 | `STS-SCIM-0088` | The identity gate threw on a verified client certificate, so it was not taken as a SCIM credential (#1360). | the caller's 401: another scheme, or none |
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
+| `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER and AUTHZEN_PEPS, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
 
 ## STS-SPIFFE
 
@@ -4205,6 +4211,10 @@ Raised from: oid4vc/.
 | `STS-VC-0185` | A bbs-2023 derived proof was refused because its presentation header is not this request's nonce: a bare derived proof must carry the nonce, and one inside a Verifiable Presentation may carry the nonce or nothing (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0186` | A bbs-2023 derived proof did not verify (W3C Data Integrity BBS Cryptosuites v1.0, section 3.3.5): the reveal document, the issuer key, the label map, the indexes or the presentation header is not what it was derived for, or the proof is malformed (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0187` | An mso_mdoc credential could not be built (#1862): the holder key the proof named is not P-256, or the document signer could not sign the Mobile Security Object. | OpenID4VCI section 8.3: the credential endpoint answers server_error |
+| `STS-VC-0188` | A Credential Request named a credential_configuration_id the access token does not authorize: the token's scope does not carry the configuration's scope, and its authorization_details have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). Product mode only; development issues it (mode.issuesUnauthorizedCredentialConfigurations()). | OpenID4VCI section 8.3.1.2: unknown_credential_configuration (HTTP 400) |
+| `STS-VC-0197` | A credential was not suspended or reinstated because somebody else changed its status at the same moment; only one of the two changes is made. | HTTP 409 { ok: false, errors } |
+| `STS-VC-0198` | A credential was not suspended or reinstated because the store that keeps such a change to one could not be asked. A revocation is made whether it can be asked or not. | HTTP 503 { ok: false, errors } |
+| `STS-VC-0199` | One status-list index had been given to two credentials that both live, and the earlier one was revoked: the index reads INVALID for both until the revoked one expires. It happens when cells or builds allocated indexes apart; revoke and issue the other again. | none (logged) |
 
 ## STS-SSF
 
@@ -5212,6 +5222,7 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0300` | A reverse-proxy route's `path` is /.iya-pep or under /.iya-pep/, the prefix the proxy reserves for its own callback and sign-out (#1830): an updated PEP refuses the whole configuration. | HTTP 400 on /admin-api; configured: false at the pull |
 | `STS-XACML-0301` | issue-pep-credential named a service account that does not hold REMOTE_PEPS (it is not in the group roles.remotePepGroup names), so the key would authenticate an entry no PEP door admits (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-XACML-0302` | issue-pep-credential certified and registered the new key, and revokePrevious could not revoke one of the entry's other RFC 7523 keys; the new key works, and the old one still does too (#1827, phase 3). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-XACML-0353` | A change nudge to a remote PEP was not sent because the realm could not sign it (#2397): the nudge is a JWS signed with the realm's signing key in the first JOSE algorithm of the realm's signature policy that the PEP verifies (RS, PS or ES), and the signer refused. Recorded on the audit log and on the PEP's row; the PEP converges on its next poll. | none — an audit row; nothing is dialled |
 
 ## STS-XPEP
 
@@ -5340,7 +5351,7 @@ Raised from: xacml-pep/.
 | `STS-XPEP-0117` | A remote PEP proxy route names a policy (authorization.policy) this PEP does not hold — never pulled, disabled, withheld or failed to load — so its request was refused whatever the bias; nothing reached the application (#1760). | HTTP 403 |
 | `STS-XPEP-0118` | The remote PEP's reverse proxy has received no configuration since it started — its first pull has not succeeded yet — so every path, its own /.iya-pep/* included, is answered "try again later" rather than "not found". Logged when first met, then as a count at most once a minute, and once more when the first configuration arrives; a configuration received empty or switched off is STS-XPEP-0065 (#1760). | HTTP 503, temporarily_unavailable, with Retry-After (the poll interval in seconds, at least 1) |
 | `STS-XPEP-0119` | A remote PEP could not apply one part of a listener's tuning. A TLS knob the library refused keeps the acceptor already served, or serves the certificate without that knob when none is served yet. sessionTimeoutS is not applied (the PEP's TLS library has no safe session-lifetime call), so a session lives OpenSSL's 7200 seconds; any other value is logged once per value, as a warning, and the other settings are applied. A thread-pool worker that does not start leaves the workers already running (#1760). | none — an error in the PEP's log (a warning for sessionTimeoutS) |
-| `STS-XPEP-0120` | A remote PEP was nudged with `full` within a poll interval of its last full pull, so it pulled as usual: a full pull is honoured at most once a poll interval, because POST /notify is not authenticated (2026-11-16). | none — an info line in the PEP's log |
+| `STS-XPEP-0120` | A remote PEP was nudged with `full` within a poll interval of its last full pull, so it pulled as usual: a full pull is honoured at most once a poll interval, because each one has the PDP send every document (2026-11-16; the nudge itself is signed since #2397). | none — an info line in the PEP's log |
 | `STS-XPEP-0121` | A job on a remote PEP listener's thread pool panicked. Its connection is lost; the worker catches the panic and takes the next job (2026-11-16). | none — an error in the PEP's log |
 | `STS-XPEP-0122` | The remote PEP's queue of decision records waiting for the service was full, so the oldest record was dropped to make room (#1827). Enforcement goes on; the dropped decision is still on the PEP's own log. Logged at the first drop and then sparingly, with the count. | none; the PEP keeps enforcing |
 | `STS-XPEP-0123` | The remote PEP sent a batch of decision records to the management API without an access token, because none could be had (#1827; STS-XPEP-0129 says why the grant failed). The records stay queued. | none; the records are kept and sent later |
@@ -5358,6 +5369,10 @@ Raised from: xacml-pep/.
 | `STS-XPEP-0135` | PEP_TLS_CERT is set, or PEP_TLS_KEY is set beside PEP_ASSERTION_KEY, and the remote PEP no longer presents a client certificate to the service: it authenticates every call with a DPoP-bound access token from its assertion key (PEP_ASSERTION_KEY, certified by issue-pep-credential). The variable is ignored for that; PEP_TLS_KEY alone is still read as the fallback assertion key (STS-XPEP-0127). Logged once at start. | none — a warning in the PEP's log |
 | `STS-XPEP-0136` | The remote PEP has a CRL directory (PEP_CRL_DIR, or crl/ beside PEP_TLS_CERT) and PEP_CRL_HTTP is not set, so the CRL-only plain-HTTP listener on PEP_PORT is not bound: it served the CRLs of the client certificate the PEP no longer presents (phase 4 of #1827's follow-up). PEP_CRL_HTTP=true binds it. Logged once at start. | none — a notice in the PEP's log |
 | `STS-XPEP-0137` | A remote PEP HTTPS listener requires a client certificate (requireClientCertificate) and has no authority to verify one against: no readable trustAnchorsFile, and trustIssuedClientCertificates off or PEP_AUTHZEN_CLIENT_CA not set (a reverse-proxy listener has only the anchors file). The listener is refused, fail-closed: a listener the service defined is not bound and is reported failed (reason other); one of the environment's keeps its socket and closes every connection unanswered, reported failed, with the sentence as GET /'s https.problem. Until 2026-11-16 the API listener asked nobody and admitted everybody. A tuning with a trust source, or without the requirement, serves again. | none — an error in the PEP's log; the listener serves nothing |
+| `STS-XPEP-0144` | A remote PEP refused a nudge with 401 because it carried no signed `jws` (#2397): the body was not JSON or had no `jws` member — a service older than #2397, or a caller that is not the PDP. Nothing was pulled; the PEP converges by polling. Logged at warn once per process, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
+| `STS-XPEP-0145` | A remote PEP refused a nudge with 401 because its signature did not verify (#2397): not a compact JWS, not typed pep-nudge+jwt, an algorithm the PEP does not verify (RS, PS and ES only; a post-quantum-only realm's nudge lands here), no key in the realm's JWKS fetched from PEP_PDP_URL/oauth2/jwks after one refetch, or a signature that is wrong. Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
+| `STS-XPEP-0146` | A remote PEP refused a signed nudge with 401 because its claims did not hold (#2397): `event` not policy-repository-changed, `aud` not this PEP's name (PEP_NAME or its registered name), `iss` not its PDP's realm path (compared with PEP_PDP_URL's), `exp` passed or `iat` in the future beyond 30 seconds of skew, a lifetime over 120 seconds, or no usable `jti`. Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
+| `STS-XPEP-0147` | A remote PEP refused a signed nudge with 401 because its `jti` had been accepted before — a replay, or a second copy arriving with the first — or because the bounded set of seen identifiers (4096, each kept until its exp) was full (#2397). Nothing was pulled. Logged at warn once per reason, at debug afterwards. | HTTP 401 `invalid_nudge`; the code is logged, never sent |
 
 ## STS-AUTHZEN
 
@@ -5898,6 +5913,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0948` | An uploaded WS-Trust decryption key pair was refused for its key type: XML Encryption here unwraps a content key with RSA of at least 2048 bits or EC on P-256, P-384 or P-521 and nothing else. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0949` | An uploaded WS-Trust decryption certificate was refused because its keyUsage leaves out keyEncipherment (an RSA key) or keyAgreement (an EC key), or its validity has ended. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-ADMIN-0950` | An application's WS-Trust decryption key pair was asked to be issued, uploaded or removed and the realm's registry holds no such application, or a remove found no key pair on it, or an uploaded certificate is already another application's. Nothing was written (#1668). | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-ADMIN-0989` | A change of a named authorization server was not made: other changes of it kept coming first, at this node or another (#1590). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-0990` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
 
 ## STS-API
 

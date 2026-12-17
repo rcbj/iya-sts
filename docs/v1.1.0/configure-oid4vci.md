@@ -228,7 +228,10 @@ The registry writes `oauthConfidential` FALSE because the method is `none`.
 Each configuration's scope is in the issuer metadata (`scope` on the
 configuration). In product mode, a client with an empty `oauthAllowedScope`
 is issued the standard scopes plus this realm's OpenID4VCI scopes, so these
-need no further listing.
+need no further listing. A client whose `oauthAllowedScope` is NOT empty is
+issued only what it lists, and the credential endpoint issues a configuration
+only to a token whose scope carries that configuration's scope (since
+1.1.1), so such a wallet must list its credential scopes too.
 
 **The wallet's requests:**
 ```

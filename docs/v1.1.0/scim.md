@@ -186,6 +186,51 @@ A resource that does not mention `active` **leaves the lock as it was**, so a
 client that never sends the member cannot re-enable an account an administrator
 disabled. On the way out `active` is always present.
 
+### Administrators are not written over SCIM
+
+**`/scim/v2` refuses every write of an administrator, whoever asks — a
+Security Administrator included** (#2733, since 1.1.1). That covers:
+
+* a group that confers one of this service's own roles in the realm: the
+  console's `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`;
+  the groups named by `roles.remotePepGroup`, `roles.xacmlUserGroup` and
+  `roles.authzenPepGroup`; and the groups the SSF and report roles list
+  (seeded as `ssf-read`, `ssf-manage`, `report-users`, `report-admins`). A
+  create, `PUT`, `PATCH` or `DELETE` of one is refused, and so is a `POST` or
+  a rename whose `displayName` is one of their names;
+* the User of a person who holds a console role in the realm (Admin Read,
+  Admin Write, Security Administrator) or is its bootstrap administrator: a
+  `PUT`, `PATCH` or `DELETE` is refused, which includes a client's
+  409-adoption `PUT` by `userName`.
+
+The answer is `403` with an RFC 7644 Error, recorded as `STS-SCIM-0091`.
+Inside a Bulk the operation is refused alone. **Reads are unchanged.** So a
+SCIM client, however it is scoped, cannot make anybody an administrator of
+the realm, change one or remove one: administrators are made on the console,
+`/admin-api` or LDAP. If whether an entry holds a role cannot be read, it is
+treated as holding one.
+
+**This includes an identity provider that offboards administrators over
+SCIM.** A `PATCH` of `active: false`, a `PUT` or a `DELETE` of an
+administrator's User, and removing a departed administrator from
+`admin-write`, are all refused, so the administrator keeps console access
+until somebody removes them on **Admin roles** (`/admin/rbac`). Either
+offboard administrators there, or turn `scim.protectAdministrators` off.
+**When upgrading from 1.1.0, which has no such setting**, keep 1.1.0's
+behaviour from the first start by setting `SCIM_PROTECT_ADMINISTRATORS=false`
+in the environment of every 1.1.1 node before starting it (or
+`scim: { protectAdministrators: false }` in the appconfig file the node
+reads). Setting it per realm is possible only once a node runs 1.1.1, which
+leaves a window in which the protection is on.
+
+`scim.protectAdministrators` (on by default, per realm, changeable at
+runtime) governs these refusals only. Off restores 1.1.0's behaviour here:
+those writes are allowed again, and the Security Administrator's group and
+the User of a person who holds that role still need a caller holding
+SECURITY_ADMIN (`403`, `STS-SCIM-0086`). It does not change what the
+outbound client pushes ([below](#who-is-pushed-and-which-groups)), which has
+no setting.
+
 ### Authentication: all six schemes of RFC 7644 section 2
 
 RFC 7644 section 2 defines no SCIM credential of its own: "The SCIM protocol is
@@ -400,6 +445,7 @@ address on the strength of it.
 | `scim.bulkMaxPayloadSize` | `SCIM_BULK_MAX_PAYLOAD_SIZE` | `1048576` | yes | The largest Bulk body in bytes, published as `bulk.maxPayloadSize` and checked against that number. |
 | `scim.authDiscovery` | `SCIM_AUTH_DISCOVERY` | `false` | yes | Whether the three discovery documents also need a credential. Off is what RFC 7643 section 5 asks (authenticationSchemes SHOULD be readable without prior authentication); **on departs from it**. |
 | `scim.inventOnCreate` | `SCIM_INVENT_ON_CREATE` | `true` | yes | Development mode only: fill a provisioned person in with the invented persona and the /admin/vc attributes the client did not send. Off, a create writes exactly what was sent. |
+| `scim.protectAdministrators` | `SCIM_PROTECT_ADMINISTRATORS` | `true` | yes | Refuse every SCIM write of a role group or of an administrator's User, from every caller ([Administrators are not written over SCIM](#administrators-are-not-written-over-scim)). Off restores the earlier behaviour. The outbound client keeps administrators out whatever this says. |
 | `scim.authRealm` | `SCIM_AUTH_REALM` | `SCIM` | yes | The protection space in every challenge; Digest and HOBA credentials are computed over it. |
 | `scim.scopeRead` | `SCIM_SCOPE_READ` | `scim:read` | yes | The OAuth scope needed to read, published in `scopes_supported`. |
 | `scim.scopeWrite` | `SCIM_SCOPE_WRITE` | `scim:write` | yes | The OAuth scope needed to create, replace, patch, delete or bulk; it does not imply the read scope. |
@@ -640,7 +686,56 @@ a person who leaves the scope or is deleted:
 
 **A disabled account is always `active: false`**, whatever `deprovision` says:
 a disabled person is still in scope, and is replaced with `active` false. A
-group that leaves the scope is deleted there.
+group that leaves the scope is deleted there, except a group that confers one
+of this service's own roles (below).
+
+**Administrators are never pushed, by any client, whatever the scope says**
+(#2733, since 1.1.1). There is no setting for it, and
+`scim.protectAdministrators` does not change it:
+
+* a person who holds a console role in the realm (Admin Read, Admin Write,
+  Security Administrator) or is its bootstrap administrator is never sent;
+* a group that confers one of this service's own roles — the console's
+  three, the groups of `roles.remotePepGroup`, `roles.xacmlUserGroup` and
+  `roles.authzenPepGroup`, and the groups the SSF and report roles list — is
+  never sent, whatever `groupMode` says;
+* a group that is pushed leaves its administrator members out.
+
+These are **kept out**, not dead letters: nothing is sent, and each delivery
+that keeps one out is logged under `STS-SCIMC-0037`. **A person who becomes
+an administrator after being pushed is deprovisioned** as `deprovision`
+says, like a person who left the scope, and pushed again once they hold no
+console role. The service provider can refuse the same writes itself: this
+service's own `/scim/v2` does ([Administrators are not written over
+SCIM](#administrators-are-not-written-over-scim)). Its answer is then a
+`403`, and the delivery is a **dead letter**: the administrator stays active
+there until somebody removes them by hand, or allows the write and retries
+the delivery.
+
+**A role group is never deleted at the service provider**, whatever
+`deprovision` says and whether it was kept out or `groupMode` stopped wanting
+it. The group there may be the provider's own, which an earlier release
+adopted by its name. The client takes out, by `PATCH`, only the members it
+linked itself, and forgets the group. A provider with no `PATCH`, or one that
+answers `403`, `404`, `405` or `501`, is sent nothing more. A role group the
+client never linked is left alone.
+
+**When it cannot be read who is an administrator, nothing is sent.** The
+person is neither pushed nor deprovisioned, no member is taken out of a
+group, and the delivery is retried (`STS-SCIMC-0038`).
+
+**Upgrading does not remove administrators an earlier release made.** 1.1.0
+pushed administrators and role groups. A User this client linked, or one a
+reconciliation finds there by its `externalId`, is deprovisioned at the next
+delivery or reconciliation — **deleted there under `deprovision: delete`**
+— and members this client linked leave a role group. This has no switch. To
+keep those accounts, switch the client's `deprovision` to `deactivate` on
+1.1.0 before upgrading.
+Nothing else is undone: an administrator created there by somebody with that
+access, a provider that refuses the change, or a provider with no `PATCH`,
+stays as it is. After the upgrade, reconcile each client and check the
+administrators of each service provider by hand; in a target realm of this
+service they are on the **Admin roles** page (`/admin/rbac`).
 
 ### What the client sends (RFC 7643 and RFC 7644)
 
@@ -941,7 +1036,8 @@ cell. Only the console and `/admin-api` do.
 `skipTlsVerification` and `caFile` apply to every client in a realm.
 [Configuration → SCIM client](configuration.md#scim-client) has the table. A
 client's own configuration is its application entry's `scimClient*`
-attributes.
+attributes. Administrators and role groups are kept out by every client,
+with no setting.
 
 ### Error codes
 
@@ -969,6 +1065,8 @@ a log line. The most common:
 | `STS-SCIMC-0031` | in a service deployed as cells, the issuance policy kept a person's data out of the provider's jurisdiction; the person is out of scope |
 | `STS-SCIMC-0032` | in a service deployed as cells, another cell could not be asked for its share of a group; the group is not deleted or replaced, and the delivery is retried |
 | `STS-SCIMC-0033`, `0034` | an act named a cell it cannot go to; another cell did not answer the console's question or an act |
+| `STS-SCIMC-0037` | an administrator or a role group was kept out; nothing is sent, and one pushed before is deprovisioned |
+| `STS-SCIMC-0038` | whether somebody is an administrator, or a group a role group, could not be read; nothing is sent, and the delivery is retried |
 
 [Error codes](error-codes.md) lists all of them.
 

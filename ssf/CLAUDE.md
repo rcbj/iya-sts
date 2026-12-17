@@ -443,6 +443,53 @@ each fall out of that and none of them is a preference:
   credential standing, moving independently: an account can be opted out and
   perfectly healthy, or compromised and still enabled. A CAEP row has one
   `state` because a session is alive or it is not.
+* **The holder's opt-out stands against another node's event (#1590).** Every
+  event rewrites the account's whole row from the copy a node holds, so an
+  account event at one node and an opt-out at another, a moment apart, kept
+  one of the two: the opt-out was answered and came undone. The rows are
+  merged at the save and at the apply (`RiscRegister.mergeRows()`). The opt
+  state comes from the copy with more counted opt moves (`optGen`). **Only
+  the holder's own moves and the job that makes an opt-out effective
+  count**, and each is counted ONCE, at the act (`countOptMove()`, called by
+  `ssf.ts` before any SET of it is built; `applyDue()` where no stream takes
+  it). Its payload is marked under a symbol, and the SETs that come back
+  through `noteTransmitted()` — once per stream, after signing — leave the
+  opt state alone: applying them would re-date a move the merge had already
+  decided against, and a holder's cancel at another node was lost to the
+  job's own SET that way. A SET that reports the state already held changes
+  nothing. Only one an administrator sent by hand that changes the state
+  moves it, uncounted, so it does not undo at another node an opt-out the
+  holder made there.
+* **So the register follows the ACT for the holder's moves and the job's,
+  and what was SENT only for a SET sent by hand.** A holder's or the job's
+  move is recorded whether or not any SET of it is signed or sent: a signing
+  failure or a refused push leaves the move recorded (and the portal answers
+  200), exactly as when no stream takes the type (`applyDue()`). Until this
+  change a signing failure on every stream left the state where it was. A
+  hand-sent SET moves the state only once it is signed, or at once when no
+  stream takes it (`riscEmit()` applies it to the register itself). At the same
+  count, the holder's move stands over the job's (`optBy: 'job'`), so a
+  cancel the holder was told had worked is not lost to an opt-out-effective
+  the job made from the same state; then an opt-out the job has taken stays
+  taken; then the later move (`optAt`). **Neither state is preferred.** A
+  node of an older build changes `optOut` without touching the stamp, so a
+  row whose state is not its `optMark` is dated by its `updatedAt`: its
+  opt-out or opt-in, one after another, stands as it did before. Everything
+  else comes from the copy changed last. Every tie compares a key-sorted
+  form, so the merge is the same whatever order a row's members were
+  written in. A row from before counts no move.
+* **What a merge cannot do.** Two opt moves at two nodes at the same count
+  are decided by time, so the earlier is lost: two such moves need two nodes
+  of an older build, or a hand-sent event racing the holder. When the
+  holder's cancel stands over the job's opt-out-effective, the receivers
+  were sent both, in whichever order they arrived. An opt-in sent by hand
+  after the holder's opt-out has reached that node does undo it, as it
+  does on one node: for a hand-sent SET the register follows what the
+  receivers were told. A
+  move made at a node of an older build is dated by that node's clock, so
+  skew between the two can lose it — finish upgrading first. A deleted row is
+  not merged: `clear()`, `trim()` and a rename at one node delete what another
+  node stored, an opt-out among it (#2841).
 
 ---
 

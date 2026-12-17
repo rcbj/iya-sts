@@ -35,7 +35,13 @@
 //     mirror-contexts.sh, which prints the whole list);
 //  6. build-container.yml names a context for every FROM of the root
 //     Dockerfile, each pointing at a listed path;
-//  7. what stack-images.sh hands between CI jobs is what run-tests.sh names.
+//  7. what stack-images.sh hands between CI jobs is what run-tests.sh names;
+//  8. the Maven drivers' deps image (#2264): `maven-deps` — the one named
+//     context that is not a copy of an upstream image — is under the mirror
+//     prefix at the tag the script computes. On 1.1.x the image is
+//     develop's and no Dockerfile here builds it, so develop's check of
+//     that Dockerfile's FROMs has nothing to read. tests/maven_deps_image.js
+//     holds the rest of it.
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is a
 // comparison between FILES in this repository — readme_ports.js's shape. A
@@ -54,6 +60,8 @@ const ROOT = path.join(__dirname, '..');
 const MIRROR = 'ghcr.io/rcbj/iya-sts/mirror/';
 const MIRROR_PREFIX = '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/';
 const REGISTRY = '${IMAGE_REGISTRY:-ghcr.io/rcbj/iya-sts}/';
+// The Maven drivers' deps image's named context (#2264).
+const MAVEN_DEPS_CONTEXT = 'maven-deps';
 // Dockerfiles docker-compose-run-tests.yml builds.
 const COMPOSE_DOCKERFILES = ['Dockerfile', 'tests/Dockerfile',
   'xacml-pep/Dockerfile', 'tests/saml-peers/shibboleth/Dockerfile',
@@ -220,10 +228,14 @@ function run(t) {
           'every image: in the test stack is the mirror or built here',
           images + ' image(s); ' + bad.join(', '));
 
-  // 2. the contexts point at listed paths.
+  // 2. the contexts point at listed paths. `maven-deps` is built here
+  // rather than copied, so it is in no list; check 8 holds it instead.
   const contexts = composeContexts(compose.split('\n'));
   const names = Object.keys(contexts);
   const wrong = names.filter(function (name) {
+    if (name === MAVEN_DEPS_CONTEXT) {
+      return false;
+    }
     const target = defaults(contexts[name]);
     return target.indexOf(MIRROR) !== 0 ||
            !paths.has(target.slice(MIRROR.length));
@@ -317,6 +329,13 @@ function run(t) {
           named.slice().sort().join(',') === listed.slice().sort().join(','),
           'stack-images.sh saves exactly the images run-tests.sh names',
           'named ' + named.join(',') + ' / saved ' + listed.join(','));
+
+  // 8. the Maven drivers' deps image (#2264).
+  t.check(contexts[MAVEN_DEPS_CONTEXT] ===
+          '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/maven-deps:' +
+          '${STS_MAVEN_DEPS_TAG:-absent}',
+          'the maven-deps context is under the mirror prefix, at the tag ' +
+          'the launcher hands it', String(contexts[MAVEN_DEPS_CONTEXT]));
   log.debug("Leaving run().");
 }
 
