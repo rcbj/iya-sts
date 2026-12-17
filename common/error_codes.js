@@ -31608,6 +31608,11 @@ const CODES = [
       'oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while ' +
       'crypto.allowCbcJwe is off (#2712).',
     spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1132',
+    summary: 'A token was not restored: it was issued under an OAuth grant ' +
+      'that was revoked, and every token of a revoked grant stays refused ' +
+      'while the grant\'s revocation is kept (#1590).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

@@ -6620,6 +6620,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1120` | A named authorization server's refresh_token_signing_alg was refused: it is not an asymmetric JWS algorithm this service signs refresh tokens with (#2694). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1130` | A named authorization server's refresh_token_encryption_alg was refused: it is not a JWE key management algorithm oauth2.refreshTokenEncryptionAlg offers (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1131` | A named authorization server's refresh_token_encryption_enc was refused: it is not a JWE content encryption oauth2.refreshTokenEncryptionEnc offers, or is a CBC-HMAC one while crypto.allowCbcJwe is off (#2712). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1132` | A token was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

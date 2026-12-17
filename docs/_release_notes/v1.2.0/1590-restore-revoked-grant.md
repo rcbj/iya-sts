@@ -1,0 +1,15 @@
+---
+title: "A token of a revoked OAuth grant can no longer be restored"
+kind: fixed
+issue: 1590
+---
+
+The console's NON-SPEC restore of a revoked token (`/admin/tokens` and
+`/admin/logout`, and `POST /admin-api/tokens/restore` and
+`POST /admin-api/logout/restore-token`) now refuses a token that was issued
+under an OAuth grant that has been revoked. Such a token stays refused
+while the grant's revocation is kept, so the restore used to report success
+and change nothing in the grant's own cell, while it took the token off the
+list of revoked tokens that every other cell and the status list read. The
+refusal is recorded as STS-ADMIN-1132. A token of a grant that is still live
+is restored as before.
