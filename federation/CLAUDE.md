@@ -305,10 +305,27 @@ line each that matters:
    `takeContext()` hashes what it is handed and answers the record with that
    handle put back on, and `heldContext()` does the same, unspent, for the two
    OpenID Connect paths that build an authorization request (`state`) from a
-   context just stored. What stays whole in the row, and why: the `nonce`
-   and `pkceVerifier` are sent to the partner later, and a linking
-   `result.idToken` becomes the session's `id_token_hint`. The cell stamp is
-   read from the presented handle, never from the store.
+   context just stored. What stays whole in the row, and why: the
+   `pkceVerifier` is sent to the partner's token endpoint later (RFC 7636
+   section 4.5), and a linking `result.idToken` becomes the session's
+   `id_token_hint`. The cell stamp is read from the presented handle, never
+   from the store.
+
+   **The nonce is a DIGEST too (#2866, 2026-12-17; rcbj's standing rule that
+   no one-time value is stored raw unless a specification requires it).** It
+   used to be minted with the context and kept whole. It is minted now where
+   the request that carries it is built — `issueNonce()`, from
+   `authorizationParams()` and the Discourse adapter — sent once, and the row
+   keeps `nonceDigest`, written back with `contexts.set()` so a persisted map
+   records it. The ID Token's and DiscourseConnect's echoes are compared by
+   digest in constant time (`nonceMatches()`), and neither nonce is quoted in
+   a refusal. OpenID Connect Core 1.0 section 3.1.3.7 step 11 asks only for
+   equality, and section 15.5.2 suggests the derived value itself. A context
+   that is not held throws rather than send a nonce nothing could check; one
+   written by an older build carries `nonce` raw and is checked by its
+   digest. **The one raw copy left is required**: a Request Object by
+   reference (RFC 9101 section 5.2) is a signed JWT of every parameter, the
+   nonce among them, held until the partner fetches it.
 
 4. **The return is always a path on this service**, checked the way
    `beginAuthentication()` checks its own AND stored server-side. Both, because
