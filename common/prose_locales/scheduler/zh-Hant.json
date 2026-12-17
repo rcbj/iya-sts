@@ -476,8 +476,8 @@
     "text": "RISC 選擇退出生效"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "對持有人至少在 risc.optOutDelayHours 前於 /portal/signals 選擇退出且未取消的每個帳戶送出 RISC opt-out-effective（RISC 1.0 section 2.8），使帳戶進入選擇退出狀態。"
+    "en": "ce7e6c2ec269fec6",
+    "text": "對持有人至少在 risc.optOutDelayHours 前於 /portal/signals 選擇退出且未取消的每個帳戶送出 RISC opt-out-effective（RISC 1.0 section 2.8），使帳戶進入選擇退出狀態。它會先刪除登記簿中已滿一天的標記。"
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

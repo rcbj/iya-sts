@@ -476,8 +476,8 @@
     "text": "إلغاءات اشتراك RISC التي تصبح سارية"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "يرسل RISC opt-out-effective لكل حساب ألغى حامله الاشتراك على /portal/signals منذ risc.optOutDelayHours على الأقل ولم يتراجع (RISC 1.0 section 2.8)، وهو ما ينقل الحساب إلى حالة إلغاء الاشتراك."
+    "en": "ce7e6c2ec269fec6",
+    "text": "يرسل RISC opt-out-effective لكل حساب ألغى حامله الاشتراك على /portal/signals منذ risc.optOutDelayHours على الأقل ولم يتراجع (RISC 1.0 section 2.8)، وهو ما ينقل الحساب إلى حالة إلغاء الاشتراك. ويحذف أولًا علامات السجل التي مضى عليها يوم."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
