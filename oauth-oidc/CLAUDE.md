@@ -4813,6 +4813,18 @@ a job — which is #176's, where it lives.
   **The question reaches one cell**: grants are the cell's, so another cell
   refuses such a token once the job has listed it, within a minute of its
   row arriving. The guarantee holds once every node runs this build.
+* **A token revoked because its grant was says so on its revocation**
+  (`revokedJtis`' `byGrant`, the fifth argument of `admin_stats.revoke()`),
+  and keeps saying so whoever revokes it again: two nodes' revocations of
+  one token are MERGED (`mergeRevocations()`, `mergeRow` and
+  `mergeOnApply`), the later `exp` and the flag if either has it, so a
+  plain one written at once elsewhere cannot take it off. The mark is the grant's
+  cell's and the revocation is global, so it is what refuses the NON-SPEC
+  restore in a cell that cannot see the grant (`revokedByGrant()`,
+  `STS-ADMIN-1132`); a `restore-set` holding such a token restores nothing.
+  A node on an older build that revokes the token again writes the stored
+  row whole, without it; a node on this build keeps it in its own copy, and
+  the grant's own cell still refuses by the mark.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.
