@@ -261,6 +261,23 @@ Chrome trusted the instance by the SPKI pins of its two leaf certificates and th
 | Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
 | Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
 
+### The authentication libraries, with the Node.js demos {#authentication-libraries-video}
+
+[The authentication libraries, with the Node.js demos](authentication-libraries-video.md)
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
+| Clients recorded | The six Node.js demonstration applications of the [authentication libraries](authentication-libraries.md), each in a Docker container of its own and registered by its repository's install script |
+| Browser control and screen capture | Google Chrome (headless for the documentation page, a visible window for the person signing in, because product mode refuses a headless browser's sign-in on risk), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+The administrator's call to `/admin-api` that ends the person's session, in the continuous access evaluation shots, was made by the recording script off camera.
+
 ### Delegation and impersonation, token by token {#delegation-videos}
 
 [Delegation and impersonation, token by token](delegation-videos.md)

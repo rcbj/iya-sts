@@ -20,8 +20,8 @@
     "text": "Utgång av tvåpersonsgodkännanden"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, tar bort en avslutad en vecka efter att den avslutades och reparerar listan över väntande. En läsning tillämpar tidsfristen själv, så detta är registreringen och städningen, aldrig det som beslutar."
+    "en": "09aece75f51ba3f5",
+    "text": "Flyttar varje administratörsåtgärd som hålls kvar för en andra administratör (#2166) och vars tidsfrist har passerat till utgången, och skriver dess granskningsrad, avslutar som misslyckad en åtgärd vars nod stannade medan den kördes och tar bort en avslutad en vecka efter att den avslutades. En läsning tillämpar tidsfristen själv, så en utgången åtgärd körs aldrig mellan två körningar."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",

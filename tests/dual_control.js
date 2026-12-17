@@ -526,13 +526,14 @@ async function run(t) {
                             caller: callerOf(alice),
                             authority: 'ADMIN_WRITE' });
   now += (lib.lifetimeS() + 5) * 1000;
-  const swept = lib.sweep();
-  t.check(heldF2.held === true && /1 held act\(s\) expired/.test(
+  const swept = await lib.sweep();
+  t.check(heldF2.held === true && /2 held act\(s\) expired/.test(
             String(swept.summary)),
-          'F2. the job moves a pending act past its deadline to expired',
+          'F2. the job moves both acts past their deadline to expired: the ' +
+          'read of F1 answered it and wrote nothing',
           JSON.stringify(swept));
   now += 8 * 86400 * 1000;
-  const cleared = lib.sweep();
+  const cleared = await lib.sweep();
   t.check(/removed/.test(String(cleared.summary)) && !lib.get(idF),
           'F3. a finished act is removed after its retention',
           JSON.stringify(cleared));
