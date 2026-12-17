@@ -144,6 +144,12 @@ version: '2.4'
 # ${IMAGE_MIRROR}/npm/<name>:<hash>, taken when its STS_NPM_<NAME> arg names
 # it. `sts-sdk` is built for the STS_CLOUD_SDKS below, and the service's
 # Dockerfile stops a build whose list is another.
+#
+# AND THE `fetch-*` CONTEXTS FOR EVERY OTHER DOWNLOAD (#2854, phase 2): each
+# `-fetch` stage .github/fetch-images.txt lists (a tarball and its build, a
+# Go or cargo build, node, Chrome, the pip venvs), published as
+# ${IMAGE_MIRROR}/fetch/<name>:<hash>, taken when its STS_FETCH_<NAME> arg
+# names it.
 # ---------------------------------------------------------------------------
 x-mirror-contexts: &mirror-contexts
   ubuntu: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/ubuntu:latest
@@ -182,6 +188,16 @@ x-mirror-contexts: &mirror-contexts
   npm-tests-peer: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/tests-peer:${STS_NPM_TESTS_PEER_TAG:-absent}
   npm-companion-build: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/companion-build:${STS_NPM_COMPANION_BUILD_TAG:-absent}
   npm-schema-validation-sdks: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/schema-validation-sdks:${STS_NPM_SCHEMA_VALIDATION_SDKS_TAG:-absent}
+  fetch-tests-enroll-go: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-enroll-go:${STS_FETCH_TESTS_ENROLL_GO_TAG:-absent}
+  fetch-tests-eudi-wallet: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-eudi-wallet:${STS_FETCH_TESTS_EUDI_WALLET_TAG:-absent}
+  fetch-tests-oid4vc-wallet: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-oid4vc-wallet:${STS_FETCH_TESTS_OID4VC_WALLET_TAG:-absent}
+  fetch-tests-enroll-c: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-enroll-c:${STS_FETCH_TESTS_ENROLL_C_TAG:-absent}
+  fetch-tests-scim2-test-suite: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-scim2-test-suite:${STS_FETCH_TESTS_SCIM2_TEST_SUITE_TAG:-absent}
+  fetch-tests-samba-krb5: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-samba-krb5:${STS_FETCH_TESTS_SAMBA_KRB5_TAG:-absent}
+  fetch-tests-heimdal: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-heimdal:${STS_FETCH_TESTS_HEIMDAL_TAG:-absent}
+  fetch-tests-node: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-node:${STS_FETCH_TESTS_NODE_TAG:-absent}
+  fetch-tests-chrome: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-chrome:${STS_FETCH_TESTS_CHROME_TAG:-absent}
+  fetch-tests-python: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-python:${STS_FETCH_TESTS_PYTHON_TAG:-absent}
 
 # Every service that BUILDS the sts tag passes these. The last build of the
 # tag wins, so one of them omitting STS_CLOUD_SDKS would ship an image the
@@ -1760,6 +1776,17 @@ services:
         STS_NPM_TESTS_PKCS11JS: ${STS_NPM_TESTS_PKCS11JS:-pkcs11js-npm}
         STS_NPM_TESTS_VC_SUITES: ${STS_NPM_TESTS_VC_SUITES:-vc-suites-npm}
         STS_NPM_TESTS_BISCUIT_SAMPLES: ${STS_NPM_TESTS_BISCUIT_SAMPLES:-biscuit-samples-npm}
+        # Its ten fetch stages, the same way (`fetch-*`).
+        STS_FETCH_TESTS_ENROLL_GO: ${STS_FETCH_TESTS_ENROLL_GO:-enroll-go-fetch}
+        STS_FETCH_TESTS_EUDI_WALLET: ${STS_FETCH_TESTS_EUDI_WALLET:-eudi-wallet-fetch}
+        STS_FETCH_TESTS_OID4VC_WALLET: ${STS_FETCH_TESTS_OID4VC_WALLET:-oid4vc-wallet-fetch}
+        STS_FETCH_TESTS_ENROLL_C: ${STS_FETCH_TESTS_ENROLL_C:-enroll-c-fetch}
+        STS_FETCH_TESTS_SCIM2_TEST_SUITE: ${STS_FETCH_TESTS_SCIM2_TEST_SUITE:-scim2-test-suite-fetch}
+        STS_FETCH_TESTS_SAMBA_KRB5: ${STS_FETCH_TESTS_SAMBA_KRB5:-samba-krb5-fetch}
+        STS_FETCH_TESTS_HEIMDAL: ${STS_FETCH_TESTS_HEIMDAL:-heimdal-fetch}
+        STS_FETCH_TESTS_NODE: ${STS_FETCH_TESTS_NODE:-node-fetch}
+        STS_FETCH_TESTS_CHROME: ${STS_FETCH_TESTS_CHROME:-chrome-fetch}
+        STS_FETCH_TESTS_PYTHON: ${STS_FETCH_TESTS_PYTHON:-python-fetch}
     environment:
       # Where the service is. The image defaults this to the same value; both
       # exist so that a hand-run `docker run` on this network needs no

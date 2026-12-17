@@ -468,7 +468,7 @@ function checkWiring(t, entries) {
     return wf.indexOf('      - ' + f + '\n') < 0;
   });
   t.check(unwatched.length === 0 &&
-          /for kind in apt npm; do/.test(wf) &&
+          /for kind in apt npm fetch; do/.test(wf) &&
           /submodules: recursive/.test(wf),
           'the workflow watches every npm input, checks out the submodule ' +
           'two stages copy, and publishes npm after apt',

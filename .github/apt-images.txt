@@ -22,7 +22,11 @@
 # on, comma-separated, or `-`:
 #   stage:<name>   another stage of the same Dockerfile, which the `-apt`
 #                  stage copies from (its text goes into the hash);
-#   file:<path>    a file of the repository one of those stages copies.
+#   file:<path>    a file of the repository one of those stages copies;
+#   fetch:<name>   the row of .github/fetch-images.txt whose stage the
+#                  `-apt` stage copies from, through its selector (its tag
+#                  goes into the hash): `tests-runner` installs what the
+#                  Samba and Heimdal builds found they link (#2854).
 # The ARG is STS_APT_ and the name in upper case with `-` as `_`. Order
 # matters only for `publish`, which goes top to bottom: a stage another
 # image depends on is published first, so that image's build can take it.
@@ -34,7 +38,7 @@ tests-oid4vc-wallet   tests/Dockerfile                           .              
 tests-enroll-c        tests/Dockerfile                           .                               enroll-c-apt       -
 tests-samba-krb5      tests/Dockerfile                           .                               samba-krb5-apt     -
 tests-heimdal         tests/Dockerfile                           .                               heimdal-apt        -
-tests-runner          tests/Dockerfile                           .                               runner-apt         stage:samba-krb5-apt,stage:samba-krb5,stage:heimdal-apt,stage:heimdal,file:tests/kerberos-interop/build-samba.sh,file:tests/kerberos-interop/build-heimdal.sh
+tests-runner          tests/Dockerfile                           .                               runner-apt         fetch:tests-samba-krb5,fetch:tests-heimdal
 xacml-pep-runtime     xacml-pep/Dockerfile                       .                               runtime-apt        -
 companion-build       companion/Dockerfile                       companion                       build-apt          -
 companion-runtime     companion/Dockerfile                       companion                       runtime-apt        -
