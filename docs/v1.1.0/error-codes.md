@@ -10,11 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-<<<<<<< HEAD
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5756** of them, in **52** subsystems.
-=======
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5755** of them, in **52** subsystems.
->>>>>>> origin/1.1.x
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5757** of them, in **52** subsystems.
 
 ## Where a code appears
 
