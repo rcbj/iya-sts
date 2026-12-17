@@ -1268,6 +1268,13 @@ claims none"; the predicate has never distinguished the modes.)
 
 ## ONE CALL IS ONE UNIT OF WORK (#1590, 2026-12-16)
 
+**A commit that fails rolls the call back** (`commitAnswered(arrival, {
+rollBackOnFailure: true })`, the review of #2911). HTTP keeps a change whose
+commit failed and retries it (#351), because a retried request there is
+answered as done. A SPIFFE client retries an UNAVAILABLE, and a kept
+AttestAgent had spent its join token, so the retry was refused; a kept
+BatchCreateEntry was made twice. `tests/unit_spiffe_calls.js` G.
+
 A gRPC answer passes neither `app.js` nor ldapjs, so until this date a call
 opened no unit: an `Entry.BatchCreateEntry` that broke at its thirteenth
 entry left twelve, and an attestation that broke after its token was spent

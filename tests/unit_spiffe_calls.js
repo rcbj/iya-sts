@@ -22,6 +22,9 @@
 //   D  two agents' calls write no key in common
 //   E  of twenty calls at once, the ten that break leave nothing and the ten
 //      others stand
+//   G  a commit that really fails rolls the call back: AttestAgent's
+//      retry with the same join token attests, BatchCreateEntry's retry
+//      makes one entry
 //   F  a commit that fails answers UNAVAILABLE, a value the store dropped
 //      INTERNAL, and a rollback with another operation UNAVAILABLE, each
 //      with its code
@@ -37,7 +40,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({ name: 'unit_spiffe_calls',
   level: process.env.LOG_LEVEL || 'info' });
 
-const ASSERTIONS = 9;
+const ASSERTIONS = 11;
 // gRPC's status numbers.
 const OK = 0;
 const INTERNAL = 13;
@@ -307,6 +310,56 @@ async function childMain() {
           all.map(function (one) {
             return one.code;
           })));
+
+    // G. A commit that fails rolls the call back, so the retry is clean.
+    const store = require('../persistence/persistence');
+    const realAfter = store.answersAfterCommit;
+    const realThrough = store.commitThrough;
+    let failing = 0;
+    store.answersAfterCommit = function () {
+      return true;
+    };
+    store.commitThrough = function () {
+      return Promise.resolve(realThrough.apply(store, arguments))
+        .then(function (results) {
+          if (failing > 0) {
+            failing -= 1;
+            return [{ error: 'the store did not answer, for the test' }];
+          }
+          return results;
+        });
+    };
+    const counted = function (name) {
+      return registry.allEntries().filter(function (one) {
+        return String(one.spiffeId).endsWith('/' + name);
+      }).length;
+    };
+    const g = [];
+    try {
+      const gToken = await tokenOf();
+      const agentsBefore = registry.allAgents().length;
+      failing = 1;
+      const gFirst = await attest(agents, gToken, csr);
+      const agentsBetween = registry.allAgents().length;
+      const gRetry = await attest(agents, gToken, csr);
+      g.push(gFirst.code, agentsBetween - agentsBefore, gRetry.code,
+             registry.allAgents().length - agentsBefore);
+      failing = 1;
+      const cFirst = await create(['g-one']);
+      const between = counted('g-one');
+      const cRetry = await create(['g-one']);
+      g.push(cFirst.code, between, cRetry.code, counted('g-one'));
+    } finally {
+      store.answersAfterCommit = realAfter;
+      store.commitThrough = realThrough;
+    }
+    check(g.slice(0, 4).join() === [UNAVAILABLE, 0, OK, 1].join(),
+          'G. AttestAgent with a join token whose commit fails is answered ' +
+          'UNAVAILABLE with nothing kept, and the retry with the same ' +
+          'token attests', g.join());
+    check(g.slice(4).join() === [UNAVAILABLE, 0, OK, 1].join(),
+          'G. BatchCreateEntry whose commit fails keeps no entry, and the ' +
+          'retry makes exactly one', g.join());
 
     await refusals(check);
   } catch (e) {

@@ -12,4 +12,6 @@ left an agent record and a token that could not be used again. The token is
 now given back. An entry that is refused still affects only itself.
 
 The answer is sent once the change is stored. A change that cannot be stored
-just now is answered `UNAVAILABLE`, which a client retries.
+just now is rolled back and answered `UNAVAILABLE`, so a client's retry
+meets nothing of it: the same join token attests, and a retried batch makes
+each entry once.

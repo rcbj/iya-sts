@@ -1077,7 +1077,12 @@ class SpiffeGrpc {
       throw this.unavailable('This server could not complete the call just ' +
                              'now. Retry.');
     }
-    const failed = await barrier.commitAnswered(arrival);
+    // A transient failure rolls the call back: a SPIFFE client retries an
+    // UNAVAILABLE, and AttestAgent with a join token or BatchCreateEntry
+    // retried over a change that was kept would be refused (the token
+    // spent) or would make a second entry.
+    const failed = await barrier.commitAnswered(arrival,
+                                                { rollBackOnFailure: true });
     const lost = failed.lost || [];
     if (lost.length) {
       // Permanent: the same call would meet the same drop.
@@ -1092,9 +1097,9 @@ class SpiffeGrpc {
     if (failed.length) {
       log.error(errorCodes.tag('STS-SPIFFE-0159') + 'spiffe: ' + method +
                 ' changed the store and the commit of that change failed (' +
-                failed.join('; ') + '); it is answered UNAVAILABLE. The ' +
-                'change is still in memory, and the store\'s own retry ' +
-                'writes it once the store answers again.');
+                failed.join('; ') + '); it is answered UNAVAILABLE and ' +
+                'what it changed is rolled back, so the client\'s retry ' +
+                'meets nothing of it.');
       errorCodes.mark(call, 'STS-SPIFFE-0159');
       log.debug("Leaving SpiffeGrpc.asUnit(). Its commit failed.");
       throw this.unavailable('This server could not store what the call ' +

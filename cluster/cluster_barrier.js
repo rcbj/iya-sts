@@ -1400,11 +1400,13 @@ function tracked(arrival, fn) {
  * reach another node.
  *
  * @param arrival - `writePosition()` when the work arrived, or null
+ * @param opts - `{ rollBackOnFailure }`: a transient failure rolls the unit
+ *   back too, for a caller whose retry is not idempotent (#1590)
  * @returns a promise of the commit's transient failures as texts, empty
  *   when nothing was written or it committed, carrying `lost`: what the
  *   store dropped of the work's own writes (#1590); it never rejects
  */
-function commitAnswered(arrival) {
+function commitAnswered(arrival, opts) {
   log.debug("Entering commitAnswered().");
   const unit = unitOf(arrival);
   if (!arrival || arrival.unheld) {
@@ -1435,9 +1437,16 @@ function commitAnswered(arrival) {
       stats.commitFailures += 1;
     }
     // A dropped value rolls the unit back (the flush put its keys back); a
-    // transient failure keeps it, as #351 does, until #1590 P4.
-    endUnit(unit, committed.lost.length ? 'abort' : 'commit',
-            'the store dropped a value it wrote');
+    // transient failure keeps it, as #351 does, unless the caller asked
+    // for the rollback: a caller whose client retries a call that is not
+    // idempotent (a join token spent, an entry made) must leave nothing
+    // behind an UNAVAILABLE (#1590, the review of #2911). The rollback
+    // puts memory back and the next flush brings the store to match.
+    const rollBack = committed.lost.length ||
+      (opts && opts.rollBackOnFailure && committed.failed.length);
+    endUnit(unit, rollBack ? 'abort' : 'commit',
+            committed.lost.length ? 'the store dropped a value it wrote'
+              : 'its commit failed, and its caller cannot retry it twice');
     // A value the store dropped (#1590's smaller option) is carried apart,
     // as `lost`, so the caller answers it as the PERMANENT failure it is;
     // the texts are the transient failures only.
