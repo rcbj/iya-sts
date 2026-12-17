@@ -31,7 +31,9 @@
 //   D. what must NOT follow from "could not tell": a live session of
 //      somebody whose read fails is not honoured, and is not ENDED either; a
 //      sign-out still finds and ends it; and a disable while the read fails
-//      is attempted rather than answered "already disabled".
+//      is attempted rather than answered "already disabled";
+//   E. the KDC's catch around its key source, which `krb5_person_keys`
+//      never reaches by throwing: a source that throws is "disabled".
 //
 // In a child process on an ephemeral loopback port, development mode.
 // ===========================================================================
@@ -410,16 +412,28 @@ function childMain() {
     note(bobSid && bobSub && authn.sessionById(bobSid),
          'D1. (a control: ' + BOB + ' signs in and holds a session)',
          bobSid + ' ' + bobSub);
+    // The same authorization request, from the browser holding the session:
+    // a code when the session is honoured, the sign-in screen when not.
+    const authorizeAgain = function () {
+      return bob.go('GET', '/oauth2/authorize?' +
+        new URLSearchParams({ client_id: CLIENT, response_type: 'code',
+                              redirect_uri: REDIRECT, scope: 'openid',
+                              state: 's', nonce: 'n2',
+                              code_challenge: crypto.createHash('sha256')
+                                .update(crypto.randomBytes(32))
+                                .digest('base64url'),
+                              code_challenge_method: 'S256' }).toString());
+    };
+    const honouredBefore = await authorizeAgain();
+    note(honouredBefore.status === HttpStatus.FOUND &&
+         urls.isAt(String(honouredBefore.headers.location || ''), REDIRECT),
+         'D1b. (a control: while the read works, the session is honoured ' +
+         'and the browser is handed a code without signing in)',
+         honouredBefore.status + ' ' +
+         String(honouredBefore.headers.location || '').slice(0, 160));
     failing.add(BOB);
     failing.add(bobSub);
-    const again = await bob.go('GET', '/oauth2/authorize?' +
-      new URLSearchParams({ client_id: CLIENT, response_type: 'code',
-                            redirect_uri: REDIRECT, scope: 'openid',
-                            state: 's', nonce: 'n2',
-                            code_challenge: crypto.createHash('sha256')
-                              .update(crypto.randomBytes(32))
-                              .digest('base64url'),
-                            code_challenge_method: 'S256' }).toString());
+    const again = await authorizeAgain();
     const againAt = String(again.headers.location || '');
     note(again.status === HttpStatus.FOUND && !urls.isAt(againAt, REDIRECT),
          'D2. their live session is NOT honoured while the read fails: the ' +
@@ -428,6 +442,21 @@ function childMain() {
     note(!!authn.sessionById(bobSid),
          'D3. and the session is NOT ended: a directory that failed for a ' +
          'moment does not sign everybody out');
+    // AND IT IS THE SAME SESSION once the read works again: honoured, with
+    // no sign-in. A session ended on "could not tell" sends the browser to
+    // sign in here, whatever `sessionById()` answers about the old id.
+    failing.delete(BOB);
+    failing.delete(bobSub);
+    const honouredAfter = await authorizeAgain();
+    note(honouredAfter.status === HttpStatus.FOUND &&
+         urls.isAt(String(honouredAfter.headers.location || ''), REDIRECT) &&
+         !!authn.sessionById(bobSid),
+         'D3b. once the directory answers again the session is honoured as ' +
+         'before, with no sign-in',
+         honouredAfter.status + ' ' +
+         String(honouredAfter.headers.location || '').slice(0, 160));
+    failing.add(BOB);
+    failing.add(bobSub);
     const out = await bob.go('POST', '/logout', {
       json: {}, headers: { accept: 'application/json' } });
     note(out.status === HttpStatus.OK && !authn.sessionById(bobSid),
@@ -441,6 +470,39 @@ function childMain() {
          stateOf(CAROL) === 'disabled',
          'D5. a DISABLE while the read fails is written, not answered ' +
          '"already disabled"', JSON.stringify(disabledNow).slice(0, 300));
+
+    // --- E. the KDC's own catch -------------------------------------------
+    // `krb5_person_keys` answers "disabled" itself when its read throws, so
+    // the catch in `krb5_principals.personDisabled()` is reached only by a
+    // key source that throws. LAST, because the source installed here is a
+    // stub and nothing after it asks the KDC for keys.
+    const throwingSource = {
+      personKeys: function () {
+        return { state: 'unknown' };
+      },
+      serviceKeys: function () {
+        return null;
+      },
+      personDisabled: function () {
+        throw new Error('the key source could not be asked (a test)');
+      }
+    };
+    const answeringSource = Object.assign({}, throwingSource, {
+      personDisabled: function () {
+        return false;
+      } });
+    principals.setKeySource(answeringSource);
+    note(principals.personDisabled([CAROL]) === false,
+         'E1. (a control: a key source that answers "not disabled" is ' +
+         'believed)');
+    principals.setKeySource(throwingSource);
+    note(principals.personDisabled([CAROL]) === true,
+         'E2. a key source that THROWS is answered "disabled" ' +
+         '(STS-KRB-0272)');
+    const kdcThrown = await askKdc(CAROL);
+    note(kdcThrown.error === 18,
+         'E3. and the KDC refuses the AS-REQ KDC_ERR_CLIENT_REVOKED (18)',
+         JSON.stringify(kdcThrown));
 
     hooks.readAccountDisabled = readAccountDisabled;
     kdcHooks.readPerson = readPerson;

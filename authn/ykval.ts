@@ -265,9 +265,14 @@ class Ykval {
         .isDisabled(String(row.username));
     } catch (e) {
       log.debug("Caught in Ykval.checkOtp(): " + ((e && e.message) || e));
-      // A state that cannot be read is not a lock this door may invent; the
-      // sign-in screen reads it the same way.
-      disabled = false;
+      // A STATE THAT CANNOT BE READ IS ANSWERED DISABLED (#2865): the
+      // directory's own read failing is already that inside isDisabled(),
+      // and a throw from around it is the same "could not tell", so this
+      // door refuses as every other door does.
+      log.error(errorCodes.tag('STS-AUTHN-0642') + 'ykval: whether ' +
+                String(row.username) + '\'s account is disabled could not ' +
+                'be asked (' + ((e && e.message) || e) + '); refused.');
+      disabled = true;
     }
     if (disabled) {
       log.debug("Leaving Ykval.checkOtp(). A disabled account.");
