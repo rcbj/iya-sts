@@ -1274,8 +1274,11 @@ so must `admin-ui/admin.ts`.
    client still calling a deleted server does not put it back on the page.
    **The marker lasts while clients ask for the name**: each asking refreshes
    it (`askedAt`, at most once an hour), and it is dropped only once it is a
-   day old and nobody has asked for the name for a day — dropped sooner, the
-   next request would create the name again with the defaults. A
+   day old and nobody has asked for the name for a day, on the next deletion
+   of any profile. **After that the name can come back**: a client's next
+   request creates it again, with the defaults and no `fapi`, as any name a
+   caller invents. A marker dropped sooner would let that happen while a
+   client still used the name. A
    node on an older build lists the marker as a profile with no members, and
    writes its own copy whole: none of this is settled until every node is
    upgraded.
