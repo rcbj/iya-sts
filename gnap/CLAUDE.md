@@ -1130,6 +1130,7 @@ back. Reserved names are the JWT list plus `access`, `flags`, `label` and
 | `tests/protocol/sts_gnap_catalogue.js` | the same over HTTP: a declared type accepted and its bearer, lifetime and limits rules, an undeclared one refused in product, a narrowed right, derivation into a `derivableFrom` type, introspection claims per resource server, and RAR at `/oauth2/token` and `/oauth2/introspect` |
 | `tests/gnap_limits_ownership.js` | #432 phase 5 in process: the limits vocabulary and "lower", ownership from a resource set and by a stubbed lookup, the owner rules at both stages, `limitsRaised()`, `gnap_spend.ts`'s totals and the shared store's statement |
 | `tests/protocol/sts_gnap_limits.js` | the same over HTTP: a group owner registered on a resource set, a stranger refused on the approval page, a member approving, limits and `grant_id` at introspection, a limit lowered on the page and read off the token by the job, the test peer's resource server (#586; `tests/CLAUDE.md`, *THE TEST PEER*) spending to the limit from what introspection hands it, refunding and refusing |
+| `tests/gnap_grant_ends.js` | #1590: a grant ended at one node or while a request about it waits stays ended, its tokens with it |
 | `tests/gnap_person_grants.js` | #432 phase 7 in process: per-client opaque identifiers and references, subject released once on an authorization, the grant lifetime and the expiry job, finalization reasons, `too_fast`, self-declared display, one person's grants and who may revoke them |
 | `tests/gnap_interaction.js` | #432 phase 6 in process: the interaction and acr verdicts, who may skip through `createGrant()`, a remembered approval and `gnap.consentRequired` off not standing in for `always`, the issue stage's two drops, the step-up and its refusal, the absent owner's queue, answer, cap, timeout, forward and unknown name, `gnap.allowCrossUser` gone; `interact.acr` (#738) on that step-up, the one-trip refusal `STS-GNAP-0905`, and a skip that the class blocks |
 | `tests/protocol/sts_gnap_interaction.js` | the same over HTTP: `never` without interaction, the trusted client against `always` and a consent action, a remembered `always` drawing the page again, an `mfa` type's step-up and refusal, and an absent owner approving and denying on `/portal/ciba` while the client polls |
@@ -1624,6 +1625,49 @@ resource server's totals, `gnap.spend-purge`, capability `gnap.limits`) and
 record and format). `tests/registered_targets.js` (T6) holds the refusal in both modes.
 
 **The grace on an expired user assertion is 0 in product unless an operator set one (#1474, ASVS 5.0.0 9.2.1)**: `mode.expiredAssertionGraceS()` reads the setting's source. RFC 9635 permits a grace and does not ask for one.
+
+## A grant that has ended stays ended, on every node (#1590, 2026-12-16)
+
+A grant is one row, written whole by the client at every continuation, by the
+resource owner who decides and by whoever revokes it, and the store declared
+no merge. So a client continuing its grant at one node was saved over an
+administrator's revocation at another: on two nodes over PostgreSQL the grant
+went on in 19 rounds of 20, and where the client was modifying it, its new
+access token stayed active. With this, none of 40.
+
+* **`grant_merge.ts` is the grants' `mergeRow`**, also on arrival
+  (`mergeOnApply`). An ended grant stays ended, a revocation over any other
+  end; of two live copies the one changed more often (`rev`) is kept. A
+  poll changes nothing but its continuation token, and a rotation under the
+  same key nothing but the tokens, so both save through `saveContinued()`,
+  which does not raise `rev`; the continuation token has a count of its own
+  (`continuationSeq`). **A new save of a grant is `saveGrant()`** unless it
+  changed nothing else.
+* **The owner's decision has a count too** (`decisionSeq`), and what was
+  decided goes with it. The answer is given once, so a decision lost to any
+  number of changes at another node would leave the grant waiting until it
+  expired. **A decision is set or cleared by `GnapStore.decide()` and nowhere
+  else**; a client's modification clears it, which counts, so a later one
+  does ask again.
+* **A handler holds the grant across awaits.** `saveGrant()` merges what it is
+  given with what the store holds, so an older object cannot reopen it, and
+  `endedMeanwhile()` is asked after each await that matters: past the
+  signature and the token's claim, before a release and in a modification. It
+  revokes what was issued meanwhile and answers as any finalized grant is
+  answered. One process needed that too: `release()` set the state back.
+* **How a token issued in that instant at another node ends.** At once for
+  every use asked of this service, since a token's grant is asked at each
+  (`GnapRs.liveProblem()`), and it is not rotated. For a resource server that
+  reads a JWT's status list by itself, `gnap.grant-expiry` revokes the live
+  tokens of every ended grant: up to five minutes, and the minute such a list
+  may be cached by default.
+* **What the client sees.** The continuation that raced the revocation may be
+  answered 200; its next is `invalid_continuation` (`STS-GNAP-0131`).
+
+* **It holds once every node runs it.** A node of an older build saves whole
+  grants as before.
+
+`tests/gnap_grant_ends.js`.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 
