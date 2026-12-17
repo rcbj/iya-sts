@@ -96,7 +96,7 @@ whether the password typed at the sign-in screen is *checked*:
 The three roles are **three ordinary groups in the embedded directory** —
 `admin.readGroup`, `admin.writeGroup` and `admin.securityGroup`,
 `cn=admin-read`, `cn=admin-write` and `cn=security-admin` by default — not a
-store of the console's own. So there are **four doors onto
+store of the console's own. So there are **three doors onto
 one membership**, and a grant made through any of them is visible through all
 of them:
 
@@ -104,8 +104,15 @@ of them:
 * `POST /admin-api/rbac/grant` (and `revoke`);
 * an `ldapmodify` on 389 or 636 — in product mode bound as somebody who
   already holds Admin Write (see `ldap.selfWritableAttributes` on
-  [LDAP](ldap.md));
-* a SCIM `PATCH` of the group.
+  [LDAP](ldap.md)).
+
+**SCIM is not a door onto them** (since 1.1.1): `/scim/v2` refuses a
+`PATCH`, `PUT` or `DELETE` of a role group, and a change or delete of an
+administrator's User, with `403` (`STS-SCIM-0091`), while the realm's
+`scim.protectAdministrators` is on, which is the default. An identity
+provider that offboards administrators over SCIM is refused too: remove a
+departed administrator on **Admin roles**, or turn the setting off. See
+[SCIM](scim.md#administrators-are-not-written-over-scim).
 
 A role no test can grant is a role no test can exercise.
 
@@ -1027,7 +1034,11 @@ Three behaviours are the directory being consistent with itself:
   so a script that adds on every run does not fail on its second.
 
 Removing a member is an `ldapmodify`, a SCIM `PATCH`, or **Admin roles** for
-the two role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`.
+the role groups; deleting a group is an `ldapdelete` or a SCIM `DELETE`. A
+group that confers one of this service's roles (the console's three, the
+PEP, XACML, AuthZEN, SSF and report groups) is not written over SCIM while
+`scim.protectAdministrators` is on, the default: its members are changed on
+**Admin roles**, **Directory → Roles** or over LDAP.
 
 **Owners.** A group's page has two tabs: **Group**, which is everything
 described above, and **Owners**. A group's owners are its `owner` values

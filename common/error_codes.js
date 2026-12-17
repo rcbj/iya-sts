@@ -17051,6 +17051,30 @@ const CODES = [
   { code: 'STS-SCIMC-0035',
     summary: 'A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person\'s User that deprovisioning left there, or another client\'s — so it was not adopted (a person made again under a deleted person\'s name inherits nothing, #1612); dead-lettered for an operator.',
     spec: 'none' },
+  // #2733 (2026-12-14; 1.1.x port): administrators are never pushed. The
+  // number is develop's, so both lines agree; 0036 is develop's too and is
+  // not in 1.1.x.
+  { code: 'STS-SCIMC-0037',
+    summary: 'An outbound SCIM client kept a resource out of its service ' +
+      'provider because it is an administrator of the realm: a person who ' +
+      'holds a console role (Admin Read, Admin Write, Security ' +
+      'Administrator) or is the realm\'s bootstrap administrator, or a ' +
+      'group that confers one of this service\'s own roles (the console\'s ' +
+      'three, remote-peps, xacml-users, authzen-peps, the SSF and report ' +
+      'groups, as configured). It is not a dead letter: it is never ' +
+      'sent, a person pushed before is deprovisioned as the client\'s ' +
+      'deprovision setting says, and a group pushed before loses the ' +
+      'members this client linked and is never deleted there. Logged at ' +
+      'info each time such a delivery is made.',
+    spec: 'none — nothing is sent' },
+  // #2767 (2026-12-16; 1.1.x port): not knowing is not a decision.
+  { code: 'STS-SCIMC-0038',
+    summary: 'An outbound SCIM client could not read whether a person ' +
+      'administers the realm, or whether a group confers one of this ' +
+      'service\'s own roles. Nothing is sent and nothing is deprovisioned: ' +
+      'the delivery is retried, the service provider is not paused, and a ' +
+      'cell asked for its share of such a group refuses to answer.',
+    spec: 'none — nothing is sent' },
   { code: 'STS-SCIM-0001',
     summary: 'A SCIM endpoint (or HOBA key registration) was called while ' +
       'SCIM is turned off (scim.enabled).',
@@ -17405,6 +17429,19 @@ const CODES = [
     summary: 'A SCIM create that was refused after its entry was written ' +
       'could not delete that entry again (ASVS 5.0.0 2.3.3).',
     spec: '' },
+  // #2733 (2026-12-14; 1.1.x port): administrators are not written over
+  // SCIM, while scim.protectAdministrators is on (the default).
+  { code: 'STS-SCIM-0091',
+    summary: 'A SCIM write of an administrator was refused, whoever asked: ' +
+      'a create, PUT, PATCH or delete of a group that confers one of this ' +
+      'service\'s own roles in the realm (the console\'s three, the ' +
+      'groups of REMOTE_PEPS, XACML_USER and AUTHZEN_PEPS, and the groups ' +
+      'the SSF and report roles list; by cn or DN, or a displayName naming ' +
+      'one), or a PUT, PATCH or delete of the User of a person who holds a ' +
+      'console role in the realm or is its bootstrap administrator, while ' +
+      'scim.protectAdministrators is on (the default). Inside a Bulk the ' +
+      'operation is refused alone.',
+    spec: 'HTTP 403 (SCIM Error)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +

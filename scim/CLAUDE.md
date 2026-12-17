@@ -390,6 +390,56 @@ realm's roster, an application that is a member of the role — or is refused
 knowing whether an entry holds the role treats it as holding it.
 `admin-ui/CLAUDE.md` 8a-ii.
 
+(Since 1.1.1, #2733, every caller is refused these writes first — the next
+section — so in 1.1.x this check no longer decides anything for the
+Security Administrator's group or a holder's User; it is kept as 1.2.0
+keeps it, for when the protection is off there.)
+
+## ADMINISTRATORS ARE NOT REPLICATED, EITHER WAY (#2733; the 1.1.x port)
+
+The demo that found it: realm `acme`'s client, `groupMode: all`, pushed its
+realm administrator and its `admin-write` group to realm `partner`'s
+`/scim/v2`, and `partner` made them a console administrator; `all` also
+pushed every seeded role group (`remote-peps`, `xacml-users`,
+`authzen-peps`, `ssf-*`, `report-*`), each a grant. The 1.1.x port is 1.2.0's
+rule without its store, page, audit action or model members. The realm
+setting `scim.protectAdministrators` (on, runtime) governs the service
+provider's half only, as in 1.2.0; the client's half has no setting. Off is
+the way out for a deployment whose identity provider offboards
+administrators over SCIM: on refuses that, and a departed administrator
+keeps the console until removed on it.
+
+* **WHO IS AN ADMINISTRATOR** is `admin_rbac.ts`'s `administers()`: a console
+  role BY MEMBERSHIP (never the open window, which would make everybody
+  one) or the realm's SEEDED bootstrap administrator. **WHICH GROUP IS A
+  ROLE GROUP** is `common/roles.js`'s `roleGroupOf()`: the console's three
+  from their settings, the group each group-held built-in names (`groupOf`
+  on its row — REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS), and the groups each
+  other NATIVE role lists, stored or seeded. An operator's `role@app`
+  groups are NOT covered — provisioning those is what SCIM is for.
+* **THE SERVICE PROVIDER** (`scim.ts`, `administratorRefusal()`): while the
+  setting is on, every write of a role group — by its cn or DN now, and by the
+  displayName a create or rename would give it — and every PUT, PATCH or
+  DELETE of an administrator's User is 403 `STS-SCIM-0091` from EVERY
+  caller, before #645's check. Inside a Bulk each operation reaches the same
+  handlers. Not knowing treats as holding.
+* **THE CLIENT** (`scim_client.ts`, *ADMINISTRATORS AND ROLE GROUPS ARE KEPT
+  OUT*): ALWAYS, no setting — the provider may have no such protection.
+  `pushable()` and `groupInScope()` / `groupDefined()` leave them out,
+  so a pushed group leaves its administrator members out too. A resource
+  the scope would push is KEPT OUT: `sendInRealm()` decides it before
+  discovery (`keptOutOf()`), logs `STS-SCIMC-0037`, and sends nothing unless
+  it was linked before — a person is then deprovisioned by `syncUser()` as
+  `deprovision` says (no new state: the existing link is what says it was
+  pushed), and a role group goes to `leaveRoleGroup()`, which takes out
+  only the members this client linked and drops the link, NEVER a DELETE
+  (#2767: the group there may be the provider's own, adopted by name). A
+  reconciliation links an administrator it finds there by `externalId` and
+  never linked, so they are deprovisioned too, and leaves an unlinked role
+  group alone. Where the roster or the register cannot be read nothing is
+  sent or taken away and the delivery is retried (`STS-SCIMC-0038`, kind
+  `local`, which pauses nobody).
+
 ## What it deliberately does not do
 
 * **SCIM WRITES INTO THE DIRECTORY AND WAS THE FIRST SURFACE HERE THAT ASKED

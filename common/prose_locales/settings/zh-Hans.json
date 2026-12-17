@@ -7603,6 +7603,14 @@
     "en": "1ddb11b4d91d1c74",
     "text": "仅限开发模式，且在开发模式下默认开启：SCIM 客户端创建的人员，在客户端未发送相应值的地方，会被赋予虚构的角色值（cn、sn、givenName、displayName 和 mail）以及 /admin/vc 所选的凭证声明属性——使被预配的人员能像已登录的人员一样被签发凭证。关闭时，SCIM 创建只写入客户端发送的内容，读回资源也只返回这些内容，这正是检查自身往返的预配客户端——以及 SCIM 一致性测试工具（#206）——所期望的。无论此项如何，产品模式都不虚构任何内容。"
   },
+  "scim.protectAdministrators|label": {
+    "en": "eb8201c35b8c5e5f",
+    "text": "拒绝针对管理员的 SCIM 写入"
+  },
+  "scim.protectAdministrators|description": {
+    "en": "9d21f704b57f6333",
+    "text": "默认开启：/scim/v2 拒绝任何调用方——包括 Security Administrator——对在本领域中授予本服务自有角色之一的组的任何写入（控制台的 admin.readGroup、admin.writeGroup 和 admin.securityGroup，由 roles.remotePepGroup、roles.xacmlUserGroup 和 roles.authzenPepGroup 指定的组，以及 SSF 和报表角色所列的组：创建、指向其中之一的创建或重命名、PUT、PATCH、删除，Bulk 中亦然），以及对在此持有控制台角色或身为该领域引导管理员之人的 User 的任何更改或删除，返回 403 和 SCIM Error。读取不变。因此，无论 SCIM 客户端的范围如何，都无法让任何人成为本领域的管理员或更改管理员。关闭时，这些写入按 1.1.1 之前的方式允许，而 Security Administrator 的组及其持有者仍需要持有 SECURITY_ADMIN 的调用方。"
+  },
   "scim.authRealm|label": {
     "en": "0661730984d82204",
     "text": "认证领域"
