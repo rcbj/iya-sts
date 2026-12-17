@@ -45,6 +45,11 @@
 #                            THIS build's image config (STS_ID, PEP_ID)
 #   floats vM.N.O            move `M.N` and `latest` (release-published.yml
 #                            argues the rule and when it runs)
+#   point-latest SOURCE      THE OPERATOR'S OVERRIDE (point-latest.yml, rcbj
+#                            2026-12-17): point `latest` of both images, in
+#                            both registries, at the existing tag SOURCE,
+#                            outside a published release, never lower
+#                            (argued above cmd_point_latest)
 #   tag-commit NAME          print the commit git tag NAME names, peeled
 #                            (an annotated tag pushed by hand is a tag
 #                            object); nothing when there is no such tag
@@ -242,16 +247,11 @@ manifest_get() {
   esac
 }
 
-cmd_image_version() {
-  local repo="$1" tag="$2" digest image version body
-  body="$(mktemp)" || return 1
-  digest="$(manifest_get "${repo}" "${tag}" "${body}")" || return 1
-  rm -f "${body}"
-  if [ -z "${digest}" ]; then
-    return 0
-  fi
-  # By DIGEST, so the version is that of the manifest just named, however
-  # the tag moves meanwhile; Docker names docker.io images without the host.
+# The version.json of the image REPO@DIGEST: pulled by DIGEST, so the
+# version is that of the manifest just named, however a tag moves meanwhile;
+# Docker names docker.io images without the host.
+version_at() {
+  local repo="$1" digest="$2" image version
   image="${repo#docker.io/}@${digest}"
   docker pull -q "${image}" >/dev/null ||
     die "${repo}@${digest} could not be pulled."
@@ -259,6 +259,18 @@ cmd_image_version() {
     jq -r .version)" || die "${repo}@${digest} has no readable version.json."
   [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "${repo}@${digest} reports version '${version}'."
+  echo "${version}"
+}
+
+cmd_image_version() {
+  local repo="$1" tag="$2" digest version body
+  body="$(mktemp)" || return 1
+  digest="$(manifest_get "${repo}" "${tag}" "${body}")" || return 1
+  rm -f "${body}"
+  if [ -z "${digest}" ]; then
+    return 0
+  fi
+  version="$(version_at "${repo}" "${digest}")" || return 1
   echo "${version} ${digest}"
 }
 
@@ -267,6 +279,18 @@ cmd_image_version() {
 # GitHub's runners use — or nothing when the tag does not exist. An index
 # (several platforms) is refused: this repository pushes single manifests.
 cmd_image_config() {
+  local repo="$1" tag="$2" answer
+  answer="$(manifest_config "${repo}" "${tag}")" || return 1
+  if [ -n "${answer}" ]; then
+    echo "${answer#* }"
+  fi
+}
+
+# `DIGEST CONFIG` of REPO:TAG from ONE manifest read — the manifest digest
+# the registry answers now and the image config digest that manifest names —
+# or nothing when the tag does not exist. An index (several platforms) is
+# refused: this repository pushes single manifests.
+manifest_config() {
   local repo="$1" tag="$2" digest body config
   body="$(mktemp)" || return 1
   digest="$(manifest_get "${repo}" "${tag}" "${body}")" || return 1
@@ -279,7 +303,7 @@ cmd_image_config() {
   rm -f "${body}"
   [[ "${config}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
     die "${repo}:${tag} is not a single image manifest; nothing was decided."
-  echo "${config}"
+  echo "${digest} ${config}"
 }
 
 # A RELEASE'S TAGS ARE MADE ONCE (#2806, third review): before the release
@@ -451,6 +475,104 @@ cmd_floats() {
   } >> "${GITHUB_STEP_SUMMARY}"
 }
 
+# POINT `latest` AT AN EXISTING TAG: THE OPERATOR'S OVERRIDE (rcbj,
+# 2026-12-17). Releasing what `latest` means is `floats`' job, when a
+# GitHub release is published (release-published.yml). This is the one
+# other way `latest` moves, and it exists for the case that job cannot
+# reach: `latest` put somewhere by hand (on 2026-12-17 ghcr.io's was moved
+# from a laptop to the 1.2.0 candidate while Docker Hub's stayed on main's
+# 27 November build) and the registries to be brought back into one state
+# by a workflow. It is run only through .github/workflows/point-latest.yml,
+# whose job waits in the `release` environment, so a person approves each
+# run; it may name an UNRELEASED candidate only because that person did.
+#
+# For both images (the service and the remote PEP), in both registries:
+#
+#   * SOURCE is read ONCE per registry as a manifest digest and the image
+#     config digest it names; SOURCE missing anywhere, or the two
+#     registries naming different images (config digests), refuses;
+#   * the service image's version.json, read AT THAT DIGEST, is the version
+#     decided on; the two registries must report the same one;
+#   * `latest` NEVER MOVES LOWER (release-floats.js's rule 4, `--point`):
+#     what `latest` reports now in either registry, the higher of the two,
+#     holds it back when its M.N.O is above SOURCE's (a build number
+#     ignored; equal goes through);
+#   * each `latest` is made from the DIGEST checked, never from the tag.
+#
+# Every read fails closed, as `floats`' do, and nothing is copied until
+# every read and the rule have passed. It makes and moves no git tag and no
+# GitHub release.
+cmd_point_latest() {
+  local source="${1:-}" registry name answer at config version
+  local built="" current="" v_latest decided
+  local -A digest=() image=()
+  [[ "${source}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] ||
+    die "'${source}' is not an image tag."
+  [ "${source}" != latest ] ||
+    die "SOURCE is \`latest\` itself: name the tag to point it at."
+  for name in iya-sts iya-sts-xacml-pep; do
+    for registry in ghcr.io/rcbj docker.io/iyasec; do
+      answer="$(manifest_config "${registry}/${name}" "${source}")" ||
+        die "${registry}/${name}:${source} could not be read; nothing was" \
+            "moved."
+      [ -n "${answer}" ] ||
+        die "${registry}/${name}:${source} does not exist; nothing was moved."
+      read -r at config <<<"${answer}"
+      digest["${registry}/${name}"]="${at}"
+      if [ -z "${image[${name}]:-}" ]; then
+        image["${name}"]="${config}"
+      elif [ "${image[${name}]}" != "${config}" ]; then
+        die "${name}:${source} is image ${image[${name}]} in ghcr.io and" \
+            "${config} in docker.io: not the same image; nothing was moved."
+      fi
+    done
+  done
+  for registry in ghcr.io/rcbj docker.io/iyasec; do
+    version="$(version_at "${registry}/iya-sts" \
+      "${digest["${registry}/iya-sts"]}")" ||
+      die "${registry}/iya-sts:${source} has no readable version; nothing" \
+          "was moved."
+    if [ -n "${built}" ] && [ "${built}" != "${version}" ]; then
+      die "The registries report different versions for ${source}:" \
+          "${built} and ${version}; nothing was moved."
+    fi
+    built="${version}"
+    v_latest="$(cmd_image_version "${registry}/iya-sts" latest)" ||
+      die "${registry}/iya-sts:latest could not be read; nothing was moved."
+    current="$(higher "${current}" "${v_latest%% *}")" || return 1
+  done
+  decided="$(node tests/tools/release-floats.js --point "${built}" \
+    --current-latest "${current}" </dev/null)" ||
+    die "\`latest\` holds ${current}, above ${source}'s ${built}: it" \
+        "never moves lower; nothing was moved."
+  grep -qx 'latest=true' <<<"${decided}" ||
+    die "release-floats.js did not allow ${built}; nothing was moved."
+  for registry in ghcr.io/rcbj docker.io/iyasec; do
+    for name in iya-sts iya-sts-xacml-pep; do
+      # From the DIGEST read and checked above, never from the tag.
+      docker buildx imagetools create --prefer-index=false \
+        --tag "${registry}/${name}:latest" \
+        "${registry}/${name}@${digest["${registry}/${name}"]}" >&2
+    done
+  done
+  {
+    echo "### \`latest\` pointed at \`${source}\` (operator override)"
+    echo ""
+    echo "Approved in the \`release\` environment; not a published release" \
+         "unless \`${source}\` is one. \`latest\` was ${current:-none};" \
+         "it is now ${built}. No git tag or GitHub release was changed."
+    echo ""
+    echo "| Image | Manifest | Image config |"
+    echo "|---|---|---|"
+    for registry in ghcr.io/rcbj docker.io/iyasec; do
+      for name in iya-sts iya-sts-xacml-pep; do
+        echo "| \`${registry}/${name}:latest\` |" \
+             "\`${digest["${registry}/${name}"]}\` | \`${image[${name}]}\` |"
+      done
+    done
+  } >> "${GITHUB_STEP_SUMMARY}"
+}
+
 # The commit tag NAME names, peeled; nothing when the API answers 404, and a
 # FAILURE on any other error, which must not read as "no such tag".
 cmd_tag_commit() {
@@ -523,8 +645,9 @@ case "${command}" in
   image-version)    cmd_image_version "$@" ;;
   check-held)       cmd_check_held ;;
   floats)           cmd_floats "$@" ;;
+  point-latest)     cmd_point_latest "$@" ;;
   tag-commit)       cmd_tag_commit "$@" ;;
   git-tag)          cmd_git_tag "$@" ;;
   changelog)        cmd_changelog "$@" ;;
-  *) die "usage: publish-images.sh load|docker-hub-login|push|artifacthub|image-version|check-held|floats|tag-commit|git-tag|changelog" ;;
+  *) die "usage: publish-images.sh load|docker-hub-login|push|artifacthub|image-version|check-held|floats|point-latest|tag-commit|git-tag|changelog" ;;
 esac

@@ -64,12 +64,22 @@
 //      a call to one that is not there, or to another repository's, is
 //      refused, and so is `secrets: inherit`: a call names the secrets it
 //      passes.
-//   4. THE THREE JOBS OF THE RELEASE PATH, exactly: build-container.yml's
-//      `release` and release-published.yml's `floats` declare `environment:
-//      release` and carry exactly the `if` below (RELEASE_IF, FLOATS_IF);
-//      `candidate` declares no environment and exactly CANDIDATE_IF. The
-//      `release` and `floats` logins to Docker Hub are REQUIRED; the
-//      candidate's is `optional` (#2806, second review).
+//   4. THE FOUR JOBS OF THE RELEASE PATH, exactly: build-container.yml's
+//      `release`, release-published.yml's `floats` and point-latest.yml's
+//      `point` declare `environment: release` and carry exactly the `if`
+//      below (RELEASE_IF, FLOATS_IF, POINT_IF); `candidate` declares no
+//      environment and exactly CANDIDATE_IF. The `release`, `floats` and
+//      `point` logins to Docker Hub are REQUIRED; the candidate's is
+//      `optional` (#2806, second review).
+//   4a. THE OPERATOR'S OVERRIDE, point-latest.yml (rcbj, 2026-12-17): it
+//      moves `latest` outside a published release, so it is held tighter
+//      than a gated job: its one job is `point`; its token is exactly
+//      `contents: read` and `packages: write` (no git ref, tag or release
+//      can be written with it) and the workflow's own is `{}`; and although
+//      it is in `release`, it publishes ONLY its allow-list entry, `latest`
+//      through `publish-images.sh point-latest` — no git tag made or moved,
+//      no release, nothing else. In publish-images.sh, `point-latest`
+//      reaches no publish but its own.
 //   5. tests/tools/publish-images.sh, which those jobs call, is judged as
 //      well: each command in it that publishes is allowed in one function
 //      only (SCRIPT_PUBLISHES); a function that publishes is called only by
@@ -79,7 +89,8 @@
 //      `push`, `git-tag`, …) reaches, through every call, only the
 //      publishes ENTRY_REACHES gives it; `push` tags exactly the version
 //      and its arguments; no word names `latest` outside the floating-tag
-//      functions, compared as bash passes it, so "lat""est" counts; and no
+//      functions and the override's (LATEST_FUNCTIONS), compared as bash
+//      passes it, so "lat""est" counts; and no
 //      command is named by a variable.
 //   6. Every check finds what it is for: each mutant below is reported.
 //
@@ -111,13 +122,23 @@ const RELEASE_IF = "${{ needs.build.outputs.kind == 'main' || " +
 const CANDIDATE_IF = "${{ needs.build.outputs.kind == 'candidate' }}";
 const FLOATS_IF = "${{ github.event_name == 'workflow_dispatch' || " +
   "github.event.release.prerelease == false }}";
+const POINT_IF = "${{ github.event_name == 'workflow_dispatch' }}";
+const POINT_FILE = 'point-latest.yml';
 
 // What `push` of publish-images.sh always pushes besides its arguments.
 const OWN_VERSION = 'image <its own version, M.N.O.build>';
 
 // RULE 1's allow-lists: `file/job` -> what it may publish, the scripts and
-// node programs it may run when it could publish, and why.
+// node programs it may run when it could publish, and why. A job IN
+// `release` with an entry here is held to it as well (rule 4a).
 const ALLOWED = {
+  'point-latest.yml/point': {
+    why: 'the operator\'s override (rcbj, 2026-12-17): `latest` of both ' +
+         'images, in both registries, at an existing tag; approved per ' +
+         'run, never lower, no git tag and no release',
+    publish: ['image latest (point-latest ${SOURCE})'],
+    scripts: []
+  },
   'build-container.yml/candidate': {
     why: 'a release candidate (rcbj, 2026-11-19): never a bare release ' +
          'tag, never latest',
@@ -734,6 +755,9 @@ function judgeScriptCall(pathWord, args, r) {
   case 'floats':
     r.publish.push('image M.N and latest (floats ' + values(rest) + ')');
     break;
+  case 'point-latest':
+    r.publish.push('image latest (point-latest ' + values(rest) + ')');
+    break;
   case 'docker-hub-login':
     r.hubLogins.push(values(rest));
     break;
@@ -845,12 +869,16 @@ function judgeJob(file, name, doc, job, texts, used) {
       }
     }
   });
+  // A gated job is held to an allow-list only when it has one (rule 4a).
+  const listed = ALLOWED[key] !== undefined;
   r.publish.forEach(function (p) {
-    if (gated) {
+    if (gated && !listed) {
       return;
     }
     if (allowed.publish.indexOf(p) >= 0) {
       used.publish.add(p);
+    } else if (gated) {
+      out.push(at + ' publishes ' + p + ', beyond its allow-list');
     } else {
       out.push(at + ' publishes ' + p + ' outside environment `release`');
     }
@@ -972,6 +1000,45 @@ function releasePath(docs, judged) {
   hold('build-container.yml', 'release', 'release', RELEASE_IF, '');
   hold('build-container.yml', 'candidate', '', CANDIDATE_IF, 'optional');
   hold('release-published.yml', 'floats', 'release', FLOATS_IF, '');
+  // Rule 4a: on a line whose branch has it (an older one may not).
+  const point = docs[POINT_FILE];
+  if (point) {
+    hold(POINT_FILE, 'point', 'release', POINT_IF, '');
+    const jobs = Object.keys(point.jobs);
+    if (jobs.length !== 1 || jobs[0] !== 'point') {
+      out.push(POINT_FILE + ': its jobs are [' + jobs.join('|') + '], not ' +
+               '`point` alone');
+    }
+    if (JSON.stringify(point.permissions) !== '{}') {
+      out.push(POINT_FILE + ': the workflow\'s permissions are ' +
+               JSON.stringify(point.permissions) + ', not {}');
+    }
+    const job = point.jobs.point || {};
+    const perms = job.permissions;
+    if (!perms || typeof perms !== 'object' ||
+        JSON.stringify(Object.keys(perms).sort()) !==
+          JSON.stringify(['contents', 'packages']) ||
+        perms.contents !== 'read' || perms.packages !== 'write') {
+      out.push(POINT_FILE + ': `point`\'s permissions are ' +
+               JSON.stringify(perms) + ', not exactly contents: read and ' +
+               'packages: write');
+    }
+    // No git tag, ref or release, whatever the allow-list says.
+    ((judged[POINT_FILE + '/point'] || emptyJudgement()).publish)
+      .forEach(function (p) {
+        if (/^git |^API |GitHub release|^the action /.test(p)) {
+          out.push(POINT_FILE + ': `point` makes or moves a git tag, ref ' +
+                   'or release: ' + p);
+        }
+      });
+    if (norm(point.concurrency && point.concurrency.group) !==
+        norm(docs['release-published.yml'] &&
+             docs['release-published.yml'].concurrency &&
+             docs['release-published.yml'].concurrency.group)) {
+      out.push(POINT_FILE + ': its concurrency group is not ' +
+               'release-published.yml\'s');
+    }
+  }
   log.debug("Leaving releasePath().");
   return out;
 }
@@ -985,7 +1052,8 @@ const SCRIPT_PUBLISHES = {
     'ghcr.io/rcbj/${name}:artifacthub.io'],
   cmd_git_tag: ['API POST repos/${GITHUB_REPOSITORY}/git/refs',
     'API PATCH repos/${GITHUB_REPOSITORY}/git/refs/tags/${name}'],
-  float_line: ['image push via imagetools ${registry}/${name}:${tag}']
+  float_line: ['image push via imagetools ${registry}/${name}:${tag}'],
+  cmd_point_latest: ['image push via imagetools ${registry}/${name}:latest']
 };
 const ENTRY_REACHES = {
   push: ['cmd_push'], artifacthub: ['cmd_artifacthub'],
@@ -995,8 +1063,13 @@ const ENTRY_REACHES = {
 const PUBLISHING_CALLS = new Set(['cmd_floats -> float_line']);
 // Commands the gate does not otherwise know, allowed where they are.
 const SCRIPT_KNOWN = new Set([
-  'cmd_image_version: docker run --rm --entrypoint cat ${image} version.json'
+  'version_at: docker run --rm --entrypoint cat ${image} version.json'
 ]);
+// The functions that may name `latest`: the floats and the override.
+const LATEST_FUNCTIONS = new Set(['float_line', 'cmd_floats',
+  'cmd_point_latest']);
+// Rule 4a: what the override's subcommand may reach, wherever it is called.
+const POINT_REACHES = ['cmd_point_latest'];
 
 /**
  * Rule 5: publish-images.sh itself. `entries` are the subcommands that a
@@ -1047,9 +1120,11 @@ function scriptFindings(text, entries) {
     // NEVER `latest` outside the floating-tag functions, however it is
     // quoted: the words are compared as bash would pass them, so
     // "lat""est" is `latest` here too.
-    if (where !== 'float_line' && where !== 'cmd_floats' &&
+    // The subcommand's own name, `point-latest` (and its function's), is
+    // not the tag: it is taken out before the test.
+    if (!LATEST_FUNCTIONS.has(where) &&
         (c.words || []).some(function (x) {
-          return /latest/.test(x.value);
+          return /latest/.test(x.value.replace(/point[-_]latest/g, ''));
         })) {
       out.push(PUBLISH_SCRIPT + ': ' + where + ' names latest: ' +
                values(c.words));
@@ -1136,6 +1211,17 @@ function scriptFindings(text, entries) {
       out.push(PUBLISH_SCRIPT + ': `' + e + '` has no branch');
     }
   });
+  // Rule 4a: `point-latest` reaches its own publish and no other (no
+  // `cmd_git_tag`, no `push`), wherever it is called from.
+  if (dispatch['point-latest'] === undefined) {
+    out.push(PUBLISH_SCRIPT + ': `point-latest` has no branch');
+  }
+  reach('cmd_point_latest', new Set()).forEach(function (g) {
+    if ((own[g] || []).length && POINT_REACHES.indexOf(g) < 0) {
+      out.push(PUBLISH_SCRIPT + ': `point-latest` reaches ' + g +
+               ', which publishes ' + own[g].join(', '));
+    }
+  });
   // `push` tags the version and its arguments, and nothing else.
   const push = text.slice(text.indexOf('cmd_push() {'),
     text.indexOf('cmd_artifacthub() {'));
@@ -1185,6 +1271,8 @@ function mutants(texts) {
   const B = 'build-container.yml';
   const P = 'release-published.yml';
   const b = texts[B];
+  const L = POINT_FILE;
+  const l = texts[L];
   const candidatePush = 'run: bash tests/tools/publish-images.sh push ' +
     '"${RELEASE_TAG}-candidate"';
   const list = [
@@ -1294,6 +1382,49 @@ function mutants(texts) {
       addStep(b, 'build', ['- run: curl --unix-socket /var/run/docker.sock ' +
         '-X POST http://localhost/images/x/push']),
       /`build` publishes an HTTP write/],
+    // Rule 4a: the operator's override (rcbj, 2026-12-17).
+    ['the override without its environment', L,
+      replaceOnce(l, '\n    environment: release\n', '\n'),
+      /`point`'s environment/],
+    ['the override with `if: ${{ true }}`', L,
+      replaceOnce(l, POINT_IF, '${{ true }}'), /`point`'s if/],
+    ['the override logging in to Docker Hub as optional', L,
+      replaceOnce(l, 'publish-images.sh docker-hub-login\n',
+        'publish-images.sh docker-hub-login optional\n'),
+      /`point` logs in to Docker Hub/],
+    ['the override moving a git tag through publish-images.sh', L,
+      addStep(l, 'point', ['- run: bash tests/tools/publish-images.sh ' +
+        'git-tag v1.2.0 "${GITHUB_SHA}" move']),
+      /`point` makes or moves a git tag, ref or release: git tag v1\.2\.0/],
+    ['the override making a tag through the API', L,
+      addStep(l, 'point', ['- run: gh api -X POST ' +
+        '"repos/${GITHUB_REPOSITORY}/git/refs" -f ref=refs/tags/v1.2.0']),
+      /`point` makes or moves a git tag, ref or release: API POST/],
+    ['the override creating a release', L,
+      addStep(l, 'point', ['- run: gh release create v1.2.0']),
+      /`point` makes or moves a git tag, ref or release: GitHub release/],
+    ['the override also running floats', L,
+      addStep(l, 'point', ['- run: bash tests/tools/publish-images.sh ' +
+        'floats v1.2.0']),
+      /`point` publishes image M\.N and latest \(floats v1\.2\.0\), beyond/],
+    ['the override with contents: write', L,
+      replaceOnce(l, '\n      contents: read\n', '\n      contents: write\n'),
+      /`point`'s permissions are/],
+    ['the override with workflow-wide permissions', L,
+      replaceOnce(l, '\npermissions: {}\n', '\npermissions: write-all\n'),
+      /the workflow's permissions are/],
+    ['the override with a second job holding a secret', L,
+      l + '\n  sneak:\n    runs-on: ubuntu-latest\n    env:\n' +
+        '      T: ${{ secrets.DOCKERHUB_TOKEN }}\n    steps:\n' +
+        '      - run: bash tests/tools/publish-images.sh point-latest x\n',
+      /`sneak` publishes image latest \(point-latest x\) outside/],
+    ['the override in another concurrency group', L,
+      replaceOnce(l, 'group: image-floating-tags', 'group: elsewhere'),
+      /concurrency group is not/],
+    ['the override pointing latest at an expression', L,
+      replaceOnce(l, 'point-latest "${SOURCE}"',
+        'point-latest "${{ inputs.source }}"'),
+      /`point` could publish, and runs|`point` publishes .*beyond/],
     ['a job written as a flow mapping', B,
       b + '\n  sneak: { runs-on: ubuntu-latest, steps: [ { run: ' +
         '"docker push ghcr.io/rcbj/iya-sts:latest" } ] }\n',
@@ -1311,6 +1442,7 @@ function run(t) {
   const listed = fs.readdirSync(path.join(ROOT, WORKFLOWS));
   t.check(files.indexOf('build-container.yml') >= 0 &&
           files.indexOf('release-published.yml') >= 0 &&
+          files.indexOf(POINT_FILE) >= 0 &&
           files.length === listed.length,
   'every file in ' + WORKFLOWS + ' is a workflow, and is read',
   listed.join(', '));
@@ -1366,6 +1498,22 @@ function run(t) {
         '"repos/${GITHUB_REPOSITORY}/git/refs/tags/v1.2.0" ' +
         '-f sha="$1" -F force=true\n'),
       /cmd_tag_commit: API PATCH/],
+    ['cmd_point_latest moving a git tag through cmd_git_tag',
+      replaceOnce(script, 'cmd_point_latest() {\n',
+        'cmd_point_latest() {\n  cmd_git_tag v1.2.0 "$1" move\n'),
+      /cmd_point_latest calls cmd_git_tag|`point-latest` reaches cmd_git_tag/],
+    ['cmd_point_latest pushing through cmd_push',
+      replaceOnce(script, 'cmd_point_latest() {\n',
+        'cmd_point_latest() {\n  cmd_push\n'),
+      /cmd_point_latest calls cmd_push|`point-latest` reaches cmd_push/],
+    ['cmd_point_latest moving a tag through the API',
+      replaceOnce(script, 'cmd_point_latest() {\n',
+        'cmd_point_latest() {\n  gh api -X PATCH ' +
+        '"repos/${GITHUB_REPOSITORY}/git/refs/tags/v1.2.0" -f sha=x\n'),
+      /cmd_point_latest: API PATCH/],
+    ['the `point-latest` branch gone',
+      replaceOnce(script, '  point-latest)     cmd_point_latest "$@" ;;\n',
+        ''), /`point-latest` has no branch/],
     ['cmd_tag_commit moving v1.2.0 through cmd_git_tag',
       replaceOnce(script, 'cmd_tag_commit() {\n',
         'cmd_tag_commit() {\n  cmd_git_tag v1.2.0 "$1" move\n'),
