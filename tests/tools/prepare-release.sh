@@ -28,11 +28,21 @@
 #          The notes are gathered into the `## M.N.O` section of the line's
 #          docs/vM.N.0/release-notes.md: every pull request merged into
 #          M.N.x after the last release tag's commit that has a
-#          `## M.N.O release note` section in its body, and every develop
-#          note whose `backport` names the line and whose port carried no
-#          note of its own (tests/tools/release-prepare-notes.js `gather`).
-#          A develop note naming the line that no merged pull request
-#          answers is a backport OWED, and refuses unless --allow-owed.
+#          `## M.N.x release note` (or `## M.N.O release note`) section in
+#          its body, and every develop note whose `backport` names the line
+#          and whose port carried no note of its own
+#          (tests/tools/release-prepare-notes.js `gather`). A port answers
+#          a develop note when it names, as `#N` (`ports: #N`, the port
+#          template), the develop pull request that ADDED the note's file
+#          (#2908): a develop note naming the line that no merged pull
+#          request answers so, or whose develop pull request cannot be
+#          found, is a backport OWED, and refuses unless --allow-owed. A
+#          merged pull request with a note for ANOTHER patch of the line
+#          (`## 1.1.1 release note` while 1.1.2 is prepared) refuses.
+#          The same section then goes to DEVELOP's page of the line, marked
+#          as a prerelease, on a branch release/notes-M.N.O from
+#          origin/develop with a pull request into develop of its own
+#          (#2908: the website is built from develop).
 #   main   from origin/main, with origin/develop merged in (a merge commit:
 #          the pull request IS the develop -> main merge). VERSION is
 #          develop's, as written: a minor or major release is made by
@@ -43,18 +53,21 @@
 # and then, in both: `node common/version.js --sync-manifests`, the version
 # tests/version.js pins, one commit, `git push origin
 # HEAD:refs/heads/release/prepare-M.N.O` (never forced), and
-# `gh pr create --base LINE`.
+# `gh pr create --base LINE`; on M.N.x, then, the same for
+# release/notes-M.N.O and `gh pr create --base develop`.
 #
 # IT REFUSES, before anything is pushed: a LINE that is neither `main` nor
 # ^[0-9]+\.[0-9]+\.x$; an unclean working tree where it is run; a release
 # that already has its tag vM.N.O; a VERSION that is not above every tag of
 # its line; an empty (or still Liquid) `## M.N.O` section; a
 # release/prepare-M.N.O branch that is already on origin (close or delete
-# it first: nothing is overwritten); a develop that does not merge into
-# main cleanly.
+# it first: nothing is overwritten), and on M.N.x a release/notes-M.N.O
+# one; a develop that does not merge into main cleanly; on M.N.x, a
+# develop with no page of the line.
 #
 # --dry-run prints the diff (on main, the preparing commit's own diff and
-# the merge's file count) and the pull request's body, and pushes nothing.
+# the merge's file count) and the pull request's body, and on M.N.x
+# develop's diff and its pull request's body as well, and pushes nothing.
 # tests/prepare_release.js runs it against a temporary repository.
 # ---------------------------------------------------------------------------
 set -euo pipefail
@@ -120,6 +133,11 @@ work="$(mktemp -d)"
 cleanup() {
   git -C "${top}" worktree remove --force "${work}/tree" >/dev/null 2>&1 ||
     echo "prepare-release: left ${work}/tree" >&2
+  if [ -d "${work}/develop-tree" ]; then
+    git -C "${top}" worktree remove --force "${work}/develop-tree" \
+      >/dev/null 2>&1 ||
+      echo "prepare-release: left ${work}/develop-tree" >&2
+  fi
   rm -rf "${work}"
 }
 trap cleanup EXIT
@@ -170,6 +188,15 @@ branch="release/prepare-${release}"
 [ -z "$(git ls-remote --heads origin "refs/heads/${branch}")" ] ||
   die "${branch} is already on origin: close its pull request and delete" \
       "it, or merge it; nothing was pushed."
+# A maintenance release's notes go to develop's page as well (#2908,
+# below), on a branch of their own that is refused the same way.
+notes_branch=""
+if [ "${line}" != main ]; then
+  notes_branch="release/notes-${release}"
+  [ -z "$(git ls-remote --heads origin "refs/heads/${notes_branch}")" ] ||
+    die "${notes_branch} is already on origin: close its pull request and" \
+        "delete it, or merge it; nothing was pushed."
+fi
 
 mn="${release%.*}"
 page="docs/v${mn}.0/release-notes.md"
@@ -206,24 +233,84 @@ else
   gh pr list --base "${line}" --state merged --limit 1000 \
     --json number,title,body,url,files,mergedAt > "${work}/all.json" ||
     die "the merged pull requests into ${line} could not be listed."
+  # Those merged before the tag too: a port among them was released in an
+  # earlier patch, and answers its develop note (#2908).
   node -e '
     const fs = require("fs");
     const all = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
     const since = process.argv[2] ? Date.parse(process.argv[2]) : 0;
     fs.writeFileSync(process.argv[3], JSON.stringify(all.filter(
       function (p) { return Date.parse(p.mergedAt) > since; })));
-  ' "${work}/all.json" "${since}" "${work}/prs.json" ||
+    fs.writeFileSync(process.argv[4], JSON.stringify(all.filter(
+      function (p) { return !(Date.parse(p.mergedAt) > since); })));
+  ' "${work}/all.json" "${since}" "${work}/prs.json" \
+    "${work}/earlier.json" ||
     die "the pull requests could not be read."
   git fetch -q origin refs/heads/develop ||
     die "origin has no branch develop."
+  develop="$(git rev-parse FETCH_HEAD)"
   mkdir -p "${work}/develop"
-  if git cat-file -e 'FETCH_HEAD:docs/_release_notes' 2>/dev/null; then
-    git archive FETCH_HEAD docs/_release_notes | tar -x -C "${work}/develop"
+  if git cat-file -e "${develop}:docs/_release_notes" 2>/dev/null; then
+    git archive "${develop}" docs/_release_notes |
+      tar -x -C "${work}/develop"
   fi
+  # A BACKPORT OWED IS MATCHED BY THE DEVELOP PULL REQUEST, NOT THE ISSUE
+  # (#2908). Each develop note naming the line is answered by a port that
+  # names, as `#N`, the pull request that ADDED the note's file to develop:
+  # the merge on develop's first-parent history that brought it in
+  # (`Merge pull request #N …`), or, for a commit that is no such merge,
+  # the merged pull request into develop GitHub associates with it. One
+  # that cannot be found is recorded with the reason, and gather counts it
+  # OWED: failing closed, because a note that reads as ported is exactly
+  # the fault this replaced. The history has to be whole for the
+  # first-parent walk, so a shallow checkout is deepened first.
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    git fetch -q --unshallow origin refs/heads/develop ||
+      die "develop's history could not be fetched whole."
+  fi
+  : > "${work}/develop-prs.tsv"
+  while IFS= read -r frag; do
+    [ -n "${frag}" ] || continue
+    pr=""
+    why=""
+    added="$(git log -1 --first-parent --diff-filter=A \
+      --format='%H %s' "${develop}" -- "docs/_release_notes/${frag}")" ||
+      added=""
+    if [ -z "${added}" ]; then
+      why="no commit on develop's first-parent history adds it"
+    elif [[ "${added#* }" =~ ^Merge\ pull\ request\ \#([0-9]+)\  ]]; then
+      pr="${BASH_REMATCH[1]}"
+    else
+      pr="$(gh api "repos/{owner}/{repo}/commits/${added%% *}/pulls" \
+        --jq '[.[] | select(.base.ref == "develop" and .merged_at != null)
+               | .number] | if length == 1 then .[0] else empty end' \
+        2>/dev/null)" || pr=""
+      [ -n "${pr}" ] ||
+        why="${added%% *} is no merge of a pull request, and GitHub names"
+      [ -n "${pr}" ] ||
+        why="${why} no one merged pull request into develop for it"
+    fi
+    printf '%s\t%s\t%s\n' "${frag}" "${pr}" "${why}" \
+      >> "${work}/develop-prs.tsv"
+  done < <(node "${notes_tool}" backports \
+    "${work}/develop/docs/_release_notes" "${line}")
+  node -e '
+    const fs = require("fs");
+    const out = {};
+    fs.readFileSync(process.argv[1], "utf8").split("\n").forEach(
+      function (l) {
+        if (!l) { return; }
+        const c = l.split("\t");
+        out[c[0]] = c[1] ? { pr: Number(c[1]) } : { pr: null, why: c[2] };
+      });
+    fs.writeFileSync(process.argv[2], JSON.stringify(out, null, 2));
+  ' "${work}/develop-prs.tsv" "${work}/develop-prs.json" ||
+    die "the develop pull requests could not be written down."
   rc=0
   gathered="$(node "${notes_tool}" gather "${page}" "${release}" "${line}" \
     "${work}/prs.json" "${work}/develop/docs/_release_notes" \
-    "${allow_owed:---}" "${page}")" || rc=$?
+    "${work}/develop-prs.json" "${allow_owed:---}" "${page}" \
+    "${work}/earlier.json")" || rc=$?
   report="Gathered from the pull requests merged into \`${line}\` since"
   report="${report} ${last:-the line began} (${since:-ever}):"$'\n\n'
   report="${report}${gathered}"
@@ -303,6 +390,57 @@ fi
   echo "Prepared by \`tests/tools/prepare-release.sh ${line}\`."
 } > "${work}/body.md"
 
+# A MAINTENANCE RELEASE'S NOTES ON THE WEBSITE (#2908). The site is built
+# from develop, and its page of the line (docs/vM.N.x/, or docs/vM.N.0/
+# before #2897: `page`, asked in develop's tree) was a copy made by hand
+# for 1.1.1. So the same section goes to develop too, on its own branch
+# from develop and its own pull request, under the line's newest section
+# and marked as a prerelease (release-prepare-notes.js `prerelease`, whose
+# PRERELEASE_MARKER is the line). Once v<M.N.O> is a published GitHub
+# release, develop's .github/workflows/release-notes-published.yml opens
+# the pull request that removes the marker; that workflow is develop's
+# alone, since the page is develop's and GitHub runs a schedule only from
+# the default branch's copy of a workflow, so no maintenance branch carries
+# it. The develop commit is made here, before
+# anything is pushed, so that a page develop does not have refuses as
+# cleanly as anything above.
+if [ -n "${notes_branch}" ]; then
+  git -C "${top}" worktree add -q --detach "${work}/develop-tree" \
+    "${develop}" || die "a worktree of develop could not be made."
+  devpage="$(cd "${work}/develop-tree" &&
+    node "${notes_tool}" page "${release}")" ||
+    die "develop has no docs/v${mn}.x/ or docs/v${mn}.0/release-notes.md;" \
+        "nothing was pushed."
+  (cd "${work}/develop-tree" &&
+    node "${notes_tool}" prerelease "${devpage}" "${release}" \
+      "${work}/notes.md") ||
+    die "develop's ${devpage} could not be written; nothing was pushed."
+  git -C "${work}/develop-tree" add "${devpage}"
+  if git -C "${work}/develop-tree" diff --cached --quiet; then
+    # Already there, word for word, marker and all.
+    notes_branch=""
+  else
+    git -C "${work}/develop-tree" commit -q \
+      -m "Release notes: ${release} on develop's page, as a prerelease" \
+      -m "Prepared by tests/tools/prepare-release.sh ${line}." ||
+      die "develop's page could not be committed."
+  fi
+  {
+    echo "Puts the \`## ${release}\` section of \`${line}\`'s release notes"
+    echo "on develop's \`${devpage}\`, the page the website shows, marked"
+    echo "as a prerelease. It is the section of the pull request that"
+    echo "prepares the release, \`${branch}\` into \`${line}\`, word for"
+    echo "word: correct it there, and prepare again."
+    echo ""
+    echo "Merge it whenever; it publishes nothing. Once \`v${release}\` is"
+    echo "a published GitHub release, **Release notes published**"
+    echo "(\`.github/workflows/release-notes-published.yml\`) opens the"
+    echo "pull request that removes the marker."
+    echo ""
+    echo "Prepared by \`tests/tools/prepare-release.sh ${line}\`."
+  } > "${work}/develop-body.md"
+fi
+
 if [ "${dry}" = true ]; then
   echo "=== prepare-release ${line}: ${release} (dry run; nothing pushed) ==="
   if [ "${line}" = main ]; then
@@ -315,6 +453,16 @@ if [ "${dry}" = true ]; then
   echo "Title: Release ${release}"
   echo ""
   cat "${work}/body.md"
+  if [ -n "${notes_branch}" ]; then
+    echo "=== develop's page: ${notes_branch} -> develop ==="
+    git -C "${work}/develop-tree" diff "${develop}" HEAD
+    echo "=== the pull request: ${notes_branch} -> develop ==="
+    echo "Title: Release notes: ${release} (prerelease)"
+    echo ""
+    cat "${work}/develop-body.md"
+  elif [ "${line}" != main ]; then
+    echo "=== develop's page already holds the section; no pull request ==="
+  fi
   exit 0
 fi
 
@@ -324,3 +472,15 @@ gh pr create --base "${line}" --head "${branch}" \
   --title "Release ${release}" --body-file "${work}/body.md" ||
   die "the pull request could not be opened; ${branch} is pushed: open it" \
       "with gh pr create --base ${line} --head ${branch}."
+if [ -n "${notes_branch}" ]; then
+  git -C "${work}/develop-tree" push -q origin \
+    "HEAD:refs/heads/${notes_branch}" ||
+    die "${notes_branch} could not be pushed (it is never forced); the" \
+        "release's own pull request is open."
+  gh pr create --base develop --head "${notes_branch}" \
+    --title "Release notes: ${release} (prerelease)" \
+    --body-file "${work}/develop-body.md" ||
+    die "the develop pull request could not be opened; ${notes_branch} is" \
+        "pushed: open it with gh pr create --base develop --head" \
+        "${notes_branch}."
+fi

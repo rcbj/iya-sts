@@ -11,7 +11,7 @@
 // THE RELEASE NOTES OF A RELEASE BEING PREPARED (#2806, rcbj 2026-12-17).
 //
 // `tests/tools/prepare-release.sh` calls this to write the `## M.N.O`
-// section of a line's docs/vM.N.0/release-notes.md before the pull request
+// section of a line's release-notes.md (`page`, below) before the pull request
 // that releases it is opened. The build refuses to publish a release whose
 // section is missing, empty or still a Liquid loop
 // (`.github/workflows/build-container.yml`, *Work out the release*), so this
@@ -27,29 +27,88 @@
 //     next release's snapshot*). Prints the folder folded, one line.
 //
 //   node release-prepare-notes.js gather PAGE RELEASE LINE PRS_JSON
-//       FRAGMENTS_ROOT [--allow-owed]
+//       FRAGMENTS_ROOT DEVELOP_PRS_JSON --allow-owed|-- PAGE_PATH
+//       [EARLIER_JSON]
 //
 //     A maintenance release. PRS_JSON is `gh pr list --base LINE --state
 //     merged --json number,title,body,url,files` already filtered to the
 //     pull requests merged since the line's last release tag. Appends to
 //     PAGE's `## RELEASE` section (made, above the line's previous section,
 //     when it is not there):
-//       * each pull request's `## RELEASE release note` section from its
-//         body, unless it says `None` or every `###` heading it has is in
-//         the section already (written into the page by the change itself);
+//       * each pull request's release note from its body (bodyNote(): a
+//         `## M.N.x release note` section, the form a port is written with,
+//         or `## RELEASE release note`), unless it says `None` or every
+//         `###` heading it has is in the section already (written into the
+//         page by the change itself);
 //       * each develop fragment under FRAGMENTS_ROOT whose front matter
-//         `backport` names LINE, when a merged pull request names its issue
-//         (`#N`) and carried no note of its own: neither a body section nor
-//         a change to PAGE.
-//     A fragment naming LINE whose issue NO merged pull request names is a
-//     backport OWED (docs/v1.2.0/branching.md, *Security fixes and older
-//     releases*: matched before a patch is tagged), and refuses (exit 3)
-//     unless --allow-owed. Prints the report for the pull request's body.
+//         `backport` names LINE, when a merged pull request names its
+//         DEVELOP PULL REQUEST (`#N`, written `ports: #N`) and carried no
+//         note of its own: neither a body section nor a change to PAGE.
+//     DEVELOP_PRS_JSON maps each such fragment (its path under
+//     FRAGMENTS_ROOT) to `{ "pr": N }`, the pull request that ADDED the file
+//     to develop, or `{ "pr": null, "why": "…" }` when prepare-release.sh
+//     could not find it (#2908). A fragment naming LINE whose develop pull
+//     request NO merged pull request names, or whose develop pull request
+//     is not known, is a backport OWED (docs/v1.2.0/branching.md, *Security
+//     fixes and older releases*: matched before a patch is tagged), and
+//     refuses (exit 3) unless --allow-owed. Until #2908 it was matched by
+//     the ISSUE, and #1590 has more than twenty ports: any one of them
+//     answered every #1590 note, so a port nobody made read as made. A
+//     port in EARLIER_JSON (merged into LINE before the last release tag)
+//     answers its note as released already; until #2908 only the pull
+//     requests since the tag were asked, so a 1.1.2 would have found every
+//     note 1.1.1 carried owed again.
+//     A merged pull request whose body has a note for ANOTHER patch of the
+//     line (`## 1.1.1 release note` while 1.1.2 is prepared) refuses
+//     (exit 1) and is named: it was written for a release that shipped
+//     without it, and until #2908 it was left out with nothing failing.
+//     Prints the report for the pull request's body.
 //
 //   node release-prepare-notes.js section PAGE RELEASE
 //
 //     Prints the `## RELEASE` section, and exits 1 when it is missing, empty
 //     or still holds Liquid.
+//
+//   node release-prepare-notes.js backports FRAGMENTS_ROOT LINE
+//
+//     Prints, one a line, the path under FRAGMENTS_ROOT of every fragment
+//     whose `backport` names LINE: the ones prepare-release.sh looks up the
+//     develop pull request of (#2908).
+//
+//   node release-prepare-notes.js prerelease PAGE RELEASE SECTION_FILE
+//
+//     A maintenance release's notes on DEVELOP's page of its line, where
+//     the website is built from (#2908). Writes `## RELEASE`, the
+//     PRERELEASE_MARKER line under it, and SECTION_FILE's text into PAGE,
+//     above the line's newest `## M.N.P` section; a `## RELEASE` section
+//     already there is replaced, so writing it twice changes nothing. The
+//     marker is removed once `vRELEASE` is a published GitHub release, by
+//     develop's .github/workflows/release-notes-published.yml
+//     (tests/tools/release-notes-published.js).
+//
+//   node release-prepare-notes.js stale PAGE RELEASE PRS_JSON [EXCLUDE]
+//
+//     Whether a WAITING release run has gone stale (#2908): PRS_JSON is
+//     `gh pr list --base LINE --state merged --json
+//     number,title,body,files,mergeCommit` from the run's commit's day on,
+//     and EXCLUDE a file of merge commits, one a line, that are the run's
+//     commit or its ancestors (build-container.yml's *Check the release is
+//     still this run's* works them out with git). Exits 1, naming them,
+//     when any other pull request carries a note for RELEASE: a body note
+//     bodyNote() reads that is not `None`, or a change to PAGE. The same
+//     bodyNote() as `gather`, so what would be gathered and what makes a
+//     run stale cannot disagree.
+//
+//   node release-prepare-notes.js page RELEASE
+//
+//     Prints the path of RELEASE's line's release-notes.md in the current
+//     directory's tree, and exits 1 when there is none. THE DOCS FOLDERS
+//     ARE NAMED BY LINE SINCE #2897 (rcbj 2026-12-17: "refer to it as
+//     1.1.x, 1.2.x"): docs/vM.N.x/ on develop and main, while a maintenance
+//     branch cut before the rename keeps docs/vM.N.0/ (1.1.x: the site is
+//     never built from it). So the .x folder is taken when it is there and
+//     the .0 folder otherwise, and the one place that decides it is here,
+//     for prepare-release.sh and both of build-container.yml's readers.
 //
 // A LEAF that requires only node's own modules, because it runs on the
 // workstation that prepares the release, where tests/node_modules may not
@@ -83,6 +142,26 @@ const KINDS = {
 
 const RELEASE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const LINE = /^[0-9]+\.[0-9]+\.x$/;
+
+// THE PRERELEASE MARKER (#2908): the one line, directly under a `## M.N.O`
+// heading of develop's page of a line, that says the release is prepared
+// and not yet published. prepare-release.sh writes it with the section
+// (`prerelease`), and release-notes-published.yml removes it once vM.N.O is
+// a published GitHub release. Found by exact match of the whole line, so
+// its text is fixed: change it here and nowhere else, and only when no page
+// on develop holds the old one.
+const PRERELEASE_MARKER = '*Prerelease: not yet published.*';
+
+/**
+ * A release's line, `M.N.x`.
+ * @param {string} release - M.N.O
+ * @returns {string} M.N.x
+ */
+function lineOf(release) {
+  log.debug('Entering lineOf().');
+  log.debug('Leaving lineOf().');
+  return release.replace(/\.[0-9]+$/, '.x');
+}
 
 /**
  * One scalar of a fragment's small YAML front matter, as
@@ -291,7 +370,11 @@ function fold(pageText, release, fragmentsRoot) {
 }
 
 /**
- * The `## RELEASE release note` section of a pull request's body, or null.
+ * The release note in a pull request's body, or null: the section headed
+ * `## M.N.x release note` (the release's line: the form a port into a
+ * maintenance branch is written with since #2908, because nobody knows
+ * which patch a port will ship in when it is written) or
+ * `## RELEASE release note`, whichever comes first.
  * @param {string} body - the pull request's body
  * @param {string} release - M.N.O
  * @returns {string | null} the note's text, trimmed
@@ -299,8 +382,11 @@ function fold(pageText, release, fragmentsRoot) {
 function bodyNote(body, release) {
   log.debug('Entering bodyNote().');
   const lines = String(body || '').replace(/\r/g, '').split('\n');
-  const head = new RegExp('^#{1,2}\\s+' + release.replace(/\./g, '\\.') +
-    '\\s+release\\s+note\\s*$', 'i');
+  const forms = [release, lineOf(release)].map(function (v) {
+    return v.replace(/\./g, '\\.');
+  }).join('|');
+  const head = new RegExp('^#{1,2}\\s+(?:' + forms +
+    ')\\s+release\\s+note\\s*$', 'i');
   const at = lines.findIndex(function (l) {
     return head.test(l.trim());
   });
@@ -317,6 +403,42 @@ function bodyNote(body, release) {
   }
   log.debug('Leaving bodyNote().');
   return out.join('\n').trim();
+}
+
+/**
+ * The other patches of RELEASE's line that a pull request's body has a
+ * `## M.N.P release note` for (#2908): `1.1.1` in a body read for 1.1.2.
+ * @param {string} body - the pull request's body
+ * @param {string} release - M.N.O
+ * @returns {string[]} each such M.N.P, as written
+ */
+function otherPatchNotes(body, release) {
+  log.debug('Entering otherPatchNotes().');
+  const mn = release.replace(/\.[0-9]+$/, '').replace(/\./g, '\\.');
+  const head = new RegExp('^#{1,2}\\s+(' + mn +
+    '\\.[0-9]+)\\s+release\\s+note\\s*$', 'i');
+  const out = [];
+  String(body || '').replace(/\r/g, '').split('\n').forEach(function (l) {
+    const m = head.exec(l.trim());
+    if (m && m[1] !== release && out.indexOf(m[1]) < 0) {
+      out.push(m[1]);
+    }
+  });
+  log.debug('Leaving otherPatchNotes().');
+  return out;
+}
+
+/**
+ * Whether a pull request's title or body names pull request N as `#N`.
+ * @param {any} pr - a pull request
+ * @param {number} n - the number
+ * @returns {boolean}
+ */
+function mentions(pr, n) {
+  log.debug('Entering mentions().');
+  const re = new RegExp('#' + n + '(?![0-9])');
+  log.debug('Leaving mentions().');
+  return re.test(String(pr.title || '')) || re.test(String(pr.body || ''));
 }
 
 /**
@@ -339,12 +461,16 @@ function headingsOf(text) {
  * @param {{ pageText: string, pagePath: string, release: string,
  *   line: string, prs: any[], fragments: { file: string,
  *   fields: Record<string, string>, body: string }[],
- *   allowOwed: boolean }} input - the page (and its path relative to the
- *   repository, as a pull request's files name it), the release, the line,
- *   the pull requests merged since the last release tag, and every develop
- *   fragment
+ *   developPrs: Record<string, { pr: number | null, why?: string }>,
+ *   earlier?: any[], allowOwed: boolean }} input - the page (and its path
+ *   relative to the repository, as a pull request's files name it), the
+ *   release, the line, the pull requests merged since the last release
+ *   tag, every develop fragment, the develop pull request that added each
+ *   fragment naming the line (by its path under the fragments root), and
+ *   the pull requests merged into the line BEFORE the last release tag
+ *   (a port among them was released already: not owed, not added)
  * @returns {{ ok: boolean, text: string, report: string, owed: string[],
- *   added: number, problem?: string }}
+ *   misnoted: string[], added: number, problem?: string }}
  */
 function gather(input) {
   log.debug('Entering gather().');
@@ -373,7 +499,14 @@ function gather(input) {
   const prs = (input.prs || []).slice().sort(function (a, b) {
     return a.number - b.number;
   });
+  /** @type {string[]} */
+  const misnoted = [];
   prs.forEach(function (pr) {
+    const other = otherPatchNotes(pr.body, release);
+    if (other.length) {
+      misnoted.push('#' + pr.number + ' (' + pr.title + '): `## ' +
+        other.join(' release note`, `## ') + ' release note`');
+    }
     const note = bodyNote(pr.body, release);
     const touched = (pr.files || []).some(function (f) {
       return f && f.path === input.pagePath;
@@ -415,15 +548,38 @@ function gather(input) {
       return;
     }
     const issue = String(f.fields.issue || '');
-    const re = new RegExp('#' + issue + '(?![0-9])');
-    const by = prs.filter(function (pr) {
-      return re.test(String(pr.title || '')) || re.test(String(pr.body || ''));
-    });
-    const what = f.file + ' (#' + issue + ', ' + headingOf(f.fields) + ')';
-    if (!by.length) {
-      owed.push(what);
+    // Matched by the DEVELOP PULL REQUEST, never the issue (#2908).
+    const dev = (input.developPrs || {})[f.file] || { pr: null,
+      why: 'prepare-release.sh looked up no develop pull request for it' };
+    let what = f.file + ' (#' + issue + ', ' + headingOf(f.fields) + ')';
+    if (!dev.pr) {
+      owed.push(what + ': its develop pull request is not known (' +
+        (dev.why || 'no reason given') + '), so no port can answer it');
       return;
     }
+    const devPr = Number(dev.pr);
+    const by = prs.filter(function (pr) {
+      return mentions(pr, devPr);
+    });
+    const before = (input.earlier || []).filter(function (pr) {
+      return mentions(pr, devPr);
+    });
+    if (!by.length && before.length) {
+      // Ported, and released in an earlier patch of the line (#2908: until
+      // then every note ported before the last tag read as owed again).
+      report.push('* develop ' + what + ': ported in ' + before.map(
+        function (pr) {
+          return '#' + pr.number;
+        }).join(', ') + ', before the last release tag');
+      return;
+    }
+    if (!by.length) {
+      owed.push(what + ': no pull request merged into ' + input.line +
+        ' names its develop pull request #' + devPr + ' (`ports: #' +
+        devPr + '`)');
+      return;
+    }
+    what = what.replace(/\)$/, ', develop #' + devPr + ')');
     if (by.some(function (pr) {
       return decided[pr.number];
     })) {
@@ -448,8 +604,19 @@ function gather(input) {
   if (owed.length) {
     report.push('');
     report.push('Backports OWED (a develop note names ' + input.line +
-      ', and no pull request merged into it names the issue):');
+      ', and no pull request merged into it names the develop pull ' +
+      'request that added the note):');
     owed.forEach(function (o) {
+      report.push('* ' + o);
+    });
+  }
+  if (misnoted.length) {
+    report.push('');
+    report.push('REFUSED: a release note for another patch of ' +
+      input.line + ' (' + release + ' is being prepared). Edit each pull ' +
+      'request\'s body to say `## ' + input.line + ' release note`, the ' +
+      'form a port is written with, and prepare again:');
+    misnoted.forEach(function (o) {
       report.push('* ' + o);
     });
   }
@@ -478,7 +645,13 @@ function gather(input) {
       return /\S/.test(l);
     });
   let problem;
-  if (!filled) {
+  if (misnoted.length) {
+    problem = misnoted.length + ' merged pull request(s) carry a note for ' +
+      'another patch of ' + input.line + ' (listed: ' + misnoted.map(
+      function (m) {
+        return m.split(' ')[0];
+      }).join(', ') + '); make each `## ' + input.line + ' release note`';
+  } else if (!filled) {
     problem = 'the `## ' + release + '` section is empty: no pull request ' +
       'merged into ' + input.line + ' since the last release carries a note';
   } else if (owed.length && !input.allowOwed) {
@@ -487,7 +660,117 @@ function gather(input) {
   }
   log.debug('Leaving gather().');
   return { ok: !problem, text: text, report: report.join('\n'),
-    owed: owed, added: add.length, problem: problem };
+    owed: owed, misnoted: misnoted, added: add.length, problem: problem };
+}
+
+/**
+ * A maintenance release's section on develop's page of its line, marked
+ * as a prerelease (#2908): `## RELEASE`, PRERELEASE_MARKER, and the
+ * section's text, above the line's newest `## M.N.P` section (the first
+ * `## ` heading when the page has none), or in place of a `## RELEASE`
+ * section that is there already, so that writing it again changes nothing.
+ * @param {string} pageText - develop's page of the line
+ * @param {string} release - M.N.O
+ * @param {string} text - the section's text, as `section` prints it
+ * @returns {{ ok: true, text: string } | { ok: false, problem: string }}
+ */
+function prerelease(pageText, release, text) {
+  log.debug('Entering prerelease().');
+  const body = String(text || '').trim();
+  if (!body || /\{%/.test(body)) {
+    log.debug('Leaving prerelease(). No text.');
+    return { ok: false, problem: 'the `## ' + release + '` section to ' +
+      'write is empty or Liquid' };
+  }
+  const lines = pageText.split('\n');
+  const block = ['## ' + release, '', PRERELEASE_MARKER, ''].concat(
+    body.split('\n'), ['']);
+  const s = sectionOf(lines, release);
+  let out;
+  if (s.at >= 0) {
+    out = lines.slice(0, s.at).concat(block, lines.slice(s.end));
+  } else {
+    const mn = release.replace(/\.[0-9]+$/, '').replace(/\./g, '\\.');
+    const ofLine = new RegExp('^## ' + mn + '\\.[0-9]+(\\s|$)');
+    let k = lines.findIndex(function (l) {
+      return ofLine.test(l);
+    });
+    if (k < 0) {
+      k = lines.findIndex(function (l) {
+        return /^## /.test(l);
+      });
+    }
+    if (k < 0) {
+      k = lines.length;
+    }
+    out = lines.slice(0, k).concat(block, lines.slice(k));
+  }
+  log.debug('Leaving prerelease().');
+  return { ok: true, text: out.join('\n') };
+}
+
+/**
+ * Whether a waiting release run has gone stale (#2908): the pull requests
+ * merged into its branch after its commit that carry a note for RELEASE.
+ * @param {{ release: string, pagePath: string, prs: any[],
+ *   exclude: string[] }} input - the release, its line's page (as a pull
+ *   request's files name it), the pull requests merged from the run's
+ *   commit's day on, and the merge commits that are the run's commit or
+ *   its ancestors
+ * @returns {{ stale: string[], report: string }}
+ */
+function stale(input) {
+  log.debug('Entering stale().');
+  const exclude = new Set((input.exclude || []).map(function (x) {
+    return String(x).trim();
+  }).filter(Boolean));
+  /** @type {string[]} */
+  const out = [];
+  /** @type {string[]} */
+  const report = [];
+  (input.prs || []).slice().sort(function (a, b) {
+    return a.number - b.number;
+  }).forEach(function (pr) {
+    const oid = pr.mergeCommit && pr.mergeCommit.oid ?
+      String(pr.mergeCommit.oid) : '';
+    const ref = '#' + pr.number + ' (' + pr.title + ')';
+    if (oid && exclude.has(oid)) {
+      report.push(ref + ': in the run\'s commit');
+      return;
+    }
+    const note = bodyNote(pr.body, input.release);
+    const touched = (pr.files || []).some(function (f) {
+      return f && f.path === input.pagePath;
+    });
+    if (touched) {
+      out.push(ref + ' changed ' + input.pagePath);
+    } else if (note && !/^none\b/i.test(note)) {
+      out.push(ref + ' carries a ' + input.release + ' release note');
+    } else {
+      report.push(ref + ': merged after the run\'s commit, with no note');
+    }
+  });
+  log.debug('Leaving stale().');
+  return { stale: out, report: report.join('\n') };
+}
+
+/**
+ * The fragments whose `backport` names a line, by path under the root.
+ * @param {string} root - docs/_release_notes
+ * @param {string} line - M.N.x
+ * @returns {string[]}
+ */
+function backportsTo(root, line) {
+  log.debug('Entering backportsTo().');
+  const out = allFragments(root).filter(function (f) {
+    return String(f.fields.backport || '').split(',').map(function (x) {
+      return x.trim();
+    }).indexOf(line) >= 0;
+  }).map(function (f) {
+    return f.file;
+  });
+  log.debug('Leaving backportsTo().');
+  return out;
 }
 
 /**
@@ -545,6 +828,30 @@ function allFragments(root) {
 }
 
 /**
+ * The release-notes page of a release's line, relative to the current
+ * directory: docs/vM.N.x/release-notes.md when it exists, else
+ * docs/vM.N.0/release-notes.md (a maintenance branch cut before #2897).
+ * @param {string} release - M.N.O
+ * @returns {string} the path, or '' when it is not a release or neither
+ *   page exists
+ */
+function pageOf(release) {
+  log.debug('Entering pageOf().');
+  if (!RELEASE.test(release)) {
+    log.debug('Leaving pageOf(). Not a release.');
+    return '';
+  }
+  const mn = release.replace(/\.[0-9]+$/, '');
+  const found = ['x', '0'].map(function (last) {
+    return 'docs/v' + mn + '.' + last + '/release-notes.md';
+  }).find(function (p) {
+    return fs.existsSync(p);
+  }) || '';
+  log.debug('Leaving pageOf().');
+  return found;
+}
+
+/**
  * The command line.
  * @param {string[]} args - the arguments after the script's name
  * @returns {number} the exit status
@@ -552,15 +859,78 @@ function allFragments(root) {
 function main(args) {
   log.debug('Entering main().');
   const cmd = args[0];
+  if (cmd === 'page') {
+    const found = pageOf(String(args[1] || ''));
+    if (!found) {
+      log.info('no release-notes.md for ' + args[1] + ' under docs/');
+      log.debug('Leaving main(). No page.');
+      return RELEASE.test(String(args[1] || '')) ? 1 : 2;
+    }
+    process.stdout.write(found + '\n');
+    log.debug('Leaving main(). Page.');
+    return 0;
+  }
+  if (cmd === 'backports') {
+    if (!args[1] || !LINE.test(String(args[2] || ''))) {
+      log.info('usage: backports ROOT M.N.x');
+      log.debug('Leaving main(). Usage.');
+      return 2;
+    }
+    backportsTo(args[1], args[2]).forEach(function (f) {
+      process.stdout.write(f + '\n');
+    });
+    log.debug('Leaving main(). Backports.');
+    return 0;
+  }
   const page = args[1];
   const release = args[2];
   if (!page || !RELEASE.test(String(release || ''))) {
     log.info('usage: fold PAGE M.N.O ROOT | gather PAGE M.N.O LINE ' +
-             'PRS_JSON ROOT [--allow-owed] | section PAGE M.N.O');
+             'PRS_JSON ROOT DEVELOP_PRS_JSON [--allow-owed|--] ' +
+             '[PAGE_PATH] | section PAGE M.N.O | page M.N.O | ' +
+             'backports ROOT M.N.x | prerelease PAGE M.N.O SECTION_FILE | ' +
+             'stale PAGE M.N.O PRS_JSON [EXCLUDE]');
     log.debug('Leaving main(). Usage.');
     return 2;
   }
+  if (cmd === 'stale') {
+    // PAGE is only compared with the pull requests' files: it need not
+    // exist where this runs.
+    if (!args[3]) {
+      log.info('usage: stale PAGE M.N.O PRS_JSON [EXCLUDE]');
+      log.debug('Leaving main(). Usage.');
+      return 2;
+    }
+    const got = stale({ release: release, pagePath: page,
+      prs: JSON.parse(fs.readFileSync(args[3], 'utf8')),
+      exclude: args[4] ? fs.readFileSync(args[4], 'utf8').split('\n') : [] });
+    if (got.report) {
+      process.stdout.write(got.report + '\n');
+    }
+    if (got.stale.length) {
+      process.stdout.write('STALE: merged after this run\'s commit, with ' +
+        'a note for ' + release + ':\n' + got.stale.map(function (x) {
+        return '* ' + x;
+      }).join('\n') + '\n');
+      log.debug('Leaving main(). Stale.');
+      return 1;
+    }
+    log.debug('Leaving main(). Not stale.');
+    return 0;
+  }
   const text = fs.readFileSync(page, 'utf8');
+  if (cmd === 'prerelease') {
+    const got = prerelease(text, release,
+      args[3] ? fs.readFileSync(args[3], 'utf8') : '');
+    if (!got.ok) {
+      log.info(page + ': ' + got.problem);
+      log.debug('Leaving main(). No prerelease.');
+      return 1;
+    }
+    fs.writeFileSync(page, got.text);
+    log.debug('Leaving main(). Prerelease.');
+    return 0;
+  }
   if (cmd === 'section') {
     const got = section(text, release);
     if (!got.ok) {
@@ -592,9 +962,14 @@ function main(args) {
       return 2;
     }
     const prs = JSON.parse(fs.readFileSync(args[4], 'utf8'));
-    const got = gather({ pageText: text, pagePath: args[7] ||
+    const developPrs = args[6] && args[6] !== '--' &&
+      args[6] !== '--allow-owed' ?
+      JSON.parse(fs.readFileSync(args[6], 'utf8')) : {};
+    const got = gather({ pageText: text, pagePath: args[8] ||
       path.relative(process.cwd(), page), release: release, line: line,
       prs: prs, fragments: allFragments(args[5] || ''),
+      developPrs: developPrs, earlier: args[9] ?
+        JSON.parse(fs.readFileSync(args[9], 'utf8')) : [],
       allowOwed: args.indexOf('--allow-owed') >= 0 });
     process.stdout.write(got.report + '\n');
     if (!got.ok) {
@@ -611,8 +986,10 @@ function main(args) {
   return 2;
 }
 
-module.exports = { KINDS, parseFragment, headingOf, fragmentsIn, render,
-  sectionOf, fold, bodyNote, gather, section, allFragments, main };
+module.exports = { KINDS, PRERELEASE_MARKER, parseFragment, headingOf,
+  fragmentsIn, render, sectionOf, fold, bodyNote, otherPatchNotes, gather,
+  prerelease, stale, backportsTo, section, allFragments, pageOf, lineOf,
+  main };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
