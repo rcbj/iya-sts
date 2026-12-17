@@ -382,6 +382,12 @@ const REFUSED_USERNAME = 'invalid';
 // characters; 4096 leaves room for one nobody would write by hand.
 const SCIM_QUERY_MAX = 4096;
 
+// THE MOST ESCAPE CHARACTERS ONE TEXT scimmy TOKENISES MAY HOLD (#2916;
+// 1.1.x #2915): backslashes and line feeds together. scimmy 1.3.5's filter
+// tokeniser is slow on them, and a crafted text could hold a request for
+// seconds. A real filter holds none.
+const SCIM_FILTER_ESCAPES_MAX = 8;
+
 // The URN a SearchRequest body must carry (section 3.4.3), written once.
 const SEARCH_REQUEST_URN =
     'urn:ietf:params:scim:api:messages:2.0:SearchRequest';
@@ -1346,6 +1352,14 @@ class Scim {
             log.debug("The SCIM handler refused an If-Match.");
             return undefined;
           }
+          // BEFORE scimmy TOKENISES ANYTHING (#2916; 1.1.x #2915):
+          // see scimmyTextRefusal().
+          const unbounded = this.scimmyTextRefusal(req);
+          if (unbounded) {
+            this.sendScimError(req, res, info, unbounded);
+            log.debug("The SCIM handler refused a text scimmy would parse.");
+            return undefined;
+          }
           return fn(req, res);
         })
         .catch((ex) => {
@@ -1570,6 +1584,153 @@ class Scim {
     log.debug("Leaving Scim.queryParams(). " + Object.keys(params).length +
               " parameter(s).");
     return params;
+  }
+
+  // ---------------------------------------------------------------------------
+  // EVERY TEXT scimmy TOKENISES AS A FILTER, BOUNDED BEFORE IT DOES (#2916;
+  // 1.1.x #2915).
+  //
+  // A crafted SCIM filter, path or id can make scimmy's filter tokeniser
+  // backtrack for seconds per request. It is the library's code, so it
+  // cannot be rewritten here; what reaches it can be bounded. scimmy
+  // tokenises, and so this asks about:
+  //
+  //   * `filter`, `attributes` and `excludedAttributes`, on a query string
+  //     or in a SearchRequest body (`attributes` becomes a filter too);
+  //   * the resource id in the path, which scimmy turns into a filter;
+  //   * a PATCH operation's `path`, whose `[...]` is a value filter;
+  //   * the values of a PATCH `remove`, which scimmy builds a filter from;
+  //   * all of these inside a BulkRequest, which scimmy applies itself and
+  //     so never passes through the handlers below.
+  //
+  // Each text may hold at most SCIM_FILTER_ESCAPES_MAX escape characters
+  // (STS-SCIM-0092) and be at most SCIM_QUERY_MAX characters (STS-SCIM-0004,
+  // queryParams()'s bound, which a SearchRequest body, an id and a PATCH
+  // path did not have; a remove's values are bounded one string at a time,
+  // since a group's members are removed in one value). Asked after the
+  // credential, in handle(), so an anonymous caller learns nothing new. A
+  // body that is not JSON is left to the handler to refuse.
+  // ---------------------------------------------------------------------------
+  private scimmyTextRefusal(req: ScimRequest): any {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.scimmyTextRefusal().");
+    const texts: Array<{ name: string; text: string; long: boolean }> = [];
+    const add = function (name: string, value: unknown,
+                          longAllowed?: boolean): void {
+      if (value === undefined || value === null) {
+        return;
+      }
+      texts.push({ name: name, long: !!longAllowed,
+                   text: Array.isArray(value) ? value.map(String).join(',')
+                     : String(value) });
+    };
+    // A remove's values: every key and every string, walked rather than
+    // recursed (a body is up to the service's 5 MB), each string bounded
+    // alone and the escapes counted over all of them, since scimmy reads
+    // them as one filter.
+    const removeValues = function (name: string, value: unknown): void {
+      const pending: unknown[] = [value];
+      const strings: string[] = [];
+      while (pending.length) {
+        const one = pending.pop();
+        if (typeof one === 'string') {
+          strings.push(one);
+        } else if (one && typeof one === 'object') {
+          Object.keys(one).forEach(function (key) {
+            if (!Array.isArray(one)) {
+              strings.push(key);
+            }
+            pending.push((one as any)[key]);
+          });
+        }
+      }
+      strings.forEach(function (one) {
+        add(name, one);
+      });
+      add(name, strings.join(' '), true);
+    };
+    const query = req.query || {};
+    ['filter', 'attributes', 'excludedAttributes'].forEach(function (name) {
+      const raw = query[name];
+      // EVERY ELEMENT OF A REPEATED PARAMETER, not only the one
+      // queryParams() hands on today (the first): what reaches scimmy
+      // must not depend on which copy a later reader picks.
+      (Array.isArray(raw) ? raw : [raw]).forEach(function (one: unknown) {
+        add('the ' + name + ' parameter', one);
+      });
+    });
+    if (req.params && req.params.id !== undefined) {
+      add('the resource id', req.params.id);
+    }
+    let body: any = null;
+    const raw = typeof req.body === 'string' ? req.body : '';
+    if (raw.trim()) {
+      try {
+        body = JSON.parse(raw);
+      } catch (e) {
+        log.debug("Caught in Scim.scimmyTextRefusal(): " +
+                  ((e && e.message) || e));
+        // Not JSON: scimBody() refuses it in the handler, with its own code.
+        body = null;
+      }
+    }
+    // A request body, and the `data` of each Bulk operation one level down
+    // (a Bulk operation carries no Bulk of its own).
+    const document = function (where: string, doc: any,
+                               depth: number): void {
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+        return;
+      }
+      ['filter', 'attributes', 'excludedAttributes'].forEach(function (name) {
+        add(where + name, doc[name]);
+      });
+      const operations = Array.isArray(doc.Operations) ? doc.Operations : [];
+      operations.forEach(function (op: any, i: number) {
+        if (!op || typeof op !== 'object') {
+          return;
+        }
+        const at = where + 'Operations[' + i + '].';
+        add(at + 'path', op.path);
+        if (String(op.op || '').toLowerCase() === 'remove' &&
+            op.value !== undefined) {
+          removeValues(at + 'value', op.value);
+        }
+        if (depth === 0) {
+          document(at + 'data.', op.data, depth + 1);
+        }
+      });
+    };
+    document('the body\'s ', body, 0);
+    for (const one of texts) {
+      if (!one.long && one.text.length > SCIM_QUERY_MAX) {
+        log.debug("Leaving Scim.scimmyTextRefusal(). Too long.");
+        return coded('STS-SCIM-0004', new SCIMMY.Types.Error(400,
+          'invalidFilter', 'The ' + one.name.replace(/^the /, '') +
+          ' is ' + one.text.length + ' characters and the limit is ' +
+          SCIM_QUERY_MAX + '. It is parsed as a filter expression, so its ' +
+          'cost is a property of its length.'));
+      }
+      let escapes = 0;
+      for (let i = 0; i < one.text.length; i++) {
+        const c = one.text.charCodeAt(i);
+        if (c === 0x5c || c === 0x0a) {
+          escapes++;
+        }
+      }
+      if (escapes > SCIM_FILTER_ESCAPES_MAX) {
+        log.debug("Leaving Scim.scimmyTextRefusal(). Too many escapes.");
+        return coded('STS-SCIM-0092', new SCIMMY.Types.Error(400,
+          'invalidFilter', 'The ' + one.name.replace(/^the /, '') +
+          ' holds ' + escapes + ' escape characters (backslashes and ' +
+          'line feeds), and the limit is ' + SCIM_FILTER_ESCAPES_MAX +
+          '. It is parsed as a filter expression, and the parser is slow ' +
+          'on them.'));
+      }
+    }
+    log.debug("Leaving Scim.scimmyTextRefusal(). " + texts.length +
+              " text(s) within the bounds.");
+    return null;
   }
 
   // A SearchRequest body (section 3.4.3) carries the same members in JSON. Same
