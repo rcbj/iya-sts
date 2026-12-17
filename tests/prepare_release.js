@@ -120,8 +120,9 @@ function fragment(issue, kind, title, backport, body) {
  * tagged v1.1.0 on 2026-11-20), 1.1.x after it, and develop at 1.2.0 with
  * its loop and fragments. Returns the paths.
  */
-function makeRepo(withOwed) {
+function makeRepo(opts) {
   log.debug("Entering makeRepo().");
+  opts = opts || {};
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepare-release-'));
   const origin = path.join(dir, 'origin.git');
   const seed = path.join(dir, 'seed');
@@ -153,28 +154,67 @@ function makeRepo(withOwed) {
   write(seed, 'docs/v1.2.0/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.2.0\n\n' + LOOP + '\n\n## 1.1.0\n\n' +
     'The first.\n');
-  write(seed, 'docs/_release_notes/v1.2.0/2799-approval-shown.md',
-    fragment(2799, 'security', 'An approval covers what was shown', '1.1.x',
-      'Approve what you saw.'));
+  // Develop's page of line 1.1 (#2897), where the website shows 1.1.x's
+  // notes and a maintenance release's section goes as a prerelease (#2908).
+  write(seed, 'docs/v1.1.x/release-notes.md', '---\ntitle: Release notes\n' +
+    '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
   write(seed, 'docs/_release_notes/v1.2.0/2700-new-thing.md',
     fragment(2700, 'added', 'A new thing', '', 'It is new.'));
   write(seed, 'docs/_release_notes/v1.2.0/2600-changed-default.md',
     fragment(2600, 'behaviour-change', 'A default changed', '',
       'It changed.'));
-  if (withOwed) {
-    write(seed, 'docs/_release_notes/v1.2.0/2801-owed-fix.md',
-      fragment(2801, 'security', 'A fix not yet ported', '1.1.x',
-        'Owed.'));
-  }
   git(seed, ['add', '-A']);
   git(seed, ['commit', '-q', '-m', 'develop 1.2.0'],
     at('2026-12-01T00:00:00Z'));
+  // Each note naming 1.1.x reaches develop as GitHub merges a pull request
+  // (#2908: a port answers the pull request that ADDED the note): the
+  // merge's subject names it. One is committed straight to develop, so no
+  // pull request can be found for it.
+  function merged(pr, rel, text, date) {
+    log.debug("Entering merged().");
+    git(seed, ['switch', '-q', '-c', 'pr-' + pr]);
+    write(seed, rel, text);
+    git(seed, ['add', '-A']);
+    git(seed, ['commit', '-q', '-m', 'the change of #' + pr], at(date));
+    git(seed, ['switch', '-q', 'develop']);
+    git(seed, ['merge', '-q', '--no-ff', '-m', 'Merge pull request #' + pr +
+      ' from rcbj/pr-' + pr, 'pr-' + pr], at(date));
+    git(seed, ['branch', '-q', '-D', 'pr-' + pr]);
+    log.debug("Leaving merged().");
+  }
+  merged(2801, 'docs/_release_notes/v1.2.0/2799-approval-shown.md',
+    fragment(2799, 'security', 'An approval covers what was shown', '1.1.x',
+      'Approve what you saw.'), '2026-12-02T00:00:00Z');
+  if (opts.owed) {
+    merged(2806, 'docs/_release_notes/v1.2.0/2805-owed-fix.md',
+      fragment(2805, 'security', 'A fix not yet ported', '1.1.x',
+        'Owed.'), '2026-12-03T00:00:00Z');
+  }
+  if (opts.direct) {
+    write(seed, 'docs/_release_notes/v1.2.0/2810-direct.md',
+      fragment(2810, 'security', 'A note committed directly', '1.1.x',
+        'Direct.'));
+    git(seed, ['add', '-A']);
+    git(seed, ['commit', '-q', '-m', 'a note straight on develop'],
+      at('2026-12-04T00:00:00Z'));
+  }
   git(seed, ['switch', '-q', '1.1.x']);
   write(seed, 'fix.txt', 'a fix\n');
   git(seed, ['add', '-A']);
   git(seed, ['commit', '-q', '-m', 'a 1.1.x fix'], at('2026-12-10T00:00:00Z'));
+  const tags = ['v1.1.0'];
+  if (opts.released) {
+    // 1.1.1 is released, and the line has moved on.
+    git(seed, ['tag', 'v1.1.1']);
+    tags.push('v1.1.1');
+    write(seed, 'fix.txt', 'a later fix\n');
+    git(seed, ['add', '-A']);
+    git(seed, ['commit', '-q', '-m', 'a later 1.1.x fix'],
+      at('2026-12-14T00:00:00Z'));
+  }
   git(seed, ['remote', 'add', 'origin', origin]);
-  git(seed, ['push', '-q', 'origin', 'main', 'develop', '1.1.x', 'v1.1.0']);
+  git(seed, ['push', '-q', 'origin', 'main', 'develop', '1.1.x']
+    .concat(tags));
   const work = path.join(dir, 'work');
   git(dir, ['clone', '-q', origin, work]);
   git(work, ['config', 'user.name', 'T']);
@@ -191,16 +231,24 @@ function makeRepo(withOwed) {
 const PRS = [
   { number: 9, title: 'Before the tag', mergedAt: '2026-11-19T00:00:00Z',
     url: 'u', files: [], body: '## 1.1.1 release note\n\n### Old\n\nOld.' },
+  // The line's form, `## 1.1.x release note` (#2908).
   { number: 10, title: 'A 1.1.x fix', mergedAt: '2026-12-10T00:00:00Z',
     url: 'u', files: [{ path: 'fix.txt' }],
-    body: 'Fixes it.\n\n## 1.1.1 release note\n\n### A thing is fixed\n\n' +
+    body: 'Fixes it.\n\n## 1.1.x release note\n\n### A thing is fixed\n\n' +
       'Text of the fix.\n\n🤖 Generated with [Claude Code](x)\n' },
   { number: 11, title: 'CI only', mergedAt: '2026-12-11T00:00:00Z',
     url: 'u', files: [],
     body: '## 1.1.1 release note\n\nNone (release tooling)\n' },
+  // A port names the develop pull request that added the note (#2908).
   { number: 12, title: 'Approval covers what was shown (#2799, 1.1.x)',
-    mergedAt: '2026-12-12T00:00:00Z', url: 'u', files: [], body: 'Port.' }
+    mergedAt: '2026-12-12T00:00:00Z', url: 'u', files: [],
+    body: 'Port.\n\nports: #2801\n' }
 ];
+// An unrelated port naming the owed note's ISSUE, #2805, and not its
+// develop pull request, #2806: until #2908 that answered it.
+const UNRELATED = { number: 13, title: 'Something else, for #2805',
+  mergedAt: '2026-12-13T00:00:00Z', url: 'u', files: [],
+  body: 'Part of #2805.\n\n## 1.1.x release note\n\nNone\n' };
 
 function prepare(repo, args, prs) {
   log.debug("Entering prepare().");
@@ -246,6 +294,105 @@ function notesSections(t) {
   t.equal(note, '### H\n\nB.', 'a body note ends at the next `##` heading');
   t.equal(notes.bodyNote('## 1.1.2 release note\nx', '1.1.1'), null,
           'another release\'s note is not this one\'s');
+  t.equal(notes.bodyNote('ports: #1\n\n## 1.1.x release note\n\n### L\n\n' +
+          'Line.\n', '1.1.2'), '### L\n\nLine.',
+  'a `## 1.1.x release note`, the line\'s form, is read for any patch ' +
+  '(#2908)');
+  t.equal(notes.bodyNote('## 1.2.x release note\nx', '1.1.2'), null,
+          'another line\'s is not');
+  t.equal(notes.otherPatchNotes('## 1.1.1 release note\nx\n## 1.1.2 ' +
+          'release note\ny\n## 1.2.0 release note\n', '1.1.2').join(','),
+  '1.1.1', 'a note for another patch of the line is found, not one for ' +
+  'this patch or another line');
+
+  t.log.info('=== the prerelease marker on develop\'s page (#2908) ===');
+  const devPage = '# R\n\nIntro.\n\n## 1.1.1\n\nOld.\n\n## 1.1.0\n\nFirst.\n';
+  const pre = notes.prerelease(devPage, '1.1.2', '### Fixed\n\nIt.\n');
+  t.equal(pre.ok ? pre.text : pre.problem, '# R\n\nIntro.\n\n## 1.1.2\n\n' +
+          notes.PRERELEASE_MARKER + '\n\n### Fixed\n\nIt.\n\n## 1.1.1' +
+          '\n\nOld.\n\n## 1.1.0\n\nFirst.\n',
+  'the section, under the marker, above the line\'s newest section');
+  const again = pre.ok ? notes.prerelease(pre.text, '1.1.2',
+    '### Fixed\n\nIt.\n') : pre;
+  t.check(pre.ok && again.ok && again.text === pre.text,
+          'written twice, it changes nothing');
+  t.check(!notes.prerelease(devPage, '1.1.2', '  \n').ok,
+          'an empty section is refused');
+
+  // The marker is taken off by develop's release-notes-published.yml
+  // (tests/tools/release-notes-published.js), which this branch does not
+  // have: a schedule runs only from the default branch's copy of a
+  // workflow, and the page it changes is develop's. develop's copy of this
+  // file holds it.
+
+  t.log.info('=== a waiting run gone stale (#2908) ===');
+  const P = 'docs/v1.1.0/release-notes.md';
+  function pr(n, body, files, oid) {
+    log.debug("Entering pr().");
+    log.debug("Leaving pr().");
+    return { number: n, title: 'PR ' + n, body: body,
+      files: (files || []).map(function (f) {
+        return { path: f };
+      }), mergeCommit: { oid: oid || 'c' + n } };
+  }
+  const built = pr(1, '## 1.1.1 release note\n\n### X\n\nX.', [P], 'run');
+  t.equal(notes.stale({ release: '1.1.1', pagePath: P, exclude: ['run'],
+    prs: [built] }).stale.length, 0,
+  'the run\'s own commit (the prepare pull request) is not stale');
+  t.equal(notes.stale({ release: '1.1.1', pagePath: P, exclude: ['run'],
+    prs: [built, pr(2, '## 1.1.x release note\n\n### Y\n\nY.')] })
+    .stale.join(), '#2 (PR 2) carries a 1.1.1 release note',
+  'a pull request merged after it with a note makes it stale');
+  t.equal(notes.stale({ release: '1.1.1', pagePath: P, exclude: [],
+    prs: [pr(3, 'x', [P])] }).stale.join(), '#3 (PR 3) changed ' + P,
+  'and so does one that changed the line\'s page');
+  t.equal(notes.stale({ release: '1.1.1', pagePath: P, exclude: [],
+    prs: [pr(4, '## 1.1.x release note\n\nNone (CI)'),
+      pr(5, 'CI only.', ['.github/workflows/tests.yml'])] }).stale.length, 0,
+  'one saying `None`, and one that only touches CI with no note, do not');
+  const staleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stale-'));
+  try {
+    const cli = function (prs, exclude) {
+      log.debug("Entering cli().");
+      fs.writeFileSync(path.join(staleDir, 'prs.json'), JSON.stringify(prs));
+      fs.writeFileSync(path.join(staleDir, 'ex.txt'), exclude.join('\n'));
+      const got = cp.spawnSync(process.execPath, [path.join(__dirname,
+        'tools', 'release-prepare-notes.js'), 'stale', P, '1.1.1',
+      path.join(staleDir, 'prs.json'), path.join(staleDir, 'ex.txt')],
+      { encoding: 'utf8' });
+      log.debug("Leaving cli().");
+      return got;
+    };
+    const no = cli([built, pr(4, '## 1.1.1 release note\n\nNone')], ['run']);
+    const yes = cli([built, pr(2, '## 1.1.x release note\n\n### Y\n\nY.')],
+      ['run']);
+    t.check(no.status === 0 && yes.status === 1 &&
+            /STALE[\s\S]*#2 \(PR 2\) carries a 1\.1\.1 release note/
+              .test(yes.stdout),
+    '`stale` exits 0, and 1 naming the pull request', no.stdout + yes.stdout);
+  } finally {
+    fs.rmSync(staleDir, { recursive: true, force: true });
+  }
+
+  t.log.info('=== a backport owed, by the develop pull request (#2908) ===');
+  const frag = { file: 'v1.2.0/7-x.md', body: 'B.\n',
+    fields: { title: 'x', kind: 'security', issue: '7', backport: '1.1.x' } };
+  function owedBy(prs, developPrs) {
+    log.debug("Entering owedBy().");
+    log.debug("Leaving owedBy().");
+    return notes.gather({ pageText: '# R\n\n## 1.1.0\n\nA.\n',
+      pagePath: P, release: '1.1.1', line: '1.1.x', allowOwed: false,
+      fragments: [frag], developPrs: developPrs,
+      prs: [{ number: 30, title: 'A', body: '## 1.1.x release note\n\n' +
+        '### A\n\nA.' }].concat(prs) }).owed.length;
+  }
+  t.equal(owedBy([{ number: 31, title: 'Port (#7)', body: 'For #7.' }],
+    { 'v1.2.0/7-x.md': { pr: 8 } }), 1,
+  'a port naming the note\'s ISSUE does not answer it');
+  t.equal(owedBy([{ number: 31, title: 'Port', body: 'ports: #8' }],
+    { 'v1.2.0/7-x.md': { pr: 8 } }), 0, '`ports: #8` does');
+  t.equal(owedBy([{ number: 31, title: 'Port', body: 'ports: #8' }], {}), 1,
+          'and a note whose develop pull request is not known is owed');
   t.check(!notes.section('## 1.2.0\n\n{%- for x %}\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.2.0\n\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.1.0\n\nx', '1.2.0').ok &&
@@ -299,7 +446,7 @@ function run(t) {
   }
 
   t.log.info('=== 1.1.x: the next patch, its notes gathered ===');
-  const repo = makeRepo(false);
+  const repo = makeRepo();
   const before = refs(repo);
   const r = prepare(repo, ['1.1.x', '--dry-run'], PRS);
   t.check(r.status === 0, 'a dry run of 1.1.x succeeds', r.err);
@@ -314,7 +461,12 @@ function run(t) {
   t.check(pinDiff.indexOf('+  t.equal') >= 0 &&
           !/^\+.*1\.1\.0/m.test(pinDiff),
   'and no line it writes there names the previous release', pinDiff);
-  const added = r.out.split('\n').filter(function (l) {
+  const DEV = '=== develop\'s page: release/notes-1.1.1 -> develop ===';
+  const lineOut = r.out.indexOf(DEV) >= 0 ?
+    r.out.slice(0, r.out.indexOf(DEV)) : r.out;
+  const devOut = r.out.indexOf(DEV) >= 0 ?
+    r.out.slice(r.out.indexOf(DEV)) : '';
+  const added = lineOut.split('\n').filter(function (l) {
     return /^\+### /.test(l);
   });
   t.equal(added.join(' | '), '+### A thing is fixed | ' +
@@ -325,6 +477,27 @@ function run(t) {
   t.check(/^\+## 1\.1\.1$/m.test(r.out) &&
           r.out.indexOf('+## 1.1.1') < r.out.indexOf('## 1.1.0'),
   'the `## 1.1.1` section is made above `## 1.1.0`');
+  t.check(/#10 \(A 1\.1\.x fix\): note added/.test(r.out),
+          'a `## 1.1.x release note` body, the line\'s form, is gathered ' +
+          '(#2908)', r.out);
+  t.check(/2799-approval-shown\.md \(#2799, .*develop #2801\): ported in #12/
+    .test(r.out), 'the develop note is answered by the port naming its ' +
+    'develop pull request, `ports: #2801` (#2908)', r.out);
+  // #2908: the same section on develop's page of the line, a prerelease.
+  const devAdded = devOut.split('\n').filter(function (l) {
+    return /^\+(## |### |\*Prerelease)/.test(l);
+  });
+  t.equal(devAdded.join(' | '), '+## 1.1.1 | +' +
+          notes.PRERELEASE_MARKER + ' | +### A thing is fixed | ' +
+          '+### Security: An approval covers what was shown',
+  'the develop pull request carries the section, under the prerelease ' +
+  'marker (#2908)', devOut);
+  t.check(/^\+\+\+ b\/docs\/v1\.1\.x\/release-notes\.md$/m.test(devOut) &&
+          devOut.indexOf('+## 1.1.1') < devOut.indexOf(' ## 1.1.0'),
+  'on develop\'s docs/v1.1.x/ page, above `## 1.1.0`', devOut);
+  t.check(/=== the pull request: release\/notes-1\.1\.1 -> develop ===/
+    .test(devOut) && /marked\nas a prerelease/.test(devOut),
+  'and its pull request\'s body is printed', devOut);
   t.check(/Prepares release \*\*1\.1\.1\*\* of `1\.1\.x`/.test(r.out) &&
           /one approval/.test(r.out) && /#11 \(CI only\): no note/
     .test(r.out), 'the pull request\'s body is printed, with what merging ' +
@@ -353,6 +526,16 @@ function run(t) {
   t.check(taken.status !== 0 && /already on origin/.test(taken.err),
           'release/prepare-1.1.1 on origin refuses', taken.err);
   git(repo.work, ['push', '-q', 'origin', ':refs/heads/release/prepare-1.1.1']);
+
+  t.log.info('=== refused: a develop notes branch already on origin ===');
+  git(repo.work, ['push', '-q', 'origin',
+    'origin/develop:refs/heads/release/notes-1.1.1']);
+  const takenNotes = prepare(repo, ['1.1.x', '--dry-run'], PRS);
+  t.check(takenNotes.status !== 0 &&
+          /release\/notes-1\.1\.1 is already on origin/.test(takenNotes.err),
+  'release/notes-1.1.1 on origin refuses, as release/prepare does (#2908)',
+  takenNotes.err);
+  git(repo.work, ['push', '-q', 'origin', ':refs/heads/release/notes-1.1.1']);
 
   t.log.info('=== main: develop merged, its loop folded ===');
   const before2 = refs(repo);
@@ -391,19 +574,67 @@ function run(t) {
   fs.rmSync(repo.dir, { recursive: true, force: true });
 
   t.log.info('=== a backport owed ===');
-  const owedRepo = makeRepo(true);
-  const owed = prepare(owedRepo, ['1.1.x', '--dry-run'], PRS);
+  const owedRepo = makeRepo({ owed: true, direct: true });
+  const owed = prepare(owedRepo, ['1.1.x', '--dry-run'],
+    PRS.concat([UNRELATED]));
   t.check(owed.status !== 0 && /OWED/.test(owed.err) &&
-          /2801-owed-fix\.md/.test(owed.err),
-  'a develop note naming 1.1.x with no merged port refuses, and names it',
+          /2805-owed-fix\.md \(#2805, [^)]*\): no pull request merged into 1\.1\.x names its develop pull request #2806/
+            .test(owed.err),
+  'a develop note naming 1.1.x refuses, and is named, though a merged ' +
+  'pull request names its ISSUE: only its develop pull request answers ' +
+  'it (#2908)', owed.err);
+  t.check(/2810-direct\.md \(#2810, [^)]*\): its develop pull request is not known/
+    .test(owed.err),
+  'a note whose develop pull request cannot be found is OWED, and says why',
   owed.err);
+  t.check(!/2799-approval-shown\.md[^\n]*OWED|\* v1\.2\.0\/2799/
+    .test(owed.err.split('OWED')[1] || ''),
+  'the note `ports: #2801` answers is not among them', owed.err);
   const allowed = prepare(owedRepo, ['1.1.x', '--dry-run', '--allow-owed'],
-    PRS);
+    PRS.concat([UNRELATED]));
   t.check(allowed.status === 0 && /OWED/.test(allowed.out) &&
           !/Not yet ported/.test(allowed.out),
   '--allow-owed prepares it, lists the owed note in the body and does not ' +
   'add its text', allowed.err);
+  const ported = prepare(owedRepo, ['1.1.x', '--dry-run', '--allow-owed'],
+    PRS.concat([UNRELATED, { number: 14, title: 'The owed fix, ported',
+      mergedAt: '2026-12-13T00:00:00Z', url: 'u', files: [],
+      body: 'ports: #2806\n' }]));
+  t.check(ported.status === 0 && /2805-owed-fix\.md[^\n]*ported in #14/
+    .test(ported.out) && !/2805-owed-fix\.md[^\n]*: no pull request/
+    .test(ported.out),
+  '`ports: #2806` answers it', ported.out);
   fs.rmSync(owedRepo.dir, { recursive: true, force: true });
+
+  t.log.info('=== refused: a note for a patch already released ===');
+  const later = makeRepo({ released: true });
+  // #2801's port, merged before v1.1.1: released, so answered, not owed.
+  const early = Object.assign({}, PRS[3], { mergedAt: '2026-12-09T00:00:00Z' });
+  const late = [
+    early,
+    { number: 20, title: 'Written for 1.1.1', mergedAt: '2026-12-15T00:00:00Z',
+      url: 'u', files: [], body: '## 1.1.1 release note\n\n### Late\n\nL.' },
+    { number: 21, title: 'Written for the line',
+      mergedAt: '2026-12-15T00:00:00Z', url: 'u', files: [],
+      body: '## 1.1.x release note\n\n### On time\n\nO.' }
+  ];
+  const before3 = refs(later);
+  const lateR = prepare(later, ['1.1.x', '--dry-run'], late);
+  t.check(lateR.status !== 0 && /REFUSED: a release note for another patch/
+    .test(lateR.err) && /#20 \(Written for 1\.1\.1\): `## 1\.1\.1 release note`/
+    .test(lateR.err) && /## 1\.1\.x release note/.test(lateR.err),
+  'preparing 1.1.2 after v1.1.1, a merged `## 1.1.1 release note` refuses ' +
+  'and names the pull request and the line\'s form (#2908)', lateR.err);
+  const lineOnly = prepare(later, ['1.1.x', '--dry-run'], [early, late[2]]);
+  t.check(lineOnly.status === 0 && /^\+## 1\.1\.2$/m.test(lineOnly.out) &&
+          /^\+### On time$/m.test(lineOnly.out),
+  'and the line\'s form alone prepares 1.1.2 with it', lineOnly.err);
+  t.check(/2799-approval-shown\.md[^\n]*ported in #12, before the last release tag/
+    .test(lineOnly.out) && !/^\+### Security: An approval/m.test(lineOnly.out),
+  'a port released in 1.1.1 answers its develop note for 1.1.2, which ' +
+  'neither owes it nor repeats it', lineOnly.out);
+  nothingLeft(t, later, before3, 'the 1.1.2 dry runs');
+  fs.rmSync(later.dir, { recursive: true, force: true });
   log.debug("Leaving run().");
 }
 

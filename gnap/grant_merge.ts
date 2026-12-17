@@ -44,7 +44,7 @@ const FINALIZED = 'finalized';
 // What a decision settles, and what it was made on.
 const DECIDED = ['decision', 'decisionSeq', 'state', 'request', 'approval',
                  'ro', 'subjectAuthorizedBy', 'interaction', 'ownerApproval',
-                 'lastDenial', 'expiresAt'];
+                 'lastDenial', 'expiresAt', 'requirement', 'narrowed'];
 
 /**
  * The merge of two copies of a GNAP grant.
