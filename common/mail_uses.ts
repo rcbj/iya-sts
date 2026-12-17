@@ -110,6 +110,7 @@ const SIGN_IN_ALERT_KINDS = ['new-device', 'new-country', 'anonymiser',
 // row. Process-local and bounded; see `secondFactorRefused()`.
 const refusedSecondFactor = new Map<string, number>();
 import CommonProperties = require('./properties');
+import RegistrationLock = require('./registration_lock');
 const REFUSED_SECOND_FACTOR_CAP = CommonProperties.REFUSED_SECOND_FACTOR_CAP;
 
 // Where an expiry reminder sends the person (#2247): their portal, whose
@@ -556,6 +557,36 @@ class MailUses {
   // `{ ok, message }` or a coded refusal.
   // -------------------------------------------------------------------------
   /**
+   * Why a verification link could not be mailed in this realm whoever it
+   * were for, or null: no transport, or no `global.publicBaseUrl` to build
+   * the link on. The refusal is the one `send()` and startVerification()
+   * give for the same reason, word for word.
+   *
+   * NATIVE SELF-REGISTRATION ASKS IT (#1395, email-first): its first step
+   * mails a link, so a realm where this answers cannot be given native
+   * registration (`RegistrationPolicy.nativeMailRule()`, STS-SREG-0033),
+   * and a registration is refused while it answers (STS-SREG-0034).
+   *
+   * @returns a coded refusal, or null
+   */
+  verificationBlocked(): Json {
+    const { log, mail, errorCodes } = this.deps;
+    log.debug("Entering MailUses.verificationBlocked().");
+    if (!mail.available()) {
+      log.debug("Leaving MailUses.verificationBlocked(). No transport.");
+      return errorCodes.mark({ ok: false, errors: ['No verification link ' +
+        'was sent: no mail transport is configured.'] }, 'STS-MAIL-0001');
+    }
+    if (!mail.linkBase()) {
+      log.debug("Leaving MailUses.verificationBlocked(). No link base.");
+      return errorCodes.mark({ ok: false, errors: ['No verification link ' +
+        'was sent: global.publicBaseUrl is not set.'] }, 'STS-MAIL-0015');
+    }
+    log.debug("Leaving MailUses.verificationBlocked().");
+    return null;
+  }
+
+  /**
    * Mails a single-use verification link, bound to the address the account has
    * now, to that address.
    *
@@ -566,31 +597,110 @@ class MailUses {
    * coded refusal
    */
   startVerification(username: string, via: string, actor?: string): Json {
-    const { log, config, mail, crypto, errorCodes, now } = this.deps;
+    const { log, crypto } = this.deps;
     log.debug("Entering MailUses.startVerification(). " + username);
+    const target = this.verificationTarget(username);
+    if (target.done) {
+      log.debug("Leaving MailUses.startVerification(). Nothing to send.");
+      return target.done;
+    }
+    const token = stsCrypto.randomBytes(32).toString('base64url');
+    // BOUND TO THE ADDRESS THE ACCOUNT HAS NOW (#64): the hash is of the
+    // token AND `mail`, so a link outlives no change of address by anybody.
+    const hashed = crypto.hashSecret(this.boundToken(token,
+      target.who.address));
+    log.debug("Leaving MailUses.startVerification().");
+    return this.recordVerification(username, via, actor, target.who, token,
+      hashed);
+  }
+
+  /**
+   * `startVerification()` with the token's scrypt hash taken on libuv's
+   * thread pool (`crypto.hashSecretAsync()`) instead of on this thread
+   * (#1395, round eight). The self-registration resend runs it after its
+   * answer, and a synchronous hash there held the event loop ~70 ms, which
+   * any request answered meanwhile could time. The caller holds the
+   * person's registration lock across the await.
+   *
+   * @param username - the person
+   * @param via - the surface it came through
+   * @param actor - who asked, when not the person
+   * @returns a promise of what `startVerification()` answers
+   */
+  async startVerificationAsync(username: string, via: string,
+                               actor?: string): Promise<Json> {
+    const { log, crypto } = this.deps;
+    log.debug("Entering MailUses.startVerificationAsync(). " + username);
+    const target = this.verificationTarget(username);
+    if (target.done) {
+      log.debug("Leaving MailUses.startVerificationAsync(). Nothing to " +
+                "send.");
+      return target.done;
+    }
+    const token = stsCrypto.randomBytes(32).toString('base64url');
+    const hashed = await crypto.hashSecretAsync(this.boundToken(token,
+      target.who.address));
+    // Asked again after the wait: the address may have changed meanwhile.
+    const again = this.verificationTarget(username);
+    if (again.done || again.who.address !== target.who.address) {
+      log.debug("Leaving MailUses.startVerificationAsync(). Changed.");
+      return again.done || { ok: false };
+    }
+    log.debug("Leaving MailUses.startVerificationAsync().");
+    return this.recordVerification(username, via, actor, again.who, token,
+      hashed);
+  }
+
+  /**
+   * Who a verification link would go to, or the answer when none goes.
+   *
+   * @param username - the person
+   * @returns `{ who }`, or `{ done }` with the answer
+   */
+  private verificationTarget(username: string): Json {
+    const { log, mail, errorCodes } = this.deps;
+    log.debug("Entering MailUses.verificationTarget(). " + username);
     const dir = mail.directory();
     const who = mail.recipient(username);
     if (!dir || !who) {
-      log.debug("Leaving MailUses.startVerification(). Nobody.");
-      return errorCodes.mark({ ok: false, errors: ['There is nobody called "' +
-        String(username || '') + '" in this realm.'] }, 'STS-MAIL-0012');
+      log.debug("Leaving MailUses.verificationTarget(). Nobody.");
+      return { done: errorCodes.mark({ ok: false, errors: ['There is ' +
+        'nobody called "' + String(username || '') + '" in this realm.'] },
+        'STS-MAIL-0012') };
     }
     if (!who.address) {
-      log.debug("Leaving MailUses.startVerification(). No address.");
-      return errorCodes.mark({ ok: false, errors: ['The entry has no email ' +
-        'address to verify.'] }, 'STS-MAIL-0011');
+      log.debug("Leaving MailUses.verificationTarget(). No address.");
+      return { done: errorCodes.mark({ ok: false, errors: ['The entry has ' +
+        'no email address to verify.'] }, 'STS-MAIL-0011') };
     }
     if (who.verified) {
-      log.debug("Leaving MailUses.startVerification(). Already.");
-      return { ok: true, verified: true, message: who.address +
-               ' is already verified.' };
+      log.debug("Leaving MailUses.verificationTarget(). Already.");
+      return { done: { ok: true, verified: true, message: who.address +
+               ' is already verified.' } };
     }
-    const token = stsCrypto.randomBytes(32).toString('base64url');
+    log.debug("Leaving MailUses.verificationTarget().");
+    return { who: who };
+  }
+
+  /**
+   * Records a verification link's hash on the entry and mails the link.
+   *
+   * @param username - the person
+   * @param via - the surface it came through
+   * @param actor - who asked, when not the person
+   * @param who - the recipient
+   * @param token - the link's token, mailed and not kept
+   * @param hashed - its scrypt hash, which is kept
+   * @returns `{ ok, message }`, or a coded refusal
+   */
+  private recordVerification(username: string, via: string,
+                             actor: string | undefined, who: Json,
+                             token: string, hashed: string): Json {
+    const { log, config, mail, errorCodes, now } = this.deps;
+    log.debug("Entering MailUses.recordVerification(). " + username);
+    const dir = mail.directory();
     const ttl = Number(config.value('mail.verificationTtlMinutes'));
-    // BOUND TO THE ADDRESS THE ACCOUNT HAS NOW (#64): the hash is of the
-    // token AND `mail`, so a link outlives no change of address by anybody.
-    dir.writeMailFlag(username, 'stsMailVerifyToken',
-                      crypto.hashSecret(this.boundToken(token, who.address)));
+    dir.writeMailFlag(username, 'stsMailVerifyToken', hashed);
     dir.writeMailFlag(username, 'stsMailVerifyExpires',
                       String(now() + ttl * 60000));
     dir.writeMailFlag(username, 'stsMailVerifyAddress', who.address);
@@ -603,12 +713,12 @@ class MailUses {
       via: via, actor: actor || username
     });
     if (!sent.ok) {
-      log.debug("Leaving MailUses.startVerification(). Not queued.");
+      log.debug("Leaving MailUses.recordVerification(). Not queued.");
       return errorCodes.mark({ ok: false, errors: ['No verification link ' +
         'was sent: ' + String(sent.error || 'it was refused') + '.'] },
         (sent.refused[0] && sent.refused[0].code) || 'STS-MAIL-0001');
     }
-    log.debug("Leaving MailUses.startVerification(). Sent.");
+    log.debug("Leaving MailUses.recordVerification(). Sent.");
     return { ok: true, message: 'A link was sent to ' + who.address +
              '. Follow it within ' + ttl + ' minutes to verify it.' };
   }
@@ -674,11 +784,48 @@ class MailUses {
    */
   async completeVerification(username: string, token: string):
       Promise<Json> {
-    const { log, mail, audit } = this.deps;
+    const { log, errorCodes } = this.deps;
     log.debug("Entering MailUses.completeVerification(). " + username);
+    // UNDER THE PERSON'S REGISTRATION LOCK, AT EVERY DOOR (#1395's review,
+    // rounds two and three): the mailed link's `/account-api/verify-email`,
+    // the registration door's `/authn/register/verify` and anything else
+    // that spends a token all come here. The expiry job deletes an
+    // unverified registration under the same lock after reading the person
+    // again, so a verification in flight is either finished before that
+    // read (and the person is verified, so kept) or waits for the job. It
+    // is taken for every person, registrant or not: which one a person is
+    // is itself a read the job could race, and the lock is one claim. A
+    // lock that cannot be taken refuses; the link is unchanged.
+    const self = this;
+    const done = await RegistrationLock.withLock(username,
+      function (): Promise<Json> {
+        return self.completeVerificationLocked(username, token);
+      });
+    if (done && done.locked) {
+      log.debug("Leaving MailUses.completeVerification(). Locked: " +
+                done.locked);
+      return errorCodes.mark({ ok: false, locked: true, errors: ['Another ' +
+        'change to this account is in progress. Try again.'] },
+        'STS-MAIL-0251');
+    }
+    log.debug("Leaving MailUses.completeVerification().");
+    return done;
+  }
+
+  /**
+   * completeVerification()'s work, inside the person's registration lock.
+   *
+   * @param username - the person
+   * @param token - the token from the link
+   * @returns as completeVerification()
+   */
+  private async completeVerificationLocked(username: string, token: string):
+      Promise<Json> {
+    const { log, mail, audit } = this.deps;
+    log.debug("Entering MailUses.completeVerificationLocked(). " + username);
     const checked = this.checkVerification(username, token);
     if (!checked.ok) {
-      log.debug("Leaving MailUses.completeVerification(). Refused.");
+      log.debug("Leaving MailUses.completeVerificationLocked(). Refused.");
       return checked;
     }
     const dir = mail.directory();
@@ -695,15 +842,16 @@ class MailUses {
       if (!accepted) {
         const code = written && (written as Json).code;
         if (code === 'STS-LDAP-0202') {
-          log.debug("Leaving MailUses.completeVerification(). The address " +
-                    "is already a name.");
+          log.debug("Leaving MailUses.completeVerificationLocked(). The " +
+                    "address is already a name.");
           return this.deps.errorCodes.mark({ ok: false, errors: ['The new ' +
             'address could not be stored. Try again.'] }, 'STS-LDAP-0202');
         }
         dir.writeMailFlag(username, 'stsMailVerifyToken', '');
         dir.writeMailFlag(username, 'stsMailVerifyExpires', '');
         dir.writeMailFlag(username, 'stsMailVerifyAddress', '');
-        log.debug("Leaving MailUses.completeVerification(). Not written.");
+        log.debug("Leaving MailUses.completeVerificationLocked(). Not " +
+                  "written.");
         return this.deps.errorCodes.mark({ ok: false, errors: ['The new ' +
           'address could not be stored. Try again.'] }, 'STS-MAIL-0038');
       }
@@ -718,7 +866,7 @@ class MailUses {
       protocol: 'Mail', channel: 'http',
       summary: username + ' verified the address ' + checked.address,
       detail: { address: checked.address } });
-    log.debug("Leaving MailUses.completeVerification(). Verified.");
+    log.debug("Leaving MailUses.completeVerificationLocked(). Verified.");
     return { ok: true, address: checked.address, changed: !!checked.change,
              message: checked.change
                ? checked.address + ' is now your verified address.'
@@ -1893,6 +2041,8 @@ export = {
   requestReset: slot.forward('requestReset'),
   resetNeedsRecoveryCode: slot.forward('resetNeedsRecoveryCode'),
   startVerification: slot.forward('startVerification'),
+  startVerificationAsync: slot.forward('startVerificationAsync'),
+  verificationBlocked: slot.forward('verificationBlocked'),
   startAddressChange: slot.forward('startAddressChange'),
   checkVerification: slot.forward('checkVerification'),
   completeVerification: slot.forward('completeVerification'),

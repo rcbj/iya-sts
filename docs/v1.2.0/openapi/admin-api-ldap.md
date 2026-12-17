@@ -569,6 +569,7 @@ Scope: `admin:read`.
 | `relationships[].fedResponseType` | string |  |  |
 | `relationships[].fedRole` | string |  |  |
 | `relationships[].fedScope` | string |  |  |
+| `relationships[].fedSelfRegistration` | string |  |  |
 | `relationships[].fedSignRequest` | string |  |  |
 | `relationships[].fedSignalEmailMatch` | string |  |  |
 | `relationships[].fedSignalsBearer` | string |  |  |

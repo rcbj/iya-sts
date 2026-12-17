@@ -551,6 +551,14 @@
     "en": "98370fb755b4ba95",
     "text": "Sa isang serbisyong naka-deploy bilang mga cell, binubura mula sa database ng global tier ang mga tombstone ng mga natapos na minted row na mas matanda kaysa sa persistence.mintedRetention, sa parehong mga batch; kine-claim ang run nito sa global tier, kaya iisang cell lang ang nagpapatakbo ng bawat slot. Naka-off sa serbisyong may iisang database, kung saan sakop ito ng isa pang pagwalis."
   },
+  "sched.jobs.persistence.username-fold-key-backfill.title": {
+    "en": "89425df1f51cb071",
+    "text": "Username fold index backfill"
+  },
+  "sched.jobs.persistence.username-fold-key-backfill.describe": {
+    "en": "0b1490dc8fcd3042",
+    "text": "Gives every directory entry written before #1395 the usernamefold and registrationpending index keys, a page of the store at a time, so self-registration's lookalike refusal and its quota on unactivated registrations find such an entry in a process that does not hold it; marks the store complete once, and is off from then on."
+  },
   "sched.jobs.pki.ca-renew.title": {
     "en": "cc4113b60886af6d",
     "text": "Pag-renew ng mga CA certificate"
@@ -606,6 +614,22 @@
   "sched.jobs.process.memory-report.describe": {
     "en": "d4a21d654747ddc9",
     "text": "Itinatala, sa process na ito, ang buod ng run kasama ang role at memory nito: resident size, heap na nagamit at kabuuan, ang heap limit, external memory at array buffers. Debug ang log line (#341)."
+  },
+  "sched.jobs.registration.deletion.title": {
+    "en": "6358f350023a6f2d",
+    "text": "Requested account deletions"
+  },
+  "sched.jobs.registration.deletion.describe": {
+    "en": "2836abff45022bb9",
+    "text": "Deletes a person whose stsDeletionRequestedAt is older than selfService.deletionRetentionDays, through the administrator delete. A setting of 0 deletes on this run and still not inside the request that asked. Skips a service account. Pages holders of stsDeletionRequestedAt."
+  },
+  "sched.jobs.registration.expire.title": {
+    "en": "e9db1c60b8fc7aae",
+    "text": "Incomplete registrations expire"
+  },
+  "sched.jobs.registration.expire.describe": {
+    "en": "48514e10ce097473",
+    "text": "Deletes unverified pending and pending-verification people older than selfService.registrationExpiration minutes, through the administrator delete. A setting of 0 deletes nobody. Does not delete pending-approval, inactive, active or rejected people, nor a service account. Pages holders of stsRegistrationStatus."
   },
   "sched.jobs.report.build-cleanup.title": {
     "en": "e5bd8efc07f0b31b",
@@ -844,8 +868,8 @@
     "text": "Poll ng Shared Signals ng mga federation partner"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Pino-poll ang bawat federation relationship na poll stream (RFC 8936) ang Shared Signals stream ng partner: vine-verify, inaaksyunan at ina-acknowledge ang mga Security Event Token na hawak nito."
+    "en": "82fb8976a2ca5609",
+    "text": "Pino-poll ang bawat federation relationship na poll stream (RFC 8936) ang Shared Signals stream ng partner: vine-verify, inaaksyunan at ina-acknowledge ang mga Security Event Token na hawak nito. Una nitong binubura ang mga marka ng stream ng mga ugnayang kinalimutan isang araw na ang nakalipas."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",

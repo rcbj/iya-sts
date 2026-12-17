@@ -120,11 +120,60 @@ const DIGEST_LABEL = 'directory-index';
 // for both, so `ldap_server.js`'s `certificateBindingHolders()` asks one
 // index. Like the two above, no attribute of that name is ever on an entry
 // and an entry written before this carries no key until it is next written.
+//
+// **AND TWO FOR SELF-REGISTRATION (#1395's review, round four).**
+// `usernamefold` is each `uid` folded as `RegistrationPolicy.usernameFold()`
+// folds it (lower case, `.`, `-` and `_` dropped), so a registration asks
+// the store whether a person's name folds to the one it was given — the
+// question a windowed process could not answer from memory.
+// `registrationpending` is `1` on an entry whose `stsRegistrationStatus` is
+// one that has not been activated (pending, pending-verification,
+// pending-approval, inactive), so the quota on such entries is a bounded
+// lookup. Neither is an attribute on any entry. An entry written before this
+// build carries neither key until it is next written, or until the one-time
+// walk `fold_index_backfill.js` reaches it (FOLD_BACKFILL_ATTRIBUTES, below):
+// every person on an upgraded deployment predates self-registration, so the
+// no-migration rule above would leave the lookalike refusal blind to them.
 const VALUE_INDEXED = ['uid', 'didsubject', 'spiffesubject', 'x509subject',
                        'federationlink', 'stsdevicekeythumbprint',
                        'stsdevicesecrethash', 'stsdevicecredentialid',
                        'owner', 'usercertificatesha256', 'grantinggroup',
-                       'stspivcarduuid', 'certificatebinding'];
+                       'stspivcarduuid', 'certificatebinding',
+                       'usernamefold', 'registrationpending'];
+
+// The statuses `registrationpending` is keyed for: a self-registered entry
+// nobody has activated yet. `common/registration_policy.ts` lists the same
+// four as UNACTIVATED_STATUSES; tests/registration_fold_windowed.js holds
+// the two lists equal.
+const UNACTIVATED_STATUSES = Object.freeze(['pending', 'pending-verification',
+  'pending-approval', 'inactive']);
+
+/**
+ * A username folded as self-registration compares it with the people in
+ * the realm: lower case, `.`, `-` and `_` dropped.
+ *
+ * @param {string} name - the username
+ * @returns {string} the fold
+ */
+function usernameFoldOf(name) {
+  log.debug("Entering usernameFoldOf().");
+  log.debug("Leaving usernameFoldOf().");
+  return String(name == null ? '' : name).trim().toLowerCase()
+    .replace(/[._-]/g, '');
+}
+
+/**
+ * `1` when the entry is a registration nobody has activated, else nothing.
+ *
+ * @param {object} a - the attributes
+ * @returns {string[]} the derived values
+ */
+function registrationPendingOf(a) {
+  log.debug("Entering registrationPendingOf().");
+  const status = String(valuesOf(a, 'stsregistrationstatus')[0] || '').trim();
+  log.debug("Leaving registrationPendingOf().");
+  return UNACTIVATED_STATUSES.indexOf(status) >= 0 ? ['1'] : [];
+}
 
 // The attributes that confer something on the members of the group they
 // name (#358, #607): a role's member group, the three owner attributes, an
@@ -141,6 +190,14 @@ const GRANTING_ATTRIBUTES = Object.freeze(['rolemembergroup', 'owner',
 // low-affinity `upn` binding without waiting for its entry's next write.
 const BACKFILL_ATTRIBUTES = Object.freeze(GRANTING_ATTRIBUTES.concat([
   'userprincipalname', 'stscertificatebinding']));
+
+// THE ATTRIBUTES WHOSE ENTRIES `fold_index_backfill.js` RE-KEYS (#1395):
+// `uid`, which `usernamefold` is derived from, and `stsRegistrationStatus`,
+// which `registrationpending` is. Only this build writes the second, but a
+// deployment of an earlier build of #1395 did too, without the key; naming
+// it costs the walk nothing, since such an entry also holds a `uid`.
+const FOLD_BACKFILL_ATTRIBUTES = Object.freeze(['uid',
+  'stsregistrationstatus']);
 
 // A value written as a DN: an attribute type and `=` at the front. The
 // directory's own `DN_SHAPED`.
@@ -385,11 +442,23 @@ function indexOf(attrs) {
   };
   const valueKeys = [];
   VALUE_INDEXED.forEach(function (name) {
-    const values = name === 'usercertificatesha256'
-      ? certificateDigestsOf(a)
-      : (name === 'grantinggroup' ? grantingGroupKeysOf(a)
-        : (name === 'certificatebinding' ? certificateBindingKeysOf(a)
-          : unique(valuesOf(a, name))));
+    let values;
+    if (name === 'usercertificatesha256') {
+      values = certificateDigestsOf(a);
+    } else if (name === 'grantinggroup') {
+      values = grantingGroupKeysOf(a);
+    } else if (name === 'certificatebinding') {
+      values = certificateBindingKeysOf(a);
+    } else if (name === 'usernamefold') {
+      values = unique(valuesOf(a, 'uid').map(usernameFoldOf)
+        .filter(function (one) {
+          return one !== '';
+        }));
+    } else if (name === 'registrationpending') {
+      values = registrationPendingOf(a);
+    } else {
+      values = unique(valuesOf(a, name));
+    }
     values.forEach(function (one) {
       valueKeys.push(lookupOf('attr:' + name, one));
     });
@@ -710,8 +779,11 @@ function openAnswer(codec, name, answer) {
 module.exports = {
   LABEL: LABEL,
   VALUE_INDEXED: VALUE_INDEXED,
+  UNACTIVATED_STATUSES: UNACTIVATED_STATUSES,
+  usernameFoldOf: usernameFoldOf,
   GRANTING_ATTRIBUTES: GRANTING_ATTRIBUTES,
   BACKFILL_ATTRIBUTES: BACKFILL_ATTRIBUTES,
+  FOLD_BACKFILL_ATTRIBUTES: FOLD_BACKFILL_ATTRIBUTES,
   grantingKeysOf: grantingKeysOf,
   grantingGroupKeysOf: grantingGroupKeysOf,
   CLASS_INDEXED: CLASS_INDEXED,

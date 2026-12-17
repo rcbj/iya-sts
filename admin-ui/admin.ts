@@ -1414,6 +1414,11 @@ const SECTIONS = [
                'for themselves. The invented person this console used to ' +
                'create without asking is a button there rather than the ' +
                'default. Nobody is ever removed.' },
+      { path: '/admin/registration', label: 'Registration',
+        blurb: 'People who registered themselves and are still pending or ' +
+               'inactive, and the settings that decide whether anybody may. ' +
+               'Approve or reject from here. A pending person is not a ' +
+               'disabled account.' },
       // -------------------------------------------------------------------
       // `/admin/users/new` HAS NO ROW HERE, AND THAT IS A PLACEMENT RATHER
       // THAN AN OMISSION (2026-09-06).
@@ -8761,6 +8766,9 @@ const SETTING_HOMES = [
   // installation, so the caps are process settings. There is no console
   // page of their own in this slice; /admin/config draws them.
   { group: 'Transactions', pages: ['/admin/config'] },
+  // SELF-SERVICE (#1395). The switches live on the registration page.
+  // Turning the master on does not turn a child on.
+  { group: 'Self-service', pages: ['/admin/registration'] },
 
   { group: 'Trust realms', pages: ['/admin/realms'] },
   { group: 'OAuth 2.0 / OIDC', pages: ['/admin/oauth2'] },

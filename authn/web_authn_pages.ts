@@ -111,6 +111,16 @@ const PAGES = [
     title: function (view: Json, ctx: Json): string {
       return WebAuthnLogin.title(view, ctx);
     } },
+  { path: '/authn/register',
+    operation: function (): string {
+      return '/authn-api/register/discovery';
+    },
+    render: function (view: Json, ctx: Json): string {
+      return WebAuthnLogin.registerPage(view, ctx);
+    },
+    title: function (view: Json, ctx: Json): string {
+      return WebAuthnLogin.registerTitle(view, ctx);
+    } },
   { path: '/authn/select-idp',
     operation: function (query: Json): string {
       return '/authn-api/pending/' + encodeURIComponent(String(query.authn ||

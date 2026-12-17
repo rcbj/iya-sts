@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "DYNAMISCHE BEREITSTELLUNG: einen Verzeichniseintrag anlegen, wenn dieser Partner jemanden zum ersten Mal anmeldet. TRUE, wenn eine Beziehung in der Entwicklung erstellt wird, und FALSE im Produkt (mode.defaultsFederatedAutocreate()); eine Beziehung, die keines von beiden speichert, wird genauso gelesen. AUS bedeutet, die Person muss hier BEREITS einen Eintrag haben — im Voraus bereitgestellt, per SCIM oder von Hand —, und eine Anmeldung für jemanden ohne Eintrag wird abgelehnt, weil eine Sitzung einen Eintrag braucht, dessen Subjekt sie ist. (Bis zum 2026-09-14 ergab AUS eine Sitzung ohne Eintrag; ein stabiles Subjekt hat diesen Zustand unmöglich gemacht.)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "Die Verzeichnisattribute der Person bei JEDER Anmeldung aus der jüngsten Assertion oder dem jüngsten Token aktualisieren. Standardmäßig AN, und das hat dieser Dienst immer getan. AUS schreibt die Attribute des Partners nur, wenn diese Anmeldung den Eintrag ERZEUGT hat, sodass eine im Voraus bereitgestellte Person — oder eine, die seither jemand bearbeitet hat — behält, was das Verzeichnis sagt. Über welche Beziehung und welchen Issuer eine Person gekommen ist, wird so oder so aufgezeichnet."

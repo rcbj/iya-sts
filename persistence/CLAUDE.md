@@ -2873,6 +2873,8 @@ declares two things at `realms.map()` (`common/realms.js`):
   `oauth2.deviceCodes` (the last two since 2026-12-16,
   `oauth-oidc/polled_request.ts`), `authzen.accessRequests` (2026-12-17,
   `AccessRequests.mergeTasks()`, a decision kept by its claim),
+  `ssf.relationshipStreams` (2026-12-17, each field by its stamp,
+  `ssf/ssf_transmitters.ts`),
   whose merges never keep an older state over a newer one (a state that only
   moves forward, removals as tombstones). With the window on, the window's
   own decision stands for sessions. The row is merged into an
@@ -3407,6 +3409,30 @@ postgres driver writes and reads every entry through it.
 `tests/granting_index_backfill.js` holds both engines against doubles that
 keep the table, and (K) the job off in a second process loaded afresh over
 the same store, and in cells only once both tiers are marked.
+
+### The second walk: `usernamefold` and `registrationpending` (#1395)
+
+**`persistence.username-fold-key-backfill` is the same walk** — made by
+`granting_index_backfill.js`'s `keyBackfill(spec)`, with the drivers'
+statements built per walk (`backfillOps(walker)` in both engines) — under a
+job, a handle (`ldap.usernamefold`), a mark (`$index-complete-1$`) and a
+cursor (`$cursor-1$`) of its own, and the drivers' own pair
+`indexFoldKeys()` / `foldKeysComplete()` (both tiers in cells). Its
+candidates are the rows whose clear names hold `uid` or
+`stsRegistrationStatus` (`directory_codec.FOLD_BACKFILL_ATTRIBUTES`) — every
+person, so most of the table, each opened once. Why it exists: a windowed
+process asks the store whether a name folds to a person's
+(`ldap_server.js`'s `personFoldTaken()`), and self-registration is new in
+1.2.0, so every person on an upgraded deployment was written without the
+key; the no-migration rule would have left the lookalike refusal blind to
+exactly them. Kept apart from the granting walk so that its new mark does
+not reset the granting one, which a low-affinity `upn` binding waits on
+(#2012). Its codes are `STS-STORE-0202` (a run stopped) and `STS-STORE-0203`
+(a blob skipped). `registrationpending` rides along: only #1395 writes the
+status, but an earlier build of it wrote rows without the key, and such a
+row holds a `uid` anyway. Until the mark is seen, `personFoldTaken()` says
+so in a debug line; the answer is unchanged. Section F of
+`tests/granting_index_backfill.js` holds it on both engines.
 
 ## A MINTED ROW'S NAME IS A DIGEST, AND THE NAME IS SEALED (#222, 2026-10-01)
 

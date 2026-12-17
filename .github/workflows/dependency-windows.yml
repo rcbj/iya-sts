@@ -110,6 +110,12 @@ jobs:
             rust:1.97-bookworm=docker-image://ghcr.io/rcbj/iya-sts/mirror/rust:1.97-bookworm
             debian:bookworm-slim=docker-image://ghcr.io/rcbj/iya-sts/mirror/debian:bookworm-slim
           cache-from: type=gha,scope=xacml-pep
+      # In-line, as the two builds above are: no STS_APT_ICAP_CLAMAV, so its
+      # `icap-apt` stage installs from Debian now rather than from the
+      # prebuilt apt/icap-clamav image (#2854), which is as old as its
+      # base's last refresh. A scan has to see what Debian serves today,
+      # and a pin bookworm has replaced has to fail here
+      # (icap-clamav/CLAUDE.md).
       - name: Build the ICAP adapter's image of this ref
         uses: docker/build-push-action@v7
         with:

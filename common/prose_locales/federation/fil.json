@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "DYNAMIC PROVISIONING: gumawa ng directory entry sa unang pagkakataong mag-sign in ng isang tao ang partner na ito. Isinusulat na TRUE kapag ginawa ang relationship sa development at FALSE sa product (mode.defaultsFederatedAutocreate()); pareho ang pagbasa sa relationship na walang naka-store sa alinman. Ang OFF ay nangangahulugang DAPAT ay may entry NA ang tao rito — na-provision nang maaga, sa SCIM o mano-mano — at tinatanggihan ang sign-in ng taong wala nito, dahil kailangan ng session ng entry na magiging subject nito. (Hanggang 2026-09-14, nagbibigay ang OFF ng session na walang entry; ginawang imposible ng stable na subject ang estadong iyon.)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "I-update ang mga directory attribute ng tao sa BAWAT sign-in mula sa pinakabagong assertion o token. NAKA-ON bilang default, na siyang palaging ginagawa ng serbisyong ito. Isinusulat lang ng OFF ang mga attribute ng partner kapag GINAWA ng sign-in na ito ang entry, kaya pinananatili ng pre-provisioned na tao — o ng in-edit ng iba mula noon — ang sinasabi ng directory. Naitatala sa alinmang kaso kung aling relationship at issuer ang dinaanan ng isang tao."

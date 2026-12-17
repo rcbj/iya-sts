@@ -75,6 +75,16 @@
       "text": "Una cuenta de {{provider}} se conectó a la cuenta {{username}} el {{when}}, y ahora puede usarse para iniciar sesión en ella.\n\nSi no fue usted, desconéctela en Cuentas conectadas y contacte ahora con quien gestiona su cuenta.\n",
       "html": "<p>Una cuenta de {{provider}} se conectó a la cuenta <strong>{{username}}</strong> el {{when}}, y ahora puede usarse para iniciar sesión en ella.</p><p>Si no fue usted, desconéctela en Cuentas conectadas y contacte ahora con quien gestiona su cuenta.</p>"
     },
+    "registration-attempted": {
+      "subject": "Alguien intentó registrarse con su dirección de {{service}}",
+      "text": "A las {{when}}, alguien intentó crear una cuenta nueva con la dirección de correo de la cuenta {{username}}. No se creó ninguna cuenta y no cambió nada en su cuenta.\n\nSi fue usted, inicie sesión con su cuenta existente. Si no, no tiene que hacer nada.\n",
+      "html": "<p>A las {{when}}, alguien intentó crear una cuenta nueva con la dirección de correo de la cuenta <strong>{{username}}</strong>. No se creó ninguna cuenta y no cambió nada en su cuenta.</p><p>Si fue usted, inicie sesión con su cuenta existente. Si no, no tiene que hacer nada.</p>"
+    },
+    "registration-signup": {
+      "subject": "Termine de crear su cuenta de {{service}}",
+      "text": "Alguien pidió crear una cuenta con {{address}}.\n\nPara elegir un nombre de usuario y una contraseña y crearla, abra este enlace en los próximos {{expiresMinutes}} minutos:\n\n{{link}}\n\nFunciona una vez. Si usted no lo pidió, ignore este mensaje: no se crea ninguna cuenta a menos que se use el enlace.\n",
+      "html": "<p>Alguien pidió crear una cuenta con {{address}}.</p><p><a href=\"{{link}}\">Elija un nombre de usuario y una contraseña</a> en los próximos {{expiresMinutes}} minutos. El enlace funciona una vez.</p><p>Si usted no lo pidió, ignore este mensaje: no se crea ninguna cuenta a menos que se use el enlace.</p>"
+    },
     "access-request": {
       "subject": "{{service}}: una aplicación pide acceso",
       "text": "La aplicación {{client}} pide acceso en nombre de la cuenta {{username}}: {{rights}}.\n\nNo se permite nada hasta que usted lo apruebe. Para aprobarlo o rechazarlo, inicie sesión y abra esta página en los próximos {{expiresMinutes}} minutos:\n\n{{link}}\n\nSi no reconoce la solicitud, recházela allí o ignore este mensaje: caduca por sí sola.\n",

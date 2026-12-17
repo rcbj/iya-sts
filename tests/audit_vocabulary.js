@@ -161,6 +161,25 @@ const BUILT = {
   'common/devices.ts|action': { via: { call: 'this.recordAudit', arg: 0 } },
   'common/service_account_rotation.ts|action': {
     via: { call: 'this.record', arg: 0 } },
+  // #1395: note() writes the action its caller named. The three are the
+  // expiry delete, the retention delete, and the mail watcher.
+  'common/registration_jobs.ts|action': {
+    values: ['registration.expire', 'registration.delete',
+             'registration.verify'] },
+  // #1395: Registration.note() writes the action its caller named.
+  'authn/registration.ts|action': {
+    via: { call: 'this.note', arg: 0 } },
+  // notStored() hands `action`. The literals note() still collects.
+  'portal/portal_registration.ts|action': {
+    via: { call: 'this.note', arg: 0 }, except: ['action'],
+    values: ['registration.refuse', 'registration.unlink',
+             'registration.delete-request', 'registration.consent',
+             'registration.export'] },
+  // refused() hands `action`. The success notes are literals.
+  'mgmt-api/registration_api.ts|action': {
+    via: { call: 'this.note', arg: 0 }, except: ['action'],
+    values: ['registration.approve', 'registration.reject',
+             'registration.unlink'] },
   // ---- federation
   'federation/federation.js|action': { via: { call: 'recordChange', arg: 0 } },
   // ---- gnap: `revokeGrantBy()`'s `ctx.action` is `gnap_revocation.ts`'s

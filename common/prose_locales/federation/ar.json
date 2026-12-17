@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "التزويد الديناميكي: أنشئ إدخال دليل في أول مرة يسجّل فيها هذا الشريك دخول شخص. يُكتب TRUE حين تُنشأ علاقة في التطوير وFALSE في المنتج (mode.defaultsFederatedAutocreate())؛ وعلاقة لا تخزن أياً منهما تُقرأ بالطريقة نفسها. المطفأ يعني أن الشخص يجب أن يملك إدخالاً هنا مسبقاً — مُزوَّداً سلفاً، بـ SCIM أو يدوياً — ويُرفض تسجيل دخول لمن لا يملك، لأن الجلسة تحتاج إدخالاً لتكون موضوعاً له. (حتى 2026-09-14 كان المطفأ يعطي جلسة بلا إدخال؛ وموضوع مستقر جعل تلك الحالة مستحيلة.)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "حدّث سمات الدليل للشخص عند كل تسجيل دخول من أحدث تأكيد أو رمز. مشغّل افتراضياً، وهو ما فعلته هذه الخدمة دائماً. المطفأ يكتب سمات الشريك فقط حين أنشأ تسجيل الدخول هذا الإدخال، فيُبقي شخصاً مُزوَّداً مسبقاً — أو شخصاً حرّره أحد منذئذ — ما يقوله الدليل. أي علاقة وأي issuer أتى الشخص عبرهما يُسجَّلان في الحالين."
