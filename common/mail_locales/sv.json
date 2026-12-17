@@ -75,6 +75,16 @@
       "text": "Ett konto hos {{provider}} anslöts till kontot {{username}} {{when}} och kan nu användas för att logga in på det.\n\nOm det inte var du, koppla från det under Anslutna konton och kontakta den som hanterar ditt konto nu.\n",
       "html": "<p>Ett konto hos {{provider}} anslöts till kontot <strong>{{username}}</strong> {{when}} och kan nu användas för att logga in på det.</p><p>Om det inte var du, koppla från det under Anslutna konton och kontakta den som hanterar ditt konto nu.</p>"
     },
+    "registration-attempted": {
+      "subject": "Någon försökte registrera sig med din adress för {{service}}",
+      "text": "Klockan {{when}} försökte någon skapa ett nytt konto med e-postadressen för kontot {{username}}. Inget konto skapades och ingenting i ditt konto ändrades.\n\nOm det var du, logga in med ditt befintliga konto i stället. Om det inte var du behöver du inte göra något.\n",
+      "html": "<p>Klockan {{when}} försökte någon skapa ett nytt konto med e-postadressen för kontot <strong>{{username}}</strong>. Inget konto skapades och ingenting i ditt konto ändrades.</p><p>Om det var du, logga in med ditt befintliga konto i stället. Om det inte var du behöver du inte göra något.</p>"
+    },
+    "registration-signup": {
+      "subject": "Slutför skapandet av ditt konto hos {{service}}",
+      "text": "Någon bad om att skapa ett konto med {{address}}.\n\nFör att välja ett användarnamn och ett lösenord och skapa det, öppna den här länken inom {{expiresMinutes}} minuter:\n\n{{link}}\n\nDen fungerar en gång. Om du inte bad om detta kan du bortse från meddelandet: inget konto skapas om länken inte används.\n",
+      "html": "<p>Någon bad om att skapa ett konto med {{address}}.</p><p><a href=\"{{link}}\">Välj ett användarnamn och ett lösenord</a> inom {{expiresMinutes}} minuter. Länken fungerar en gång.</p><p>Om du inte bad om detta kan du bortse från meddelandet: inget konto skapas om länken inte används.</p>"
+    },
     "access-request": {
       "subject": "{{service}}: ett program ber om åtkomst",
       "text": "Programmet {{client}} ber om åtkomst för kontot {{username}}: {{rights}}.\n\nIngenting tillåts förrän du godkänner det. Logga in och öppna den här sidan inom {{expiresMinutes}} minuter för att godkänna eller neka:\n\n{{link}}\n\nOm du inte känner igen begäran kan du neka den där eller strunta i det här meddelandet: den upphör av sig själv.\n",

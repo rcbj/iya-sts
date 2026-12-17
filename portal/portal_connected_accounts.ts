@@ -428,5 +428,10 @@ export = {
   installInstance: (instance: PortalConnectedAccounts): void =>
     slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  accountOperations: slot.forward('accountOperations')
+  accountOperations: slot.forward('accountOperations'),
+  otherWayIn: slot.forward('otherWayIn'),
+  // The self-service operations (portal/portal_registration.ts, #1395)
+  // read a person's links and apply the same recent sign-in rule.
+  linksOf: slot.forward('linksOf'),
+  recentEnough: slot.forward('recentEnough')
 };

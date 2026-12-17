@@ -604,7 +604,7 @@ connection drops or the server stops between a COMMIT and its answer, the
 service asks the database whether that transaction's rows are there. If
 they are, the write is a success. If they are not and the server process
 that ran it is gone, it failed. If that cannot be told, it is treated as
-failed and written again (`STS-STORE-0203`). This needs the service to talk
+failed and written again (`STS-STORE-0206`). This needs the service to talk
 to the database server directly: **a connection pooler or proxy in between
 (PgBouncer, RDS Proxy, MaxScale) is not supported**, because the server
 process the service sees is the pooler's.

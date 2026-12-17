@@ -13,9 +13,9 @@ Every answer is checked against the model shown here before it is sent, and no a
 
 | API | Base path | Operations |
 |---|---|---|
-| [Management API](admin-api.html) | `/admin-api` | 798 |
+| [Management API](admin-api.html) | `/admin-api` | 803 |
 | [Admin console operations](admin-console-api.html) | `/admin-api/console` | 22 |
-| [Account API](account-api.html) | `/account-api` | 100 |
-| [Sign-in API](authn-api.html) | `/authn-api` | 55 |
+| [Account API](account-api.html) | `/account-api` | 110 |
+| [Sign-in API](authn-api.html) | `/authn-api` | 62 |
 | [Report API](report-api.html) | `/report-api` | 28 |
 {% endraw %}

@@ -1255,6 +1255,22 @@
     "en": "3170543ce47c2f0b",
     "text": "5 मिनट"
   },
+  "caches.store.registration.signups.title": {
+    "en": "6011b93ba551798a",
+    "text": "Pending self-registration sign-ups"
+  },
+  "caches.store.registration.signups.description": {
+    "en": "c5e7a9adefd3b887",
+    "text": "The links step 1 of a native self-registration mailed to an address nobody holds, each kept as its token's digest, the address and an expiry until step 2 creates the account."
+  },
+  "caches.store.registration.signups.bound": {
+    "en": "b51aa4a1069218d1",
+    "text": "लागू: प्रति रियल्म selfService.maxSignupsPerHour और प्रति क्लाइंट selfService.maxSignupsPerHourPerClient किसी भी घंटे में, यानी लिंक के जीवित रहने के हर घंटे के लिए प्रति घंटा सीमा; उसके पार सम्मिलन पर अस्वीकार; प्रति पता तीन।"
+  },
+  "caches.store.registration.signups.hitMeaning": {
+    "en": "eef6d82e0b0d7afd",
+    "text": "a sign-up link this realm mailed, so step 2 may go on"
+  },
   "caches.store.revocation.ca-certificates.title": {
     "en": "c65adefa5d027d1a",
     "text": "प्राप्त जारीकर्ता प्रमाणपत्र"
@@ -1563,6 +1579,22 @@
     "en": "33e19c1540ed3a70",
     "text": "कोई समाप्ति नहीं: प्रत्येक डेड-लेटर स्वीप पर पुन: गिना जाता है, प्रति स्ट्रीम एक प्रविष्टि।"
   },
+  "caches.store.ssh_user_ca.issued.title": {
+    "en": "d075b5ec478b0ed7",
+    "text": "जारी किए गए SSH उपयोगकर्ता प्रमाणपत्र"
+  },
+  "caches.store.ssh_user_ca.issued.description": {
+    "en": "75dbc5d0d0bd9054",
+    "text": "इस रीयल्म के SSH उपयोगकर्ता CA द्वारा जारी हर OpenSSH उपयोगकर्ता प्रमाणपत्र की एक पंक्ति, सीरियल के अनुसार: वह किसका है (urn:uuid), कुंजी का फ़िंगरप्रिंट, उसके प्रिंसिपल, उसकी अवधि और क्या वह रद्द किया गया। कभी कोई कुंजी नहीं।"
+  },
+  "caches.store.ssh_user_ca.issued.bound": {
+    "en": "e9eaf8f07040a227",
+    "text": "लागू: किसी प्रोसेस द्वारा रखी गई पंक्तियाँ प्रति रील्म 5,000 की माँग पर भरी जाने वाली विंडो हैं; किसी पंक्ति का प्रमाणपत्र समाप्त होने पर वह स्टोर से निकल जाती है।"
+  },
+  "caches.store.ssh_user_ca.issued.lifetime": {
+    "en": "fdcbaa82a4ac533d",
+    "text": "प्रमाणपत्र की समाप्ति तक।"
+  },
   "caches.store.tls.client-certificate-identities.title": {
     "en": "6621d01bf0591364",
     "text": "क्लाइंट प्रमाणपत्र पहचान"
@@ -1786,21 +1818,5 @@
   "caches.remaining.disowned": {
     "en": "0e9453a606f40a73",
     "text": "बासी: क्रेडेंशियल को त्याग दिया गया"
-  },
-  "caches.store.ssh_user_ca.issued.title": {
-    "en": "d075b5ec478b0ed7",
-    "text": "जारी किए गए SSH उपयोगकर्ता प्रमाणपत्र"
-  },
-  "caches.store.ssh_user_ca.issued.description": {
-    "en": "75dbc5d0d0bd9054",
-    "text": "इस रीयल्म के SSH उपयोगकर्ता CA द्वारा जारी हर OpenSSH उपयोगकर्ता प्रमाणपत्र की एक पंक्ति, सीरियल के अनुसार: वह किसका है (urn:uuid), कुंजी का फ़िंगरप्रिंट, उसके प्रिंसिपल, उसकी अवधि और क्या वह रद्द किया गया। कभी कोई कुंजी नहीं।"
-  },
-  "caches.store.ssh_user_ca.issued.bound": {
-    "en": "e9eaf8f07040a227",
-    "text": "लागू: किसी प्रोसेस द्वारा रखी गई पंक्तियाँ प्रति रील्म 5,000 की माँग पर भरी जाने वाली विंडो हैं; किसी पंक्ति का प्रमाणपत्र समाप्त होने पर वह स्टोर से निकल जाती है।"
-  },
-  "caches.store.ssh_user_ca.issued.lifetime": {
-    "en": "fdcbaa82a4ac533d",
-    "text": "प्रमाणपत्र की समाप्ति तक।"
   }
 }

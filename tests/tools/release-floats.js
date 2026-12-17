@@ -28,6 +28,15 @@
 // prints `below=true` and exits 0 when line M.N is below main's line X.Y,
 // and prints `below=false` and exits 1 otherwise.
 //
+//   node tests/tools/release-floats.js --point M.N.O.<build> \
+//       [--current-latest M.N.O[.<build>]]
+//
+// prints `latest=true` and exits 0 when `latest` may be pointed at the image
+// reporting M.N.O.<build>, and prints `latest=false` and exits 1 otherwise:
+// rule 4 alone, for `publish-images.sh point-latest`, the operator's
+// override (`.github/workflows/point-latest.yml`, rcbj 2026-12-17), which
+// needs no published release but may still never take `latest` back.
+//
 // SEVERAL RELEASE LINES ARE PATCHED AT ONCE: main publishes the newest
 // line, and each maintenance branch `M.N.x` publishes the patches of an
 // older one. `.github/workflows/release-published.yml` asks the first form
@@ -241,6 +250,41 @@ function lineBelowMain(line, mainVersion) {
 }
 
 /**
+ * Rule 4 alone, for the operator's override (point-latest.yml): may
+ * `latest` be pointed at the image reporting VERSION, given what it reports
+ * now? Only M.N.O is compared and EQUAL goes through (rule 5), so the 1.2.0
+ * candidate may replace another build of 1.2.0, and nothing below what
+ * `latest` holds may.
+ * @param {string} version - what the image to point at reports, M.N.O.<build>
+ * @param {string | undefined} currentLatest - what `latest` reports now, or
+ *   empty when there is no `latest`
+ * @returns {{ ok: true, latest: boolean, why: string } |
+ *   { ok: false, problem: string }}
+ */
+function pointLatest(version, currentLatest) {
+  log.debug('Entering pointLatest().');
+  const t = String(version || '').trim();
+  const c = t.match(CURRENT);
+  if (!c || c[4] === undefined) {
+    log.debug('Leaving pointLatest(). Malformed.');
+    return { ok: false, problem: 'the image reports "' + t + '"; it must ' +
+      'be M.N.O.<build>' };
+  }
+  const mine = [Number(c[1]), Number(c[2]), Number(c[3])];
+  const cur = readCurrent(currentLatest);
+  if (!cur.ok) {
+    log.debug('Leaving pointLatest(). Current malformed.');
+    return { ok: false, problem: 'the current version (latest "' +
+      (currentLatest || '') + '") must be M.N.O or M.N.O.<build>' };
+  }
+  const lower = cur.v !== null && compare(mine, cur.v) < 0;
+  log.debug('Leaving pointLatest().');
+  return { ok: true, latest: !lower, why: '`latest` now ' +
+    (cur.v === null ? 'none' : cur.v.join('.')) +
+    (lower ? ', above ' + mine.join('.') + ' (holds it back)' : '') };
+}
+
+/**
  * The command line: the released tags on stdin and the floats on stdout, or
  * the line check.
  * @param {string[]} args - the arguments after the script's name
@@ -255,6 +299,20 @@ function main(args, stdin) {
     if (/^--/.test(args[i])) {
       opt[args[i].slice(2)] = args[++i] || '';
     }
+  }
+  if (opt.point !== undefined) {
+    const pointed = pointLatest(opt.point, opt['current-latest']);
+    if (!pointed.ok) {
+      log.info(pointed.problem);
+      process.stdout.write('latest=false\n');
+      log.debug('Leaving main(). Malformed point.');
+      return 1;
+    }
+    log.info('point ' + opt.point + ': latest ' + pointed.latest + ' (' +
+             pointed.why + ')');
+    process.stdout.write('latest=' + pointed.latest + '\n');
+    log.debug('Leaving main(). Point checked.');
+    return pointed.latest ? 0 : 1;
   }
   if (opt.line !== undefined) {
     const checked = lineBelowMain(opt.line, opt['main-version']);
@@ -287,7 +345,8 @@ function main(args, stdin) {
   return 0;
 }
 
-module.exports = { compare, releaseFloats, lineBelowMain, main };
+module.exports = { compare, releaseFloats, lineBelowMain, pointLatest,
+  main };
 
 if (require.main === module) {
   let stdin = '';
