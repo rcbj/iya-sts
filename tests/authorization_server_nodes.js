@@ -22,7 +22,8 @@
 //   E  the claim store cannot be asked, and a node that cannot read the
 //      change it waits for: refused, nothing changed
 //   F  CONCURRENCY: twelve members set at once from two nodes, all kept
-//   G  a deletion's marker: nowhere to be seen, not counted, dropped later
+//   G  a deletion's marker: nowhere to be seen, not counted, dropped a day
+//      after the deletion and after a client last asked for the name
 //   H  a change is claimed for every cell
 // ===========================================================================
 
@@ -32,7 +33,7 @@ const log = require('bunyan').createLogger({
   name: 'authorization_server_nodes', level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'authorization_servers.profiles';
-const ASSERTIONS = 17;
+const ASSERTIONS = 18;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function row(fields) {
@@ -192,7 +193,7 @@ async function doors(t, Servers) {
     const none = await set(a, 'q', 'scopes_supported', 'openid');
     shared.failing = false;
     t.check(!none.ok && none.status === 503 &&
-            errorCodes.codeOf(none) === 'STS-ADMIN-0988' &&
+            errorCodes.codeOf(none) === 'STS-ADMIN-0990' &&
             !a.view('q').overrides.scopes_supported,
             'E1. with no claim store a change is refused and not made',
             JSON.stringify(none));
@@ -200,7 +201,7 @@ async function doors(t, Servers) {
     await create(deaf[0], 'z');
     const late = await create(deaf[1], 'z');
     t.check(!late.ok && late.status === 409 && !deaf[1].has('z') &&
-            errorCodes.codeOf(late) === 'STS-ADMIN-0987',
+            errorCodes.codeOf(late) === 'STS-ADMIN-0989',
             'E2. a node that cannot read the change it waits for refuses its ' +
             'own', JSON.stringify(late));
     // F.
@@ -239,6 +240,24 @@ async function doors(t, Servers) {
     t.check(g.ensure('new', { autoCreated: true }) === null && !g.has('new') &&
             g.ensure('never', { autoCreated: true }) !== null,
             'G2. a client asking for a deleted name does not make it again');
+    // G3: a deleted name a client keeps asking for keeps its marker past a
+    // day, and only once nobody has asked for a day is it dropped.
+    await create(g, 'asked');
+    await drop(g, 'asked');
+    g.deps.profiles.get('asked').at -= 2 * DAY_MS;
+    g.ensure('asked', { autoCreated: true, seen: true });
+    await create(g, 'other');
+    await drop(g, 'other');
+    const kept = g.deps.profiles.has('asked') && !g.has('asked') &&
+      g.ensure('asked', { autoCreated: true }) === null;
+    g.deps.profiles.set('asked', Object.assign({},
+      g.deps.profiles.get('asked'), { askedAt: Date.now() - 2 * DAY_MS }));
+    await create(g, 'third');
+    await drop(g, 'third');
+    t.check(kept && !g.deps.profiles.has('asked'),
+            'G3. a deleted name a client still asks for keeps its marker ' +
+            'past a day, and is dropped a day after the last asking',
+            JSON.stringify(Array.from(g.deps.profiles.keys())));
   } finally {
     persistence.clusterStore = real;
     claims.reset();

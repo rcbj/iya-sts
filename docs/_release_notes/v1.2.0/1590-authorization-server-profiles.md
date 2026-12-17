@@ -14,6 +14,11 @@ with `409` or `503`.
 A client that still asks for a deleted authorization server no longer makes it
 appear again on the **Authorization servers** page. Its URLs answer as before.
 
+**Finish upgrading every node before changing or deleting a named
+authorization server.** While some nodes run the older version, a change
+made at one of them can still be lost, and a server deleted at one of them
+can come back.
+
 **After upgrading a service of several nodes**, check that each named
 authorization server still has the members you set, `fapi` first
 (`GET /admin-api/authorization-servers`).

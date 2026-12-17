@@ -6595,8 +6595,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0980` | A held administrator act was approved and run, and the act itself was refused when it ran against the state as it is now; its own answer is `result` (#2166). | HTTP 409 { ok: false, errors, result } |
 | `STS-ADMIN-0981` | Somebody other than the administrator who asked for a held act tried to withdraw it; they may refuse it instead (#2166). | HTTP 403 { ok: false, errors } |
 | `STS-ADMIN-0982` | The two-person approval expiry job (admin.dual-control) failed in a realm; the job reports the run failed and a read still applies each deadline (#2166). | none (logged; the scheduler's run row) |
-| `STS-ADMIN-0987` | A change of a named authorization server was not made: other changes of it kept coming first, at this node or another (#1590). | HTTP 409 { ok: false, errors } |
-| `STS-ADMIN-0988` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
+| `STS-ADMIN-0989` | A change of a named authorization server was not made: other changes of it kept coming first, at this node or another (#1590). | HTTP 409 { ok: false, errors } |
+| `STS-ADMIN-0990` | A change of a named authorization server was not made, because the claim store could not be asked (#1590). | HTTP 503 { ok: false, errors } |
 | `STS-ADMIN-0995` | A request to reveal a masked value named no entry or no attribute; nothing was revealed or recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0996` | A request to reveal a masked value named an attribute this realm does not draw masked (it is not in the model's masked list nor a custom attribute marked masked); nothing was recorded. | HTTP 400 { ok: false, errors } |
 | `STS-ADMIN-0997` | A request to reveal a masked value named an entry this realm's directory does not hold; nothing was recorded. | HTTP 404 { ok: false, errors } |

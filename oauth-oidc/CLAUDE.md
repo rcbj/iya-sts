@@ -1257,15 +1257,25 @@ so must `admin-ui/admin.ts`.
    other members gone. An administrator's change goes through `change()`: it
    claims the step from this count of changes (`rev`) to the next, for every
    cell. Who comes second waits for the first change and makes its own on top,
-   up to two seconds, then 409 `STS-ADMIN-0987`; no claim store is 503
-   `STS-ADMIN-0988`. `create()` and the rest stay synchronous and hold no
+   up to two seconds, then 409 `STS-ADMIN-0989`; no claim store is 503
+   `STS-ADMIN-0990`. `create()` and the rest stay synchronous and hold no
    claim: a new door wraps them in `change()`. The stored row is merged by
    `rev`, so a row `ensure()` makes from a caller's URL never replaces a
    configured one.
+   **A change's claim is held for five minutes once it is made**
+   (`PROFILE_CHANGE_CLAIM_MS`, longer than another node can take to read
+   it). A node that stops after its change and before the row reaches the
+   store leaves the next change of that profile answering 409 for up to
+   those five minutes; the claim is given back at once only when the change
+   is refused, or rolled back with its unit.
 
-   **A DELETION LEAVES A MARKER FOR A DAY**, which no reader shows or counts.
-   Until somebody creates the name again, `ensure()` records nothing for it: a
-   client still calling a deleted server does not put it back on the page. A
+   **A DELETION LEAVES A MARKER**, which no reader shows or counts. Until
+   somebody creates the name again, `ensure()` records nothing for it: a
+   client still calling a deleted server does not put it back on the page.
+   **The marker lasts while clients ask for the name**: each asking refreshes
+   it (`askedAt`, at most once an hour), and it is dropped only once it is a
+   day old and nobody has asked for the name for a day — dropped sooner, the
+   next request would create the name again with the defaults. A
    node on an older build lists the marker as a profile with no members, and
    writes its own copy whole: none of this is settled until every node is
    upgraded.

@@ -591,7 +591,8 @@ const GROUPS: string[] = MEMBERS.reduce(function (out, row) {
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
-// id -> { id, label, description, overrides, removed, at, rev, deleted }
+// id -> { id, label, description, overrides, removed, at, rev, deleted,
+//         askedAt }
 // `editedInPlace` (#1590): `setMember()` and its siblings edit the profile
 // and set it, so a rolled-back change of the signing algorithm stayed on.
 //
@@ -608,8 +609,11 @@ const GROUPS: string[] = MEMBERS.reduce(function (out, row) {
 //     never replaces one an administrator configured elsewhere.
 //   * A DELETED PROFILE LEAVES A MARKER (`deleted`, no members), or a copy
 //     older than the deletion could not be told from a new profile. Nothing
-//     but `create()` ends it, and every reader leaves it out.
-//     `remove()` drops the markers of a day ago.
+//     but `create()` ends it, and every reader leaves it out. A client still
+//     asking for the name keeps its marker (`askedAt`, refreshed at most
+//     once an hour by `ensure()`), and `remove()` drops a marker only when
+//     it is a day old AND nobody has asked for the name for a day — or the
+//     next request would create the name again with the defaults.
 const profiles = realms.map({
   persist: 'authorization_servers.profiles',
   editedInPlace: true,
@@ -636,6 +640,24 @@ const CHANGE_CLAIM_MS = OauthOidcProperties.PROFILE_CHANGE_CLAIM_MS;
 const CHANGE_READS = OauthOidcProperties.PROFILE_CHANGE_READS;
 const CHANGE_READ_MS = OauthOidcProperties.PROFILE_CHANGE_READ_MS;
 const MARKER_KEPT_MS = OauthOidcProperties.PROFILE_MARKER_KEPT_MS;
+const MARKER_ASKED_MS = OauthOidcProperties.PROFILE_MARKER_ASKED_MS;
+
+// One value's JSON with every object's keys sorted, so that two copies equal
+// in content compare equal whatever order their members were written in.
+// A hot path: no debug pair.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, function (_key: string, v: unknown): unknown {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const sorted: Record<string, unknown> = {};
+      Object.keys(v as Record<string, unknown>).sort()
+        .forEach(function (name: string): void {
+          sorted[name] = (v as Record<string, unknown>)[name];
+        });
+      return sorted;
+    }
+    return v;
+  });
+}
 
 /**
  * Several authorization servers out of one process: each a profile, selected by
@@ -703,7 +725,8 @@ class AuthorizationServers {
     helpers.log.debug("Entering AuthorizationServers.mergeProfiles().");
     const rank = function (row: Json): any[] {
       return [Number(row.rev) || 0, row.deleted ? 1 : 0, Number(row.at) || 0,
-              row.autoCreated ? 0 : 1, JSON.stringify(row)];
+              Number(row.askedAt) || 0, row.autoCreated ? 0 : 1,
+              canonical(row)];
     };
     if (!mine || !theirs) {
       helpers.log.debug("Leaving AuthorizationServers.mergeProfiles().");
@@ -777,7 +800,7 @@ class AuthorizationServers {
         return errorCodes.mark({ ok: false,
           status: HttpStatus.SERVICE_UNAVAILABLE,
           errors: ['The change could not be recorded, so "' + key + '" is ' +
-                   'as it was. Try again.'] }, 'STS-ADMIN-0988');
+                   'as it was. Try again.'] }, 'STS-ADMIN-0990');
       }
       if (!claimed.ok) {
         continue;
@@ -804,7 +827,7 @@ class AuthorizationServers {
     return errorCodes.mark({ ok: false, status: HttpStatus.CONFLICT,
       errors: ['Somebody else is changing "' + key + '" at this moment, so ' +
                'your change was not made. Read it again and repeat the ' +
-               'change if you still want it.'] }, 'STS-ADMIN-0987');
+               'change if you still want it.'] }, 'STS-ADMIN-0989');
   }
 
   // One short wait for another node's change, a step of this one answer.
@@ -934,7 +957,15 @@ class AuthorizationServers {
     let profile = this.get(key);
     if (!profile && this.revOf(key)) {
       // Deleted: served with the defaults, and not recorded because a client
-      // still asks for it. `create()` makes it again.
+      // still asks for it. `create()` makes it again. The asking keeps the
+      // marker (`dropOldMarkers()`), recorded at most once an hour so that a
+      // busy name does not write on every request.
+      const marker = this.deps.profiles.get(key);
+      if (marker && Date.now() - (Number(marker.askedAt) || 0) >=
+          MARKER_ASKED_MS) {
+        this.deps.profiles.set(key, Object.assign({}, marker,
+                                                  { askedAt: Date.now() }));
+      }
       log.debug("Leaving AuthorizationServers.ensure(). It was deleted.");
       return null;
     }
@@ -1486,13 +1517,16 @@ class AuthorizationServers {
                  '", so nothing changed.' };
   }
 
-  // The markers no node can still hold an older copy of the profile for.
+  // The markers no node can still hold an older copy of the profile for, and
+  // no client has asked for in as long.
   private dropOldMarkers(): void {
     const { log } = this.deps;
     log.debug("Entering AuthorizationServers.dropOldMarkers().");
     const old: string[] = [];
     this.deps.profiles.forEach(function (row, id) {
-      if (row.deleted && row.at < Date.now() - MARKER_KEPT_MS) {
+      const before = Date.now() - MARKER_KEPT_MS;
+      if (row.deleted && row.at < before &&
+          (Number(row.askedAt) || 0) < before) {
         old.push(id);
       }
     });

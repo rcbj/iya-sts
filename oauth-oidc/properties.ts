@@ -135,5 +135,7 @@ class OauthOidcProperties {
   static readonly PROFILE_CHANGE_READ_MS = 100;
   // A deleted profile's marker, kept past any copy older than the deletion.
   static readonly PROFILE_MARKER_KEPT_MS = 24 * 60 * 60 * 1000;
+  // How often a client asking for a deleted name refreshes its marker.
+  static readonly PROFILE_MARKER_ASKED_MS = 60 * 60 * 1000;
 }
 export = OauthOidcProperties;

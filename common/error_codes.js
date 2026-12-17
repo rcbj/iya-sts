@@ -31456,11 +31456,11 @@ const CODES = [
       'in a realm; the job reports the run failed and a read still ' +
       'applies each deadline (#2166).',
     spec: 'none (logged; the scheduler\'s run row)' },
-  { code: 'STS-ADMIN-0987',
+  { code: 'STS-ADMIN-0989',
     summary: 'A change of a named authorization server was not made: other ' +
       'changes of it kept coming first, at this node or another (#1590).',
     spec: 'HTTP 409 { ok: false, errors }' },
-  { code: 'STS-ADMIN-0988',
+  { code: 'STS-ADMIN-0990',
     summary: 'A change of a named authorization server was not made, ' +
       'because the claim store could not be asked (#1590).',
     spec: 'HTTP 503 { ok: false, errors }' },
