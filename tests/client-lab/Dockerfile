@@ -43,8 +43,8 @@ ARG STS_APT_CLIENT_LAB_RUNTIME=lab-apt
 # AND THE CARDS' BUILD THE SAME WAY (#2854, *THE fetch STAGES*): the
 # `cards-fetch` stage below fetches the three repositories from GitHub, the
 # Java Card API jar, and jcardsim's Maven dependencies from Maven Central,
-# and builds; its published result is the cards, and a build that takes it
-# fetches none of that.
+# retried, and then builds once, offline; its published result is the
+# cards, and a build that takes it fetches none of that.
 ARG STS_FETCH_CLIENT_LAB_CARDS=cards-fetch
 
 # ---------------------------------------------------------------------------
@@ -76,22 +76,14 @@ ARG JCSDK_API_SHA256=686c789a2a7a0176366b45dbe1971c02b4d24f8a185ae0aee7c67fedfae
 WORKDIR /build
 COPY build-cards.sh ./
 COPY patches/ ./patches/
-# Retried whole, four times a minute apart, from clean directories (the
-# script makes each with `git init` and `mkdir`); what Maven fetched stays
-# in ~/.m2 between attempts, as the script's own retries keep it.
-RUN for i in 1 2 3 4; do \
-      rm -rf /opt/cards /build/jcsdk /build/jcardsim /build/smartpgp \
-        /build/pivapplet; \
-      JCARDSIM_COMMIT="${JCARDSIM_COMMIT}" \
-        SMARTPGP_COMMIT="${SMARTPGP_COMMIT}" \
-        PIVAPPLET_COMMIT="${PIVAPPLET_COMMIT}" \
-        JCSDK_COMMIT="${JCSDK_COMMIT}" \
-        JCSDK_API_SHA256="${JCSDK_API_SHA256}" \
-        bash ./build-cards.sh /opt/cards \
-      && break; \
-      if [ "$i" = 4 ]; then exit 1; fi; \
-      sleep 60; \
-    done
+# Once: the script retries its downloads itself, four attempts a minute
+# apart, and builds once after them (#2898's review).
+RUN JCARDSIM_COMMIT="${JCARDSIM_COMMIT}" \
+      SMARTPGP_COMMIT="${SMARTPGP_COMMIT}" \
+      PIVAPPLET_COMMIT="${PIVAPPLET_COMMIT}" \
+      JCSDK_COMMIT="${JCSDK_COMMIT}" \
+      JCSDK_API_SHA256="${JCSDK_API_SHA256}" \
+      bash ./build-cards.sh /opt/cards
 FROM ${STS_FETCH_CLIENT_LAB_CARDS} AS cards
 
 # ---------------------------------------------------------------------------

@@ -3864,8 +3864,10 @@ answered 429 to one of several builds running at once, and the whole build
 failed. `build-cards.sh` keeps the resolver's own retries for 429 and 503
 (`tools/maven-resolve.sh`'s), inside its download loop: four attempts a
 minute apart that fetch the repositories, the API jar and jcardsim's
-dependencies (`mvn initialize dependency:go-offline`), after which the
-build runs once, `mvn -o` (#2898's review; `MAVEN_ATTEMPTS` is gone). Its
+dependencies (`mvn initialize`, `mvn dependency:go-offline`, and a
+`package` that compiles nothing, for what a plugin loads only when it
+runs), after which the build runs once, `mvn -o` (#2898's review; `MAVEN_ATTEMPTS` is
+gone). Its
 dependencies are not in the drivers' deps image, which holds only what the
 driver poms resolve. **Since #2854 the whole cards build is the
 `cards-fetch` stage**, published as `mirror/fetch/client-lab-cards` (*THE
@@ -6036,8 +6038,8 @@ apt STAGES* is the mechanism; what differs is said here.
   * `client-lab-cards` — the cards, on the `client-lab-cards` apt image.
     `build-cards.sh` downloads in one retry loop (the three repositories
     by commit, the Java Card API jar by sha256, and jcardsim's Maven
-    dependencies by `mvn initialize dependency:go-offline`) and then builds
-    once, Maven `-o`;
+    dependencies by `mvn initialize`, `dependency:go-offline` and a
+    `package` that compiles nothing) and then builds once, Maven `-o`;
   * `saml-shibboleth` — the dnf install, on the mirror's Rocky Linux 9,
     from `shibboleth.repo` kept beside the Dockerfile (the Consortium's
     generator's output, which the build fetched until then). A `fetch` row
