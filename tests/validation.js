@@ -97,6 +97,26 @@ async function run(t_) {
            'count from .length',
            structured.code);
 
+  const NESTED = z.object({
+    attributes: z.object({}).catchall(z.string())
+  });
+  const kept = validation.checkParsed({ attributes: { givenName: 'Ada' } },
+                                      'body', NESTED);
+  t_.check(kept.ok && kept.value.attributes.givenName === 'Ada',
+           'A FIELD THE SCHEMA TYPES AS AN OBJECT KEEPS THAT OBJECT. A ' +
+           'profile map is one; a scalar field above still refuses ' +
+           '`?client_id[x]=`',
+           kept.ok ? kept.value.attributes.givenName : kept.detail);
+
+  const FLAG = z.object({ confirm: z.boolean() });
+  const yes = validation.checkParsed({ confirm: true }, 'body', FLAG);
+  const no = validation.checkParsed({ confirm: false }, 'body', FLAG);
+  t_.check(yes.ok && yes.value.confirm === true &&
+           no.ok && no.value.confirm === false,
+           'A FIELD THE SCHEMA TYPES AS A BOOLEAN KEEPS true AND false. ' +
+           'Stringifying either makes z.boolean() report the field missing',
+           yes.ok ? typeof yes.value.confirm : yes.detail);
+
   // -----------------------------------------------------------------------
   // 2. REPEATABLE PARAMETERS, AND THE ZOD-INTERNALS ALARM.
   // -----------------------------------------------------------------------

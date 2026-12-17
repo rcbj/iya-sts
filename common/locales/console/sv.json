@@ -216,5 +216,22 @@
   "nav.broadcast": "Sänd ett meddelande",
   "nav.sign-in-appearance": "Inloggningens utseende",
   "nav.post-login-activities": "Aktiviteter efter inloggning",
-  "nav.xacml-pep-clusters": "PEP-kluster"
+  "nav.xacml-pep-clusters": "PEP-kluster",
+  "registration.heading": "Registration",
+  "registration.lead": "People who registered themselves and are not yet active, and the provider subjects linked to accounts.",
+  "registration.pending": "Pending",
+  "registration.verification": "Awaiting verification",
+  "registration.approval": "Awaiting approval",
+  "registration.inactive": "Inactive",
+  "registration.person": "Person",
+  "registration.status": "Status",
+  "registration.origin": "Origin",
+  "registration.approve": "Approve",
+  "registration.reject": "Reject",
+  "registration.links": "Linked identities",
+  "registration.relationship": "Relationship",
+  "registration.subject": "Subject",
+  "registration.revoke": "Revoke",
+  "registration.empty": "None.",
+  "registration.needsWrite": "Approving, rejecting and revoking need Admin Write."
 }

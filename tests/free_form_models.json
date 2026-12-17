@@ -1,6 +1,6 @@
 {
   "about": "The distinct x-free-form reasons of the published API documents (#2669). Rebuilt by `node tests/tools/free_form_models.js --write`, never by hand; tests/openapi_response_models.js fails when the documents differ.",
-  "count": 51,
+  "count": 52,
   "reasons": [
     "A DID document as the DID's method resolved it (W3C DID Core), or null: its verification methods and services are the DID controller's to state.",
     "A JWK Set, a metadata document, a metadata policy or a constraints object as an administrator gave it or a partner's statement carried it (OpenID Federation 1.1 sections 3, 6): nothing here narrows it further.",
@@ -38,6 +38,7 @@
     "The claims one person would be issued for that request, keyed by the names it asked for.",
     "The claims one person would be issued, keyed and nested by the claim names the catalogue and an administrator chose.",
     "The claims request as a caller typed it, parsed: OIDC Core 5.5 keys it by the claims they ask for.",
+    "The console settings block for this page, as configSettingsJson draws it: groups and counts the page edits, not a second copy of the settings model.",
     "The event's payload as a transmitter signed it: CAEP and RISC events carry members by event type, and an unknown type is shown as it came.",
     "The inside of an OpenAPI document (its paths and components): a statement about this API in OpenAPI's own vocabulary, whose every model is stated at the operation it describes.",
     "The limits member of an RFC 9396 authorization detail, as the client sent it: beyond the six members common/access_limits.ts names, every member is the API's own, under a schema an operator declared for its type.",

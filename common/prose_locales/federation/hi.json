@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "गतिशील प्रावधान: पहली बार जब यह भागीदार किसी को साइन इन कराए, एक निर्देशिका प्रविष्टि बनाएँ। किसी संबंध को विकास में बनाते समय TRUE लिखा जाता है और उत्पाद में FALSE (mode.defaultsFederatedAutocreate()); जो संबंध इनमें से कोई संग्रहीत न करे वह उसी तरह पढ़ता है। बंद का अर्थ है कि व्यक्ति के पास यहाँ पहले से एक प्रविष्टि होनी चाहिए — समय से पहले प्रावधानित, SCIM द्वारा या हाथ से — और जिसके पास न हो उसके साइन-इन को अस्वीकार किया जाता है, क्योंकि किसी सत्र को विषय बनने के लिए एक प्रविष्टि चाहिए। (2026-09-14 तक बंद एक सत्र देता था और कोई प्रविष्टि नहीं; एक स्थिर विषय ने उस स्थिति को असंभव बना दिया।)"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "नवीनतम अभिकथन या टोकन से हर साइन-इन पर व्यक्ति की निर्देशिका विशेषताएँ अद्यतन करें। डिफ़ॉल्ट रूप से चालू, जो यह सेवा हमेशा करती रही। बंद भागीदार की विशेषताएँ केवल तब लिखता है जब इस साइन-इन ने प्रविष्टि बनाई हो, ताकि पहले से प्रावधानित व्यक्ति — या जिसे किसी ने बाद में संपादित किया हो — वह रखे जो निर्देशिका कहती है। व्यक्ति किस संबंध और issuer से आया, वह दोनों तरह दर्ज होता है।"

@@ -352,6 +352,52 @@ const BUILT_IN: TemplateSpec[] = [
           'Connected accounts and contact whoever manages your account ' +
           'now.</p>' },
   // -------------------------------------------------------------------------
+  // #1395's review: SOMEBODY TRIED TO REGISTER AN ADDRESS THIS PERSON HOLDS.
+  // The registration door answers that attempt exactly as it answers a new
+  // address, so the address's holder is the only one told. A security
+  // notice, because it is the trace of somebody probing for the account.
+  // It names no detail of the attempt: the attempt's own values are the
+  // anonymous caller's, and the holder needs none of them to act.
+  // -------------------------------------------------------------------------
+  { id: 'registration-attempted', category: 'security',
+    title: 'Somebody tried to register your address',
+    values: ['username', 'when'],
+    links: [],
+    subject: 'Somebody tried to register with your {{service}} address',
+    text: 'At {{when}} somebody tried to create a new account with the ' +
+          'email address of the account {{username}}. No account was ' +
+          'created and nothing about your account changed.\n\nIf this ' +
+          'was you, sign in with your existing account instead. If it ' +
+          'was not, there is nothing you need to do.\n',
+    html: '<p>At {{when}} somebody tried to create a new account with the ' +
+          'email address of the account <strong>{{username}}</strong>. No ' +
+          'account was created and nothing about your account ' +
+          'changed.</p><p>If this was you, sign in with your existing ' +
+          'account instead. If it was not, there is nothing you need to ' +
+          'do.</p>' },
+  // -------------------------------------------------------------------------
+  // #1395, EMAIL-FIRST NATIVE REGISTRATION: the link step 1 mails to an
+  // address nobody holds. Sent to that address alone
+  // (`Mail.sendToSignupAddress()`), never to an entry: there is none yet.
+  // It names no username, because none has been chosen, and says what to
+  // do when it was not asked for: nothing.
+  // -------------------------------------------------------------------------
+  { id: 'registration-signup', category: 'account',
+    title: 'A link to finish registering',
+    values: ['address', 'expiresMinutes'],
+    links: ['link'],
+    subject: 'Finish creating your {{service}} account',
+    text: 'Somebody asked to create an account with {{address}}.\n\nTo ' +
+          'choose a username and a password and create it, open this link ' +
+          'within {{expiresMinutes}} minutes:\n\n{{link}}\n\nIt works ' +
+          'once. If you did not ask for this, ignore this message: no ' +
+          'account is created unless the link is used.\n',
+    html: '<p>Somebody asked to create an account with {{address}}.</p>' +
+          '<p><a href="{{link}}">Choose a username and a password</a> ' +
+          'within {{expiresMinutes}} minutes. The link works once.</p>' +
+          '<p>If you did not ask for this, ignore this message: no account ' +
+          'is created unless the link is used.</p>' },
+  // -------------------------------------------------------------------------
   // #432 PHASE 6: A GNAP GRANT WAITING FOR ITS RESOURCE OWNER (RFC 9635
   // section 1.4). A NOTIFICATION, the one category a person may decline: the
   // request waits on /portal/ciba whether or not this is sent, nothing is

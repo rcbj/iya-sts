@@ -4,10 +4,11 @@
 # Points `latest` at an EXISTING image tag, in both registries: THE
 # OPERATOR'S OVERRIDE (rcbj, 2026-12-17).
 #
-# Releasing what `latest` means is release-published.yml's job: it moves
-# `latest` when a GitHub release is PUBLISHED, and to the newest published
-# release only. This workflow is the one other way `latest` moves, and it
-# exists for what that job cannot reach. On 2026-12-17 `latest` of
+# Releasing what `latest` means is the release's own job: build-container.yml's
+# `release` moves `latest` once the GitHub release is published, and to the
+# newest published release only (release-published.yml is its repair path).
+# This workflow is the one other way `latest` moves, and it exists for what
+# those cannot reach. On 2026-12-17 `latest` of
 # ghcr.io/rcbj/iya-sts and ghcr.io/rcbj/iya-sts-xacml-pep was retagged FROM
 # A LAPTOP, by mistake, to the 1.2.0 candidate (1.2.0.20261214144905, which
 # `1.2.0-candidate` names), while docker.io/iyasec kept main's 27 November
@@ -32,7 +33,7 @@
 # required reviewer, who may not be the person who started it. It may name
 # an UNRELEASED candidate only because that person approved it. A later
 # publish of a release moves `latest` again by the usual rule
-# (release-published.yml), which equal M.N.O satisfies: publishing 1.2.0
+# (build-container.yml's `release`), which equal M.N.O satisfies: publishing 1.2.0
 # replaces a 1.2.0 candidate put here.
 #
 # Dispatch only, and from a branch the `release` environment admits (`main`

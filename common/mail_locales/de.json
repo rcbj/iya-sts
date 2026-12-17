@@ -75,6 +75,16 @@
       "text": "Ein Konto bei {{provider}} wurde um {{when}} mit dem Konto {{username}} verbunden und kann nun verwendet werden, um sich damit anzumelden.\n\nWenn Sie das nicht waren, trennen Sie es unter Verbundene Konten und wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.\n",
       "html": "<p>Ein Konto bei {{provider}} wurde um {{when}} mit dem Konto <strong>{{username}}</strong> verbunden und kann nun verwendet werden, um sich damit anzumelden.</p><p>Wenn Sie das nicht waren, trennen Sie es unter Verbundene Konten und wenden Sie sich umgehend an die Person, die Ihr Konto verwaltet.</p>"
     },
+    "registration-attempted": {
+      "subject": "Jemand hat versucht, sich mit Ihrer Adresse für {{service}} zu registrieren",
+      "text": "Um {{when}} hat jemand versucht, ein neues Konto mit der E-Mail-Adresse des Kontos {{username}} zu erstellen. Es wurde kein Konto erstellt, und an Ihrem Konto hat sich nichts geändert.\n\nWenn Sie das waren, melden Sie sich stattdessen mit Ihrem bestehenden Konto an. Wenn nicht, müssen Sie nichts tun.\n",
+      "html": "<p>Um {{when}} hat jemand versucht, ein neues Konto mit der E-Mail-Adresse des Kontos <strong>{{username}}</strong> zu erstellen. Es wurde kein Konto erstellt, und an Ihrem Konto hat sich nichts geändert.</p><p>Wenn Sie das waren, melden Sie sich stattdessen mit Ihrem bestehenden Konto an. Wenn nicht, müssen Sie nichts tun.</p>"
+    },
+    "registration-signup": {
+      "subject": "{{service}}: Schließen Sie die Erstellung Ihres Kontos ab",
+      "text": "Jemand hat darum gebeten, ein Konto mit {{address}} zu erstellen.\n\nUm einen Benutzernamen und ein Passwort zu wählen und es zu erstellen, öffnen Sie diesen Link innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nEr funktioniert einmal. Wenn Sie das nicht angefordert haben, ignorieren Sie diese Nachricht: Ohne den Link wird kein Konto erstellt.\n",
+      "html": "<p>Jemand hat darum gebeten, ein Konto mit {{address}} zu erstellen.</p><p><a href=\"{{link}}\">Wählen Sie einen Benutzernamen und ein Passwort</a> innerhalb von {{expiresMinutes}} Minuten. Der Link funktioniert einmal.</p><p>Wenn Sie das nicht angefordert haben, ignorieren Sie diese Nachricht: Ohne den Link wird kein Konto erstellt.</p>"
+    },
     "access-request": {
       "subject": "{{service}}: eine Anwendung bittet um Zugriff",
       "text": "Die Anwendung {{client}} bittet im Namen des Kontos {{username}} um Zugriff: {{rights}}.\n\nNichts ist erlaubt, bis Sie es genehmigen. Um es zu genehmigen oder abzulehnen, melden Sie sich an und öffnen Sie diese Seite innerhalb von {{expiresMinutes}} Minuten:\n\n{{link}}\n\nWenn Sie die Anfrage nicht erkennen, lehnen Sie sie dort ab oder ignorieren Sie diese Nachricht: sie läuft von selbst ab.\n",

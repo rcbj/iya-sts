@@ -1391,6 +1391,26 @@
     "en": "6bfc2bea96fee884",
     "text": "Iniciar, pausar, reanudar o terminar una actividad posterior al inicio de sesión"
   },
+  "endpoints.route./admin-api/registration/pending.name": {
+    "en": "0bfec3f0ea768f2c",
+    "text": "Pending self-registrations"
+  },
+  "endpoints.route./admin-api/registration/approve.name": {
+    "en": "8953eb05d27f2630",
+    "text": "Approve a self-registration"
+  },
+  "endpoints.route./admin-api/registration/reject.name": {
+    "en": "43dc4a5c193538de",
+    "text": "Reject a self-registration"
+  },
+  "endpoints.route./admin-api/registration/links.name": {
+    "en": "63ea49fc85b0d4c8",
+    "text": "Linked provider subjects"
+  },
+  "endpoints.route./admin-api/registration/links/revoke.name": {
+    "en": "d6340bc1b0bae50a",
+    "text": "Revoke a linked provider subject"
+  },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
     "text": "Tokens de hardware"
@@ -2106,6 +2126,38 @@
   "endpoints.route./authn-api/openapi.json.name": {
     "en": "95a08b95fbad641e",
     "text": "El documento OpenAPI de la API de inicio de sesión"
+  },
+  "endpoints.route./authn/register.name": {
+    "en": "1ccd35b309a637de",
+    "text": "The self-registration shell"
+  },
+  "endpoints.route./authn-api/register/discovery.name": {
+    "en": "87a9ce95e474ca3c",
+    "text": "What self-registration offers"
+  },
+  "endpoints.route./authn-api/register/start.name": {
+    "en": "1bdc4ab5106a5971",
+    "text": "Start a native registration with an address"
+  },
+  "endpoints.route./authn-api/register/native.name": {
+    "en": "8656f7f5685242c6",
+    "text": "Register with a password"
+  },
+  "endpoints.route./authn-api/register/social/start.name": {
+    "en": "e7f9698b3d46e12f",
+    "text": "Start registration at a provider"
+  },
+  "endpoints.route./authn/register/verify.name": {
+    "en": "d218864f7c8f2e6c",
+    "text": "Follow a registration verification link"
+  },
+  "endpoints.route./authn-api/register/resend.name": {
+    "en": "1085933ef4cd76dc",
+    "text": "Ask for a new registration verification link"
+  },
+  "endpoints.route./authn-api/register/status.name": {
+    "en": "3b81ce2903023540",
+    "text": "The registration status of this ceremony"
   },
   "endpoints.route./authn-api/pending.name": {
     "en": "f71b7fabd42e861d",

@@ -775,6 +775,29 @@ class CommonProperties {
   static readonly FAILURE_DELAY_BASE_MS = 250;
   // common/websecurity.ts
   static readonly FAILURE_DELAY_CAP_MS = 4000;
+  // common/registration_lock.ts: one registration act on one person
+  static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
+  // common/registration_jobs.ts: the expiry job's fixed interval
+  static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
+  // authn/registration_signups.ts: how long one step-2 submit holds a
+  // sign-up link against a second (#1395, email-first); a submit that dies
+  // without giving it back frees it after this
+  static readonly REGISTRATION_SIGNUP_ATTEMPT_MS = 60 * 1000;
+  // authn/registration_signups.ts: how many failed step-2 submits a sign-up
+  // link survives; the link is gone at this many
+  static readonly REGISTRATION_SIGNUP_ATTEMPTS = 5;
+  // authn/registration_signups.ts: how long a spent link's mark outlives
+  // the link's own expiry, so a copy replicated late is still refused
+  static readonly REGISTRATION_SIGNUP_SPENT_SLACK_MS = 60 * 1000;
+  // authn/registration_signups.ts: how many live sign-up links one address
+  // holds at once; the oldest goes only once a newer one has been queued
+  static readonly REGISTRATION_SIGNUP_LINKS_PER_ADDRESS = 3;
+  // authn/registration_signups.ts: the rolling window the sign-up limits
+  // count step-1 attempts in (rcbj on PR #2754: one hour, rolling)
+  static readonly REGISTRATION_SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+  // authn/registration_signups.ts: how many limits' search hints one
+  // process keeps per realm; past it the oldest goes (a longer search)
+  static readonly REGISTRATION_SIGNUP_WINDOW_HINTS = 1024;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts
