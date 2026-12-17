@@ -12,7 +12,8 @@ encrypted token or a malformed JWT. The value was then kept in full in the
 persisted set of revoked tokens, written to the log, and repeated in the
 answer.
 
-Such a value is now refused (`STS-ADMIN-1133`) and kept, logged and
-repeated nowhere. An opaque access token this realm issued is revoked by
+Such a value is now refused (`STS-ADMIN-1133`), and the action neither
+stores, logs nor repeats it. (In development mode, debug-level request
+logging still records request bodies, this one included.) An opaque access token this realm issued is revoked by
 the `jti` it carries. A bare `jti` is accepted when this realm knows it;
 for one it has forgotten, paste the token itself.
