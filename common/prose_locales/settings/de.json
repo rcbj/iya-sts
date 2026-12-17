@@ -14551,6 +14551,14 @@
     "en": "eff9861a9238a618",
     "text": "How long an unverified pending or pending-verification registration is kept, in minutes. 0 deletes nobody. The job still runs. A later non-zero value takes effect without a restart."
   },
+  "selfService.maxPendingRegistrations|label": {
+    "en": "35be5567f846abf2",
+    "text": "Unactivated registrations at most"
+  },
+  "selfService.maxPendingRegistrations|description": {
+    "en": "9b33ac5dd45c8e52",
+    "text": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit."
+  },
   "selfService.allowedEmailDomains|label": {
     "en": "4e2b2bebd2f79e6a",
     "text": "Allowed email domains"

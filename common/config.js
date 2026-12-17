@@ -26166,6 +26166,16 @@ const SETTINGS = [
                  'registration is kept, in minutes. 0 deletes nobody. The ' +
                  'job still runs. A later non-zero value takes effect ' +
                  'without a restart.' },
+  { key: 'selfService.maxPendingRegistrations', group: 'Self-service',
+    label: 'Unactivated registrations at most',
+    env: 'STS_SELF_SERVICE_MAX_PENDING_REGISTRATIONS', type: 'int',
+    dflt: 200, min: 0, max: 1000, runtime: true,
+    description: 'How many self-registered accounts nobody has activated ' +
+                 '(pending, pending-verification, pending-approval or ' +
+                 'inactive) a realm holds at most. Past it every ' +
+                 'registration that would add one is refused alike. An ' +
+                 'administrator\'s own create is not counted or refused. ' +
+                 '0 is no limit.' },
   { key: 'selfService.allowedEmailDomains', group: 'Self-service',
     label: 'Allowed email domains',
     env: 'STS_SELF_SERVICE_ALLOWED_EMAIL_DOMAINS', type: 'csv', dflt: '',

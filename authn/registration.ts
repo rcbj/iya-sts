@@ -1423,6 +1423,19 @@ class Registration {
     if (password) {
       this.decoyHash(username, password);
     }
+    // AND THE LINK'S WORK (#1395's review, round four): a new registration
+    // that needs verification draws and hashes a token (startVerification),
+    // which the decoy skipped, so a held address answered about 70 ms
+    // sooner. The directory writes and the mail are still not done here.
+    if (needs && mail && typeof mail.verificationWork === 'function') {
+      try {
+        mail.verificationWork(address);
+      } catch (e) {
+        // The work was the point, not its answer.
+        log.debug("Caught in Registration.decoy(): " +
+          ((e && e.message) || e));
+      }
+    }
     await this.reserveDecoyName(username, address, status);
     this.note('registration.collision', 'STS-SREG-0003', 'refused',
       username, 'Registration could not be completed.',
@@ -1558,6 +1571,57 @@ class Registration {
   }
 
   /**
+   * THE QUOTA ON REGISTRATIONS NOBODY HAS ACTIVATED (#1395's review, round
+   * four). One client could fill `ldap.maxEntries` with accounts that never
+   * expire (the default status `inactive` waits for an administrator), and
+   * then nobody, administrators included, could create a person. A
+   * registration that would add such an account is refused once the realm
+   * holds `selfService.maxPendingRegistrations` of them. It is asked after
+   * the name is checked and before the address is looked at, so the
+   * refusal is the same whether the address is held or not. A count that
+   * cannot be read refuses. An administrator's create never comes here.
+   * Two registrations at the same moment can each see one place left, so
+   * the realm can pass the quota by the registrations in flight.
+   *
+   * @param res - the response
+   * @param status - the status a new person would be given
+   * @param op - the policy operation
+   * @param how - json or redirect
+   * @returns whether the create may go on
+   */
+  private withinQuota(res: Json, status: string, op: string,
+                      how: string): boolean {
+    log.debug("Entering Registration.withinQuota().");
+    if (!RegistrationPolicy.unactivated(status)) {
+      log.debug("Leaving Registration.withinQuota(). Not counted.");
+      return true;
+    }
+    const limit = RegistrationPolicy.integer(
+      'selfService.maxPendingRegistrations');
+    if (!(limit > 0)) {
+      log.debug("Leaving Registration.withinQuota(). No limit.");
+      return true;
+    }
+    let count = limit;
+    try {
+      const dir = this.directory();
+      count = Number(dir.unactivatedRegistrationCount(limit));
+    } catch (e) {
+      log.debug("Caught in Registration.withinQuota(): " +
+        ((e && e.message) || e));
+      count = limit;
+    }
+    if (!(count < limit)) {
+      this.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0032', FAILED,
+        [GENERIC], op, how);
+      log.debug("Leaving Registration.withinQuota(). Full.");
+      return false;
+    }
+    log.debug("Leaving Registration.withinQuota(). " + count);
+    return true;
+  }
+
+  /**
    * Whether a link could be mailed at all, asked of a create that needs
    * one BEFORE it knows whether the address is held, so the real path and
    * the decoy refuse alike when the relay cannot mail (#1395's review,
@@ -1669,6 +1733,10 @@ class Registration {
         'registerNative', 'json', held.mailHeld);
       if (seen.verdict === 'sent') {
         log.debug("Leaving Registration.createNative(). Collision.");
+        return false;
+      }
+      if (!this.withinQuota(res, status, 'registerNative', 'json')) {
+        log.debug("Leaving Registration.createNative(). Quota.");
         return false;
       }
       if (!this.verificationReady(res, status, 'registerNative', 'json')) {
@@ -1848,6 +1916,10 @@ class Registration {
       const planned = RegistrationPolicy.initialStatus(
         RegistrationPolicy.switches(), spec.proved === true,
         RegistrationPolicy.accountStatus());
+      if (!this.withinQuota(res, planned, op, how)) {
+        log.debug("Leaving Registration.createSocial(). Quota.");
+        return;
+      }
       if (!this.verificationReady(res, planned, op, how)) {
         log.debug("Leaving Registration.createSocial(). No relay.");
         return;

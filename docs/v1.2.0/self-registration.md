@@ -58,6 +58,7 @@ console's **Configuration** page in the *Self-service* group, and in
 | `selfService.defaultRoles` | empty | Roles a person who registers is given. An administrative role is refused when the setting is written. |
 | `selfService.defaultGroups` | empty | Groups a person who registers is put in. An administrative group is refused when the setting is written. |
 | `selfService.registrationExpiration` | `1440` | Minutes an unverified `pending` or `pending-verification` registration is kept. `0` deletes nobody. Each realm's own value is read when the job runs. |
+| `selfService.maxPendingRegistrations` | `200` | How many self-registered accounts nobody has activated (`pending`, `pending-verification`, `pending-approval`, `inactive`) the realm holds at most, 0 to 1000. Past it every registration that would add one is refused with the same answer, whether its address is held or not. An administrator's own create is not counted or refused. `0` is no limit. |
 | `selfService.allowedEmailDomains` | empty | The domains an address may use. Empty accepts any. |
 | `selfService.requiredAttributes` | empty | Attributes a registration must send, besides `sn` and `cn` or `givenName`. Only the attributes a person may assert about themselves (below). |
 | `selfService.identitiesPerProvider` | `1` | How many subjects of one relationship one person may link (1 to 10). |
@@ -199,16 +200,34 @@ again later is kept by the retention job; the person has to ask again.
 
 * No challenge is mailed to an address that is already held; its holder is
   told instead.
-* The time a held-address answer takes is made close to a create's by doing
-  the same password hash, not made equal: the directory write is skipped.
+* The time a held-address answer takes is made close to a create's, not
+  equal. What is equalised: the password hash, and, when verification is
+  required, the link token drawn and hashed. What is not: the directory
+  writes (the entry, its groups, the link's three flags) and queuing the
+  mail, which a held address never does.
+* **The username check can be forced into an answer about the address.**
+  Whoever spends an address's three name reservations (three held-address
+  registrations with three names) can then register a fourth name with
+  that address and the same name again with another one: a 201 the second
+  time says the address is held. This takes a handful of requests, inside
+  the default rate limits. It is the accepted cost of the reservation cap,
+  which stops one known address from reserving names without limit.
 * A username a held-address answer reserved is free again after a day (or
   the registration expiration), and past three names per held address
   nothing is reserved, while a real account keeps its name. Registering the
   name again then shows the address was held; that is the accepted cost of
   not letting one known address reserve names for long.
-* In a process that reads the directory through a database window (a
-  postgres-backed request worker), a name that folds to an existing
-  person's is not refused; the exact name is, and two folds registered at
-  once are kept apart.
+* A name that folds to the name of a person created BEFORE this build, in
+  a process that reads the directory through a database window (a
+  postgres store, `ldap.workerDirectory=auto`), is not refused until that
+  person's entry is next written: the store keys each name's fold at the
+  write, and older rows are not re-keyed. The exact name is always
+  refused. People created by this build are found in every process. The
+  same holds for the quota: an unactivated registration written before
+  this build is not counted until it is next written.
+* `inactive` is an account waiting for an administrator to activate it, so
+  it never expires; it counts against `selfService.maxPendingRegistrations`
+  instead. Two registrations at the same moment can each take the last
+  place, so the realm can pass the quota by the registrations in flight.
 * The resend answers at once either way, but a link is queued only for a
   pending registration, so its timing is not made equal.

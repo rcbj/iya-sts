@@ -2978,11 +2978,21 @@ function separatorFold(name) {
   return String(name == null ? '' : name).toLowerCase().replace(/[._-]/g, '');
 }
 
+// The statuses of a registration nobody has activated, the codec's list.
+const UNACTIVATED_REGISTRATION =
+  require('../persistence/directory_codec').UNACTIVATED_STATUSES;
+
 class FoldCountedIndex extends Map {
   constructor() {
     super();
     log.debug('Entering FoldCountedIndex.constructor().');
     this.folds = new Map();
+    // The keys of the entries under `ou=users` that are registrations
+    // nobody has activated (#1395's review, round four): the quota's count,
+    // kept in step by the same three sites that keep the names
+    // (buildUsernameIndex(), noteUsernameIndexPut(), noteIndexesDelete()),
+    // so a write nobody hooked costs a rebuild and never a wrong count.
+    this.unactivated = new Set();
     log.debug('Leaving FoldCountedIndex.constructor().');
   }
 
@@ -3025,14 +3035,66 @@ function personFoldTaken(name) {
     log.debug('Leaving personFoldTaken(). Nothing to fold.');
     return false;
   }
-  if (directoryWindow) {
-    log.debug('Leaving personFoldTaken(). Windowed: not asked.');
-    return null;
+  // A WINDOWED PROCESS ASKS THE STORE (#1395's review, round four): on a
+  // postgres store `ldap.workerDirectory=auto` windows every process, so
+  // without this the fold was never checked in production. The codec keys
+  // `usernamefold` from every `uid` (`directory_codec.js`), and the
+  // predicate holds the answer to a person under `ou=users` whose name
+  // really folds so. The window adds the resident entries and what this
+  // process wrote and has not flushed.
+  const users = normalizeDn(usersDn());
+  const asked = windowedFind('byAttribute', ['usernamefold', fold, 2],
+    function (entry) {
+      return normalizeDn(parentDn(entry.dn)) === users &&
+        usernameKeysOf(entry).some(function (one) {
+          return separatorFold(one) === fold;
+        });
+    });
+  if (asked) {
+    log.debug('Leaving personFoldTaken(). Asked the store: ' + asked.length);
+    return asked.length > 0;
   }
   const index = usernameIndexNow();
   const found = !!(index && index.folds && index.folds.get(fold));
   log.debug('Leaving personFoldTaken(). ' + found);
   return found;
+}
+
+// Whether a stored entry is a registration nobody has activated: its
+// `stsRegistrationStatus` is one of the codec's UNACTIVATED_STATUSES.
+function isUnactivatedRegistration(entry) {
+  // Hot path: once per person at a rebuild. No Entering/Leaving pair.
+  const values = (entry && entry.attributes &&
+                  entry.attributes.stsregistrationstatus) || [];
+  return UNACTIVATED_REGISTRATION.indexOf(String(values[0] || '').trim()) >= 0;
+}
+
+/**
+ * How many entries under this realm's `ou=users` are registrations nobody
+ * has activated, counted no further than `limit` (#1395's review, round
+ * four: the quota). From the username index's set outside a window; from
+ * the store's `registrationpending` key inside one, at most `limit` rows.
+ *
+ * @param {number} limit - stop counting here
+ * @returns {number} the count, at most `limit`
+ */
+function unactivatedRegistrationCount(limit) {
+  log.debug('Entering unactivatedRegistrationCount().');
+  const cap = Math.max(1, Math.floor(Number(limit) || 1));
+  const users = normalizeDn(usersDn());
+  const asked = windowedFind('byAttribute', ['registrationpending', '1', cap],
+    function (entry) {
+      return normalizeDn(parentDn(entry.dn)) === users &&
+        isUnactivatedRegistration(entry);
+    });
+  if (asked) {
+    log.debug('Leaving unactivatedRegistrationCount(). Asked the store.');
+    return Math.min(cap, asked.length);
+  }
+  const index = usernameIndexNow();
+  const n = index && index.unactivated ? index.unactivated.size : 0;
+  log.debug('Leaving unactivatedRegistrationCount(). ' + n);
+  return Math.min(cap, n);
 }
 
 function buildUsernameIndex() {
@@ -3043,6 +3105,9 @@ function buildUsernameIndex() {
   eachEntryInRealm(function (entry) {
     if (normalizeDn(parentDn(entry.dn)) !== parent) {
       return;
+    }
+    if (isUnactivatedRegistration(entry)) {
+      index.unactivated.add(normalizeDn(entry.dn));
     }
     usernameKeysOf(entry).forEach(function (key) {
       if (index.has(key) && index.get(key) !== normalizeDn(entry.dn)) {
@@ -3106,6 +3171,11 @@ function noteUsernameIndexPut(stored, hadNames, wasCurrent) {
   if (normalizeDn(parentDn(stored.dn)) === cache.usersDn) {
     const key = normalizeDn(stored.dn);
     const now = usernameKeysOf(stored);
+    if (isUnactivatedRegistration(stored)) {
+      cache.index.unactivated.add(key);
+    } else {
+      cache.index.unactivated.delete(key);
+    }
     // ---------------------------------------------------------------------
     // AN OVERWRITE IS FOLLOWED PRECISELY RATHER THAN DECLINED, and the first
     // implementation declined it — which was safe, and cost the whole benefit
@@ -3381,6 +3451,9 @@ function noteUsernameIndexRefresh(stored, wasCurrent) {
   }
   if (normalizeDn(parentDn(stored.dn)) === cache.usersDn) {
     const key = normalizeDn(stored.dn);
+    if (isUnactivatedRegistration(stored)) {
+      cache.index.unactivated.add(key);
+    }
     usernameKeysOf(stored).forEach(function (name) {
       if (!cache.index.has(name)) {
         cache.index.set(name, key);
@@ -31820,6 +31893,9 @@ function noteIndexesDelete(stored, current) {
         names.index.delete(name);
       }
     });
+    if (names.index.unactivated) {
+      names.index.unactivated.delete(key);
+    }
     names.version = directoryVersion;
   }
   const uuids = uuidIndexes();
@@ -35443,6 +35519,7 @@ module.exports = {
   directoryIsWindowed: directoryIsWindowed,
   personNames: personNames,
   personFoldTaken: personFoldTaken,
+  unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,
   residentsPage: residentsPage,
   residentsPageAsync: residentsPageAsync,

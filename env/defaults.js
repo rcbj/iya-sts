@@ -2040,6 +2040,7 @@ var config = {
     defaultRoles: "",                     // Default roles
     defaultGroups: "",                    // Default groups
     registrationExpiration: 1440,         // Incomplete registration lifetime (minutes)
+    maxPendingRegistrations: 200,         // Unactivated registrations at most
     allowedEmailDomains: "",              // Allowed email domains
     requiredAttributes: "",               // Required attributes
     identitiesPerProvider: 1,             // Identities per provider

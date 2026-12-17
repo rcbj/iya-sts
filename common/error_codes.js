@@ -34881,7 +34881,14 @@ const CODES = [
     summary: 'The retention job could not tell whether an account that ' +
       'asked to be deleted is still disabled (the directory could not be ' +
       'read), so it kept the account. The next run asks again.',
-    spec: 'none: a scheduler job, no response' }
+    spec: 'none: a scheduler job, no response' },
+  { code: 'STS-SREG-0032',
+    summary: 'A registration was refused because the realm already holds ' +
+      'selfService.maxPendingRegistrations self-registered accounts nobody ' +
+      'has activated (or the count could not be read). The refusal is the ' +
+      'same whether the address is held or not; an administrator\'s create ' +
+      'is not counted.',
+    spec: 'HTTP 409 "Registration could not be completed."' }
   // ===== END ===============================================================
 ];
 

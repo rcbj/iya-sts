@@ -7389,6 +7389,7 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0029` | A registration named a reserved username (an administrator's, the KDC's, a role mailbox's, the bootstrap administrator's) or a lookalike of one. | HTTP 409 "Registration could not be completed." |
 | `STS-SREG-0030` | A request for a new registration verification link was refused (a body that is not one address) or sent nothing (nobody pending verification holds the address, or the link could not be queued). The answer is the same 202 whether or not a link was sent; this code is on the audit row only. | HTTP 400 for a body that is not one address, else HTTP 202 |
 | `STS-SREG-0031` | The retention job could not tell whether an account that asked to be deleted is still disabled (the directory could not be read), so it kept the account. The next run asks again. | none: a scheduler job, no response |
+| `STS-SREG-0032` | A registration was refused because the realm already holds selfService.maxPendingRegistrations self-registered accounts nobody has activated (or the count could not be read). The refusal is the same whether the address is held or not; an administrator's create is not counted. | HTTP 409 "Registration could not be completed." |
 
 ## Adding a code
 

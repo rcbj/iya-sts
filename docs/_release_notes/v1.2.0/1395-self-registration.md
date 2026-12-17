@@ -37,7 +37,10 @@ lock first, verifying an address takes the same lock at every door, and
 enabling such an account by any door, SCIM and LDAP included, cancels its
 deletion. A person whose verification link was lost can ask for a new
 one at `POST /authn-api/register/resend`, which answers the same 202 for
-any address.
+any address. A realm holds at most `selfService.maxPendingRegistrations`
+(200 by default) self-registered accounts nobody has activated; past it a
+registration that would add one is refused, and an administrator's own
+create is not affected.
 
 An administrator lists pending people, approves or rejects them, and
 revokes a linked provider subject at Directory → Registration, including

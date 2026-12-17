@@ -3637,6 +3637,8 @@
   "selfService.defaultGroups|description": "Groups a person who registers is put in. Empty, the default, puts them in none. An administrative group is refused (STS-SREG-0012).",
   "selfService.registrationExpiration|label": "Incomplete registration lifetime (minutes)",
   "selfService.registrationExpiration|description": "How long an unverified pending or pending-verification registration is kept, in minutes. 0 deletes nobody. The job still runs. A later non-zero value takes effect without a restart.",
+  "selfService.maxPendingRegistrations|label": "Unactivated registrations at most",
+  "selfService.maxPendingRegistrations|description": "How many self-registered accounts nobody has activated (pending, pending-verification, pending-approval or inactive) a realm holds at most. Past it every registration that would add one is refused alike. An administrator's own create is not counted or refused. 0 is no limit.",
   "selfService.allowedEmailDomains|label": "Allowed email domains",
   "selfService.allowedEmailDomains|description": "Domains an address may use. Empty accepts any syntactically valid domain. A domain not listed is refused when the list is not empty.",
   "selfService.requiredAttributes|label": "Required attributes",

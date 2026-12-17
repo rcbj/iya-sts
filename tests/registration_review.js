@@ -80,6 +80,20 @@
 //   R2-6  the anonymous resend answers one 202 for every address and mails
 //         only a registration waiting for verification
 //
+// AND THE FOURTH:
+//
+//   R4-1  with verification required, the held-address answer hashes a
+//         link token as a new registration does (counted, not timed)
+//   R4-2  past selfService.maxPendingRegistrations a registration that
+//         would add an unactivated account is refused alike, held address
+//         or not; an administrator's create is not; activating one frees a
+//         place; 0 is no limit
+//
+// D9's and R2-5's "cannot be read" cases STUB the credential read to throw.
+// Credentials.accountDisabled() itself answers false when the directory
+// throws (older code, a separate ticket), so they show what this code does
+// with a throw, not that a real directory failure reaches it.
+//
 // In a child process on a loopback port, as authorization_details_par.js
 // is, because the whole stack is loaded and its settings are changed.
 // ===========================================================================
@@ -927,6 +941,66 @@ async function child() {
   credentials.accountDisabled = realDisabled2;
   out.r25 = { kept: !!entry('unreadable') };
 
+  // R4-1: with verification required, the held-address answer does the
+  // link's hashing as a new registration does.
+  set('selfService.emailVerificationRequired', true);
+  set('selfService.registrationExpiration', 0);
+  stsMail.available = function () {
+    return true;
+  };
+  stsMail.send = function () {
+    return { ok: true, refused: [] };
+  };
+  const realSecret = stsCrypto.hashSecret;
+  let secrets = 0;
+  stsCrypto.hashSecret = function () {
+    secrets += 1;
+    return realSecret.apply(this, arguments);
+  };
+  secrets = 0;
+  const linkFresh = await post(native, body('linkfresh',
+    { mail: 'linkfresh@x.example' }));
+  const freshSecrets = secrets;
+  ldap.createUser('linkholder', { invent: false, attributes: { sn: 'L',
+    cn: 'L', mail: 'linkheld@x.example' } });
+  secrets = 0;
+  const linkHeld = await post(native, body('linkheld',
+    { mail: 'linkheld@x.example' }));
+  const heldSecrets = secrets;
+  stsCrypto.hashSecret = realSecret;
+  stsMail.send = realSend;
+  stsMail.available = realAvailable;
+  set('selfService.emailVerificationRequired', false);
+  out.r41 = { statuses: [linkFresh.status, linkHeld.status],
+              fresh: freshSecrets, held: heldSecrets };
+
+  // R4-2: the quota on registrations nobody has activated.
+  set('selfService.defaultAccountStatus', 'inactive');
+  const before = ldap.unactivatedRegistrationCount(1000);
+  set('selfService.maxPendingRegistrations', before + 1);
+  const q1 = await post(native, body('quota1', {}));
+  const q2 = await post(native, body('quota2',
+    { mail: 'quota2@x.example' }));
+  const q3 = await post(native, body('quota3',
+    { mail: 'mailone@x.example' }));
+  const adminMade = ldap.createUser('quotaadmin', { invent: false,
+    attributes: { sn: 'Q', cn: 'Q' } });
+  const qApprove = fakeRes();
+  await api.approve(qApprove, { username: 'quota1' });
+  const q4 = await post(native, body('quota4', {}));
+  set('selfService.maxPendingRegistrations', 0);
+  const q5 = await post(native, body('quota5', {}));
+  set('selfService.maxPendingRegistrations', 200);
+  set('selfService.defaultAccountStatus', 'active');
+  out.r42 = { before: before, first: q1.status,
+              full: [q2.status + ' ' + q2.text, q3.status + ' ' + q3.text],
+              heldCreated: !!entry('quota3'), admin: !!adminMade &&
+                !!entry('quotaadmin'),
+              approved: qApprove.statusCode, afterApprove: q4.status,
+              unlimited: q5.status,
+              status: String(((entry('quota1') || {}).stsregistrationstatus ||
+                              [''])[0]) };
+
   // R2-6: the anonymous resend.
   set('selfService.emailVerificationRequired', true);
   set('selfService.registrationExpiration', 0);
@@ -1142,10 +1216,24 @@ async function run(t) {
   t.check(got.r22.ttls.length > 0 && got.r22.ttls.every(function (ms) {
     return ms > 0 && ms <= 86400000;
   }), 'R2-2. a decoy reservation is held a day at most', say(got.r22.ttls));
+  t.check(say(got.r41.statuses) === say([201, 201]) && got.r41.fresh >= 1 &&
+          got.r41.held === got.r41.fresh, 'R4-1. with verification ' +
+          'required, a held address costs the token hashes a new one does',
+          say(got.r41));
+  t.check(got.r42.first === 201 && /^409 /.test(got.r42.full[0]) &&
+          got.r42.full[0] === got.r42.full[1] && !got.r42.heldCreated,
+          'R4-2. past selfService.maxPendingRegistrations every registration ' +
+          'that would add an unactivated account is refused alike, the ' +
+          'address held or not', say(got.r42));
+  t.check(got.r42.admin === true, 'R4-2. an administrator\'s create is ' +
+          'not refused by the quota', say(got.r42));
+  t.check(got.r42.approved === 200 && got.r42.afterApprove === 201 &&
+          got.r42.unlimited === 201, 'R4-2. activating one frees a place, ' +
+          'and 0 is no limit', say(got.r42));
   t.check(got.r22.held === 409 && got.r22.lapsed === 201 && got.r22.created,
           'R2-2. after the hold lapses the name registers', say(got.r22));
   t.check(got.r25.kept === true, 'R2-5. the retention job keeps an account ' +
-          'it cannot tell is disabled', say(got.r25));
+          'when the disabled read throws (stubbed, as for D9)', say(got.r25));
   t.check(got.r26.answers.length === 3 && /^202 /.test(got.r26.answers[0]) &&
           got.r26.answers.every(function (one) {
             return one === got.r26.answers[0];
@@ -1173,8 +1261,10 @@ async function run(t) {
   t.check(got.d9finish.verified && !got.d9finish.forged,
           'D9. the link is the verified subject, never the connect\'s',
           say(got.d9finish));
-  t.check(got.d9closed === true, 'D9. isDisabled() fails closed',
-          say(got.d9closed));
+  t.check(got.d9closed === true, 'D9. isDisabled() answers disabled when ' +
+          'the credential read throws (it is stubbed to throw: ' +
+          'Credentials.accountDisabled() itself answers false on a ' +
+          'directory failure, a separate ticket)', say(got.d9closed));
   t.check(say(got.d9profile.said) === say(['409 STS-SREG-0015']) &&
           got.d9profile.phone === '+1 555 0100',
           'D9. a profile write waits for the person\'s registration lock',

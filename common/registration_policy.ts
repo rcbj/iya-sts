@@ -137,6 +137,13 @@ const NOT_SELF_EDITED: { [lower: string]: boolean } = {
 // and the KDC's principals, the mailboxes RFC 2142 reserves, and the
 // accounts a service ships with. A person registering one of these is
 // either a mistake or an impersonation, and neither is worth allowing.
+// The statuses of a registration nobody has activated: what the quota
+// counts. persistence/directory_codec.js's UNACTIVATED_STATUSES is the same
+// list (the codec cannot require this module); tests/registration_fold_
+// windowed.js holds them equal.
+const UNACTIVATED_STATUSES = ['pending', 'pending-verification',
+                              'pending-approval', 'inactive'];
+
 const RESERVED_USERNAMES = [
   'admin', 'administrator', 'root', 'superuser', 'sysadmin', 'system',
   'krbtgt', 'kadmin', 'changepw', 'host', 'ldap', 'kerberos',
@@ -382,6 +389,24 @@ class RegistrationPolicy {
     }
     log.debug('Leaving RegistrationPolicy.statusBlocks(). Blocked.');
     return true;
+  }
+
+  /** The statuses the quota counts; see UNACTIVATED_STATUSES above. */
+  static readonly UNACTIVATED_STATUSES = UNACTIVATED_STATUSES;
+
+  /**
+   * Whether a status is a registration nobody has activated: the statuses
+   * the quota counts (`selfService.maxPendingRegistrations`). The same four
+   * the directory codec keys `registrationpending` for.
+   *
+   * @param status - a registration status
+   * @returns whether it counts
+   */
+  static unactivated(status: string): boolean {
+    log.debug('Entering RegistrationPolicy.unactivated().');
+    const counted = UNACTIVATED_STATUSES.indexOf(String(status || '')) >= 0;
+    log.debug('Leaving RegistrationPolicy.unactivated(). ' + counted);
+    return counted;
   }
 
   /**
