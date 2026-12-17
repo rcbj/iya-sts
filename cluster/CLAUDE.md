@@ -580,6 +580,16 @@ stalled past its lease cannot overwrite the outcome of the one that took over
 response is not 2xx/3xx. On memory or ldif it is this process's map, which is
 exactly as atomic as the map it replaces.
 
+**`releaseOnRollback(handle)` gives a claim back if the operation that took
+it is rolled back, and only then (#1590).** A claim is no row of the
+operation, so undoing its rows left the act undone AND impossible to repeat.
+A claim that guards a change to a row asks for it: the GNAP answers and
+continuations, and the device and CIBA redemptions. A value spent by being
+SHOWN (a proof's nonce) does not. With no operation open the claim is kept.
+The release is one more call to the store: where the store itself is what
+failed, it fails too (`STS-CLUSTER-0014`) and the claim lasts its lifetime.
+`tests/claims_after_rollback.js` runs every one.
+
 **Several values at once, and a release in the writer's commit (#628,
 2026-10-14).** `claimMany({ entries, ttlMs, realm })` claims every value or
 none under one reservation, in ONE statement on postgres (the driver's

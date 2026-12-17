@@ -127,6 +127,7 @@ interface GnapStoreDeps {
   clusterClaims: {
     claim(ask: object): Promise<any>;
     release(handle: unknown): any;
+    releaseOnRollback(handle: unknown): boolean;
   };
   errorCodes: { tag(code: string): string };
   stores: GnapStores;
@@ -1644,6 +1645,22 @@ class GnapStore {
     return clusterClaims.release(handle);
   }
 
+  /**
+   * Gives a claim back if the operation that took it is rolled back (#1590):
+   * the grant is then as it was before, so the act must be possible again.
+   * Every claim that guards a change to a GRANT says so; a proof's nonce
+   * does not, being spent by the request that showed it.
+   *
+   * @param handle - the claim's handle
+   * @returns true when it will be given back on a rollback
+   */
+  unspendOnRollback(handle: unknown): boolean {
+    const { log, clusterClaims } = this.deps;
+    log.debug("Entering GnapStore.unspendOnRollback().");
+    log.debug("Leaving GnapStore.unspendOnRollback().");
+    return clusterClaims.releaseOnRollback(handle);
+  }
+
   // -------------------------------------------------------------------------
   // OPPORTUNISTIC PRUNE of rows that can no longer be used. Bounded work per
   // call, so a store with a large backlog is cleaned over several writes
@@ -1783,6 +1800,7 @@ export = {
   STATE: GnapStore.STATE,
   spend: slot.forward('spend'),
   unspend: slot.forward('unspend'),
+  unspendOnRollback: slot.forward('unspendOnRollback'),
   digest: slot.forward('digest'),
   mint: slot.forward('mint'),
   handle: slot.forward('handle'),

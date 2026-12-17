@@ -740,6 +740,12 @@ A store that cannot be asked refuses with `STS-GNAP-0716`. What is decided:
   drops its token, so a refusal that did neither — a malformed body, a wrong
   state — left it usable here and must leave it usable on every node. The test
   is the store's own answer, so it cannot drift from what rotation does.
+* **AND GIVEN BACK WHEN THE OPERATION IS ROLLED BACK** (#1590):
+  `store.unspendOnRollback(handle)`, after every claim that guards a change
+  to the grant (a start link, a user code, a decision on the page or the
+  portal, a continuation, an interaction reference). The grant is undone, so
+  it waits again, and the claim must not stop the next answer
+  (`cluster/CLAUDE.md`, `releaseOnRollback()`).
 * **The replay cache's cluster half is at the ASYNC BOUNDARY.**
   `store.remember()` stays synchronous and first, deep inside a synchronous
   verification; the keys it remembered are collected on the context

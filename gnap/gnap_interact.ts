@@ -538,6 +538,7 @@ class GnapInteract {
                  Sentence.say('refusals.gnap.heading.linkUsed'),
                  Sentence.say('refusals.gnap.linkOnce'));
       }
+      store.unspendOnRollback(spent.handle);
       one.used = true;
       grant.interaction.started = grant.interaction.started || mode;
       store.dropInteraction(mode + ':' + params.value.id);
@@ -941,6 +942,7 @@ class GnapInteract {
       log.debug("Leaving GnapInteract.claimDecision(). Refused.");
       return null;
     }
+    store.unspendOnRollback(spent.handle);
     log.debug("Leaving GnapInteract.claimDecision(). Claimed.");
     return spent;
   }
@@ -1603,6 +1605,7 @@ class GnapInteract {
                  ? 'STS-GNAP-0713' : 'STS-GNAP-0716',
                  Sentence.say('refusals.gnap.codeNotRecognised'));
       }
+      store.unspendOnRollback(codeSpent.handle);
       await websecurity.succeededShared('gnap-user-code', req, '',
                                         { keepAddress: true });
       ['user_code', 'user_code_uri'].forEach(function (one) {

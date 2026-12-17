@@ -3462,6 +3462,7 @@ class GnapGrants {
           'confirm the continuation access token is unused; retry shortly.',
                        'invalid_continuation', HttpStatus.UNAUTHORIZED);
     }
+    store.unspendOnRollback(spent.handle);
     let result;
     try {
       result = await this.continueAccepted(req, caller);
@@ -3606,6 +3607,7 @@ class GnapGrants {
             'not confirm the interaction reference is unused; retry shortly.',
                          'invalid_interaction');
       }
+      store.unspendOnRollback(refSpent.handle);
       interaction.interactRef = null;
       interaction.refUsed = true;
       monitor.record(identifier, 'continue.interact_ref', {});

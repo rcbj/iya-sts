@@ -57,6 +57,7 @@ const config = require('../common/config');
 // over `config`, so this require cannot close a cycle.
 const stsCrypto = require('../common/crypto');
 const realms = require('../common/realms');
+const writeScope = require('../persistence/write_scope');
 const errorCodes = require('../common/error_codes');
 const capabilities = require('./cluster_capabilities');
 const HttpStatus = require('../common/http_status');
@@ -445,6 +446,25 @@ function release(handle) {
              ((e && e.message) || e) + '. It stays held until it expires.');
     return false;
   });
+}
+
+/**
+ * Gives a claim back if the operation the caller runs in is rolled back
+ * (#1590), so that what it guarded can be done again, and keeps it when the
+ * operation commits, even if the answer to it then fails. NOT for a value
+ * spent by being SHOWN, such as a proof's nonce: that stays spent. With no
+ * open unit nothing is rolled back, and the claim is kept.
+ *
+ * @param handle - what `claim()` answered
+ * @returns true when it will be given back on a rollback
+ */
+function releaseOnRollback(handle) {
+  log.debug("Entering releaseOnRollback().");
+  const registered = writeScope.compensate(function () {
+    return release(handle);
+  });
+  log.debug("Leaving releaseOnRollback(). " + registered);
+  return registered;
 }
 
 // ---------------------------------------------------------------------------
@@ -1007,6 +1027,7 @@ module.exports = {
   claimMany: claimMany,
   claimInProcess: claimInProcess,
   release: release,
+  releaseOnRollback: releaseOnRollback,
   releaseMany: releaseMany,
   releaseAtCommit: releaseAtCommit,
   releaseUnlessSucceeded: releaseUnlessSucceeded,

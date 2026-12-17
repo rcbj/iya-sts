@@ -648,6 +648,7 @@ class GnapApproval {
       return { ok: false, code: claimed.errorCode || 'STS-GNAP-0717',
                why: 'An answer to this request has already been recorded.' };
     }
+    store.unspendOnRollback(claimed.handle);
     const anything = decided.some(function (token: Json): boolean {
       return token.access.length > 0;
     }) || !!selection.subject;

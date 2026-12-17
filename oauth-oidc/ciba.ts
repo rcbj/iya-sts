@@ -747,6 +747,8 @@ class Ciba {
       log.debug("Leaving Ciba.redeem(). " + claimed.reason);
       return false;
     }
+    // A redemption that is rolled back can be made again (#1590).
+    claims.releaseOnRollback(claimed.handle);
     record.state = 'redeemed';
     record.redeemedAt = this.deps.now();
     this.save(record);
