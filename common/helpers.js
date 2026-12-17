@@ -7568,6 +7568,15 @@ async function ensureNextGenerationsNow(realmId, options) {
   const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
   const pinned = pinnedSigningUnits(id);
+  // THE NEXT KEYS THIS GENERATION REPLACES (#1392's review), by kid: they
+  // leave in the SAME generation that adds their replacements, so no
+  // process ever holds the set with the unit's next key gone and none in
+  // its place. A kid already gone (another node replaced it first) is
+  // nothing to drop.
+  const replacing = (o.replace || []).map(String);
+  const isReplaced = function (one) {
+    return one.role === 'next' && replacing.indexOf(String(one.kid)) >= 0;
+  };
   const lacking = unitsWanted(keys, o.units).filter(function (row) {
     // A pinned unit keeps no generated next key (#1392). One minted
     // before the pin is dropped by the pin and again by signing.rotate.
@@ -7575,10 +7584,12 @@ async function ensureNextGenerationsNow(realmId, options) {
       return false;
     }
     return !standbyOf(keys, row.unit).some(function (one) {
-      return one.role === 'next';
+      return one.role === 'next' && !isReplaced(one);
     });
   });
-  if (!lacking.length) {
+  const dropping = (keys.generations && keys.generations.standby || [])
+    .filter(isReplaced);
+  if (!lacking.length && !dropping.length) {
     log.debug("Leaving ensureNextGenerationsNow(). Nothing to mint.");
     return { ok: true, minted: [],
              generation: Number(keys.generations &&
@@ -7590,12 +7601,17 @@ async function ensureNextGenerationsNow(realmId, options) {
   }
   const current = stsKeysFor.of(id);
   const copy = plainCopyOf(current);
+  copy.generations.standby = copy.generations.standby.filter(function (one) {
+    return !isReplaced(one);
+  });
   made.forEach(function (one) {
     copy.generations.standby = copy.generations.standby
       .concat(standbyEntriesOf(one));
   });
   const answer = await replaceGenerationAgreed(id, copy,
-    'a next key minted for ' + made.map(function (one) {
+    (dropping.length ? 'the next key replaced after its certificate was ' +
+                       'revoked: ' : 'a next key minted for ') +
+    (made.length ? made : dropping).map(function (one) {
       return one.unit;
     }).join(', '));
   if (answer.certification) {
@@ -7683,39 +7699,33 @@ async function replaceNextGenerationsNow(realmId, options) {
   rows.forEach(function (row) {
     wanted[row.unit] = true;
   });
-  const copy = plainCopyOf(keys);
   const replaced = [];
-  copy.generations.standby = copy.generations.standby.filter(function (one) {
-    if (one.role === 'next' && wanted[one.unit]) {
-      replaced.push({ unit: one.unit, kid: one.kid, role: 'next' });
-      return false;
-    }
-    return true;
-  });
-  let generation = Number(keys.generations &&
-                          keys.generations.generation) || 0;
-  if (replaced.length) {
-    const answer = replaceGeneration(id, copy,
-      'the next key replaced after its certificate was revoked: ' +
-      replaced.map(function (one) {
-        return one.unit;
-      }).join(', '));
-    if (!answer.ok) {
-      log.debug("Leaving replaceNextGenerationsNow(). Refused.");
-      return { ok: false, why: answer.reason, replaced: [], minted: [] };
-    }
-    if (answer.certification) {
-      await answer.certification;
-    }
-    generation = answer.generation;
-  }
+  ((keys.generations && keys.generations.standby) || [])
+    .forEach(function (one) {
+      if (one.role === 'next' && wanted[one.unit]) {
+        replaced.push({ unit: one.unit, kid: one.kid, role: 'next' });
+      }
+    });
+  const generation = Number(keys.generations &&
+                            keys.generations.generation) || 0;
+  // THE DROP AND THE MINT ARE ONE GENERATION (#1392's review): the revoked
+  // next key leaves in the generation that adds its replacement, agreed
+  // with the store (or the front process) first, so there is no moment
+  // with no next key and no generation a second writer could take apart.
   // The mint itself, not `ensureNextGenerations()`: this runs inside the
   // queue that call would wait on.
   const again = await ensureNextGenerationsNow(id, {
     units: rows.map(function (row) {
       return row.unit;
+    }),
+    replace: replaced.map(function (one) {
+      return one.kid;
     })
   });
+  if (!again.ok) {
+    log.debug("Leaving replaceNextGenerationsNow(). Refused.");
+    return { ok: false, why: again.why, replaced: [], minted: [] };
+  }
   log.debug("Leaving replaceNextGenerationsNow(). " + replaced.length +
             " replaced.");
   return { ok: !!again.ok, replaced: replaced,
@@ -7840,7 +7850,9 @@ async function promoteGenerations(realmId, options) {
 async function promoteGenerationsNow(realmId, options) {
   log.debug("Entering promoteGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  // The id the queue and the cache use (#1392's review): '' and the
+  // default realm's id are one set.
+  const id = realmKeyId(realmId);
   const now = Date.now();
   const graceMs = Math.max(0, Number(o.graceMs) || 0);
   let keys = stsKeysFor.of(id);
@@ -11709,6 +11721,7 @@ module.exports = {
   pinnedJoseSigner: pinnedJoseSigner,
   joseSlotForAlg: joseSlotForAlg,
   standbyOf: standbyOf,
+  realmKeyId: realmKeyId,
   ownRsaCertificates: ownRsaCertificates,
   ownCandidatesFor: ownCandidatesFor,
   verifyOwnJws: verifyOwnJws,

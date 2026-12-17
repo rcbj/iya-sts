@@ -2779,9 +2779,13 @@ class Scheduler {
   }
 
   // THE HOLD A RUN TAKES IN ITS REALM (#1757): its job's id, or the
-  // `exclusiveGroup` it shares with other jobs (#1392). The claim's value
-  // for the job's own id is unchanged, so a run held under the old key by a
-  // node of an earlier build is still seen.
+  // `exclusiveGroup` it shares with other jobs (#1392). For a job with no
+  // group the key is what it always was, so a node of an earlier build sees
+  // the hold. A grouped job's key is the group's, which an earlier build
+  // never takes or asks about: while a cluster runs both builds, a grouped
+  // job here and the same job on an older node do not exclude each other
+  // (the signing jobs' merges still decide every key set; `proposeKeySet()`
+  // keeps a next-key race to one winner).
   private exclusiveKeyOf(job: JobSpec, realmId: string): string {
     const { log } = this.deps;
     log.debug("Entering Scheduler.exclusiveKeyOf().");

@@ -595,6 +595,11 @@ signing key, rotate it (`signing.rotate-now`), which retires the key and
 revokes its certificates. Revoking the live certificate on its Issuing CA's
 list does that rotation too: the published next key signs at once, and the
 revoked certificate stays published until the tokens it signed expire.
+That key is never given a new certificate: it keeps the revoked one until
+it leaves. A credential-signing certificate revoked here moves its
+credential family to a new key, whatever the reason. A `certificateHold`
+rotates for good: releasing the hold does not make the old key current
+again.
 
 ### A CA certificate is renewed before it expires
 

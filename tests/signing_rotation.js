@@ -713,6 +713,134 @@ function childMain() {
          JSON.stringify({ current: keysNow().kid, was: k8Current,
                           next: k8After && k8After.kid }));
 
+    // --- K9–K10. the retired key publishes the certificate revoked --------
+    // A key whose live certificate an administrator revoked is never
+    // certified again: not by the run's own next-key replace, not by a
+    // plain certifyKeySet() in the window, not by the promotion. Both
+    // orders of revoking the current and the next certificate, on a key
+    // an emergency made current (no generation slot of its own).
+    const publishedFor = function (kid) {
+      return pki.certificateFor(scope, 'jose', 'RS256', kid);
+    };
+    const bothRevoked = async function (label, nextFirst) {
+      // A key that became current without having been a next key first —
+      // the set's first key, or an emergency's — has no certificate in a
+      // generation slot of its own to fall back on, so a certification in
+      // the window would put a fresh one in the plain slot, and promotion
+      // would carry that one into the retired key's slot (the review's
+      // reproduction, on K2's key).
+      await own.rotate(REALM, { units: ['jose:RS256'], emergency: true,
+                                reason: 'emergency' });
+      for (let w = 0; w < 200 && !nextOf('jose:RS256'); w++) {
+        await new Promise(function (r) { setTimeout(r, 50); });
+      }
+      const cur = keysNow().kid;
+      const nxt = nextOf('jose:RS256');
+      const curCert = await certOf(cur);
+      const nxtCert = nxt && await certOf(nxt.kid);
+      const revokeOf = function (cert) {
+        return pkiAdmin.pkiAction({
+          action: 'revoke-certificate', scope: scope, ca: 'jose',
+          serialHex: cert && cert.serialHex, reason: 'keyCompromise' });
+      };
+      const first = await revokeOf(nextFirst ? nxtCert : curCert);
+      const second = await revokeOf(nextFirst ? curCert : nxtCert);
+      const firstRun = await runOf(first);
+      const secondRun = await runOf(second);
+      // The window the review reproduced: anything that certifies the set
+      // while the current key's run has not yet retired it.
+      await runBody(nextFirst ? firstRun : secondRun);
+      await settled();
+      await pki.certifyKeySet(REALM, keysNow());
+      const inWindow = publishedFor(cur);
+      await runBody(nextFirst ? secondRun : firstRun);
+      await settled();
+      await pki.certifyKeySet(REALM, keysNow());
+      const retired = helpers.standbyOf(keysNow(), 'jose:RS256')
+        .filter(function (one) { return one.kid === cur; })[0];
+      const held = publishedFor(cur);
+      note(curCert && inWindow && held &&
+           normal(inWindow.serialHex) === normal(curCert.serialHex) &&
+           normal(held.serialHex) === normal(curCert.serialHex) &&
+           !!revocation.isRevoked(scope, 'jose', held.serialHex) &&
+           retired && retired.role === 'retired' &&
+           keysNow().kid !== cur && nxt && keysNow().kid !== nxt.kid,
+           label + ' the retired key goes on publishing the certificate ' +
+           'that was revoked, never a fresh one (' +
+           (nextFirst ? 'next revoked first' : 'current revoked first') +
+           ')',
+           JSON.stringify({ revoked: curCert && curCert.serialHex,
+                            inWindow: inWindow && inWindow.serialHex,
+                            published: held && held.serialHex,
+                            role: retired && retired.role }));
+    };
+    await bothRevoked('K9.', false);
+    await bothRevoked('K10.', true);
+
+    // --- K11. a next-key mint is agreed before it is used -----------------
+    // In a request worker the keystore has a proposer (the front process),
+    // and the mint must ask it: installing first and publishing after is
+    // the race two workers lost (#1392's review). A proposal the front
+    // refuses installs nothing of this process's own, and certifies none
+    // of it. And the revoked next key and its replacement are ONE
+    // generation: no proposal ever offers the unit with no next key.
+    const ks = require(ROOT + '/common/keystore');
+    const proposals = [];
+    let refuse = false;
+    const nextIn = function (blob) {
+      return ((blob && blob.generations && blob.generations.standby) || [])
+        .filter(function (one) {
+          return one.unit === 'jose:RS256' && one.role === 'next';
+        }).map(function (one) {
+          return one.kid;
+        });
+    };
+    ks.setKeyProposer(function (realmId, blob) {
+      proposals.push(nextIn(blob));
+      const held = ks.sharedBlobFor(realmId);
+      return Promise.resolve(refuse ? { won: false, blob: held }
+                                    : { won: true, blob: blob });
+    });
+    try {
+      const k11Next = nextOf('jose:RS256');
+      const k11Gen = Number(keysNow().generations &&
+                            keysNow().generations.generation) || 0;
+      const replacedNow = await helpers.replaceNextGenerations(REALM, {
+        units: ['jose:RS256'] });
+      const k11After = nextOf('jose:RS256');
+      note(replacedNow.ok && proposals.length >= 1 &&
+           replacedNow.generation === k11Gen + 1 &&
+           proposals.every(function (kids) {
+             return kids.length === 1 && kids[0] !== (k11Next && k11Next.kid);
+           }) && k11After && k11Next && k11After.kid !== k11Next.kid &&
+           proposals[proposals.length - 1][0] === k11After.kid,
+           'K11. replacing a next key is offered to the front process, ' +
+           'and the offer drops the old next key and adds its replacement ' +
+           'in one generation',
+           JSON.stringify({ proposals: proposals, from: k11Gen,
+                            to: replacedNow.generation,
+                            was: k11Next && k11Next.kid,
+                            now: k11After && k11After.kid }));
+      refuse = true;
+      proposals.length = 0;
+      const k11Held = nextOf('jose:RS256');
+      const refused = await helpers.replaceNextGenerations(REALM, {
+        units: ['jose:RS256'] });
+      await settled();
+      const offeredKids = [].concat.apply([], proposals);
+      note(!refused.ok && proposals.length === 3 &&
+           nextOf('jose:RS256') && k11Held &&
+           nextOf('jose:RS256').kid === k11Held.kid &&
+           offeredKids.every(function (kid) {
+             return !pki.certificateFor(scope, 'jose', 'RS256', kid);
+           }),
+           'K11a. a mint the front process refuses is asked again twice, ' +
+           'installs nothing, and none of its keys is certified',
+           JSON.stringify({ proposals: proposals, refused: refused }));
+    } finally {
+      ks.setKeyProposer(null);
+    }
+
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
   })().catch(function (e) {

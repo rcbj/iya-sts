@@ -1250,6 +1250,39 @@ function strangerGeneration(held, blob) {
   return answer;
 }
 
+// A CONFIRMED PUBLISH THAT WOULD ROLL THE HELD SET BACK, where nothing but
+// the front process arbitrates (#1392's review). A confirmed publish of a
+// LOWER generation is the store's answer where a store arbitrates
+// (`adoptStoredKeys()`) and is adopted there. With no such store nothing
+// sends one but a worker that minted from a copy older than the one held
+// here — and adopting it put back a key whose certificate was revoked, or
+// a next key another worker had already replaced. The same generation with
+// other keys is the same race.
+/**
+ * Tells whether a confirmed publish is an older or rival generation of the
+ * held set, where no store arbitrates.
+ *
+ * @param held - the blob this process holds
+ * @param blob - the blob published
+ * @returns true when the publish must not be adopted
+ */
+function rollsBack(held, blob) {
+  log.debug("Entering rollsBack().");
+  if (!held || !blob || arbitrates()) {
+    log.debug("Leaving rollsBack(). No.");
+    return false;
+  }
+  const mine = generationOf(held);
+  const theirs = generationOf(blob);
+  const rival = theirs === mine &&
+    (held.certB64 !== blob.certB64 ||
+     JSON.stringify((held.generations || {}).standby || []) !==
+       JSON.stringify((blob.generations || {}).standby || []));
+  const answer = theirs < mine || rival;
+  log.debug("Leaving rollsBack(). " + answer);
+  return answer;
+}
+
 // ---------------------------------------------------------------------------
 // SERIALISING A KEY SET. PEM in, PEM out — `makeStsKeys()` already produces
 // PEM for the RSA pair, and node's `KeyObject.export()` gives it for the other
@@ -1879,6 +1912,7 @@ async function startOnce() {
 // ---------------------------------------------------------------------------
 const shared = new Map();
 let publisher = null;
+let proposer = null;
 let adoptListener = null;
 
 // Filled by whoever owns the IPC channel — request_pool.js in the front process
@@ -1894,6 +1928,28 @@ function setKeyPublisher(fn) {
   log.debug("Entering setKeyPublisher().");
   publisher = typeof fn === 'function' ? fn : null;
   log.debug("Leaving setKeyPublisher().");
+}
+
+// A NEW GENERATION OFFERED TO THE FRONT PROCESS BEFORE IT IS USED (#1392's
+// review). Filled by `request_worker.ts` only: where no store arbitrates
+// (one node), the front process is the one arbiter of this node's key sets,
+// and two request workers minting one set's next key at once each published
+// theirs as confirmed — so the front adopted the second over the first,
+// and each worker certified its own key. `proposeKeySet()` asks through
+// this and installs what the front process answers. Unset in the front
+// process and in a service with no pool: there `proposeKeySet()` decides
+// against its own copy, which nothing else writes.
+/**
+ * Installs the function that offers a new key generation to the front
+ * process and answers its decision; set by `request_worker.ts`.
+ *
+ * @param fn - `(realmId, blob) => Promise<{ won, blob }>`; anything but a
+ *   function clears it
+ */
+function setKeyProposer(fn) {
+  log.debug("Entering setKeyProposer().");
+  proposer = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setKeyProposer().");
 }
 
 // Filled by helpers.js: "drop the cached key set for this realm". See
@@ -3058,8 +3114,8 @@ function replaceKeySet(realmId, keys, why) {
 async function proposeKeySet(realmId, keys, why) {
   log.debug("Entering proposeKeySet(). realm=" + realmId);
   const id = String(realmId || '');
-  if (!arbitrates()) {
-    log.debug("Leaving proposeKeySet(). No arbitrating store.");
+  if (!arbitrates() && !proposer) {
+    log.debug("Leaving proposeKeySet(). This process arbitrates.");
     return replaceKeySet(id, keys, why);
   }
   let blob;
@@ -3078,31 +3134,56 @@ async function proposeKeySet(realmId, keys, why) {
     return { ok: false, reason: 'not-newer', held: generationOf(held),
              offered: generationOf(blob) };
   }
+  if (!arbitrates()) {
+    log.debug("Leaving proposeKeySet(). Asked of the front process.");
+    return proposeToFront(id, blob, why);
+  }
   // A write of this realm already queued here lands first, so the merge
   // below is not decided against a row this process is about to change.
   await settle(id);
-  const cipher = sealRow(JSON.stringify(blob), 'signing-keys', id);
+  // THROUGH THE DATA-KEY ORDERING EVERY KEY-ROW WRITE TAKES (#391): the
+  // data-key rows queued here land first and are read again, the row is
+  // sealed only then, and a row another node sealed under a data key not
+  // held here yet is read again once and retried (`writeAfterDeks()`).
   let decided = null;
   let result = null;
-  try {
-    result = await store.mergeKeys(id, cipher, function (current) {
-      log.debug("Entering the proposed key-set merge. realm=" + id);
-      decided = decideKeys(current ? openBlob(current, 'signing-keys') : null,
-                           blob);
-      log.debug("Leaving the proposed key-set merge. " + decided.outcome);
-      if (!decided.write) {
-        return null;
-      }
-      return decided.blob === blob
-        ? cipher
-        : sealRow(JSON.stringify(decided.blob), 'signing-keys', id);
+  const offerNow = function (_rowKey, _payload) {
+    log.debug("Entering offerNow(). realm=" + id);
+    decided = null;
+    result = null;
+    return Promise.resolve().then(function () {
+      const cipher = sealRow(JSON.stringify(blob), 'signing-keys', id);
+      return store.mergeKeys(id, cipher, function (current) {
+        log.debug("Entering the proposed key-set merge. realm=" + id);
+        decided = decideKeys(current ? openBlob(current, 'signing-keys')
+                                     : null, blob);
+        log.debug("Leaving the proposed key-set merge. " + decided.outcome);
+        if (!decided.write) {
+          return null;
+        }
+        return decided.blob === blob
+          ? cipher
+          : sealRow(JSON.stringify(decided.blob), 'signing-keys', id);
+      });
+    }).then(function (merged) {
+      result = merged;
+      log.debug("Leaving offerNow().");
+      return { ok: true };
+    }, function (e) {
+      log.debug("Caught in offerNow(): " + ((e && e.message) || e));
+      log.debug("Leaving offerNow(). Refused.");
+      return { ok: false, error: (e && e.message) || String(e) };
     });
-  } catch (e) {
+  };
+  const offered = await writeAfterDeks(offerNow, id, null,
+                                       { label: 'signing-keys', realm: id });
+  if (!offered || offered.ok === false) {
+    const why2 = (offered && offered.error) || 'the store did not answer';
     log.error(errorCodes.tag('STS-KEYS-0035') + 'keystore: the "' + id +
               '" realm\'s new key generation could not be offered to the ' +
-              'store: ' + ((e && e.message) || e) + '. Nothing was changed.');
+              'store: ' + why2 + '. Nothing was changed.');
     log.debug("Leaving proposeKeySet(). The store failed.");
-    return { ok: false, reason: 'store', why: (e && e.message) || String(e) };
+    return { ok: false, reason: 'store', why: why2 };
   }
   const stored = result && result.material;
   if (!decided || !stored) {
@@ -3129,6 +3210,89 @@ async function proposeKeySet(realmId, keys, why) {
            (why || 'rotated') + '), agreed with the store first.');
   log.debug("Leaving proposeKeySet().");
   return { ok: true, generation: generationOf(decided.blob) };
+}
+
+// The worker's half of a proposal (#1392's review): the front process
+// decides (`arbitrateProposal()`, there) and answers the set it now holds,
+// which this process adopts whichever way it went — its own generation,
+// perhaps joined with members the front's copy had, or the set that came
+// first. Nothing is published from here: the front has already told every
+// other process. A front that does not answer is a refusal; nothing is
+// installed, and the caller's set is unchanged.
+async function proposeToFront(id, blob, why) {
+  log.debug("Entering proposeToFront(). realm=" + id);
+  let answer = null;
+  try {
+    answer = await proposer(id, blob);
+  } catch (e) {
+    log.debug("Caught in proposeToFront(): " + ((e && e.message) || e));
+    answer = null;
+  }
+  if (!answer || !answer.blob) {
+    log.error(errorCodes.tag('STS-KEYS-0035') + 'keystore: the "' + id +
+              '" realm\'s new key generation (' + (why || 'rotated') +
+              ') could not be offered to the front process: ' +
+              ((answer && answer.why) || 'no answer') + '. Nothing was ' +
+              'changed.');
+    log.debug("Leaving proposeToFront(). No answer.");
+    return { ok: false, reason: 'store',
+             why: (answer && answer.why) || 'no answer' };
+  }
+  adoptShared(id, answer.blob);
+  if (!answer.won) {
+    log.warn('keystore: the "' + id + '" realm\'s new key generation (' +
+             (why || 'rotated') + ') lost to one another process of this ' +
+             'node offered first; this process adopted that one, and its ' +
+             'own keys were never used.');
+    log.debug("Leaving proposeToFront(). Lost.");
+    return { ok: false, reason: 'lost', adopted: true,
+             generation: generationOf(answer.blob) };
+  }
+  log.info('keystore: the "' + (id || 'default') + '" realm\'s signing keys ' +
+           'moved to generation ' + generationOf(answer.blob) + ' (' +
+           (why || 'rotated') + '), agreed with the front process first.');
+  log.debug("Leaving proposeToFront().");
+  return { ok: true, generation: generationOf(answer.blob) };
+}
+
+// THE FRONT PROCESS'S DECISION ON A PROPOSAL (#1392's review), called by
+// `request_pool.js` for a worker's offer. First offer wins: a generation is
+// taken only when it is above the one held here AND a rotation of it
+// (`supersedes()`) — the rule `strangerGeneration()` applies to a publish —
+// so of two workers offering one set's next key, the second is a generation
+// that is not above the first's and is told the first's. A taken offer
+// keeps what the held set has gained since the worker read it
+// (`withHeldMembers()`), and is adopted here before the answer, so a third
+// offer is decided against it.
+/**
+ * Decides a worker's offer of a new key generation against the set this
+ * process holds, and adopts it when it is taken.
+ *
+ * @param realmId - the realm
+ * @param blob - the generation offered
+ * @returns `{ won, blob }`: the set this process holds after deciding
+ */
+function arbitrateProposal(realmId, blob) {
+  log.debug("Entering arbitrateProposal(). realm=" + realmId);
+  const id = String(realmId || '');
+  const held = shared.get(id) || null;
+  if (!blob) {
+    log.debug("Leaving arbitrateProposal(). Nothing offered.");
+    return { won: false, blob: held };
+  }
+  if (held && !(generationOf(blob) > generationOf(held) &&
+                supersedes(blob, held))) {
+    log.info('keystore: a worker\'s generation ' + generationOf(blob) +
+             ' of the "' + (id || 'default') + '" realm\'s key set was ' +
+             'refused: this process holds generation ' + generationOf(held) +
+             ', offered first, and the worker was told it.');
+    log.debug("Leaving arbitrateProposal(). Refused.");
+    return { won: false, blob: held };
+  }
+  const kept = held ? withHeldMembers(blob, held) : blob;
+  adoptShared(id, kept);
+  log.debug("Leaving arbitrateProposal(). Taken.");
+  return { won: true, blob: kept };
 }
 
 // The half of `remember()` that takes an ALREADY SERIALISED blob: seal it,
@@ -10345,6 +10509,8 @@ module.exports = {
   // THE KEY GENERATIONS (2026-09-22, #42).
   replaceKeySet: replaceKeySet,
   proposeKeySet: proposeKeySet,
+  setKeyProposer: setKeyProposer,
+  arbitrateProposal: arbitrateProposal,
   generationOf: generationOf,
   supersedes: supersedes,
   strangerGeneration: strangerGeneration,
@@ -10463,6 +10629,7 @@ module.exports = {
   // THE STORE AS THE ARBITER BETWEEN NODES (#46). See the block above
   // `arbitrates()`.
   arbitrates: arbitrates,
+  rollsBack: rollsBack,
   mergesPkiRows: mergesPkiRows,
   applyStoredChange: applyStoredChange,
   refreshPki: refreshPki,

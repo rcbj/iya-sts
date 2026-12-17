@@ -316,6 +316,10 @@ const LDAP_DROP_HEADER = 'x-sts-ldap-drop';
 // successor the wait it always had.
 const RELEASE_WAIT_MS = CommonProperties.RELEASE_WAIT_MS;
 
+// How long a new key generation waits for the front process to decide it
+// (#1392's review) before it is refused and nothing changes.
+const KEY_PROPOSAL_WAIT_MS = CommonProperties.KEY_PROPOSAL_WAIT_MS;
+
 // The header the front process TELLS a hosted-surface worker on, at module
 // scope rather than beside the three in start() so that it can be exported and
 // compared with the pool's spelling, as LDAP_DROP_HEADER is.
@@ -1902,6 +1906,41 @@ class RequestWorker {
                   ((e && e.message) || e));
       }
     });
+    // A NEW GENERATION IS ASKED OF THE FRONT PROCESS FIRST (#1392's review),
+    // where no store arbitrates: two workers minting one set's next key at
+    // once must not both publish it. The answer arrives on the listener
+    // below, as `keysDecision`, after any correction the front sent. A front
+    // that does not answer within the wait is a refusal (a per-request
+    // timeout, not periodic work).
+    const proposals = new Map<number, (answer: any) => void>();
+    let proposalSeq = 0;
+    keystore.setKeyProposer(function (realmId: string, blob: unknown) {
+      return new Promise(function (resolve: (answer: any) => void) {
+        proposalSeq += 1;
+        const id = proposalSeq;
+        const timer = setTimeout(function () {
+          if (proposals.delete(id)) {
+            resolve({ won: false, blob: null,
+                      why: 'the front process did not answer' });
+          }
+        }, KEY_PROPOSAL_WAIT_MS);
+        proposals.set(id, function (answer: any) {
+          clearTimeout(timer);
+          resolve(answer);
+        });
+        try {
+          WorkerChannel.send({ proposeKeys: { id: id, realm: realmId,
+                                              blob: blob } });
+        } catch (e) {
+          // The parent has gone: nothing can decide, so nothing changes.
+          log.debug("Caught in a callback in RequestWorker.begin(): " +
+                    ((e && e.message) || e));
+          proposals.delete(id);
+          clearTimeout(timer);
+          resolve({ won: false, blob: null, why: 'no front process' });
+        }
+      });
+    });
     keystore.setPkiPublisher(function (realmId: string, chain: unknown) {
       try {
         WorkerChannel.send({ publishPki: { realm: realmId,
@@ -1923,6 +1962,13 @@ class RequestWorker {
     WorkerChannel.on(function (later: any) {
       if (later && later.adoptKeys && later.adoptKeys.realm) {
         keystore.adoptShared(later.adoptKeys.realm, later.adoptKeys.blob);
+      }
+      if (later && later.keysDecision) {
+        const settleProposal = proposals.get(Number(later.keysDecision.id));
+        proposals.delete(Number(later.keysDecision.id));
+        if (settleProposal) {
+          settleProposal(later.keysDecision);
+        }
       }
       // A hierarchy built, rebuilt or thrown away somewhere else. `chain` is
       // null for the last of those, and adoptPki() reads that as a removal —

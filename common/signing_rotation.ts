@@ -649,7 +649,8 @@ class SigningRotation {
     const { log, helpers, audit, errorCodes } = this.deps;
     const o = options || {};
     log.debug("Entering SigningRotation.rotate(). realm=" + realmId);
-    const keys = helpers.stsKeysFor.of(realmId);
+    // The id the mint queue and the cache use, as the promotion does.
+    const keys = helpers.stsKeysFor.of(helpers.realmKeyId(realmId));
     const wanted = helpers.signingUnitsOf(keys).filter(function (u: Json) {
       return !o.units || !o.units.length || o.units.indexOf(u.unit) >= 0 ||
              o.units.indexOf(u.useCase) >= 0;
@@ -793,8 +794,13 @@ class SigningRotation {
           const done = revocation().revoke(scope, u.useCase, {
             serialHex: held.serialHex, reason: 'keyCompromise',
             subject: held.subject || '',
+            // Never certified again in the moment before it is dropped.
+            rotatesKid: kid,
             note: 'an emergency rotation of ' + u.unit + ' (key ' + kid + ')'
           });
+          if (done && done.ok && done.already) {
+            revocation().markRotation(scope, u.useCase, held.serialHex, kid);
+          }
           if (done && done.ok) {
             out.push({ unit: u.unit, kid: kid, serialHex: held.serialHex,
                        already: !!done.already });

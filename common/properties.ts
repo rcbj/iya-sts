@@ -657,6 +657,9 @@ class CommonProperties {
   static readonly START_GIVE_UP_FACTOR = 4;
   // common/request_worker.ts
   static readonly RELEASE_WAIT_MS = 2000;
+  // common/request_worker.ts: how long a new key generation waits for the
+  // front process's decision before it is refused (#1392's review)
+  static readonly KEY_PROPOSAL_WAIT_MS = 30 * 1000;
   // common/response_models.ts
   static readonly RETRY_MS = 60 * 1000;
   // common/response_models.ts

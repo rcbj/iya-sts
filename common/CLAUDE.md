@@ -9684,7 +9684,12 @@ the keys the key set holds, not records — a key the realm still signs with is
 certified from the live authority whether or not an operator revoked an
 earlier certificate over it. Revoking that certificate does not stop the key
 signing; rotating the key (`signing.rotate-now`) does, and retires and revokes
-in the same act.
+in the same act. **Except a key whose certificate an ADMINISTRATOR revoked
+(#1392's review):** the console's and `/admin-api`'s `revoke-certificate` of
+a live signer's certificate names the key on the entry (`rotates`,
+`pki_revocation.markRotation()`), and none of those four certifies that
+key again (`revokedForRotation()` in `pki.js`) — it signs, and then
+verifies through its grace, under the certificate that was revoked.
 
 **Unchanged by this, and checked:** a cluster merge never loses a revocation
 (`mergeRevokedList()`, a union, the earlier date winning; only a hold one side
@@ -12329,7 +12334,63 @@ node's own next key, and certified it, before the store chose, leaving a
 certificate over a key the loser then dropped. In one process a promotion
 and a next-key replace take the mint's queue (`afterNextMint()`), as the
 mint and the encryption-key rotation already did.
-`tests/cluster_key_pki_agreement.js` section 5c.
+`tests/cluster_key_pki_agreement.js` section 5c. The merge goes through
+`writeAfterDeks()` like every key-row write (#391): the data-key rows land
+and are read first, and a row sealed under a data key not held here yet is
+read again and retried once (section 5e).
+
+**Where no store arbitrates (one node), the FRONT PROCESS decides.** Each
+request worker's `replaceKeySet()` published its own next key marked
+confirmed, and the front adopted whichever came second, so two workers
+minting at once each certified a key and one was dropped; a worker minting
+from an older copy rolled the front's set back, revoked key included.
+`request_worker.ts` installs a proposer (`keystore.setKeyProposer()`), so a
+worker's `proposeKeySet()` sends `proposeKeys` and waits for
+`keysDecision`; the front's `arbitrateProposal()` takes the first offer of
+a generation (above the held one and a rotation of it), sends it to every
+other worker, and answers the loser with the winner's set, which it
+adopts. A confirmed publish lower than the held generation, or the same
+generation with other keys, is refused (`keystore.rollsBack()`).
+`tests/cluster_key_pki_agreement.js` section 5d, `tests/signing_rotation.js`
+K11. **A revoked next key and its replacement are one generation**:
+`replaceNextGenerations()` mints first and offers the drop and the new key
+together, so there is never a set with that unit's next key gone and no
+replacement.
+
+**A key whose certificate an administrator revoked is never certified
+again.** The revoke names the key on the CRL entry (`rotates`) before the
+run is queued; certification keeps that certificate for that key whatever
+happens in the window — the run's own next-key replace, a plain
+`certifyKeySet()`, a lazy unit, a restart — and the retired key publishes
+the REVOKED certificate through its grace. Before this, a key that became
+current without a generation slot of its own (the set's first, or an
+emergency's) was given a fresh certificate in the window, and promotion
+carried it into the retired key's slot. `tests/signing_rotation.js` K9 and
+K10, both orders of revoking the current and the next certificate. An
+emergency rotation marks the keys it revokes the same way. A cluster merge
+keeps the mark (`mergeRevokedList()` prefers, at the same date, the entry
+that names the key). A revoke made with `pki_revocation.revoke()` directly
+(a script, a test) marks nothing and keeps the older behaviour.
+
+**A credential signer rotates too (#1880).** Its rows are not signing
+units, so no run is queued: the admin revoke of a family's live
+certificate marks the key, `trustOf()` answers `rotated`, and the next
+credential is signed by a new generation, as for a distrust; the old key
+stays published (bare, as #1880 publishes every revoked certificate's key)
+and accepted. `tests/credential_signer_certificate.js` F6.
+
+**A `certificateHold` revoke rotates for good.** Releasing the hold takes
+the entry, and its mark, off the list, but the rotation has already run:
+the key is retired (or a credential family has moved on a generation) and
+is not made current again. **In an HSM**, a next key minted there and then
+dropped — a lost proposal, a revoked next key replaced — stays in the token
+unreferenced, as a prepared key set's does: listed by its `sts-<realm>-`
+label for an operator to delete.
+
+**The development start-up cost of the next keys**, measured on 2026-12-17
+in the tests image: a realm's set has 8 units, made in 145–350 ms, and
+minting and certifying its 8 next keys took a further 120–160 ms per realm
+(once per realm per start, off the request that made the set).
 
 A next-key replace copies each credential-signer row with its certificate,
 so an mdoc issuing authority and its document signer keep the certificate

@@ -3554,6 +3554,20 @@ function receivePublishedKeys(entry, published) {
     log.debug("Leaving receivePublishedKeys().");
     return;
   }
+  // NEVER BACKWARDS, WHERE THIS PROCESS IS THE ONLY ARBITER (#1392's
+  // review): a worker's confirmed generation that is not above the one held
+  // here, and is not it, came from an older copy. The worker is told the
+  // set this process holds.
+  if (published.confirmed && keystore.rollsBack(heldBlob, published.blob)) {
+    sendKeys(entry, realmId);
+    log.warn('request_pool: worker ' + (entry && entry.pid) + ' published ' +
+             'generation ' + keystore.generationOf(published.blob) + ' of ' +
+             'the "' + realmId + '" realm\'s key set over generation ' +
+             keystore.generationOf(heldBlob) + '; this process kept the set ' +
+             'it holds and told the worker.');
+    log.debug("Leaving receivePublishedKeys(). Rolled back: refused.");
+    return;
+  }
   if (published.confirmed || newer) {
     // What this set has gained since the worker read the row stays in it, and
     // the worker is told, because a broadcast skips the publisher.
@@ -3619,6 +3633,49 @@ function receivePublishedKeys(entry, published) {
   }
   sendKeys(entry, realmId);
   log.debug("Leaving receivePublishedKeys().");
+}
+
+// A WORKER'S NEW KEY GENERATION, DECIDED HERE BEFORE ANY PROCESS USES IT
+// (#1392's review). Where no store arbitrates, this process is the one
+// arbiter of this node's key sets, and a worker minting a set's next key
+// asks first (`keystore.proposeKeySet()`): the first offer of a generation
+// is taken, and the second — another worker's next key for the same set —
+// is told the first. The winner goes to every other worker before the
+// answer goes back, so no process is left holding the loser's key, and the
+// loser never publishes or certifies its own.
+function receiveProposedKeys(entry, proposal) {
+  log.debug("Entering receiveProposedKeys().");
+  if (!proposal || proposal.realm === undefined || !entry || !entry.child) {
+    log.debug("Leaving receiveProposedKeys(). Nothing to decide.");
+    return;
+  }
+  const realmId = String(proposal.realm);
+  let decided = null;
+  try {
+    decided = keystore.arbitrateProposal(realmId, proposal.blob);
+  } catch (e) {
+    log.error(errorCodes.tag('STS-KEYS-0035') + 'request_pool: worker ' +
+              entry.pid + '\'s new key generation for "' + realmId +
+              '" could not be decided: ' + ((e && e.message) || e));
+    decided = { won: false, blob: null, why: (e && e.message) || String(e) };
+  }
+  if (decided.won) {
+    broadcastKeys(realmId, decided.blob, entry);
+  }
+  try {
+    if (entry.child.connected) {
+      entry.child.send({ keysDecision: { id: proposal.id,
+                                         won: !!decided.won,
+                                         blob: decided.blob || null,
+                                         why: decided.why || '' } });
+    }
+  } catch (e) {
+    log.warn(errorCodes.tag('STS-WORKER-0013') + 'request_pool: could not ' +
+             'answer worker ' + entry.pid + '\'s key proposal for "' +
+             realmId + '": ' + e.message);
+  }
+  log.debug("Leaving receiveProposedKeys(). " +
+            (decided.won ? 'Taken.' : 'Refused.'));
 }
 
 // Signer groups carried by a publish this process is not adopting. Null
@@ -4491,6 +4548,10 @@ function fork(pool, slot) {
       }
       if (message && message.publishKeys) {
         receivePublishedKeys(entry, message.publishKeys);
+        return;
+      }
+      if (message && message.proposeKeys) {
+        receiveProposedKeys(entry, message.proposeKeys);
         return;
       }
       if (message && message.publishPki) {

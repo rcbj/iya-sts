@@ -514,8 +514,16 @@ function mergeRevokedList(base, mine, theirs) {
     candidates.sort(function (x, y) {
       return new Date(x.revokedAt).getTime() - new Date(y.revokedAt).getTime();
     });
+    // AT THE SAME DATE, THE ENTRY NAMING THE KEY THAT ROTATES (#1392): a
+    // mark added to an existing entry must not be lost to a copy without
+    // it, or that key would be certified again.
+    const earliest = new Date(candidates[0].revokedAt).getTime();
+    const marked = candidates.filter(function (one) {
+      return one.rotates &&
+             new Date(one.revokedAt).getTime() === earliest;
+    })[0];
     out.push(inTheirs && inMine && !same(inTheirs, inMine)
-      ? candidates[0]
+      ? (marked || candidates[0])
       : (inTheirs || inMine || inBase));
   });
   log.debug("Leaving mergeRevokedList(). " + out.length + " entry(ies).");

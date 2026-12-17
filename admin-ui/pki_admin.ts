@@ -699,7 +699,7 @@ class PkiAdmin {
   // The CRL write has already happened. A failure to queue is recorded and
   // the revocation stands. A pin is named and left for the operator.
   private rotationAfterRevoke(scope: string, body: Json): string {
-    const { log, errorCodes } = this.deps;
+    const { log, errorCodes, pkiRevocation } = this.deps;
     log.debug("Entering PkiAdmin.rotationAfterRevoke().");
     if (!scope || scope.charAt(0) === '*') {
       log.debug("Leaving PkiAdmin.rotationAfterRevoke(). Not a realm.");
@@ -718,8 +718,13 @@ class PkiAdmin {
       log.debug("Leaving PkiAdmin.rotationAfterRevoke(). No slot.");
       return '';
     }
-    if (!slot || (slot.role !== 'current' && slot.role !== 'next' &&
-                  slot.role !== 'pinned')) {
+    if (!slot) {
+      log.debug("Leaving PkiAdmin.rotationAfterRevoke(). " +
+                "A credential signer, or nothing.");
+      return this.credentialRotationAfterRevoke(scope, body);
+    }
+    if (slot.role !== 'current' && slot.role !== 'next' &&
+        slot.role !== 'pinned') {
       log.debug("Leaving PkiAdmin.rotationAfterRevoke(). " +
                 "Not a live signer.");
       return '';
@@ -730,6 +735,14 @@ class PkiAdmin {
         ' signer. Revoking it does not rotate the generated key, and the ' +
         'pin goes on signing until it is unpinned on /admin/pki.';
     }
+    // THE KEY IS NEVER CERTIFIED AGAIN (#1392's review): the entry names
+    // it, before anything is queued, so no certification between now and
+    // the run — the run's own next-key replace, a lazy unit, a restart —
+    // gives it a fresh certificate. It signs, and then verifies through
+    // its grace, under the one just revoked. Marked on the authority the
+    // revoke named only when the serial is on that authority's list.
+    pkiRevocation.markRotation(scope, slot.useCase,
+      String((body && body.serialHex) || '').trim(), String(slot.kid || ''));
     const queued = rotation.requestRotation(scope, {
       units: [slot.unit], reason: 'revoked', revokedRole: slot.role,
       retireReason: slot.role === 'current' ? 'revoked' : '',
@@ -763,6 +776,63 @@ class PkiAdmin {
       'published next key signs from the moment that run finishes, this ' +
       'certificate stays published until the tokens it signed have ' +
       'expired, and a new next key is minted.';
+  }
+
+  // A CREDENTIAL SIGNER'S LIVE CERTIFICATE REVOKED (#1880, #1392's review).
+  // The credential signers are not signing units, so no run is queued: the
+  // entry names the key (`markRotation()`), and the next credential is
+  // signed by a new key of the family (`credential_signer.js`, *An
+  // administrator's revoke of the live certificate rotates*). Only the
+  // family's current generation: an older one signs nothing already.
+  private credentialRotationAfterRevoke(scope: string, body: Json): string {
+    const { log, pki, pkiRevocation } = this.deps;
+    log.debug("Entering PkiAdmin.credentialRotationAfterRevoke().");
+    if (String((body && body.ca) || '').trim() !== 'jose') {
+      log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). " +
+                "Not the JOSE authority.");
+      return '';
+    }
+    const serial = pkiRevocation.normalSerial(
+      String((body && body.serialHex) || '').trim());
+    let found: Json = null;
+    try {
+      const signer = require('../common/credential_signer');
+      const keys = require('../common/helpers').keySetIfMade(scope);
+      if (keys) {
+        signer.membersOf(keys).forEach(function (one: Json): void {
+          if (found || one.group === 'mdoc' || !one.publicJwk) {
+            return;
+          }
+          const current = signer.currentIn(keys,
+                                           signer.familySlotOf(one.slot));
+          if (!current || current.slot !== one.slot) {
+            return;
+          }
+          const held = pki.certificateFor(scope, 'jose',
+                                          signer.pkiSlotOf(one.slot));
+          if (held && pkiRevocation.normalSerial(held.serialHex) === serial) {
+            found = one;
+          }
+        });
+      }
+    } catch (e) {
+      // The revocation stands; a lookup that fails rotates nothing.
+      log.debug("Caught in PkiAdmin.credentialRotationAfterRevoke(): " +
+                ((e && e.message) || e));
+      found = null;
+    }
+    if (!found) {
+      log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). " +
+                "Not a live credential signer.");
+      return '';
+    }
+    pkiRevocation.markRotation(scope, 'jose', serial,
+                               String(found.publicJwk.kid));
+    log.debug("Leaving PkiAdmin.credentialRotationAfterRevoke(). Marked.");
+    return ' That certificate is the realm\'s live ' + found.slot +
+      ' credential-signing certificate, so the next credential is signed ' +
+      'by a new key of that family. The key it certified still verifies ' +
+      'what it signed, and is never certified again.';
   }
 
   // -------------------------------------------------------------------------

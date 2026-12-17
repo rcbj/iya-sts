@@ -529,6 +529,128 @@ async function mintRaceSection(t, kek) {
   log.debug("Leaving mintRaceSection().");
 }
 
+// TWO REQUEST WORKERS OF ONE NODE MINT ONE SET'S NEXT KEY AT ONCE (#1392's
+// review). With `cluster.mode=off` no store arbitrates, and each worker's
+// `replaceKeySet()` published its own next key marked confirmed, which the
+// front process adopted whichever came second. Now a worker asks the front
+// process first (`keystore.proposeKeySet()` through its proposer), and the
+// front takes the first offer (`arbitrateProposal()`) and refuses a
+// confirmed publish that would roll its set back (`rollsBack()`). Three
+// keystores: one front, two workers whose proposer is the front.
+async function workerMintSection(t, _kek) {
+  log.debug("Entering workerMintSection().");
+  t.log.info('=== 5d. two workers of one node mint one set\'s next key ' +
+             '(#1392) ===');
+  const before = process.env.STS_CLUSTER_MODE;
+  process.env.STS_CLUSTER_MODE = 'off';
+  try {
+    const store = sharedStore(5);
+    const front = await startNode(store, { adopted: [], published: [] });
+    const workers = [];
+    for (let i = 0; i < 2; i++) {
+      workers.push(await startNode(store, { adopted: [], published: [] }));
+    }
+    t.check(!front.arbitrates() && !workers[0].arbitrates(),
+            'precondition: no store arbitrates (cluster.mode=off)');
+    const realm = 'worker-mint';
+    const base = keySet('worker-mint');
+    [front].concat(workers).forEach(function (one) {
+      one.adoptShared(realm, base);
+    });
+    // THE CONTROL: the old door, each worker's own next key confirmed.
+    const controlA = workers[0].replaceKeySet(realm,
+      withNext(base, 'old-a'), 'a next key');
+    const controlB = workers[1].replaceKeySet(realm,
+      withNext(base, 'old-b'), 'a next key');
+    t.check(controlA.ok && controlB.ok &&
+            nextKidIn(workers[0].sharedBlobFor(realm)) !==
+              nextKidIn(workers[1].sharedBlobFor(realm)),
+            'THE CONTROL: through replaceKeySet() each worker installs a ' +
+            'next key of its own',
+            JSON.stringify([controlA, controlB]));
+    [front].concat(workers).forEach(function (one) {
+      one.adoptShared(realm, base);
+    });
+    const offered = [];
+    workers.forEach(function (one) {
+      one.setKeyProposer(function (realmId, blob) {
+        offered.push(nextKidIn(blob));
+        return Promise.resolve(front.arbitrateProposal(realmId, blob));
+      });
+    });
+    const answers = await Promise.all([
+      workers[0].proposeKeySet(realm, withNext(base, 'next-a'), 'a next key'),
+      workers[1].proposeKeySet(realm, withNext(base, 'next-b'), 'a next key')
+    ]);
+    const won = answers.filter(function (one) {
+      return one && one.ok;
+    });
+    const lost = answers.filter(function (one) {
+      return one && !one.ok && one.reason === 'lost' && one.adopted;
+    });
+    t.check(offered.length === 2 && won.length === 1 && lost.length === 1,
+            'both offers reach the front process; one is taken and the ' +
+            'other loses and adopts', JSON.stringify({ offered: offered,
+                                                       answers: answers }));
+    const winner = answers[0].ok ? 'next-a' : 'next-b';
+    const loser = winner === 'next-a' ? 'next-b' : 'next-a';
+    t.check(nextKidIn(front.sharedBlobFor(realm)) === winner &&
+            nextKidIn(workers[0].sharedBlobFor(realm)) === winner &&
+            nextKidIn(workers[1].sharedBlobFor(realm)) === winner,
+            'the front and both workers hold the winner\'s next key, and no ' +
+            'process holds ' + loser);
+    // NEVER BACKWARDS: a confirmed publish from an older copy (the base,
+    // or a rival of the held generation) is refused by the front process.
+    const held = front.sharedBlobFor(realm);
+    t.check(front.rollsBack(held, base) &&
+            front.rollsBack(held, withNext(base, loser)) &&
+            !front.rollsBack(held, held) &&
+            !front.rollsBack(held, Object.assign({}, withNext(base, 'two'), {
+              generations: Object.assign({},
+                withNext(base, 'two').generations, { generation: 2 }) })),
+            'a lower or rival confirmed generation is refused by the front; ' +
+            'the held set and a higher one are not');
+  } finally {
+    process.env.STS_CLUSTER_MODE = before;
+  }
+  log.debug("Leaving workerMintSection().");
+}
+
+// A PROPOSED GENERATION IS WRITTEN AFTER THE DATA-KEY ROWS (#391; #1392's
+// review). `proposeKeySet()` merged the row directly, so a row another node
+// had sealed under a data key not held here yet failed the proposal rather
+// than being read again. Through `writeAfterDeks()` the failure is retried
+// once after the data-key rows are read.
+async function proposeDekSection(t, _kek) {
+  log.debug("Entering proposeDekSection().");
+  t.log.info('=== 5e. a proposal waits for the data-key rows (#391) ===');
+  const store = sharedStore(1);
+  const merge = store.mergeKeys;
+  let calls = 0;
+  store.mergeKeys = function (realm, cipher, fn) {
+    calls += 1;
+    if (calls === 1) {
+      return Promise.reject(new Error('the data encryption key dek-x it ' +
+                                      'names is not held here'));
+    }
+    return merge(realm, cipher, fn);
+  };
+  const node = await startNode(store, { adopted: [], published: [] });
+  t.check(node.arbitrates(), 'precondition: the store arbitrates');
+  const base = keySet('propose-dek');
+  node.remember('propose-dek', base);
+  await node.settleAll();
+  calls = 0;
+  const answer = await node.proposeKeySet('propose-dek',
+    withNext(base, 'dek-next'), 'a next key');
+  t.check(answer.ok && calls === 2 &&
+          nextKidIn(node.sharedBlobFor('propose-dek')) === 'dek-next',
+          'a merge refused for a data key not held yet is read again and ' +
+          'retried once, and the generation is taken',
+          JSON.stringify({ answer: answer, calls: calls }));
+  log.debug("Leaving proposeDekSection().");
+}
+
 // A generation minted from a set that already lost must not become the row.
 // Single-node does not merge (`cluster.mode=off`); the request pool adopts a
 // confirmed publish, and `replaceKeySet()` marks every generation confirmed.
@@ -1574,6 +1696,8 @@ async function run(t) {
     await keysSection(t, kek);
     await lineageSection(t, kek);
     await mintRaceSection(t, kek);
+    await workerMintSection(t, kek);
+    await proposeDekSection(t, kek);
     await mergeSection(t, kek);
     await publishedNotRevokedSection(t, kek);
     await unadoptedMergeSection(t, kek);

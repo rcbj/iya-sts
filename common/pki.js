@@ -11038,7 +11038,8 @@ async function certifyPqKeys(realmId, pqKeys, keepKids) {
     const issuingNow = ((rowNow && rowNow.issuing && rowNow.issuing.jose) ||
                         {}).certificatePem;
     if (held && !held.pinned && held.subjectKeyFingerprint === fingerprint &&
-        (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+        (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+         revokedForRotation(id, 'jose', held))) {
       unchanged += 1;
       continue;
     }
@@ -11308,7 +11309,8 @@ async function certifySignerGroups(realmId, members, attempt) {
     if (held && !held.pinned &&
         held.subjectKeyFingerprint === thumbprintOf(spkiPem) &&
         (held.altPublicKeyPem || null) === altPem &&
-        (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+        (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+         revokedForRotation(id, ucId, held))) {
       unchanged += 1;
       continue;
     }
@@ -11499,6 +11501,36 @@ function adoptGenerationCertificate(id, useCaseId, slot, kid, publicKeyPem) {
 // certificate over a key the realm still signs with (`common/CLAUDE.md`,
 // *What is still re-certified whatever was revoked*), and a new key.
 // ---------------------------------------------------------------------------
+// A CERTIFICATE REVOKED SO ITS KEY ROTATES IS NEVER REPLACED (#1392). An
+// administrator revoked a live signing key's certificate; the revocation
+// carries that key's kid (`pki_revocation.markRotation()`), and the key
+// signs, and then verifies through its grace, under THAT certificate. A
+// fresh one over the same key would say the key is good again while the
+// rotation that replaces it is queued — any generation change in that
+// window (the rotation's own next-key replace, a lazy unit, a restart)
+// certifies the set. Whatever the authority now is, and whether or not the
+// certificate has expired: it is not this key's to renew.
+function revokedForRotation(id, useCaseId, held) {
+  log.debug("Entering revokedForRotation().");
+  if (!held || !held.serialHex || !held.kid) {
+    log.debug("Leaving revokedForRotation(). No kid.");
+    return false;
+  }
+  let entry = null;
+  try {
+    entry = require('./pki_revocation').isRevoked(id, useCaseId,
+                                                  held.serialHex);
+  } catch (e) {
+    // No revocation module in this process: nothing here revoked it.
+    log.debug("Caught in revokedForRotation(): " + ((e && e.message) || e));
+    entry = null;
+  }
+  const answer = !!(entry && entry.rotates &&
+                    String(entry.rotates) === String(held.kid));
+  log.debug("Leaving revokedForRotation(). " + answer);
+  return answer;
+}
+
 function heldCertificateIsCurrent(id, useCaseId, slot, kid, publicKeyPem) {
   log.debug("Entering heldCertificateIsCurrent(). " + useCaseId + ':' + slot);
   const held = certificateFor(id, useCaseId, slot);
@@ -11522,6 +11554,10 @@ function heldCertificateIsCurrent(id, useCaseId, slot, kid, publicKeyPem) {
   if (held.subjectKeyFingerprint !== fingerprint) {
     log.debug("Leaving heldCertificateIsCurrent(). Over another key.");
     return false;
+  }
+  if (revokedForRotation(id, useCaseId, held)) {
+    log.debug("Leaving heldCertificateIsCurrent(). Revoked to rotate: kept.");
+    return true;
   }
   const row = rawRowFor(id);
   const issuingNow = ((row && row.issuing && row.issuing[useCaseId]) || {})
@@ -11616,7 +11652,8 @@ async function certifyStandbyKeys(realmId, keys) {
       .certificatePem;
     if (held && held.kid === one.kid &&
         held.subjectKeyFingerprint === thumbprintOf(publicPem) &&
-        (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+        (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+         revokedForRotation(id, one.useCase, held))) {
       continue;
     }
     const label = one.kind === 'rsa'
@@ -11682,7 +11719,8 @@ async function certifyStandbyGroupEntry(id, one, standby) {
   if (held && held.kid === one.kid &&
       held.subjectKeyFingerprint === thumbprintOf(publicPem) &&
       (held.altPublicKeyPem || null) === altPem &&
-      (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+      (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+       revokedForRotation(id, one.useCase, held))) {
     log.debug('Leaving certifyStandbyGroupEntry(). Already current.');
     return null;
   }

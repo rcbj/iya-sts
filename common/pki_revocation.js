@@ -409,6 +409,12 @@ function revoke(scopeId, caId, spec) {
     subject: String((spec || {}).subject || ''),
     note: String((spec || {}).note || '')
   };
+  // A LIVE SIGNING KEY'S CERTIFICATE, REVOKED SO THE KEY ROTATES (#1392).
+  // The kid it was over is kept on the entry, and `pki.js` never certifies
+  // that key again: it publishes this revoked certificate until it leaves.
+  if ((spec || {}).rotatesKid) {
+    entry.rotates = String(spec.rotatesKid);
+  }
   const row = rowFor(id);
   if (!row) {
     log.debug("Leaving revoke().");
@@ -443,6 +449,55 @@ function revoke(scopeId, caId, spec) {
                 'service publishes the claim and cannot make anybody consult ' +
                 'it, which is true of every certificate authority and is the ' +
                 'whole reason a client author would point their stack here.' };
+}
+
+// ---------------------------------------------------------------------------
+// A REVOCATION MADE BEFORE THE KEY WAS KNOWN TO ROTATE (#1392): the entry
+// gains the kid it was over, and nothing else about it changes — not the
+// date, not the reason, not the CRL number, since the list a relying party
+// reads is the same. A revoke asked again of a live signing certificate
+// whose first revoke did not rotate it (a queue refusal, or a revoke from
+// before #1392) marks it so, and the rotation it queues then retires a key
+// whose revoked certificate is never replaced by a fresh one.
+// ---------------------------------------------------------------------------
+/**
+ * Records on an existing revocation entry the kid of the key that rotates
+ * because of it.
+ *
+ * @param scopeId - the scope holding the authority
+ * @param caId - the authority's CA id
+ * @param serialHex - the serial, in any spelling
+ * @param kid - the key the certificate was over
+ * @returns true when the entry now names that kid
+ */
+function markRotation(scopeId, caId, serialHex, kid) {
+  log.debug("Entering markRotation().");
+  const id = String(scopeId);
+  const wanted = normalSerial(serialHex);
+  const row = rowFor(id);
+  if (!row || !kid) {
+    log.debug("Leaving markRotation(). No row or no kid.");
+    return false;
+  }
+  const list = listFor(id, caId);
+  const at = list.findIndex(function (one) {
+    return normalSerial(one.serialHex) === wanted;
+  });
+  if (at < 0) {
+    log.debug("Leaving markRotation(). Not on the list.");
+    return false;
+  }
+  if (list[at].rotates === String(kid)) {
+    log.debug("Leaving markRotation(). Already marked.");
+    return true;
+  }
+  const next = list.slice();
+  next[at] = Object.assign({}, list[at], { rotates: String(kid) });
+  row.revoked = Object.assign({}, row.revoked || {});
+  row.revoked[String(caId)] = next;
+  pki.recordOnRow(id, row);
+  log.debug("Leaving markRotation(). Marked.");
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -921,6 +976,7 @@ module.exports = {
   authorityFor: authorityFor,
   listFor: listFor,
   isRevoked: isRevoked,
+  markRotation: markRotation,
   normalSerial: normalSerial,
   revoke: revoke,
   release: release,

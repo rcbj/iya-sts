@@ -591,6 +591,53 @@ function childMain() {
            'F5. and the same after its leaves are re-certified in place',
            JSON.stringify(afterRecertify.revoked));
 
+      // AN ADMINISTRATOR'S REVOKE ROTATES, WHATEVER THE REASON (#1392's
+      // review). `superseded` through the console's action, which alone
+      // re-certifies the same key (F3b): the next credential is signed by a
+      // NEW key, the old key is never certified again, and what it signed
+      // still verifies.
+      const pkiAdmin = require(ROOT + '/admin-ui/pki_admin');
+      const signer = require(ROOT + '/common/credential_signer');
+      const before6 = await w.issue('cs-alice', holder);
+      const before6Header = before6.credential
+        ? headerOf(before6.credential) : {};
+      const before6Leaf = (before6Header.x5c || []).length
+        ? new nodeCrypto.X509Certificate(pemOf(before6Header.x5c[0])) : null;
+      const revoked6 = before6Leaf && await pkiAdmin.pkiAction({
+        action: 'revoke-certificate', scope: '', ca: 'jose',
+        serialHex: before6Leaf.serialNumber, reason: 'superseded' });
+      const after6 = await w.issue('cs-alice', holder);
+      const after6Header = after6.credential
+        ? headerOf(after6.credential) : {};
+      const after6Leaf = (after6Header.x5c || []).length
+        ? new nodeCrypto.X509Certificate(pemOf(after6Header.x5c[0])) : null;
+      const oldMember = w.inRealm(function () {
+        const keys6 = m.helpers.keySetIfMade('default') ||
+                      m.helpers.keySetIfMade('');
+        return signer.membersOf(keys6 || {}).filter(function (one) {
+          return one.publicJwk && one.publicJwk.kid === before6Header.kid;
+        })[0] || null;
+      });
+      const oldHeld = oldMember && pki.certificateFor('', 'jose',
+        signer.pkiSlotOf(oldMember.slot));
+      const stillVerifies = await presentToBarDoor(before6.credential,
+                                                   holder);
+      note(revoked6 && revoked6.ok && after6Leaf && before6Leaf &&
+           after6Header.kid !== before6Header.kid &&
+           spkiOf(after6Leaf.publicKey) !== spkiOf(before6Leaf.publicKey) &&
+           oldHeld && String(oldHeld.serialHex).toLowerCase()
+             .replace(/^0+/, '') === String(before6Leaf.serialNumber)
+             .toLowerCase().replace(/^0+/, '') &&
+           stillVerifies.status === HttpStatus.OK,
+           'F6. an administrator\'s revoke of the live credential-signing ' +
+           'certificate (superseded) moves the family to a new key; the ' +
+           'old key is not certified again and what it signed verifies',
+           JSON.stringify({ why: revoked6 && revoked6.why,
+                            before: before6Header.kid,
+                            after: after6Header.kid,
+                            held: oldHeld && oldHeld.serialHex,
+                            status: stillVerifies.status }));
+
       await w.inRealm(function () {
         m.config.clearOverride('global.publicBaseUrl');
       });
