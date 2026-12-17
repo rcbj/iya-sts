@@ -2,6 +2,7 @@
 title: "Sensitive operations redeem a transaction identifier, and the sign-in pages can use one"
 kind: security
 issue: 2491
+backport: "none — the feature is new in 1.2.0"
 ---
 
 Transaction replay protection (#2447) now covers real operations. Until

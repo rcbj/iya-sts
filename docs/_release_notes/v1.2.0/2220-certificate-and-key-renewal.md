@@ -2,6 +2,7 @@
 title: "Certificates, CAs and signing and decryption keys are renewed on a schedule"
 kind: security
 issue: 2220
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 Five keys and certificates that were renewed only at a restart or by hand now
 have scheduler jobs, each on `/admin/scheduler`, with its own settings, audit

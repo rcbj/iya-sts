@@ -2,6 +2,7 @@
 title: "a rolled-back operation no longer undoes another node's change"
 kind: security
 issue: 1590
+backport: "none — the rollback of units of work (#1590) is new in 1.2.0"
 ---
 
 In a cluster, or with several request workers, an operation that failed after

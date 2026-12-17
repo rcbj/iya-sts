@@ -2,6 +2,7 @@
 title: "a rolled-back operation leaves the value that beat its own"
 kind: security
 issue: 1590
+backport: "none — the rollback of units of work (#1590) is new in 1.2.0"
 ---
 
 A password hash upgraded at sign-in and a rotated Kerberos service key are

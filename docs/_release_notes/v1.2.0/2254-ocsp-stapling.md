@@ -2,6 +2,7 @@
 title: "Every TLS listener staples an OCSP response"
 kind: security
 issue: 2254
+backport: "none — the feature is new in 1.2.0"
 ---
 The main port, LDAPS 636, the debugger listener and every custom listener now
 answer a client that asks for the certificate status (RFC 6066

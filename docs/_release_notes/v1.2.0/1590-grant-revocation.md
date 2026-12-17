@@ -2,6 +2,7 @@
 title: A revoked OAuth grant stays revoked on every node
 kind: security
 issue: 1590
+backport: "1.1.x"
 ---
 In a service of several nodes, a grant revoked through Grant Management, the
 console or a sign-out is revoked on every node, with every access token and

@@ -2,6 +2,7 @@
 title: "A link that leaves this service asks first"
 kind: security
 issue: 2321
+backport: "none — the feature is new in 1.2.0"
 ---
 On the portal, the front page, the reports application and the console, a
 link to a site outside this service now opens a dialog showing the whole
