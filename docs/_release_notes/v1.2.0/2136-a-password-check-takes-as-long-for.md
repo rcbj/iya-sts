@@ -2,6 +2,7 @@
 title: "a password check takes as long for an account that does not exist"
 kind: fixed
 issue: 2136
+backport: "1.1.x"
 ---
 
 In product mode, a password presented for a name with no stored password, for

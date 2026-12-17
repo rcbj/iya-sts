@@ -1176,7 +1176,7 @@ so must `admin-ui/admin.ts`.
    live under that name (`/{id}/oauth2/…`, registered in one block in
    `oauth2.ts` so the prefixed set cannot drift from the unprefixed one); and
    the capabilities in its document DRIVE those endpoints. A library requiring
-   only `helpers.js`, `config.js`, `realms.js` and `mode.js`. Nine things:
+   only `common/` libraries, the claims and the unit of work. Twelve things:
 
    **EVERY AUTHORIZATION SERVER STARTS EQUAL, and every name is one.** An
    unconfigured profile has the defaults `asMetadata()` builds, and a name
@@ -1249,6 +1249,42 @@ so must `admin-ui/admin.ts`.
    with the issuer taken from the path, which is what this service has always
    done — so adding this feature changed nothing for any existing caller, and a
    deleted profile leaves its URLs answering.
+
+   **SEVERAL NODES CHANGE ONE PROFILE (#1590).** A profile is one row and each
+   change writes all of it, so of two made at once at two nodes the second
+   dropped the first, though both were answered 200 — a lost `fapi` among them
+   — and a change made behind a deletion brought the profile back with its
+   other members gone. An administrator's change goes through `change()`: it
+   claims the step from this count of changes (`rev`) to the next, for every
+   cell. Who comes second waits for the first change and makes its own on top,
+   up to two seconds, then 409 `STS-ADMIN-0989`; no claim store is 503
+   `STS-ADMIN-0990`. `create()` and the rest stay synchronous and hold no
+   claim: a new door wraps them in `change()`. The stored row is merged by
+   `rev`, so a row `ensure()` makes from a caller's URL never replaces a
+   configured one.
+   **A change's claim is held for five minutes once it is made**
+   (`PROFILE_CHANGE_CLAIM_MS`, longer than another node can take to read
+   it). A node that stops after its change and before the row reaches the
+   store leaves the next change of that profile answering 409 for up to
+   those five minutes; the claim is given back at once only when the change
+   is refused, or rolled back with its unit.
+
+   **A DELETION LEAVES A MARKER**, which no reader shows or counts. Until
+   somebody creates the name again, `ensure()` records nothing for it: a
+   client still calling a deleted server does not put it back on the page.
+   **The marker lasts while clients ask for the name**: each asking refreshes
+   it (`askedAt`, at most once an hour), and it is dropped only once it is a
+   day old and nobody has asked for the name for a day, on the next deletion
+   of any profile. **After that the name can come back**: a client's next
+   request creates it again, with the defaults and no `fapi`, as any name a
+   caller invents. A marker dropped sooner would let that happen while a
+   client still used the name. A
+   node on an older build lists the marker as a profile with no members, and
+   writes its own copy whole: none of this is settled until every node is
+   upgraded.
+
+   **`create` ANSWERS 400 FOR A NAME A CLIENT ASKED FOR FIRST**, with the
+   sentence that says to change it instead: `ensure()` has made the profile.
 
 
 ---
@@ -4939,6 +4975,15 @@ both modes, with an `/admin-api` test control that product closes.
   (`authReqId`) until the notification that must carry it is queued. `pending` →
   `approved` / `denied` → `redeemed`, and `expired`. Only the hinted person
   sees or answers it, and once.
+* **A POLL DOES NOT UNDO AN ANSWER (#1590, 2026-12-16)**, here or for a
+  device code. A poll writes when it happened on the same row, and until
+  then neither store declared a merge: one that had read the request waiting
+  was saved over the answer given at another node, which had been answered
+  200. Two nodes over PostgreSQL, one client polling without pause at the
+  other node, lost 20 of 20 denials and 6 of 20 approvals.
+  `polled_request.ts` is both stores' `mergeRow`, with `mergeOnApply`: the
+  copy further along stands, a denial over an approval, and a poll moves
+  only its clocks. `tests/polled_request_answers.js`.
 * **Poll** (section 10.1, the grant): `authorization_pending` (0656), and
   `slow_down` sooner than the interval, which then grows by five seconds
   (0657); `expired_token`, `access_denied`, a spent request `invalid_grant`
@@ -5009,6 +5054,41 @@ a job — which is #176's, where it lives.
   a grant revoked — or merged or replaced since, which moves the generation
   — refuses it on every node (STS-OAUTH-0670). A DELETE (or the console's
   revoke-grant) revokes every recorded jti through `admin_stats.revoke()`.
+* **A revoked grant is a MARK, not an absence (#1590, 2026-12-16).** Two
+  nodes' copies of a grant are merged (`mergeGrants()`, `mergeRow` and
+  `mergeOnApply`) and a revocation is final. The mark is kept
+  `ENDED_GRANT_KEEP_S`, past the longest token a setting allows
+  (`tests/grant_revocation_nodes.js` compares the two). It names no person,
+  and no client in `clientId`, so a node on an older build refuses the grant.
+  **The mark is also what proves a token's grant was revoked**:
+  `admin_stats.isRevoked()` asks `endedGrantOf()`, and an ABSENT grant proves
+  nothing (it may not have arrived yet, or have expired). The status list is
+  built from what was revoked, so the job `oauth2.grant-management-ended`
+  revokes, at EVERY run, every token recorded under a revoked grant that the
+  list does not hold yet, and a token recorded under a grant this node
+  already knows was revoked is listed at once (`noteIssued()`). **It once
+  waited thirty seconds by the revoking node's clock and swept a grant
+  once**, so a node whose clock ran ahead had it swept early, and a row that
+  arrived after the sweep was never listed (#1590's follow-up). A run that
+  finds every token listed writes nothing; about 5 ms over 100,000 rows.
+  **An expired token is not listed, and expired means past
+  `oauth2.clockSkewS` too**: a verifier accepts a token that long past its
+  `exp`, and the leader's clock may run ahead of it.
+  **The question reaches one cell**: grants are the cell's, so another cell
+  refuses such a token once the job has listed it, within a minute of its
+  row arriving. The guarantee holds once every node runs this build.
+* **A token revoked because its grant was says so on its revocation**
+  (`revokedJtis`' `byGrant`, the fifth argument of `admin_stats.revoke()`),
+  and keeps saying so whoever revokes it again: two nodes' revocations of
+  one token are MERGED (`mergeRevocations()`, `mergeRow` and
+  `mergeOnApply`), the later `exp` and the flag if either has it, so a
+  plain one written at once elsewhere cannot take it off. The mark is the grant's
+  cell's and the revocation is global, so it is what refuses the NON-SPEC
+  restore in a cell that cannot see the grant (`revokedByGrant()`,
+  `STS-ADMIN-1132`); a `restore-set` holding such a token restores nothing.
+  A node on an older build that revokes the token again writes the stored
+  row whole, without it; a node on this build keeps it in its own copy, and
+  the grant's own cell still refuses by the mark.
 * **A merge carries earlier scopes forward only while consent covers them**
   (`consent.outstanding()`, the `stillConsented` callback), so a withdrawn
   scope is never re-issued unasked.

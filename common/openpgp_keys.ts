@@ -164,11 +164,17 @@ const CHALLENGES_MAX = CommonProperties.CHALLENGES_MAX;
 // as the publication register is, so what a process holds is bounded: one
 // challenge per person is a store as large as the directory, and is read
 // by its holder's key.
+//
+// NO TOMBSTONE (#2787). The key is the PERSON, so it is written again at
+// their next registration, and a key that has left a tombstone is refused
+// at the save: a person could not register a second key until the first
+// challenge's tombstone was purged, 7 days by default. What makes a
+// challenge usable once is the claim on its nonce, at every node and for
+// longer than the challenge lives, not the row's absence.
 // ---------------------------------------------------------------------------
 const challenges = realms.map({
   persist: 'openpgp.challenges',
   onDemand: { maxEntries: CHALLENGES_MAX },
-  tombstone: true,
   expiresAt: realms.expiryField('expiresAt', 1)
 });
 
@@ -946,7 +952,7 @@ class OpenPgpKeys {
         : 'The challenge could not be spent (the store did not answer); ' +
           'try again.'));
     }
-    challenges.delete(holder);
+    OpenPgpKeys.dropChallenge(holder, held);
     const d = key.description;
     const before = p.fingerprint;
     const info = {
@@ -1602,7 +1608,7 @@ class OpenPgpKeys {
     const spent: Json = await this.deps.claims.claim({
       scope: CHALLENGE_SCOPE, value: String(held.nonce),
       ttlMs: Math.max(1000, Number(held.expiresAt) - at + 60000) });
-    challenges.delete(key);
+    OpenPgpKeys.dropChallenge(key, held);
     if (!spent.ok) {
       log.debug("Leaving OpenPgpKeys.issueSmimeKemCertificate(). Spent.");
       return refused(this.refuse('STS-OPENPGP-0037', spent.reason === 'used'
@@ -1681,6 +1687,22 @@ class OpenPgpKeys {
     return { algorithm: String(held.algorithm),
              cipherText: String(held.cipherText),
              expiresAt: new Date(Number(held.expiresAt)).toISOString() };
+  }
+
+  /**
+   * Drops a spent challenge, unless a newer one was issued to the same
+   * person while it was being spent: the key is the person's (#2787).
+   *
+   * @param key - the store's key
+   * @param spent - the challenge that was spent
+   */
+  static dropChallenge(key: string, spent: Json): void {
+    helpers.log.debug("Entering OpenPgpKeys.dropChallenge().");
+    const now: Json = challenges.get(key);
+    if (now && String(now.nonce) === String(spent.nonce)) {
+      challenges.delete(key);
+    }
+    helpers.log.debug("Leaving OpenPgpKeys.dropChallenge().");
   }
 
   /**

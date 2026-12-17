@@ -2525,7 +2525,7 @@ class Mail {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering Mail.dispatch().");
-    if (!writeScope.current()) {
+    if (!writeScope.current() && !writeScope.rolledBack()) {
       log.debug("Leaving Mail.dispatch(). No unit; at once.");
       return this.dispatchNow(rows);
     }

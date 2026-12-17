@@ -362,6 +362,10 @@ issued only for its own entry, and a host name must be registered.
   kept on it, and an administrator issues for somebody else only by creating an
   EAB key for their entry — ACME has no other administrator's door. See
   [above](#getting-an-external-account-binding-key).
+* **A deactivated account is final.** To start again after one, a person or
+  application needs a new External Account Binding key **and** a new account
+  key: with the same account key, `new-account` answers the deactivated
+  account, and the key an account was opened with opens no other.
 * **No challenge dials out.** This service never fetches from an address a
   caller supplied, so `http-01`, `dns-01`, `tls-alpn-01` and `email-reply-00`
   are not offered; an identifier is authorized from the entry and its

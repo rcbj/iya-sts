@@ -4622,7 +4622,9 @@ class Saml2Sso {
     // failure answering (a signature) is not reported as sessions that
     // could not be read: it reaches the route's guard, as it does in
     // single-cell mode (#1955 P8 follow-up).
-    return samlCells.sessionHolder(req, 'saml2', spEntityId, named)
+    return samlCells.sessionHolder(req, 'saml2', spEntityId, named,
+                                   namedEl ? String(namedEl.getAttribute(
+                                     'Format') || '') : '')
       .then(function (holder: string) {
         if (cellPlacement.relayToCell(req, res, holder,
                                       'a SAML 2.0 attribute query')) {
@@ -6011,10 +6013,17 @@ class Saml2Sso {
     // browser's default, as always. `endSession()` ends a named session only
     // where it is in this browser's set, and ignores it with
     // `authn.multipleAccounts` off.
-    let session = endSession(req, res, this.sloAccountOf(req, spEntityId,
-                                                          sessionIndex,
-                                                          nameId,
-                                                          nameIdFormat));
+    const account = this.sloAccountOf(req, spEntityId, sessionIndex, nameId,
+                                      nameIdFormat);
+    // THE RIGHT VALUE UNDER ANOTHER FORMAT ENDS NOTHING HERE EITHER (#2767).
+    // Naming nobody in the set falls back to the browser's default session,
+    // so once #2744 made the Format count, bob's NameID under a Format he
+    // was not given ended ALICE's session, the default, and answered
+    // Success. A NameID value no session here was given still falls back,
+    // as it always has.
+    const otherFormat = !account &&
+      this.namedUnderAnotherFormat(req, spEntityId, nameId, nameIdFormat);
+    let session = otherFormat ? null : endSession(req, res, account);
     // THE BACK CHANNEL (#192). A LogoutRequest a service provider sends
     // SERVER TO SERVER — Keycloak's broker does, and saml-profiles-2.0-os
     // section 4.4 allows every binding for it — arrives with no browser and
@@ -6025,7 +6034,14 @@ class Saml2Sso {
     // there; a SessionIndex naming anybody else's session ends nothing and is
     // answered UnknownPrincipal (STS-SAML-0090).
     let principalRefused = false;
-    if (!session && sessionIndex) {
+    if (otherFormat) {
+      principalRefused = true;
+      errorCodes.mark(res, 'STS-SAML-0090');
+      log.warn(errorCodes.tag('STS-SAML-0090') + 'saml2: a LogoutRequest ' +
+               'from "' + spEntityId + '" named the NameID "' + nameId +
+               '" (' + nameIdFormat + '), which a session in this browser ' +
+               'was given under another Format; nothing was ended.');
+    } else if (!session && sessionIndex) {
       const back = this.sessionNamedBy(spEntityId, sessionIndex, nameId,
                                        nameIdFormat);
       if (back.session) {
@@ -6171,6 +6187,32 @@ class Saml2Sso {
     log.debug("Leaving Saml2Sso.sloAccountOf(). " +
               (byName ? 'By NameID.' : 'None.'));
     return byName ? String(byName.id) : '';
+  }
+
+  // Whether a session of this browser gave the service provider this NameID's
+  // VALUE, and none gave it under the Format asked (#2767): the accounts of
+  // its set, or its one session with `authn.multipleAccounts` off.
+  private namedUnderAnotherFormat(req, spEntityId, nameId,
+                                  nameIdFormat): boolean {
+    const { authn } = this.deps;
+    const self = this;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.namedUnderAnotherFormat().");
+    if (!nameId) {
+      log.debug("Leaving Saml2Sso.namedUnderAnotherFormat(). Nobody named.");
+      return false;
+    }
+    const held = (authn.multipleAccounts() ? authn.accountSessionsOf(req)
+                                           : [authn.sessionOf(req)])
+      .filter(Boolean);
+    const byValue = held.filter(function (one) {
+      return self.gaveNameId(one, spEntityId, nameId, '');
+    });
+    const out = byValue.length > 0 && !byValue.some(function (one) {
+      return self.gaveNameId(one, spEntityId, nameId, nameIdFormat);
+    });
+    log.debug("Leaving Saml2Sso.namedUnderAnotherFormat(). " + out);
+    return out;
   }
 
   // WHETHER A SESSION GAVE THIS SERVICE PROVIDER THIS NameID (#2744): the

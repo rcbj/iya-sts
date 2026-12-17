@@ -41,9 +41,10 @@
 //     context), and `maven-deps` — the one named context that is not a copy
 //     of an upstream image — is under the mirror prefix at the tag the
 //     script computes. tests/maven_deps_image.js holds the rest of it.
-//     The `apt-*` contexts (2026-12-09) are the same kind of thing for the
-//     apt stages, and are exempt from check 2 the same way;
-//     tests/apt_images.js holds them.
+//     The `apt-*` contexts (2026-12-09) and `npm-*` contexts (#2854) are
+//     the same kind of thing for the apt and npm stages, and are exempt
+//     from check 2 the same way; tests/apt_images.js and
+//     tests/npm_images.js hold them.
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is a
 // comparison between FILES in this repository — readme_ports.js's shape. A
@@ -63,9 +64,9 @@ const MIRROR = 'ghcr.io/rcbj/iya-sts/mirror/';
 const MIRROR_PREFIX = '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/';
 // The Maven drivers' deps image's named context (#2264).
 const MAVEN_DEPS_CONTEXT = 'maven-deps';
-// The apt stages' images' named contexts (2026-12-09): built here, not
-// copies, and held by tests/apt_images.js.
-const APT_CONTEXT = /^apt-[a-z0-9-]+$/;
+// The apt and npm stages' images' named contexts (2026-12-09, #2854): built
+// here, not copies, and held by tests/apt_images.js and tests/npm_images.js.
+const DEPENDENCY_CONTEXT = /^(apt|npm)-[a-z0-9-]+$/;
 // Dockerfiles docker-compose-run-tests.yml builds.
 const COMPOSE_DOCKERFILES = ['Dockerfile', 'tests/Dockerfile',
   'xacml-pep/Dockerfile', 'tests/saml-peers/shibboleth/Dockerfile',
@@ -235,11 +236,12 @@ function run(t) {
 
   // 2. the contexts point at listed paths. `maven-deps` is built here
   // rather than copied, so it is in no list; check 8 holds it instead. The
-  // `apt-*` contexts likewise, held by tests/apt_images.js.
+  // `apt-*` and `npm-*` contexts likewise, held by tests/apt_images.js and
+  // tests/npm_images.js.
   const contexts = composeContexts(compose.split('\n'));
   const names = Object.keys(contexts);
   const wrong = names.filter(function (name) {
-    if (name === MAVEN_DEPS_CONTEXT || APT_CONTEXT.test(name)) {
+    if (name === MAVEN_DEPS_CONTEXT || DEPENDENCY_CONTEXT.test(name)) {
       return false;
     }
     const target = defaults(contexts[name]);

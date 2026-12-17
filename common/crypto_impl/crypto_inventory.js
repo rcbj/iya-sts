@@ -1357,6 +1357,7 @@ const LIBRARIES = {
     ]
   },
   'url': { kind: 'none', why: 'no cryptography of its own' },
+  'util': { kind: 'none', why: 'no cryptography of its own' },
   'v8': { kind: 'none', why: 'no cryptography of its own' },
   'vm': { kind: 'none', why: 'no cryptography of its own' },
   'worker_threads': { kind: 'none', why: 'no cryptography of its own' },

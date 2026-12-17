@@ -1003,6 +1003,20 @@ function renoteHeld(demand) {
 
 writeScope.setRenoter('m', renoteHeld);
 
+// Whether a key's value is still to be stored, as an open unit is about to
+// write over it. Hot path (the first write of a key in a unit): no
+// Entering/Leaving pair.
+writeScope.setOwed('m', function (id) {
+  const text = String(id);
+  const first = text.indexOf('\u0000');
+  const second = text.indexOf('\u0000', first + 1);
+  const byRealm = first < 0 || second < 0 ? null
+    : journal.get(text.slice(0, first));
+  const keys = byRealm ? byRealm.get(text.slice(first + 1, second)) : null;
+  return keys && keys.has(text.slice(second + 1)) ? true
+    : flightHolds(text) ? 'out' : false;
+});
+
 function note(handle, realmId, key) {
   if (restoring || stopped) {
     return;
@@ -1645,7 +1659,12 @@ function applyChange(change, refreshed) {
     log.debug("Leaving applyChange(). On demand, another origin's row.");
     return Promise.resolve(true);
   }
-  if (store.onDemand && !store.keysResident && demandLiveFor(handle)) {
+  // UNLESS AN OPEN OPERATION'S UNDO IMAGE HOLDS IT (#1590): one that deleted
+  // the row, or whose row the cache has since evicted, holds nothing here and
+  // would put the row back on a rollback, so a refresh token another node
+  // ended was accepted again.
+  if (store.onDemand && !store.keysResident && demandLiveFor(handle) &&
+      !writeScope.hasImage('m', demandId(handle, change.realm, split.key))) {
     const local = store.read(change.realm, split.key);
     if (!local || !local.present) {
       forgetAbsentIn(store, change.realm, split.key);
@@ -1845,6 +1864,9 @@ function applyLocally(store, realmId, key, value, remove) {
   const was = restoring;
   restoring = true;
   try {
+    if (!remove) {
+      mergeIntoImages(store, realmId, key, value);
+    }
     let decision = remove ? 'remove' : 'restore';
     // AN ON-DEMAND STORE ADMITS NOTHING (#820): another process's row
     // replaces one this process holds, and is not taken otherwise — it is
@@ -1883,7 +1905,13 @@ function applyLocally(store, realmId, key, value, remove) {
       if (typeof store.remove === 'function') {
         store.remove(realmId, key);
       }
+      noteEnded(store, realmId, key);
+      endInImages(store, realmId, key);
       log.debug("Leaving applyLocally().");
+      return true;
+    }
+    if (decision === 'restore' && endedHere(store, realmId, key)) {
+      log.debug("Leaving applyLocally(). Its key was ended here.");
       return true;
     }
     if (decision === 'restore') {
@@ -1896,6 +1924,67 @@ function applyLocally(store, realmId, key, value, remove) {
   } finally {
     restoring = was;
   }
+}
+
+// NOR IS A CHANGE ANOTHER PROCESS MADE UNDONE BY ONE (#1590). An opaque
+// access token revoked at another node while an operation here had changed
+// its row read as not revoked once that operation was rolled back, until the
+// next save. The image is merged with the arriving row by the store's own
+// `mergeRow`, which is what that save would make of the two, whether or not
+// the row is held here. A store that declares no merge is left as it was: its
+// rows have no order, and an arriving one may be the older. An image that is
+// absent stays so.
+// Hot path (every row applied): no Entering/Leaving pair.
+function mergeIntoImages(store, realmId, key, value) {
+  if (!store || typeof store.mergeRow !== 'function' || !value ||
+      typeof value !== 'object') {
+    return;
+  }
+  writeScope.rebase('m', demandId(store.handle, realmId, key),
+                    function (image) {
+    if (!image || !image.present || !image.value ||
+        typeof image.value !== 'object') {
+      return image;
+    }
+    try {
+      return Object.assign({}, image,
+                           // A COPY of the arriving row, which is the live
+                           // one from here on: a merge may hand back what it
+                           // was given, and the image would then be the
+                           // object the next caller edits.
+                           { value: store.mergeRow(image.value,
+                               JSON.parse(JSON.stringify(value))) });
+    } catch (e) {
+      log.debug("Caught in mergeIntoImages(): " + ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-STORE-0175') + 'persistence: another ' +
+               'process\'s "' + store.handle + '" row could not be merged ' +
+               'with what a rollback here would put back (' +
+               ((e && e.message) || e) + '), so a rollback puts back the ' +
+               'row as it was.');
+      return image;
+    }
+  });
+}
+
+// WHAT ANOTHER PROCESS ENDED IS NOT PUT BACK BY A ROLLBACK (#1590). An
+// operation still open here when a sign-out arrived had taken its undo image
+// while the session was live, and undone, it put the session back: this
+// process honoured it again until its next save was refused
+// (STS-STORE-0054), which is milliseconds over a healthy database and as
+// long as saves are held up over a slow one. A key that leaves a tombstone
+// never comes back, so its image is absent from now on. A store that keeps
+// none is left as it was: its key may be written again.
+function endInImages(store, realmId, key) {
+  log.debug("Entering endInImages().");
+  if (store && endsForGood(store, key)) {
+    writeScope.rebase('m', demandId(store.handle, realmId, key),
+                      function (image) {
+      return image && image.present
+        ? Object.assign({}, image, { present: false, value: undefined })
+        : image;
+    });
+  }
+  log.debug("Leaving endInImages().");
 }
 
 // ---------------------------------------------------------------------------
@@ -1948,6 +2037,48 @@ function mergedWithHeld(store, realmId, key, value) {
              'it replaces it.');
     return value;
   }
+}
+
+// ---------------------------------------------------------------------------
+// A KEY ENDED HERE IS NOT PUT BACK BY A ROW READ BEFORE IT (#1590, a Shared
+// Signals stream deleted on a two-node PostgreSQL cluster). A tombstone
+// refuses the key IN THE STORE, and says nothing to this process's memory:
+// another node's older row, read before the delete committed and applied
+// after it, was restored, and this node alone went on serving what it had
+// deleted. So the keys this process ended are remembered, the latest
+// ENDED_KEYS_MAX of them: what matters is a page already read, and such a
+// key is never written again. A delete no save has taken yet is in the
+// journal, with nothing held under its key; a rollback that puts the row back
+// takes the key off (`undoMinted()`).
+// Hot paths, once per row: no Entering/Leaving pairs.
+// ---------------------------------------------------------------------------
+const endedKeys = new Set();
+
+function noteEnded(store, realmId, key) {
+  if (!store || !endsForGood(store, key)) {
+    return;
+  }
+  if (endedKeys.size >= PersistenceProperties.ENDED_KEYS_MAX) {
+    endedKeys.delete(endedKeys.values().next().value);
+  }
+  endedKeys.add(demandId(store.handle, realmId, key));
+}
+
+function endedHere(store, realmId, key) {
+  if (!store || !endsForGood(store, key) ||
+      typeof store.read !== 'function') {
+    return false;
+  }
+  const held = store.read(realmId, key);
+  if (held && held.present) {
+    return false;
+  }
+  if (endedKeys.has(demandId(store.handle, realmId, key))) {
+    return true;
+  }
+  const byRealm = journal.get(store.handle);
+  const keys = byRealm && byRealm.get(String(realmId));
+  return !!keys && keys.has(String(key));
 }
 
 // Hot path: note() runs inside every sessions.set. No Entering/Leaving
@@ -2155,6 +2286,16 @@ function activeFlightCount() {
  * batch, or reserved while an earlier take of this turn seals them.
  * @returns the demand ids
  */
+// Whether a save that has not settled is carrying a key. Hot path, as its
+// one caller below: no Entering/Leaving pair.
+function flightHolds(id) {
+  return flights.some(function (flight) {
+    return flight.life === flightLife && flight.keys.has(id);
+  }) || !!(openBatch && openBatch.life === flightLife &&
+           openBatch.keys.has(id)) ||
+    !!(reserving && reserving.has(id));
+}
+
 function heldIds() {
   log.debug("Entering heldIds().");
   const held = new Set();
@@ -2216,6 +2357,15 @@ function takeDisjoint() {
           inFlightKept = true;
         } else if (writeScope.heldBack(writers.get(id))) {
           keep.add(key);
+          // WHAT WAS WRITTEN BEFORE IT IS SENT (the #2767 review): that
+          // write's answer waits for this take, which would otherwise
+          // count as covering a row that is nowhere in it.
+          const under = writeScope.underHeld('m', id);
+          if (under && under.owed && under.image) {
+            entries.push({ handle: handle, realmId: realmId, key: key,
+                           writer: under.writer, image: under.image,
+                           at: under.at });
+          }
         } else {
           // The writer as of the take. A note that lands while the rows
           // are sealed belongs to a later batch and must not re-label this
@@ -2271,7 +2421,7 @@ function idsOf(entries) {
  * Reads and seals a snapshotted take. A NUL key and a value that will not
  * serialise are left out, as they were when this lived inside `flush()`.
  * @param {Array<{handle: string, realmId: string, key: string,
- *   writer?: number}>} entries
+ *   writer?: number, image?: any, at?: number}>} entries
  * @returns `{ upserts, deletes, unsealable }`
  */
 function rowsFrom(entries) {
@@ -2294,6 +2444,8 @@ function rowsFrom(entries) {
     const key = entry.key;
     const demand = demandId(handle, realmId, key);
     const writer = entry.writer || 0;
+    // An image was read when the write over it was made, not now.
+    const readAt = entry.image ? Number(entry.at) || 0 : writeTaken;
     if (writer) {
       let owned = writerKeys.get(writer);
       if (!owned) {
@@ -2345,7 +2497,7 @@ function rowsFrom(entries) {
       }
       return;
     }
-    const present = row.read(realmId, key);
+    const present = entry.image || row.read(realmId, key);
     if (!present || !present.present) {
       const gone = columnsFor(handle, realmId, storedKey(row, key));
       if (!gone) {
@@ -2354,16 +2506,18 @@ function rowsFrom(entries) {
         requeueRefused(handle, realmId, key);
         return;
       }
+      noteEnded(row, realmId, key);
       deletes.push({ handle: handle, realm: realmId,
                      key: gone.key, keySealed: gone.keySealed,
-                     takenAt: writeTaken, writer: writer,
+                     takenAt: readAt, writer: writer,
+                     fromImage: !!entry.image,
                      // The key as the STORE knows it, for the retry — see
                      // the catch below.
                      journalKey: key,
                      own: row.merge === 'own',
                      // An ENDED key leaves a tombstone. See
                      // ENDED ROWS below.
-                     tombstone: row.tombstone === true,
+                     tombstone: endsForGood(row, key),
                      // An on-demand store's index rows go with it (#820),
                      // its sort row among them (2026-10-22).
                      indexed: isIndexed(row) });
@@ -2406,7 +2560,7 @@ function rowsFrom(entries) {
         return;
       }
       writeScope.dropped('m', demand,
-                         lostRowSentence(handle, realmId), writeTaken);
+                         lostRowSentence(handle, realmId), readAt);
       return;
     }
     // Built first and merged into after: the merger writes the merged
@@ -2421,8 +2575,8 @@ function rowsFrom(entries) {
     }
     const upsert = /** @type {any} */ ({ handle: handle, realm: realmId,
                    key: columns.key, keySealed: columns.keySealed,
-                   journalKey: key, body: body, takenAt: writeTaken,
-                   writer: writer,
+                   journalKey: key, body: body, takenAt: readAt,
+                   writer: writer, fromImage: !!entry.image,
                    // WHEN THE RECORD IS DEAD (#333), or null: what the
                    // restore and the expiry purge read. See expiryOf().
                    expiresAt: expiryOf(row, present.value, key, realmId),
@@ -2447,7 +2601,7 @@ function rowsFrom(entries) {
                    // applied before it can answer. See the driver's
                    // recordChanges() and replication's syncNow().
                    own: row.merge === 'own',
-                   tombstone: row.tombstone === true,
+                   tombstone: endsForGood(row, key),
                    merge: undefined });
     if (row.mergeRow) {
       upsert.merge = mergerFor(row, handle, key, present.value, upsert,
@@ -2791,6 +2945,9 @@ function releaseMinted(upserts, deletes) {
     const id = demandId(row.handle, row.realm, row.journalKey);
     writeScope.releaseKey('m', id,
       typeof row.takenAt === 'number' ? row.takenAt : undefined);
+    if (row.fromImage) {
+      writeScope.underSaved('m', id, row.takenAt);
+    }
     if (!journalled(row.handle, row.realm, row.journalKey)) {
       writers.delete(id);
     }
@@ -3628,6 +3785,15 @@ function failing() {
 // back — through the scheduler job `persistence.tombstone-purge`. 0 keeps
 // them with everything else.
 // ---------------------------------------------------------------------------
+// Whether a deleted key of a store leaves a tombstone: `tombstone` is true, or
+// a function of the key (a Shared Signals stream's, whose own receivers are
+// made again under the id they had).
+// Hot path: every row of every save. No Entering/Leaving pair.
+function endsForGood(row, key) {
+  return typeof row.tombstone === 'function' ? row.tombstone(key) === true
+    : row.tombstone === true;
+}
+
 // THE TIER A ROW IS SEALED FOR (#98). A handle `tiers.js` has not classified
 // is sealed as CELL — the tier that keeps it where it was made — and the
 // refusal that makes an unclassified store an error is `tests/cell_tiers.js`,
@@ -3886,7 +4052,16 @@ function residentIn(declared, realmId, key, present) {
 // owner is re-noted so its value is still owed to the store (#2454), and so
 // is a unit's abort (`journal`, #1590 P1), which may undo a row an earlier
 // save already wrote: noted as no request's.
-function undoMinted(demand, image, nextOwner, journal) {
+//
+// A KEY THIS PROCESS NEVER HELD (`image.unknown`, #1590): a row of an
+// on-demand store, or a session outside the window, that another process may
+// have stored. Putting back "absent" journalled a DELETE, so a rolled-back
+// request ended a session it had only touched. The unit's rows are held out
+// of the store until it hands over, so before that there is nothing there of
+// it to take back: the key is forgotten here and in the journal, and the
+// next read asks the store. Once handed over the row may be the unit's own,
+// and is deleted as before.
+function undoMinted(demand, image, nextOwner, journal, handedOver) {
   log.debug("Entering undoMinted().");
   const text = String(demand);
   const first = text.indexOf('\u0000');
@@ -3901,6 +4076,11 @@ function undoMinted(demand, image, nextOwner, journal) {
   const row = realms.handleFor(handle);
   if (!row) {
     log.debug("Leaving undoMinted(). No store.");
+    return;
+  }
+  if (image.unknown && !handedOver) {
+    forgetUnheld(row, handle, realmId, key, image);
+    log.debug("Leaving undoMinted(). Forgotten, not deleted.");
     return;
   }
   if (row.shape === 'obj') {
@@ -3919,6 +4099,9 @@ function undoMinted(demand, image, nextOwner, journal) {
   if (typeof row.residentAdd === 'function') {
     residentIn(row, realmId, key, !!image.present);
   }
+  if (image.present) {
+    endedKeys.delete(text);
+  }
   if (!nextOwner) {
     writers.delete(text);
   }
@@ -3934,6 +4117,36 @@ function undoMinted(demand, image, nextOwner, journal) {
     }
   }
   log.debug("Leaving undoMinted().");
+}
+
+// The undo of a write of a key this process did not hold: see above.
+function forgetUnheld(row, handle, realmId, key, image) {
+  log.debug("Entering forgetUnheld().");
+  row.remove(realmId, key);
+  const byRealm = journal.get(handle);
+  const keys = byRealm && byRealm.get(realmId);
+  if (keys) {
+    keys.delete(key);
+    if (!keys.size) {
+      byRealm.delete(realmId);
+    }
+    if (!byRealm.size) {
+      journal.delete(handle);
+    }
+  }
+  writers.delete(demandId(handle, realmId, key));
+  if (typeof row.residentAdd === 'function') {
+    residentIn(row, realmId, key, image.resident);
+  }
+  if (typeof row.forgetAbsent === 'function') {
+    row.forgetAbsent(realmId, key);
+  }
+  const sessionWindow = handle === 'authn.sessions' ? sessionWindowIfOn()
+    : null;
+  if (sessionWindow) {
+    sessionWindow.forget(realmId, key);
+  }
+  log.debug("Leaving forgetUnheld().");
 }
 
 writeScope.setApplier('m', undoMinted);
@@ -6146,6 +6359,7 @@ function reset() {
   inFlightDemand.clear();
   forgetWholeJournal();
   journal.clear();
+  endedKeys.clear();
   writers.clear();
   scheduler = null;
   flushAsked = false;

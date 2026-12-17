@@ -250,6 +250,7 @@ import OAuthModel = require('./oauth_model');
 // The registry of error codes, a leaf. Every refusal below is MARKED on the
 // response before it is sent, and a code is never written into one.
 import errorCodes = require('../common/error_codes');
+import writeScope = require('../persistence/write_scope');
 import cacheRegistry = require('../common/cache_registry');
 // EVERY REFRESH TOKEN IS ENCRYPTED TO ITS REALM (2026-09-12). A LIBRARY that
 // registers no route — refreshToken() seals through it, and everything below
@@ -18604,8 +18605,17 @@ class OAuth2Server {
       if (bcp.rotationRequired()) {
         bcp.noteRefreshRotated(claims.jti);
         // Superseded, not ended: its successor carries the grant on (#239).
-        stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
-                     { superseded: true }, claims.exp);
+        //
+        // ONCE THE GRANT HAS COMMITTED (the #2767 review). A revocation
+        // survives the rollback of the operation that made it (#1590 P1), so
+        // a refresh rolled back after this line left the presented token
+        // revoked and its successor never stored: no working refresh token,
+        // and the client's retry was `invalid_grant`. Until the commit the
+        // rotation mark above, which rolls back, is what refuses it.
+        writeScope.afterCommit(function () {
+          stats.revoke(claims.jti, 'RFC 9700 section 2.2.2: rotated on use',
+                       { superseded: true }, claims.exp);
+        });
       }
       // A REFRESH IS THE PERSON STILL USING THE GRANT (ASVS 5.0.0 14.2.7):
       // an offline_access client signs in once and refreshes for months, so

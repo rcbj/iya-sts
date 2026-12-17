@@ -2,6 +2,7 @@
 title: "the passkey sign-in no longer tells who holds a passkey"
 kind: security
 issue: 2136
+backport: "1.1.x"
 ---
 
 In product, typing a name with the sign-in screen's passwordless box used

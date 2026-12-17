@@ -88,7 +88,7 @@ curl -s "$STS/admin-api/verifications?state=<state>" -H "Authorization: Bearer $
 
 ## How they were made
 
-Both were recorded against iya-sts 1.2.0 in product mode on one fresh container, so the second video presents the credential the first issued, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, the voice and their licences are on [how those were made](oidc-saml-flow-demos-production.md#licences). Three things were fixed on the way: idptools.com's notification now carries a DPoP-bound token as DPoP, its metadata check accepts an mdoc's numeric COSE algorithm identifiers, and the console's *Start a verification* gained its QR code and Copy button.
+Both were recorded against iya-sts 1.2.0 in product mode on one fresh container, so the second video presents the credential the first issued, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#verifiable-credential-videos). Three things were fixed on the way: idptools.com's notification now carries a DPoP-bound token as DPoP, its metadata check accepts an mdoc's numeric COSE algorithm identifiers, and the console's *Start a verification* gained its QR code and Copy button.
 
 ## Narration: issuance
 

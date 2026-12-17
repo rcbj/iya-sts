@@ -328,6 +328,8 @@ const IMPLEMENTED_ENC_VALUES = ['A128GCM', 'A256GCM'];
 // How long a spent c_nonce's claim outlives the nonce: see
 // spendProofNonces().
 const CLAIM_SKEW_MS = Oid4vcProperties.CLAIM_SKEW_MS;
+const DAY_MS = Oid4vcProperties.DAY_MS;
+const STATUS_SIGNING_SKEW_MS = Oid4vcProperties.STATUS_SIGNING_SKEW_MS;
 
 // ---------------------------------------------------------------------------
 // Notification ids (OID4VCI section 11).
@@ -448,8 +450,11 @@ const VCI_REQUEST_ENC_VALUES = IMPLEMENTED_ENC_VALUES;
 // type, a kid, an alg and an enc and never the request itself.
 const LAST_REQUEST_KEY = 'last';
 
+// `independent` (#1590): every credential request of the realm writes the one
+// row, and it is what was asked, whatever became of the request.
 const lastCredentialRequestStore = realms.map({
-  persist: 'vc_issuer.lastCredentialRequest', retain: 'age' });
+  persist: 'vc_issuer.lastCredentialRequest', retain: 'age',
+  independent: 'the last request is the last one asked' });
 
 // The three events the Notification Endpoint accepts (OID4VCI section 11).
 const NOTIFICATION_EVENTS = ['credential_accepted', 'credential_failure',
@@ -1109,6 +1114,39 @@ class VcIssuer {
                           hour) * hour;
     log.debug("Leaving VcIssuer.unlinkableTimes().");
     return { nbf: nbf, exp: exp };
+  }
+
+  // How long an mdoc is valid (`oid4vci.mdocValidityDays`).
+  private mdocValidityMs(): number {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.mdocValidityMs().");
+    const days = Number(config.value('oid4vci.mdocValidityDays'));
+    const span = Number.isFinite(days) && days >= 1 ? Math.floor(days)
+                                                     : 365;
+    log.debug("Leaving VcIssuer.mdocValidityMs().");
+    return span * DAY_MS;
+  }
+
+  // The latest a credential of a format issued now can expire, and a minute
+  // more for the time between this and its signing.
+  /**
+   * Returns how long the status entry of a credential issued now must last.
+   *
+   * @param format - the credential format
+   * @returns the expiry, in milliseconds since the epoch
+   */
+  statusExpiryFor(format: string): number {
+    const { log } = this.deps;
+    log.debug("Entering VcIssuer.statusExpiryFor(). " + format);
+    const nowMs = Date.now();
+    let until = nowMs + this.credentialLifetimeSeconds() * 1000;
+    if (format === 'mso_mdoc') {
+      until = nowMs + this.mdocValidityMs();
+    } else if (format === 'dc+sd-jwt' || format === 'jwt_vc_json') {
+      until = this.unlinkableTimes(Math.floor(nowMs / 1000)).exp * 1000;
+    }
+    log.debug("Leaving VcIssuer.statusExpiryFor().");
+    return until + STATUS_SIGNING_SKEW_MS;
   }
 
   // An Error the credential endpoint answers with `invalid_nonce` rather
@@ -2287,11 +2325,8 @@ class VcIssuer {
     // for -7 and -9, otherwise the one holding that post-quantum key.
     const ensured = await authority.ensure(helpers.stsKeysFor(), issuer,
                                            mdocIssue.nameOf(coseAlg));
-    const days = Number(config.value('oid4vci.mdocValidityDays'));
-    const span = Number.isFinite(days) && days >= 1 ? Math.floor(days)
-                                                     : 365;
     const validFromMs = Date.now();
-    const validUntilMs = validFromMs + span * 86400000;
+    const validUntilMs = validFromMs + this.mdocValidityMs();
     const elements = mdocIssue.elementsOf(subjectClaims, validFromMs,
                                           validUntilMs);
     // THE STATUS LIST IS SIGNED IN THE MSO's ALGORITHM (#2687), as the JOSE
@@ -2456,6 +2491,19 @@ class VcIssuer {
                   "compatibility mode.");
         throw refused;
       }
+      // THE REALM'S SIGNING LIST (#2771), of both: the algorithm the offer
+      // chose, and the configured one whatever the offer chose, because it
+      // signs the status list this credential names and a verifier could
+      // not read the status of a credential whose list is refused.
+      const unlisted = (chosen ? VcAlgorithms.credentialRefusal(chosen,
+        'the offer\'s signingAlg') : null) ||
+        VcAlgorithms.credentialRefusal(VcAlgorithms.credentialAlg(),
+          'oid4vci.credentialSigningAlgorithm');
+      if (unlisted) {
+        log.debug("Leaving VcIssuer.buildCredentialFor(). Not a listed " +
+                  "algorithm.");
+        throw unlisted;
+      }
     }
     if (chosen && vciSigningAlgsFor(configId).indexOf(chosen) < 0) {
       throw new Error('the offer chose ' + chosen + ', which ' + configId +
@@ -2466,9 +2514,13 @@ class VcIssuer {
       : chosen;
     // THE STATUS-LIST INDEX FIRST (vc_status.ts), because the reference is
     // signed into the credential.
+    // ITS ENTRY LASTS AS LONG AS THE CREDENTIAL (#1590): an mdoc's validity
+    // is its own setting, and a JWT's `exp` is rounded up to the hour, so an
+    // entry of the plain lifetime ended first, and a revoked credential read
+    // VALID once it had. `attach()` raises it to what was signed.
     const status = await vcStatus.allocate({
       base: credentialIssuer, format: format, configId: configId,
-      expiresAt: Date.now() + this.credentialLifetimeSeconds() * 1000 });
+      expiresAt: this.statusExpiryFor(format) });
     let built;
     switch (format) {
       case 'mso_mdoc':
@@ -2511,7 +2563,7 @@ class VcIssuer {
       person: person && person !== subject ? person : '',
       expiresAt: expiresAt
     });
-    vcStatus.attach(status.key, artifact && artifact.key);
+    vcStatus.attach(status.key, artifact && artifact.key, expiresAt);
     built.artifactKey = (artifact && artifact.key) || '';
     built.statusKey = status.key;
     built.expiresAt = expiresAt;

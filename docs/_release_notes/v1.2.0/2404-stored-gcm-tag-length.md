@@ -2,6 +2,7 @@
 title: "Stored encrypted values are held to the whole AES-GCM tag"
 kind: security
 issue: 2404
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 A value encrypted at rest under a data encryption key, and a data encryption
 key wrapped under the key-encryption key, are now opened only with a full

@@ -54,7 +54,7 @@ curl -s -X POST "$STS/admin-api/applications/create" -H "Authorization: Bearer $
 
 ## How it was made
 
-Recorded against iya-sts 1.2.0 in product mode on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, the voice and their licences are on [how those were made](oidc-saml-flow-demos-production.md#licences).
+Recorded against iya-sts 1.2.0 in product mode on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#ws-federation-video).
 
 ## Narration
 

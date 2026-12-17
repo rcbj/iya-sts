@@ -24,20 +24,23 @@
 #    of a JRE, so the runner carries no JDK. jlink copies the runtime's own
 #    legal/ notices into it.
 # 5. The licences: each jar's own where it has one, jscep's LICENCE.txt and
-#    Bouncy Castle's LICENSE.html fetched at pinned commits and sha256-checked
-#    (neither jar carries its licence as a file), and a note for
-#    jcip-annotations, whose jar and pom carry none.
+#    Bouncy Castle's LICENSE.html from licenses/ beside this file, still
+#    sha256-checked (neither jar carries its licence as a file), and a note
+#    for jcip-annotations, whose jar and pom carry none. They were fetched
+#    from raw.githubusercontent.com until 2026-12-16; nothing here needs the
+#    network now when the deps image is mounted.
 #
-# Nothing here is key material and nothing is vendored.
+# Nothing here is key material, and only the two licence texts are vendored:
+# jscep's LICENCE.txt at jscep/jscep f2bae83a066a19cd99ccc0a9cf284de9c43823ac,
+# Bouncy Castle's LICENSE.html at
+# bcgit/bc-java b6cb37c83caabba2f3a6b87787dd08a51124dffe.
 
 set -euo pipefail
 
 SRC="${1:?usage: build.sh <source dir> <output dir>}"
 OUT="${2:?usage: build.sh <source dir> <output dir>}"
 
-JSCEP_LICENCE_URL="https://raw.githubusercontent.com/jscep/jscep/f2bae83a066a19cd99ccc0a9cf284de9c43823ac/LICENCE.txt"
 JSCEP_LICENCE_SHA256="bda00b27a36405997831d7896b7d2e7a58b80b0071896d6f8aeede56a5a35ea8"
-BC_LICENCE_URL="https://raw.githubusercontent.com/bcgit/bc-java/b6cb37c83caabba2f3a6b87787dd08a51124dffe/LICENSE.html"
 BC_LICENCE_SHA256="edbbb10380b1271998b867a2e36b1cbee226e03d438726e1a91f80c5dde11849"
 
 mkdir -p "${OUT}/lib" "${OUT}/licenses"
@@ -81,11 +84,10 @@ for j in "${OUT}"/lib/*.jar; do
     fi
   done
 done
-curl -fsSL --retry 5 --retry-all-errors -o "${OUT}/licenses/jscep.LICENCE.txt" \
-  "${JSCEP_LICENCE_URL}"
+cp "${SRC}/licenses/jscep.LICENCE.txt" "${OUT}/licenses/jscep.LICENCE.txt"
 echo "${JSCEP_LICENCE_SHA256}  ${OUT}/licenses/jscep.LICENCE.txt" | sha256sum -c -
-curl -fsSL --retry 5 --retry-all-errors \
-  -o "${OUT}/licenses/bouncycastle.LICENSE.html" "${BC_LICENCE_URL}"
+cp "${SRC}/licenses/bouncycastle.LICENSE.html" \
+  "${OUT}/licenses/bouncycastle.LICENSE.html"
 echo "${BC_LICENCE_SHA256}  ${OUT}/licenses/bouncycastle.LICENSE.html" \
   | sha256sum -c -
 cat > "${OUT}/licenses/jcip-annotations.NOTICE.txt" <<'EOF'

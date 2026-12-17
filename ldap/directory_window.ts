@@ -114,6 +114,19 @@ interface Change {
   entry?: Entry;
   json?: string;
   base: string | null;
+  // Only a row sent from under a held one: who wrote it, and the write
+  // scope's clock when it was read.
+  writer?: number;
+  takenAt?: number;
+}
+
+// What an entry was before the open operation holding it wrote it.
+interface HeldRow {
+  realm: string;
+  json: string | null;
+  entry: Entry | null;
+  writer: number;
+  takenAt: number;
 }
 
 // What the constructor takes.
@@ -619,7 +632,15 @@ class DirectoryWindow {
       this.touched.delete(ck);
       this.askForFlush();
     }
-    const delta = (entry && !existed ? 1 : 0) - (!entry && existed ? 1 : 0);
+    this.countMoved(realmId, key,
+                    (entry && !existed ? 1 : 0) - (!entry && existed ? 1 : 0));
+    return existed;
+  }
+
+  // The counts held, moved by this process's own create or delete of a key.
+  // Hot path (every write of the directory): no Entering/Leaving pair, the
+  // exception the code style allows, stated as it requires.
+  private countMoved(realmId: string, key: string, delta: number): void {
     if (this.counts.has(realmId)) {
       const n = this.counts.get(realmId) as number;
       this.counts.set(realmId, n + delta);
@@ -637,6 +658,91 @@ class DirectoryWindow {
         }
       });
     }
+  }
+
+  // Hot path (the before-image of every directory write): no
+  // Entering/Leaving pair, the exception the code style allows, stated as
+  // it requires.
+  /**
+   * What the store holds at a windowed key, as this process last heard it:
+   * the JSON a write is merged against. The before-image of a write the
+   * flush has not carried yet (#1590).
+   *
+   * @param realmId - the realm id
+   * @param key - the normalised DN
+   * @returns the JSON, null when the store holds no entry there, or
+   *   undefined when this process holds nothing about the key
+   */
+  baseAt(realmId: string, key: string): string | null | undefined {
+    const ck = slotKey(realmId, key);
+    const slot = this.lru.peek(ck) || this.touched.get(ck) ||
+      this.liveGhost(ck);
+    return slot ? slot.base : undefined;
+  }
+
+  /**
+   * What the store holds at a windowed key, read from it when nothing is
+   * held here: what an undo is compared with (the #2767 review).
+   *
+   * @param realmId - the realm id
+   * @param key - the normalised DN
+   * @returns the JSON, null for no entry, or undefined with no store to ask
+   */
+  storedAt(realmId: string, key: string): string | null | undefined {
+    log.debug("Entering DirectoryWindow.storedAt().");
+    const slot = this.slotFor(realmId, key);
+    log.debug("Leaving DirectoryWindow.storedAt().");
+    return slot ? slot.base : undefined;
+  }
+
+  /**
+   * Puts a key back to what it held before an operation that was rolled
+   * back (#1590). Not `adopt()`: the value is not the store's, so the base
+   * stays what it was, and a change waiting for the flush is REPLACED,
+   * where `adopt()` keeps it. The key stays dirty, so the next flush
+   * compares it with the base and writes it, or lets it go.
+   *
+   * @param realmId - the realm id
+   * @param key - the normalised DN
+   * @param entry - the entry, or null for none
+   * @returns true when the key held an entry before this
+   */
+  undo(realmId: string, key: string, entry: Entry | null): boolean {
+    log.debug("Entering DirectoryWindow.undo().");
+    if (!this.isWindowed(realmId, key)) {
+      const rows = this.residentOf(realmId);
+      const had = rows.has(key);
+      if (entry) {
+        rows.set(key, entry);
+      } else {
+        rows.delete(key);
+      }
+      log.debug("Leaving DirectoryWindow.undo(). Resident.");
+      return had;
+    }
+    const ck = slotKey(realmId, key);
+    // Not held here, it was written by a flush and let go: the store has the
+    // operation's value, and is read so that it is written back over.
+    const before = this.slotFor(realmId, key);
+    if (!before) {
+      log.debug("Leaving DirectoryWindow.undo(). No store to ask.");
+      return false;
+    }
+    const existed = !!before.entry;
+    this.moved(ck);
+    const slot: Slot = { entry: entry ? armEntry(entry, key) : null,
+                         base: before.base };
+    if (!this.dirty.has(ck)) {
+      this.dirty.add(ck);
+      this.lru.pin(ck);
+    }
+    this.put(ck, slot);
+    this.ghosts.delete(ck);
+    this.touched.delete(ck);
+    this.countMoved(realmId, key,
+                    (entry && !existed ? 1 : 0) - (!entry && existed ? 1 : 0));
+    this.askForFlush();
+    log.debug("Leaving DirectoryWindow.undo().");
     return existed;
   }
 
@@ -2582,10 +2688,16 @@ class DirectoryWindow {
    * @param named - the journal's keys (without a realm), or null when a
    *   write named nothing: then every held and evicted-but-held entry is a
    *   candidate
-   * @returns the upserts (`entry`, `json`, `base`) and deletes (`base`)
+   * @param heldBack - whether an open operation's write of a key is held
+   *   out of the store (#1590 P4a); such a key stays dirty. Answered as the
+   *   row under that write, where one is known
+   * @returns the upserts (`entry`, `json`, `base`) and deletes (`base`),
+   *   the keys held back, and the candidates found equal to the store's
    */
-  collect(named: Set<string> | null): { upserts: Change[];
-                                         deletes: Change[] } {
+  collect(named: Set<string> | null,
+          heldBack?: (key: string) => boolean | HeldRow):
+      { upserts: Change[]; deletes: Change[]; held: string[];
+        unchanged: string[] } {
     log.debug("Entering DirectoryWindow.collect().");
     this.touchScheduled = false;
     const candidates = new Map<string, Slot>();
@@ -2644,6 +2756,8 @@ class DirectoryWindow {
     this.touched.clear();
     const upserts: Change[] = [];
     const deletes: Change[] = [];
+    const held: string[] = [];
+    const unchanged: string[] = [];
     candidates.forEach((slot, ck) => {
       if (!slot || this.inFlight.has(ck)) {
         return;
@@ -2651,6 +2765,24 @@ class DirectoryWindow {
       const cut = ck.indexOf('\n');
       const realm = ck.slice(0, cut);
       const key = ck.slice(cut + 1);
+      // AN OPEN OPERATION'S ENTRY IS HELD OUT OF THE STORE (#1590 P4a), as
+      // the flush holds a resident one: it stays dirty, and pinned, until
+      // the operation hands its answer over or is rolled back.
+      const under = heldBack ? heldBack(key) : false;
+      if (under) {
+        this.pinDirty(ck, slot);
+        held.push(key);
+        // And what a committed operation left under it is sent in its place,
+        // where that is not what the store holds (the #2767 review).
+        if (under !== true && under.realm === realm &&
+            under.json !== slot.base) {
+          (under.entry ? upserts : deletes).push({ realm: realm, key: key,
+            entry: under.entry || undefined, json: under.json || undefined,
+            base: slot.base, writer: under.writer, takenAt: under.takenAt });
+          this.inFlight.set(ck, under.json || '');
+        }
+        return;
+      }
       // A dropped value stays in memory and out of the shadow. It is sent
       // again only when this process wrote the DN (dirty), the journal
       // names it (a retry), or the flush is walking everything (#1590).
@@ -2666,12 +2798,14 @@ class DirectoryWindow {
           this.pinDirty(ck, slot);
         } else {
           this.release(ck);
+          unchanged.push(key);
         }
         return;
       }
       const json = JSON.stringify(slot.entry);
       if (json === slot.base) {
         this.release(ck);
+        unchanged.push(key);
         return;
       }
       if (slot.poison !== undefined && json === slot.poison &&
@@ -2684,8 +2818,10 @@ class DirectoryWindow {
       this.pinDirty(ck, slot);
     });
     log.debug("Leaving DirectoryWindow.collect(). " + upserts.length +
-              " upsert(s), " + deletes.length + " delete(s).");
-    return { upserts: upserts, deletes: deletes };
+              " upsert(s), " + deletes.length + " delete(s), " +
+              held.length + " held.");
+    return { upserts: upserts, deletes: deletes, held: held,
+             unchanged: unchanged };
   }
 
   // A candidate found changed: held, pinned, and no longer a ghost.

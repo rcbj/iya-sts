@@ -25,6 +25,7 @@
   "gnap.expires": "Expire le {when}. Décochez tout ce que vous ne voulez pas autoriser.",
   "gnap.whoYouAre": "<strong>Qui vous êtes</strong>",
   "gnap.everyAction": "toutes les actions que cette API définit",
+  "gnap.bearer": "— un jeton au porteur, utilisable par quiconque le détient",
   "done.codeSet": "Votre code utilisateur est défini.",
   "done.codeCleared": "Votre code utilisateur est effacé.",
   "done.approved": "Approuvé : l’application est en train de vous connecter.",

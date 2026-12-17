@@ -208,7 +208,7 @@ means the whole configured set.
     "mode": "cross-device" | "deferred", "signingAlg": "…" }` (`signingAlg`
     optional: one of the configuration's `signingAlgs` from the GET — every
     algorithm `oid4vci.credentialSigningAlgorithm` allows for `dc+sd-jwt`
-    and `jwt_vc_json`, the post-quantum ML-DSA, SLH-DSA and composite drafts
+    and `jwt_vc_json` that `keys.signingAlgorithms` does not leave out, the post-quantum ML-DSA, SLH-DSA and composite drafts
     among them; the configured one and RS256 for a DID-named configuration;
     `bbs-2023` for `ldp_vc` — left out, the configured default; the realm's
     Status List Token keeps the configured one): a pre-authorized offer **for the

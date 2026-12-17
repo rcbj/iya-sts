@@ -2,6 +2,7 @@
 title: "A person is told when their username or sign-in names change"
 kind: security
 issue: 2321
+backport: "none — the feature is new in 1.2.0"
 ---
 Renaming a person's entry (an LDAP modify DN, or a `uid` replaced or
 removed), and adding or removing one of their other sign-in names through

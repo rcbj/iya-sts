@@ -88,7 +88,7 @@ function claimer() {
     clusterStore: function () {
       return {};
     },
-    flush: function () {
+    flushWhenReleased: function () {
       return Promise.resolve({ written: true });
     },
     syncNow: function () {

@@ -21,6 +21,13 @@
 //      nothing writes none
 //   E  CONCURRENCY: twenty units started together, half rolled back:
 //      exactly the committed half's deliveries are attempted, once each
+//   F  an effect raised by work that outlives its operation (a signature, a
+//      timer): never after a rollback, at once after a commit, a savepoint
+//      included (the #2767 review's no. 6)
+//   G  an effect, a compensation and a release run in the trust realm they
+//      were asked in, not the one the unit ends in (no. 7)
+//   H  an operation another's rollback took with it is recorded once, though
+//      it is still running and ends later (no. 9)
 // ===========================================================================
 
 const fs = require('fs');
@@ -135,9 +142,11 @@ function setPushes(t) {
           'C. transmitNow() pushes a SET after the commit when it is ' +
           'raised inside a unit, before its own push');
   const nows = (src.match(/now: true/g) || []).length;
-  t.equal(nows, 3, 'C. and exactly the three operator sends (verification, ' +
-          'a status change\'s announcement, the console\'s transmit) push ' +
-          'at once');
+  t.equal(nows, 5, 'C. and exactly the five operator sends (verification, ' +
+          'a status change\'s announcement, the console\'s transmit, a CAEP ' +
+          'event by hand, an announcement) push at once');
+  t.equal((src.match(/now: !raised/g) || []).length, 1, 'C. and a RISC ' +
+          'event by hand, unless another operation raised it');
   log.debug("Leaving setPushes().");
 }
 
@@ -213,6 +222,125 @@ async function raced(t) {
   log.debug("Leaving raced().");
 }
 
+// F.
+async function afterTheEnd(t) {
+  log.debug("Entering afterTheEnd().");
+  const scope = require('../persistence/write_scope');
+  const realms = require('../common/realms');
+  const { OutboundDelivery } = require('../oauth-oidc/outbound_delivery');
+  for (const outcome of ['abort', 'commit']) {
+    const queue = countingQueue(OutboundDelivery, realms);
+    const u = scope.begin('F ' + outcome, null);
+    const ran = [];
+    const late = scope.run(u, async function () {
+      // A savepoint that commits is decided by the unit around it.
+      const inner = scope.begin('F inside', u);
+      const deep = scope.run(inner, async function () {
+        await settle();
+        await settle();
+        ran.push(scope.rolledBack());
+        scope.afterCommit(function () {
+          ran.push('savepoint');
+        });
+      });
+      scope.end(inner, 'commit');
+      await settle();
+      await settle();
+      queue.dispatch([{ id: 'f', state: 'pending' }]);
+      scope.afterCommit(function () {
+        ran.push('unit');
+      });
+      await deep;
+    });
+    scope.end(u, outcome, 'the test');
+    await late;
+    await settle();
+    if (outcome === 'abort') {
+      t.check(queue.attempted.length === 0 && ran.join(',') === 'true',
+              'F. work that goes on after its operation was rolled back ' +
+              'sends nothing', queue.attempted + ' / ' + ran);
+    } else {
+      t.check(queue.attempted.length === 1 &&
+              ran.slice().sort().join(',') === 'false,savepoint,unit',
+              'F. and after a commit it sends at once',
+              queue.attempted + ' / ' + ran);
+    }
+  }
+  t.equal(scope.rolledBack(), false, 'F. and outside every unit nothing is ' +
+          'rolled back');
+  log.debug("Leaving afterTheEnd().");
+}
+
+// G.
+async function inItsRealm(t) {
+  log.debug("Entering inItsRealm().");
+  const scope = require('../persistence/write_scope');
+  const realms = require('../common/realms');
+  const id = 'unit-outbox-realm';
+  realms.create({ id: id, label: id });
+  try {
+    for (const outcome of ['commit', 'abort']) {
+      const seen = [];
+      const note = function () {
+        seen.push(realms.currentId());
+      };
+      const u = scope.begin('G ' + outcome, null);
+      scope.run(u, function () {
+        realms.run(realms.get(id), function () {
+          scope.afterCommit(note);
+          scope.whenReleased(note);
+          scope.compensate(note);
+        });
+      });
+      // Ended by the response, outside the realm.
+      scope.end(u, outcome, 'the test');
+      await settle();
+      t.check(seen.length >= 1 && seen.every(function (one) {
+        return one === id;
+      }), 'G. what an operation left to run at its ' + outcome + ' runs in ' +
+              'the realm it was asked in', seen.join(','));
+    }
+  } finally {
+    realms.remove(id);
+  }
+  log.debug("Leaving inItsRealm().");
+}
+
+// H.
+async function toldOnce(t) {
+  log.debug("Entering toldOnce().");
+  const scope = require('../persistence/write_scope');
+  const realms = require('../common/realms');
+  const audit = require('../common/audit');
+  const store = realms.map({ persist: 'test.p6.told' });
+  const name = 'H an operation ' + Date.now();
+  const first = scope.begin(name + ' first', null);
+  scope.run(first, function () {
+    store.set('h-1', { v: 1 });
+  });
+  const second = scope.begin(name + ' second', null);
+  scope.run(second, function () {
+    store.set('h-1', { v: 2 });
+  });
+  scope.end(first, 'abort', 'the test');
+  // The second operation is still running, and writes again.
+  scope.run(second, function () {
+    store.set('h-2', { v: 2 });
+  });
+  scope.end(second, 'commit');
+  await settle();
+  const told = audit.list().filter(function (row) {
+    return row.action === 'persistence.unit-rolled-back' &&
+      String(row.target).indexOf(name) === 0;
+  }).map(function (row) {
+    return String(row.target).slice(name.length + 1);
+  }).sort();
+  t.equal(told.join(','), 'first,second', 'H. an operation rolled back with ' +
+          'another is recorded once');
+  t.equal(store.size, 0, 'H. and nothing it wrote stays');
+  log.debug("Leaving toldOnce().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await deliveries(t);
@@ -220,6 +348,9 @@ async function run(t) {
   setPushes(t);
   await rolledBackRow(t);
   await raced(t);
+  await afterTheEnd(t);
+  await inItsRealm(t);
+  await toldOnce(t);
   log.debug("Leaving run().");
 }
 

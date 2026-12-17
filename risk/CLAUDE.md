@@ -11,7 +11,7 @@ what is not here yet.
 | `risk_datasets.ts` | The external datasets: the catalogue, the formats, import, verification, activation, rollback, deletion, retention, the dataset directory, lookups, and the two scheduler jobs. |
 | `risk_failures.ts` | Every refused password, attributed to a person or a name's digest and a network. |
 | `risk_model.ts` | **The Freeman et al. score, ported** from das-group's notebook (MIT; the notice is at its head and in `LICENSE.md`). Pure: it reads counts and answers a number. |
-| `risk_engine.ts` | **Assessing one sign-in**: enrichment, the device, the history read before it is moved, the model, the evaluators, the level, and every row it writes. Since P3 also the FACTS the issuance policy decides on (`factsOf()`, `factsForIssuance()`), the step-ups an authentication meets (`satisfiedBy()`), whether a risk Deny is enforced, each person's standing per process, and the decision written back onto the assessment (`settle()`). **It decides nothing itself**: the issuance policy does. |
+| `risk_engine.ts` | **Assessing one sign-in**: enrichment, the device, the history read before it is moved, the model, the evaluators, the level, and every row it writes. Since P3 also the FACTS the issuance policy decides on (`factsOf()`, `factsForIssuance()`), the step-ups an authentication meets (`satisfiedBy()`), whether a risk Deny is enforced, each person's standing per process, and the decision written back onto the assessment (`settle()`), which is also where a TLS stack held back from the score is counted, on success (#1389). **It decides nothing itself**: the issuance policy does. |
 | `risk_terms.ts` | **Whose data, on what terms, and who accepted them**: the provider table, each provider's credit as its licence asks (`attributionOf()`), and the recorded acceptance without which no provider's data is imported. |
 | `risk_install.ts` | **The install-time loader**: an operator's CLI, not part of the running service, that pulls each dataset into the database under the provider terms the operator accepts by name. |
 | `risk_upload.ts` | **A dataset file uploaded** (#215): the console's multipart form and `POST /admin-api/risk/upload`, streamed to `risk.uploadDirectory`, hashed on the way, handed to `importVersion()` by path; the per-process `risk.upload-cleanup` job. The directory, the reserve and the free-space reading are `common/staging_directory.ts`'s since #1045, because report jobs are built in the same directory (`report/CLAUDE.md`). |
@@ -437,10 +437,28 @@ the model's**: `tests/risk_engine.js` J1 holds that, J2–J3 that the two are
 counted apart and neither makes the other seen, and J4 that the model's
 factors are the same with colliding fingerprints as with none.
 
+**`ja4` IS COUNTED WHEN THE SIGN-IN SUCCEEDS (#1389).** `assessNow()` used
+to move it while it scored, before any decision, so a refused attempt
+taught the history the stack and the retry was no longer `new-tls-stack`.
+A sign-in with no session id yet holds the value (`tlsPending` on the
+answer, enumerable so a step that crosses workers still carries it, and a
+process-local map for a settle that is given the id and not the object).
+`settle()` counts it once, on success: a session, or a decision of
+`permit` or `observe:` with no error code. A refusal clears the pending
+value and records nothing. A second settle of the same assessment —
+WS-Trust settles at the door and again when the session starts — is marked
+for `RiskProperties.TLS_LEARNED_MS` so it does not count twice. A session
+that already exists still counts the stack inside `assessNow()`. A live
+session's re-assessment (`phase` `session`) still pushes the feature onto
+the move list and does not increment, and holds nothing pending. Neither
+map is a registered cache: a JA4 is identifying. Both are capped at
+`RiskProperties.PENDING_TLS_KEPT`.
+
 **THE EVALUATORS** are factors on the score, in `SIGNALS`: a Tor exit (×5),
 the reputation list (×5), the operator's deny list (×20; ×50 until #226) and allow list
-(×0.2), an automated client (×10), a JA4 this person never signed in with
-(×2), five refused passwords for the person in the last hour (×3), twenty from
+(×0.2), an automated client (×10), a JA4 this person has not successfully
+signed in with (×2; #1389, recorded on success), five refused passwords
+for the person in the last hour (×3), twenty from
 the network (×3). **They are a first calibration and deliberately visible**:
 every assessment on the page lists its signals, and what they should be is
 read off that record before P3 lets anything be decided by them.
@@ -587,17 +605,36 @@ every token passes through.
 | `urn:sts:xacml:risk-signal` | a bag of `SIGNALS` keys that fired |
 | `urn:sts:xacml:risk-satisfied` | a bag: `second-factor` (acr `mfa`), `security-key` and `second-factor` (amr `hwk`) |
 | `urn:sts:xacml:risk-held` | a bag (#226): what the person HOLDS — `second-factor` (an app or a key), `security-key` (a key) — from `credentials.mechanismsFor()`, asked by the PEP's `heldFactors` dep |
+| `urn:sts:xacml:risk-tls-only` | `true` when the rise is `new-tls-stack` alone and the score without that factor is below MEDIUM (#1389). Sent only then. Absent is not tls-only |
 
 **THE THREE RULES** are Deny rules ahead of the role rule, under
 ordered-deny-overrides, each carrying the obligation
 `urn:sts:xacml:obligation:risk` (`risk-action` refuse or step-up,
 `risk-step-up-factor`): HIGH refuses; MEDIUM with a key signal (template
 parameter `keySignals`, default `automated-client, new-tls-stack`) asks for a
-security key; any other MEDIUM asks for a second factor. **The obligation is
-how the PEP tells a risk Deny from a role Deny**, which matters twice: the
+security key, except a MEDIUM that is the TLS stack alone (`tlsOnly`,
+#1389); any other MEDIUM asks for a second factor, with the same exception.
+**The obligation is how the PEP tells a risk Deny from a role Deny**, which
+matters twice: the
 risk one is only OBSERVED in development (`mode.observesRiskOnly()`,
 `risk.enforceInDevelopment`) — the PEP asks again without the facts and the
 roles decide — and only a risk Deny can be answered by a step-up.
+
+**A TLS-ONLY RISE IS NOT A STEP-UP (#1389).** `tlsOnly` is true when
+`new-tls-stack` is the only raising signal and the score divided by that
+factor is below the MEDIUM line. A lowering-only signal is not another
+signal. ×2 cannot push a sub-MEDIUM score to HIGH, so the HIGH rule is
+unchanged; a factor an operator set large enough that one times it reaches
+HIGH still refuses. `riskOf()` copies the flag. `factsOf()` copies it and
+treats a missing flag as false, so a caller that built the risk by hand
+keeps the old step-up. The PEP sends the attribute only when it is true.
+`new-tls-stack` stays in the default `keySignals`, so a companion signal
+still asks for a key. A stored `role-issuance` document that lists the
+signal and does not read the attribute keeps the old step-up until it is
+rebuilt. `loadStanding()` recomputes the fact from the subject row's score
+and the factors this process holds now. There is no column, and no release
+bump. An operator who changes a factor afterwards can change that reading.
+The level and the signal stay on the assessment.
 
 **AND A FOURTH, KEYED ON THE SIGNAL (#503, 2026-10-26).** #499 moved the
 MEDIUM line to 3 and left the factors alone, so a single list signal lifts
@@ -765,7 +802,14 @@ their score would have moved. Now:
 The evidence signals refuse exactly as before: they are in the assessment the
 door now decides on. `tests/risk_decisions.js` M1–M3 hold both doors: a
 MEDIUM attempt refused and the next one ASSESSED AGAIN, and the person let
-through at the default line.
+through at the default line. **The TLS stack is not one of those recoveries
+(#1389).** The assessment does not move `ja4` when the sign-in has no
+session yet. `settle()` counts it when the exchange succeeds, from the
+process-local map when the outcome carries no assessment object (the KDC,
+WS-Trust's door) and from `tlsPending` on the object otherwise. A refused
+attempt leaves the stack unseen, so the next attempt from the same browser
+is still `new-tls-stack`. The KDC's eText and WS-Trust's fault stay the
+generic refusal.
 
 **THE GATE'S TWO SHORTCUTS WAIVE THE ROLE QUESTION ONLY.** No application
 named, or `roles.enforceIssuance` off, used to answer "allowed" without
@@ -793,6 +837,14 @@ password-holder who would enrol their own authenticator.
 failed." or "A stronger authentication is required." — issuance sites put
 `why` in an error_description, a SOAP fault or a SAML status — and the level,
 the signals and the assessment are on the audit row (STS-RISK-0016, -0017).
+**The sign-in screen is the exception (#1389).** When this service already
+accepted the password, or verified a wallet or a partner, and then its own
+policy refused (`STS-RISK-0016`, `-0017`, `-0018`), the screen says the
+credential was accepted and the sign-in was refused by policy. It does not
+name the level or a signal. `refusedSession()`, `finishPasswordSignIn()`,
+the wallet's refuse and federation's holding-neither use the two catalog
+keys. A protocol client — the password grant, a WS-Trust fault, the KDC's
+eText — keeps the generic sentence.
 
 **WHAT WAS DECIDED is written back onto the assessment** (`settle()`): the
 decision (`permit`, `step-up`, `refuse`, `observe:<action>`), the policy, the
@@ -1052,10 +1104,16 @@ could be `unregistered-device`, and the lowering factors never applied. Now:
 * **One assessment, one history move.** The amendment rewrites the SAME row
   (`store.amendAssessment()`, `riskAmendAssessment()` in postgres) and counts
   only the held-back `device-id` — `registered:<id>` for the person's own
-  device, the fingerprint otherwise. The total, the address, the browser, the
-  TLS stack, the credential and the failures were counted once, by the
-  assessment. An assessment never amended (a sign-in refused before its
-  session) counts no device.
+  device, the fingerprint otherwise. The total, the address, the browser,
+  the credential and the failures were counted once, by the assessment. The
+  TLS stack was not, when the assessment had no session yet (#1389): it is
+  still pending, and `settle()` counts it on success. `amend()` recomputes
+  `tlsOnly` before the standing is held, so a device signal that arrived
+  here is no longer tls-only. The memory amendment copies the flag. The
+  database amendment writes signals, score and level only, and
+  `loadStanding()` works the fact out again. An assessment never amended (a
+  sign-in refused before its session) counts no device, and a refusal that
+  settles counts no TLS stack either.
 * **A change of level is a change**: the standing is set to the amended
   level, and the risk-response policy is asked about the move from the
   assessed level, its reactions claimed under `<id>:device` — the assessed
@@ -1394,8 +1452,9 @@ hit the same trap through `request_pool.js` in P0.
 * `tests/risk_model.js` — the port against the notebook, on a synthetic
   history.
 * `tests/risk_engine.js` — the device, UNSCORED then LOW, the evaluators to
-  HIGH, nothing kept in the clear, the standing and the session context, and
-  never a rejection. `tests/authn_session_refusals.js` C7: a real sign-in is
+  HIGH, nothing kept in the clear, the standing and the session context,
+  never a rejection, and (#1389) a TLS stack held until the sign-in
+  succeeds. `tests/authn_session_refusals.js` C7: a real sign-in is
   assessed.
 * `tests/risk_decisions.js` (P3) — the built-in policy and its XML round trip,
   every decision through the gate, the two shortcuts, facts from the session
@@ -1444,3 +1503,6 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+`PENDING_TLS_KEPT` and `TLS_LEARNED_MS` are the cap and the
+learned-mark lifetime of the TLS stack held until `settle()`
+(#1389, `risk_engine.ts`).
