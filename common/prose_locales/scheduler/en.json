@@ -105,6 +105,8 @@
   "sched.jobs.oauth2.ephemeral-subjects-purge.describe": "Removes each ephemeral subject identifier whose tokens and session can no longer be in use (#149).",
   "sched.jobs.oauth2.expired-token-purge.title": "Expired tracked tokens purge",
   "sched.jobs.oauth2.expired-token-purge.describe": "Deletes the token records past their expiry and oauth2.expiredTokenRetentionS, and the revocations of tokens that have expired.",
+  "sched.jobs.oauth2.grant-management-ended.title": "Grant Management: tokens of revoked grants",
+  "sched.jobs.oauth2.grant-management-ended.describe": "Revokes each token still recorded as good under a revoked OAuth grant, so that the status list names it.",
   "sched.jobs.oauth2.grant-management-purge.title": "Grant Management: expired grants",
   "sched.jobs.oauth2.grant-management-purge.describe": "Removes each OAuth grant whose last token has expired, and the record of each token minted under a grant once it expires (#142).",
   "sched.jobs.oauth2.used-assertion-purge.title": "Expired used-assertion sweep",

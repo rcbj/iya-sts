@@ -423,6 +423,14 @@
     "en": "f3b55c35762b6af1",
     "text": "删除已过期且超过 oauth2.expiredTokenRetentionS 的令牌记录，以及已过期令牌的吊销记录。"
   },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management：已撤销授予的令牌"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "撤销在已撤销的 OAuth 授予下仍记录为有效的每个令牌，使状态列表列出它。"
+  },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",
     "text": "Grant Management：过期授予"
