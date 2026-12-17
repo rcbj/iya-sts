@@ -19418,6 +19418,22 @@ const CODES = [
       '(mode.issuesUnauthorizedCredentialConfigurations()).',
     spec: 'OpenID4VCI section 8.3.1.2: unknown_credential_configuration ' +
       '(HTTP 400)' },
+  { code: 'STS-VC-0197',
+    summary: 'A credential was not suspended or reinstated because somebody ' +
+      'else changed its status at the same moment; only one of the two ' +
+      'changes is made.',
+    spec: 'HTTP 409 { ok: false, errors }' },
+  { code: 'STS-VC-0198',
+    summary: 'A credential was not suspended or reinstated because the store ' +
+      'that keeps such a change to one could not be asked. A revocation is ' +
+      'made whether it can be asked or not.',
+    spec: 'HTTP 503 { ok: false, errors }' },
+  { code: 'STS-VC-0199',
+    summary: 'One status-list index had been given to two credentials that ' +
+      'both live, and the earlier one was revoked: the index reads INVALID ' +
+      'for both until the revoked one expires. It happens when cells or ' +
+      'builds allocated indexes apart; revoke and issue the other again.',
+    spec: 'none (logged)' },
   { code: 'STS-SSF-0001',
     summary: 'A Shared Signals endpoint was called while the family is ' +
       'turned off (ssf.enabled).',

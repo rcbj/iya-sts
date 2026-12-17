@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5759** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5762** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -78,7 +78,7 @@ is an ordinary outcome.
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 85
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 155
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 63
-* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 175
+* [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 178
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 142
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
 * [Mail (`STS-MAIL`)](#sts-mail) — 40
@@ -4209,6 +4209,9 @@ Raised from: oid4vc/.
 | `STS-VC-0186` | A bbs-2023 derived proof did not verify (W3C Data Integrity BBS Cryptosuites v1.0, section 3.3.5): the reveal document, the issuer key, the label map, the indexes or the presentation header is not what it was derived for, or the proof is malformed (#1878). | a failed check in the OpenID4VP Verifier's result |
 | `STS-VC-0187` | An mso_mdoc credential could not be built (#1862): the holder key the proof named is not P-256, or the document signer could not sign the Mobile Security Object. | OpenID4VCI section 8.3: the credential endpoint answers server_error |
 | `STS-VC-0188` | A Credential Request named a credential_configuration_id the access token does not authorize: the token's scope does not carry the configuration's scope, and its authorization_details have no openid_credential entry for it (#2583, ASVS 5.0.0 10.3.2). Product mode only; development issues it (mode.issuesUnauthorizedCredentialConfigurations()). | OpenID4VCI section 8.3.1.2: unknown_credential_configuration (HTTP 400) |
+| `STS-VC-0197` | A credential was not suspended or reinstated because somebody else changed its status at the same moment; only one of the two changes is made. | HTTP 409 { ok: false, errors } |
+| `STS-VC-0198` | A credential was not suspended or reinstated because the store that keeps such a change to one could not be asked. A revocation is made whether it can be asked or not. | HTTP 503 { ok: false, errors } |
+| `STS-VC-0199` | One status-list index had been given to two credentials that both live, and the earlier one was revoked: the index reads INVALID for both until the revoked one expires. It happens when cells or builds allocated indexes apart; revoke and issue the other again. | none (logged) |
 
 ## STS-SSF
 
