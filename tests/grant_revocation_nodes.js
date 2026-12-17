@@ -19,7 +19,8 @@
 //      revoked, its refresh token is refused and its access token is revoked
 //   D  a token another node minted while the grant was revoked here: revoked
 //      as soon as its row arrives, and listed at the job's next run, by no
-//      node's clock, however late it arrives
+//      node's clock, however late it arrives, and while it is inside the
+//      clock skew past its exp
 //   E  ONLY A REVOCATION REVOKES: a token whose grant has not arrived here,
 //      and one whose grant expired and was purged, are not revoked
 //   F  an older build, which knows no mark, refuses the grant and cannot
@@ -39,7 +40,7 @@ const log = require('bunyan').createLogger({ name: 'grant_revocation_nodes',
 
 const HANDLE = 'oauth2.grants';
 const ISSUED = 'oauth2.grantIssued';
-const ASSERTIONS = 16;
+const ASSERTIONS = 17;
 const DAY_S = 86400;
 
 function text(row) {
@@ -195,6 +196,28 @@ async function body(t, node) {
           'D. a row that arrives after a run is listed at the next, and so ' +
           'is one under a revocation dated ahead by its node\'s clock',
           later.summary);
+  // A token in its last moments is still accepted for the clock skew past
+  // its `exp`, so the job lists it; one past the skew as well is not.
+  const skewS = Number(config.value('oauth2.clockSkewS'));
+  const ending = function (expS) {
+    const jti = issue('elsewhere', 'access_token');
+    return { jti: jti, expS: expS };
+  };
+  const dying = [ending(nowS() - Math.min(5, skewS)),
+                 ending(nowS() - skewS - 120)];
+  await node.minted.flush();
+  for (const one of dying) {
+    node.write(ISSUED, one.jti, Object.assign(node.stored(ISSUED, one.jti),
+      { grant: two.id, exp: one.expS, forget: Date.now() + 3600000 }));
+    await node.arrives(ISSUED, one.jti);
+  }
+  const lastMoments = await grants.sweepEnded();
+  t.check(skewS > 5 && /^1 late/.test(lastMoments.summary) &&
+          stats.onRevokedList(dying[0].jti) &&
+          !stats.onRevokedList(dying[1].jti),
+          'D. a token past its exp but inside the clock skew is listed, and ' +
+          'one past the skew too is not', lastMoments.summary + ', skew ' +
+          skewS);
   const known = issue(two.id, 'access_token');
   t.check(stats.onRevokedList(known),
           'D. a token recorded here under a grant known to be revoked is ' +

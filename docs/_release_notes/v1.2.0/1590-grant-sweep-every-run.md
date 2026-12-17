@@ -16,7 +16,9 @@ cells accepted it until it expired.
 
 The job now lists, at every run, each token recorded under a revoked grant
 that is not listed yet, whatever any node's clock says, and a token recorded
-under a grant the node already knows was revoked is listed at once. Another
+under a grant the node already knows was revoked is listed at once. A token
+that is past its expiry but still inside `oauth2.clockSkewS`, which a
+verifier still accepts, is listed too. Another
 cell refuses such a token within a minute of its record arriving. Tokens
 missed before the upgrade are listed at the first run once every node in a
 cell runs this release.

@@ -5035,6 +5035,9 @@ a job — which is #176's, where it lives.
   once**, so a node whose clock ran ahead had it swept early, and a row that
   arrived after the sweep was never listed (#1590's follow-up). A run that
   finds every token listed writes nothing; about 5 ms over 100,000 rows.
+  **An expired token is not listed, and expired means past
+  `oauth2.clockSkewS` too**: a verifier accepts a token that long past its
+  `exp`, and the leader's clock may run ahead of it.
   **The question reaches one cell**: grants are the cell's, so another cell
   refuses such a token once the job has listed it, within a minute of its
   row arriving. The guarantee holds once every node runs this build.
