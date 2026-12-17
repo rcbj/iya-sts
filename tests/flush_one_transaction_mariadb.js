@@ -430,10 +430,16 @@ async function throughPersistence(check, db, double) {
   keystore.sealed = function () {
     return true;
   };
-  keystore.seal = function (v) {
-    return 'SEALED-FOR-THE-TEST(' + String(v).length + ')';
+  // The seal names the realm whose data key it was asked for, so a realm's
+  // secret sealed under the service's key shows (the review of #2912).
+  keystore.seal = function (v, _label, _unused, opts) {
+    return 'SEALED-FOR-THE-TEST(' + String(v).length + ',' +
+      ((opts && opts.realm) || 'service') + ')';
   };
   let secret = '';
+  let realmSecret = '';
+  let realmSet = null;
+  let realmRow = {};
   try {
     mark = db.trace.length;
     stats = persistence.togetherStats();
@@ -441,6 +447,15 @@ async function throughPersistence(check, db, double) {
     config.setOverride('scim.digestPassword', 'together-on-mariadb');
     await persistence.flush();
     secret = String(db.tables.appconfig.get('scim.digestPassword'));
+    // No second directory write: the fake seal sealed the entry, which
+    // then does not open for the merge (STS-STORE-0072).
+    realmSet = realms.setOverride(REALM, 'scim.digestPassword',
+                                  'realm-on-mariadb');
+    await persistence.flush();
+    realmRow = db.tables.realms.get(REALM) || {};
+    const held = typeof realmRow.overrides === 'string'
+      ? JSON.parse(realmRow.overrides) : (realmRow.overrides || {});
+    realmSecret = String(held['scim.digestPassword']);
   } finally {
     Object.assign(keystore, real);
   }
@@ -449,6 +464,10 @@ async function throughPersistence(check, db, double) {
         persistence.togetherStats().committed === stats.committed + 1,
         'J. a secret setting flushed with a directory write, in the one ' +
         'transaction, is stored sealed', secret);
+  check(realmSecret === 'SEALED-FOR-THE-TEST(16,' + REALM + ')',
+        'J. a realm\'s secret override flushed with persistence.atomicUnits ' +
+        'on is stored sealed under that realm\'s data key',
+        realmSecret + ' ' + JSON.stringify(realmSet));
   log.debug("Leaving throughPersistence().");
 }
 

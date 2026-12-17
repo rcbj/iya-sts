@@ -5907,12 +5907,11 @@ function create(options) {
         return { row: row, name: true, description: true,
                  set: row.overrides || {}, cleared: [], whole: true };
       });
+    // Not sorted here: `realmsOn()`, which every path writes through on
+    // both engines, takes them in id order, ONE sort so that removing it is
+    // seen (the review of #2912).
     log.debug('Leaving realmUpserts().');
-    return upserts.sort(function (a, b) {
-      const left = String(a.row.id);
-      const right = String(b.row.id);
-      return left < right ? -1 : left > right ? 1 : 0;
-    });
+    return upserts;
   }
 
   function realmsOn(client, upserts, removed) {

@@ -2263,6 +2263,15 @@ ahead of `directory_portable.js`'s `flushBody()`.
   realms and settings beside it would never have been stored.
 * **SQLSTATE 70100** (a statement or connection killed) at COMMIT leaves the
   outcome unknown, like PostgreSQL's 57014 and 57P01, and is asked about.
+  What the asking can tell depends on what was killed (the review of
+  #2912). A change row found is committed either way. Otherwise, after
+  `KILL CONNECTION` the server process is gone and the answer is rolled
+  back; after `KILL QUERY` (or `max_statement_time`) the connection is
+  still in the process list, so a COMMIT that did not land is **always in
+  doubt**, never rolled back, and its writes are written again. That is
+  the safe answer, and the one cost is the STS-STORE-0206 line. No test
+  kills a live MariaDB statement: the double answers the process list as
+  it is told to, which is what `commit_outcome.js` uses.
 
 **Measured on MariaDB 11.8 (2026-12-16)**: two, four and eight writers in
 processes of their own, three runs of 80 flushes a writer in each of four
