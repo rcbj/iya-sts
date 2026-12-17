@@ -679,6 +679,17 @@ class GrantManagement {
     issued.set(String(jti), { grant: String(grantId), gen: Number(gen) || 1,
                               kind: String(kind), exp: Number(expSec),
                               forget: (Number(expSec) + skewS) * 1000 });
+    // Minted under a grant this node already knows was revoked (a refresh
+    // that read the grant before the revocation arrived): listed now, so
+    // another cell refuses it without waiting for the job (#1590).
+    const grant = grants.get(String(grantId));
+    if (grant && grant.ended) {
+      this.deps.stats.revoke(String(jti), 'grant revoked (minted meanwhile)',
+                             { superseded: true }, Number(expSec), true);
+      log.debug("Leaving GrantManagement.noteIssued(). Its grant was " +
+                "revoked.");
+      return;
+    }
     log.debug("Leaving GrantManagement.noteIssued().");
   }
 
@@ -758,7 +769,7 @@ class GrantManagement {
   // Revoke what this realm recorded under `grantId` that `which` selects.
   // `how` is the act as CAEP reports it (#239; `oauth_grant_signals.ts`).
   private revokeIssued(grantId: string, which: (row: Json) => boolean,
-                       via: string, how?: Json): number {
+                       via: string, how?: Json, ended?: boolean): number {
     const { log, stats } = this.deps;
     log.debug("Entering GrantManagement.revokeIssued().");
     const jtis: Array<[string, number]> = [];
@@ -770,7 +781,7 @@ class GrantManagement {
     let count = 0;
     // Each with its token's `exp` (#345), which this row recorded at issue.
     jtis.forEach(function (pair: [string, number]): void {
-      if (stats.revoke(pair[0], via, how, pair[1])) {
+      if (stats.revoke(pair[0], via, how, pair[1], !!ended)) {
         count += 1;
       }
     });
@@ -822,7 +833,8 @@ class GrantManagement {
     const revoked = this.revokeIssued(held.id, function (): boolean {
       return true;
     }, 'grant revoked (' + via + ')',
-    { initiatingEntity: entity || (via === 'client' ? 'user' : 'admin') });
+    { initiatingEntity: entity || (via === 'client' ? 'user' : 'admin') },
+    true);
     try {
       this.deps.audit().record({
         category: via === 'client' ? 'oauth' : 'admin',
@@ -1067,24 +1079,40 @@ class GrantManagement {
   // ---------------------------------------------------------------------------
   // EVERY TOKEN OF A REVOKED GRANT IS ON THE STATUS LIST. `endedGrantOf()`
   // refuses them all in this cell, but the list is built from what was
-  // REVOKED. So once the rows of the grant's tokens have had time to reach
-  // every node, each one not revoked yet is, once per grant. They are
-  // reported to nobody: the grant's end was.
+  // REVOKED, and it is all another cell reads. So each run revokes every
+  // token recorded under a revoked grant that the list does not hold yet.
+  // They are reported to nobody: the grant's end was.
+  //
+  // EVERY RUN, NOT ONCE, AND BY NOBODY'S CLOCK (#1590). It waited until the
+  // revocation was thirty seconds old by the revoking node's clock, swept
+  // once and marked the grant swept. A node whose clock was ahead had it
+  // swept before the late rows could arrive, and a row that arrived after
+  // the sweep, from a node that was slow or cut off, was never listed: its
+  // token was refused in the grant's cell and accepted in every other until
+  // it expired. A run that finds every token listed writes nothing, and the
+  // mark, which outlives every token, bounds what is asked. `swept` is still
+  // merged, for a node on an older build, and read by nothing here.
   // ---------------------------------------------------------------------------
   /**
-   * Revokes the tokens of each grant revoked a little while ago that its
-   * revocation had not heard of. The scheduler job's body.
+   * Revokes each token recorded under a revoked grant that the list of
+   * revoked tokens does not hold yet. The scheduler job's body.
    *
    * @returns a promise of `{ summary }` for the scheduler
    */
   async sweepEnded(): Promise<Json> {
-    const { log, now, stats } = this.deps;
+    const { log, now, stats, config } = this.deps;
     log.debug("Entering GrantManagement.sweepEnded().");
-    const before = now() - OauthOidcProperties.ENDED_GRANT_SETTLE_MS;
+    // An expired token is refused by its `exp` everywhere; listing it would
+    // only fill the list. EXPIRED MEANS PAST ITS SKEW TOO: a verifier
+    // accepts a token `oauth2.clockSkewS` past its `exp`, and the leader's
+    // clock may be ahead of that verifier's, so a token in its last moments
+    // is still listed.
+    const skewS = Math.max(0, Number(config.value('oauth2.clockSkewS')) || 0);
+    const nowS = Math.floor(now() / 1000) - skewS;
     const due = new Set<string>();
     await loopSlices.walkInSlices(grants.realmMap(),
       function (record: Json, id: string): void {
-        if (record.ended && !record.swept && Number(record.ended) <= before) {
+        if (record && record.ended) {
           due.add(id);
         }
       });
@@ -1093,20 +1121,15 @@ class GrantManagement {
       const late: Array<[string, number]> = [];
       await loopSlices.walkInSlices(issued.realmMap(),
         function (row: Json, jti: string): void {
-          if (row && due.has(String(row.grant))) {
+          if (row && due.has(String(row.grant)) &&
+              Number(row.exp) > nowS && !stats.onRevokedList(jti)) {
             late.push([jti, Number(row.exp) || 0]);
           }
         });
       late.forEach(function (one: [string, number]): void {
         if (stats.revoke(one[0], 'grant revoked (minted meanwhile)',
-                         { superseded: true }, one[1])) {
+                         { superseded: true }, one[1], true)) {
           revoked += 1;
-        }
-      });
-      due.forEach(function (id: string): void {
-        const record = grants.get(id);
-        if (record && record.ended) {
-          grants.set(id, Object.assign({}, record, { swept: true }));
         }
       });
     }

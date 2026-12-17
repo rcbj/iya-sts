@@ -39,12 +39,12 @@ tests/tools/corpora-preflight.sh
 # x-mirror-contexts does for a build compose runs (.github/image-mirror.txt).
 # And the Maven drivers' deps image when ghcr.io has it for these poms
 # (#2264): its build arg and named context, or nothing, and the Maven stages
-# resolve online with backoff. And each apt stage's image the same way
-# (tests/tools/apt-images.sh), or its stage installs in-line.
+# resolve online with backoff. And each apt and npm stage's image the same
+# way (tests/tools/dependency-images.sh), or its stage runs in-line.
 # shellcheck disable=SC2046
 docker build $(tests/tools/mirror-contexts.sh) \
   $(tests/tools/maven-deps.sh build-flags) \
-  $(tests/tools/apt-images.sh build-flags tests/Dockerfile) \
+  $(tests/tools/dependency-images.sh all build-flags tests/Dockerfile) \
   -f tests/Dockerfile -t "${TAG}" .
 
 echo "docker-npm-test.sh: npm test $*"

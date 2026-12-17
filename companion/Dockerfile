@@ -23,9 +23,16 @@
 # default is the `-apt` stage below, so a plain build installs in-line; a
 # test-stack launcher that has seen its published result passes the named
 # context instead and the build talks to no apt mirror (tests/tools/
-# apt-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt STAGES*).
+# dependency-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt
+# STAGES*).
 ARG STS_APT_COMPANION_BUILD=build-apt
 ARG STS_APT_COMPANION_RUNTIME=runtime-apt
+# AND ITS npm INSTALL THE SAME WAY (#2854, 2026-12-17): `build-npm` below,
+# or its published result (.github/npm-images.txt) when a launcher has seen
+# it, so the build asks the registry nothing. It is built ON `build-apt`, so
+# the `kerberos` module is compiled against the headers and the node of the
+# stage it always was, and the image's tag covers that stage's text too.
+ARG STS_NPM_COMPANION_BUILD=build-npm
 
 # Retried, here and in `runtime-apt`: five tries per file inside apt, four
 # whole attempts outside it.
@@ -40,12 +47,17 @@ RUN for i in 1 2 3 4; do \
     done && \
     rm -rf /var/lib/apt/lists/*
 
-FROM ${STS_APT_COMPANION_BUILD} AS build
+FROM ${STS_APT_COMPANION_BUILD} AS build-npm
 WORKDIR /usr/src/companion
 COPY package.json package-lock.json ./
-RUN npm_config_build_from_source=true \
-    npm ci --omit=dev --omit=optional --no-audit --no-fund && \
+RUN for i in 1 2 3 4; do \
+      npm_config_build_from_source=true \
+      npm ci --omit=dev --omit=optional --no-audit --no-fund && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
     npm cache clean --force
+FROM ${STS_NPM_COMPANION_BUILD} AS build
 
 # The MIT Kerberos runtime the acceptor loads (libgssapi_krb5.so.2, with
 # libkrb5 and libcom_err). No krb5.conf: an acceptor holding a keytab asks

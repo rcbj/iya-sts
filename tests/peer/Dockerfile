@@ -17,12 +17,25 @@
 # the CA CERTIFICATE, and only that, to the shared directory it is given
 # (TEST_PEER_CA_DIR).
 # ===========================================================================
-FROM node:24.22.1-bookworm-slim
-
+# ITS npm INSTALL IS A STAGE OF ITS OWN (#2854, 2026-12-17), `peer-npm`,
+# copying the package files and nothing else, and the image is built FROM
+# whichever stage STS_NPM_TESTS_PEER names: `peer-npm` itself by default
+# (the registry, in-line, retried four times a minute apart), or its
+# published result, npm/tests-peer, when a launcher has seen it
+# (.github/npm-images.txt, tests/tools/dependency-images.sh).
+ARG STS_NPM_TESTS_PEER=peer-npm
+FROM node:24.22.1-bookworm-slim AS peer-npm
 WORKDIR /usr/src/peer
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --omit=optional --no-audit --no-fund && \
+RUN for i in 1 2 3 4; do \
+      npm ci --omit=dev --omit=optional --no-audit --no-fund && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
     npm cache clean --force
+
+FROM ${STS_NPM_TESTS_PEER}
+WORKDIR /usr/src/peer
 COPY *.js ./
 
 # ROOT, ON PURPOSE, for mailpit-tls's reason (docker-compose-run-tests.yml):
