@@ -476,8 +476,8 @@
     "text": "Prise d’effet des désinscriptions RISC"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Envoie RISC opt-out-effective pour chaque compte dont le titulaire s’est désinscrit sur /portal/signals il y a au moins risc.optOutDelayHours et n’a pas annulé (RISC 1.0 section 2.8), ce qui fait passer le compte à l’état désinscrit."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Envoie RISC opt-out-effective pour chaque compte dont le titulaire s’est désinscrit sur /portal/signals il y a au moins risc.optOutDelayHours et n’a pas annulé (RISC 1.0 section 2.8), ce qui fait passer le compte à l’état désinscrit. Il supprime d’abord les marqueurs du registre vieux d’un jour."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

@@ -118,7 +118,7 @@
   "sched.jobs.report.schedule.here.title": "Report schedules on this node",
   "sched.jobs.report.schedule.here.describe": "The reporting node's copy of report.schedule. It does nothing unless this process holds ops.reporting.",
   "sched.jobs.risc.opt-out-effective.title": "RISC opt-outs becoming effective",
-  "sched.jobs.risc.opt-out-effective.describe": "Sends RISC opt-out-effective for every account whose holder opted out on /portal/signals at least risc.optOutDelayHours ago and did not cancel (RISC 1.0 section 2.8), which moves the account to the opt-out state.",
+  "sched.jobs.risc.opt-out-effective.describe": "Sends RISC opt-out-effective for every account whose holder opted out on /portal/signals at least risc.optOutDelayHours ago and did not cancel (RISC 1.0 section 2.8), which moves the account to the opt-out state. It first deletes the register's day-old markers.",
   "sched.jobs.risk.dataset-directory.title": "Risk dataset directory import",
   "sched.jobs.risk.dataset-directory.describe": "Imports each dataset an operator put in risk.datasetsDirectory, by its manifest, verifying and activating it; a version already recorded is not loaded again.",
   "sched.jobs.risk.mds-refresh.title": "FIDO metadata download",

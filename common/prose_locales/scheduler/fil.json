@@ -476,8 +476,8 @@
     "text": "Mga RISC opt-out na nagiging epektibo"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Nagpapadala ng RISC opt-out-effective para sa bawat account na nag-opt out ang may-hawak sa /portal/signals nang hindi bababa sa risc.optOutDelayHours ang nakalipas at hindi nagkansela (RISC 1.0 section 2.8), na naglilipat sa account sa opt-out state."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Nagpapadala ng RISC opt-out-effective para sa bawat account na nag-opt out ang may-hawak sa /portal/signals nang hindi bababa sa risc.optOutDelayHours ang nakalipas at hindi nagkansela (RISC 1.0 section 2.8), na naglilipat sa account sa opt-out state. Una nitong binubura ang mga marka ng rehistro na isang araw na ang tanda."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",
