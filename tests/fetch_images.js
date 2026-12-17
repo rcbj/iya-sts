@@ -34,13 +34,14 @@
 //     `sha256sum -c` in the same RUN or script, pip runs with
 //     --require-hashes, cargo with --locked, and nothing turns the Go
 //     checksum database off;
-//  4. NO FETCH IN A GUARDED DOCKERFILE IS OUTSIDE A `-fetch`, `-apt` OR
-//     `-npm` STAGE — tests/Dockerfile, and every Dockerfile the manifest
-//     names, so a later row brings its Dockerfile under this check —
-//     a fetch being a command that downloads in a RUN, or a script the
-//     stage copies from the context and a RUN runs that does; the three
-//     Maven driver stages are the one named exception (their own image,
-//     #2264);
+//  4. NO FETCH IN ANY DOCKERFILE OF THE TREE IS OUTSIDE A `-fetch`, `-apt`
+//     OR `-npm` STAGE (#2854, phase 3: it was tests/Dockerfile and the
+//     ones the manifest names) — a fetch being a command that downloads in
+//     a RUN, or a script the stage copies from the context and a RUN runs
+//     that does; the exemptions are named below with their reasons (the
+//     prebuilt images themselves, the cloud deployment images, the Maven
+//     driver stages, #2264, and the schema-validation image's offline
+//     install), and one with nothing left to exempt fails;
 //  5. the compose file carries each `fetch-<name>` context under the
 //     mirror prefix at its tag variable, and passes each arg with its
 //     stage as the default;
@@ -68,32 +69,80 @@ const os = require('os');
 const path = require('path');
 const bunyan = require('bunyan');
 const apt = require('./apt_images.js').helpers;
+const npm = require('./npm_images.js').helpers;
 
 const log = bunyan.createLogger({ name: 'fetch_images',
   level: process.env.STS_LOG_LEVEL || 'info' });
 
 const MANIFEST = '.github/fetch-images.txt';
-// Guarded whatever the manifest names: the file phase 2 emptied of fetches.
-const GUARDED = ['tests/Dockerfile'];
+// EVERY DOCKERFILE OF THE TREE IS GUARDED (#2854, phase 3; it was
+// tests/Dockerfile and the ones the manifest names), but the ones below,
+// each with its reason — apt_images.js's arrangement, and its walk of the
+// tree. An exemption with nothing left to exempt fails, so this list cannot
+// stay wider than what still fetches.
+const EXEMPT_FILES = {
+  // The prebuilt images themselves: each fetches by design, is published
+  // to ghcr.io by a workflow of its own, and is what a build takes instead.
+  'tests/tools/maven-deps/Dockerfile': 'the maven-deps image (#2264, ' +
+    'maven-deps.yml), which is the Maven drivers\' prebuilt dependencies',
+  'tests/corpora/Dockerfile': 'the test corpora image (#253), published ' +
+    'by digest, which tests/Dockerfile copies the corpora out of',
+  // The cloud DEPLOYMENT images (apt_images.js's EXEMPT says why): built
+  // by the AWS workflows or by an operator's terraform-local.sh, FROM
+  // registries the mirror does not hold, and not test-stack builds.
+  'deploy/aws/Dockerfile': 'the AWS Terraform image (aws-cluster.yml, ' +
+    'testidp-deploy.yml)',
+  'deploy/aws/runner/Dockerfile': 'the AWS suite runner (deploy/aws/' +
+    'run-suite.sh)',
+  'deploy/aws/cert-init/Dockerfile': 'an AWS init container',
+  'deploy/azure/Dockerfile': 'the Azure Terraform image, built by hand',
+  'deploy/azure/node-init/Dockerfile': 'an Azure init container, built ' +
+    'by hand',
+  'deploy/azure/schema-init/Dockerfile': 'an Azure init container, ' +
+    'built by hand',
+  'deploy/gcp/Dockerfile': 'the GCP Terraform image, built by hand',
+  'deploy/gcp/node-init/Dockerfile': 'a GCP init container, built by hand',
+  'deploy/multicloud/Dockerfile': 'the multicloud Terraform image, ' +
+    'built by hand'
+};
+// The build context of a Dockerfile no manifest row names, where it is not
+// the Dockerfile's own directory.
+const CONTEXTS = {
+  'tests/tools/maven-deps/Dockerfile': '.'
+};
 // Stages that fetch and are none of the three kinds, each with its reason.
 const EXEMPT = {
   // Maven, resolved offline from the maven-deps image when it is there and
   // online with backoff when not (#2264, tests/maven_deps_image.js).
-  'tests/Dockerfile': ['enroll-java', 'uma-java', 'wss4j-java']
+  'tests/Dockerfile': ['enroll-java', 'uma-java', 'wss4j-java'],
+  // FROM the tests image built from this tree, so it cannot be an image of
+  // its own: it installs with `--no-download` from what its `stores-apt`
+  // stage fetched, and goes to the mirror, retried, only when that refuses
+  // (apt_images.js's INLINE_ALLOWED, the Dockerfile's own argument).
+  'tests/schema-validation/Dockerfile': ['schema-validation']
 };
 // A command that downloads. A curl or wget in command position with an
 // argument other than --version (the runner checks Heimdal's curl that
-// way), a clone, the Go and cargo commands that fetch modules or crates,
-// pip, nvm, npm, apt and Maven, and an ADD of a URL.
+// way), a clone or a fetch by git, the Go commands that fetch modules,
+// cargo's (a build only when it may reach the network: `--offline` and
+// `--frozen` cannot), pip, nvm, npm, yarn and pnpm, apt, dnf and its
+// kin, apk, composer, gem, Maven, and an ADD of a URL.
 const FETCH = new RegExp([
   '(^|[\\s;&|(])(curl|wget)\\s+(?!--version\\b)',
   '\\bgit\\s+clone\\b',
-  '\\bgo\\s+(install|get|build|test|mod\\s+download)\\b',
-  '\\bcargo\\s+(build|install|fetch|vendor)\\b',
-  '\\bpip3?\\s+install\\b',
+  '\\bgit\\b[^;&|\\n]*\\s(fetch|pull)\\b',
+  '\\bgo\\s+(install|get|build|test|run|mod\\s+download)\\b',
+  '\\bcargo\\s+(install|fetch|vendor|update)\\b',
+  '\\bcargo\\s+build\\b(?![^;&|\\n]*--(offline|frozen)\\b)',
+  '\\bpip3?\\s+(install|download)\\b',
   '\\bnvm\\s+install\\b',
   '\\bnpm\\s+(ci|install|i)\\b',
+  '\\b(yarn|pnpm)\\s+(install|add)\\b',
   '\\bapt-get\\b[^;&|]*\\binstall\\b',
+  '\\b(dnf|yum|microdnf)\\b[^;&|]*\\binstall\\b',
+  '\\bapk\\s+add\\b',
+  '\\bcomposer\\s+(install|require|update|create-project)\\b',
+  '\\bgem\\s+install\\b',
   '\\bmvn\\b',
   '^ADD\\s+(--\\S+\\s+)*https?://'
 ].join('|'));
@@ -222,6 +271,8 @@ function scratchTree() {
       e.deps.forEach(function (d) {
         if (d.kind === 'file') {
           files.push(d.value);
+        } else if (d.kind === 'dir') {
+          Array.prototype.push.apply(files, npm.dirFiles(d.value));
         }
       });
     });
@@ -336,15 +387,21 @@ function checkStages(t, entries, list) {
 
 function checkCoverage(t, entries, compose) {
   log.debug("Entering checkCoverage().");
-  const guarded = Array.from(new Set(GUARDED.concat(entries.map(function (e) {
-    return e.dockerfile;
-  }))));
+  const every = apt.allDockerfiles();
+  const guarded = every.filter(function (rel) {
+    return !EXEMPT_FILES[rel];
+  });
+  // A Dockerfile's build context: the one a manifest row gives it, or its
+  // own directory (a Dockerfile no row names is built from there).
   const contexts = {};
   apt.KINDS.forEach(function (kind) {
     apt.manifest('.github/' + kind + '-images.txt').forEach(function (e) {
       contexts[e.dockerfile] = e.context;
     });
   });
+  const contextOf = function (rel) {
+    return contexts[rel] || CONTEXTS[rel] || path.dirname(rel);
+  };
   const outside = [];
   let seen = 0;
   guarded.forEach(function (rel) {
@@ -354,11 +411,36 @@ function checkCoverage(t, entries, compose) {
         return;
       }
       seen++;
-      if (fetches(s, contexts[rel] || '.')) {
+      if (fetches(s, contextOf(rel))) {
         outside.push(rel + ' ' + s.name);
       }
     });
   });
+  // Each exemption still exempts something: the file is there and fetches,
+  // the stage is there and fetches.
+  const stale = [];
+  Object.keys(EXEMPT_FILES).forEach(function (rel) {
+    if (every.indexOf(rel) < 0 ||
+        !apt.stages(apt.read(rel)).list.some(function (s) {
+          return fetches(s, contextOf(rel));
+        })) {
+      stale.push(rel);
+    }
+  });
+  Object.keys(EXEMPT).forEach(function (rel) {
+    EXEMPT[rel].forEach(function (name) {
+      const s = every.indexOf(rel) < 0 ? null :
+        apt.stages(apt.read(rel)).list.filter(function (x) {
+          return x.name === name;
+        })[0];
+      if (!s || !fetches(s, contextOf(rel))) {
+        stale.push(rel + ' ' + name);
+      }
+    });
+  });
+  t.check(stale.length === 0,
+          'every exempted Dockerfile and stage is there and still fetches',
+          'nothing left to exempt: ' + stale.join(', '));
   // The guard must be able to see a fetch: the stages it exempts and the
   // dependency stages do.
   const sees = ['enroll-go-fetch', 'samba-krb5-fetch', 'python-fetch',
@@ -378,14 +460,20 @@ function checkCoverage(t, entries, compose) {
   };
   const caught = ['curl -fsSL -o a.tgz https://example.org/a.tgz',
     'wget -q https://example.org/a.zip', 'go install example.org/x@v1',
-    'cargo install cargo-audit', 'python3 -m pip install x',
-    'git clone https://example.org/x', 'npm ci'].every(synthetic) &&
+    'cargo install cargo-audit', 'cargo build --release --locked',
+    'cargo fetch --locked', 'python3 -m pip install x',
+    'git clone https://example.org/x', 'git -C x fetch -q origin abc',
+    'npm ci', 'dnf -y install httpd', 'composer install --no-dev',
+    'apk add curl'].every(synthetic) &&
     !synthetic('/opt/heimdal/bin/curl --version | grep -q SPNEGO') &&
-    !synthetic('ldd /opt/enroll-clients/estclient');
-  t.check(guarded.length >= 1 && seen > 10 && sees && caught &&
+    !synthetic('ldd /opt/enroll-clients/estclient') &&
+    !synthetic('cargo build --release --locked --offline -p x') &&
+    !synthetic('git -C pivapplet apply /build/a.patch');
+  t.check(guarded.length >= 10 && seen > 40 && sees && caught &&
           outside.length === 0,
-          'no download in ' + guarded.join(', ') + ' is outside a -fetch, ' +
-          '-apt or -npm stage (the Maven drivers aside, #2264)',
+          'no download in any of the ' + guarded.length + ' guarded ' +
+          'Dockerfiles is outside a -fetch, -apt or -npm stage (the ' +
+          'exemptions aside, each with its reason)',
           seen + ' stage(s) looked at; outside: ' + outside.join(', '));
 
   const built = apt.composeDockerfiles(compose);
@@ -427,6 +515,14 @@ function checkHashes(t, entries) {
     [{ kind: 'stage', value: e.stage }].concat(e.deps).forEach(function (d) {
       if (d.kind === 'file') {
         expected.push(apt.sha256(apt.read(d.value)) + '  ' + d.value);
+        return;
+      }
+      if (d.kind === 'dir') {
+        expected.push('--- dir ' + d.value);
+        npm.dirFiles(d.value).forEach(function (f) {
+          expected.push(apt.sha256(fs.readFileSync(path.join(apt.ROOT, f))) +
+                        '  ' + f);
+        });
         return;
       }
       if (apt.KINDS.indexOf(d.kind) >= 0) {

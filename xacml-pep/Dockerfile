@@ -35,9 +35,10 @@
 # component, whose version carries the OpenSSL release after its `+`
 # (300.6.1+3.6.3 is OpenSSL 3.6.3); tests/xacml_pep.js holds
 # docs/v1.2.0/risky-components.md to that version. The tool is pinned and
-# installed `--locked`, in a layer of its own so a source change does not
-# rebuild it. Advisories in Cargo.lock are the daily workflow's `cargo audit`
-# (.github/workflows/dependency-windows.yml, rust/.cargo/audit.toml).
+# installed `--locked`, in the `cargo-fetch` stage below with the crates.
+# Advisories in Cargo.lock are the daily workflow's `cargo audit`
+# (.github/workflows/dependency-windows.yml, rust/.cargo/audit.toml), with
+# the tool built here too, in `audit-fetch`.
 # ---------------------------------------------------------------------------
 # THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09): the
 # default is the `-apt` stage below, so a plain build installs in-line; a
@@ -45,15 +46,70 @@
 # context instead and the build talks to no apt mirror (tests/tools/
 # dependency-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt
 # STAGES*).
+#
+# AND THE CRATES THE SAME WAY (#2854, 2026-12-17; tests/CLAUDE.md, *THE
+# fetch STAGES*). `cargo-fetch` fetches every crate rust/Cargo.lock names
+# (`cargo fetch --locked`, every target platform, build and dev
+# dependencies included) and builds cargo-cyclonedx; `build` takes its
+# registry and the tool and compiles with crates.io out of reach
+# (`--offline`, CARGO_NET_OFFLINE for cargo-cyclonedx's `cargo metadata`).
+# The registry is a CACHE of the crates the lock file pins, each checked
+# against the lock file's checksum, so the binary and the SBOM are the ones
+# an in-line build makes. The fetch stage copies only the manifests and the
+# lock file, with an empty source file per member for cargo to read the
+# workspace by, so its tag moves when a dependency does and at no edit of
+# the code. `build` stays FROM the mirror's Rust image, not FROM the fetch
+# image, so the compiler is the one the base refresh brings.
 ARG STS_APT_XACML_PEP_RUNTIME=runtime-apt
+ARG STS_FETCH_XACML_PEP_CARGO=cargo-fetch
+ARG STS_FETCH_XACML_PEP_AUDIT=audit-fetch
+
+# Retried whole, four times a minute apart; what an attempt fetched stays.
+FROM rust:1.97-bookworm AS cargo-fetch
+WORKDIR /usr/src/fetch
+COPY rust/Cargo.toml rust/Cargo.lock ./
+COPY rust/crates/sts-core/Cargo.toml crates/sts-core/
+COPY rust/crates/sts-xacml/Cargo.toml crates/sts-xacml/
+COPY rust/crates/sts-model-pep/Cargo.toml crates/sts-model-pep/
+COPY rust/bins/xacml-pep/Cargo.toml bins/xacml-pep/
+RUN for m in crates/sts-core crates/sts-xacml crates/sts-model-pep \
+      bins/xacml-pep; do \
+      mkdir -p "$m/src" && touch "$m/src/lib.rs"; \
+    done \
+ && for i in 1 2 3 4; do \
+      cargo fetch --locked \
+      && cargo install cargo-cyclonedx --version 0.5.9 --locked \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+FROM ${STS_FETCH_XACML_PEP_CARGO} AS cargo
+
 FROM rust:1.97-bookworm AS build
+COPY --from=cargo /usr/local/cargo/registry /usr/local/cargo/registry
+COPY --from=cargo /usr/local/cargo/bin/cargo-cyclonedx \
+     /usr/local/cargo/bin/cargo-cyclonedx
+ENV CARGO_NET_OFFLINE=true
 WORKDIR /usr/src/rust
-RUN cargo install cargo-cyclonedx --version 0.5.9 --locked
 COPY rust/ ./
-RUN cargo build --release --locked -p xacml-pep \
+RUN cargo build --release --locked --offline -p xacml-pep \
  && cargo cyclonedx --manifest-path bins/xacml-pep/Cargo.toml \
       --format json --spec-version 1.5 \
  && test -s bins/xacml-pep/xacml-pep.cdx.json
+
+# cargo-audit, for dependency-windows.yml's daily `cargo audit` of
+# rust/Cargo.lock (`--target audit`); no stage of the image needs it. Only
+# the TOOL comes from here: the RustSec advisory database it reads is
+# fetched when the audit runs, which is the point of the audit.
+FROM rust:1.97-bookworm AS audit-fetch
+RUN for i in 1 2 3 4; do \
+      cargo install cargo-audit --version 0.22.2 --locked \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /usr/local/cargo/registry
+FROM ${STS_FETCH_XACML_PEP_AUDIT} AS audit
 
 # The only package: the system anchors, for a PDP whose certificate a public
 # CA issued. PEP_TLS_CA (or PEP_TLS_INSECURE) is what the suite uses.

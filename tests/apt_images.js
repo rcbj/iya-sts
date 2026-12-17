@@ -709,7 +709,8 @@ module.exports = {
             'tag dependency-images.sh computes, and the Dockerfiles, ' +
             'compose, the launchers and the workflow agreeing with it',
   run: run,
-  // For npm_images.js, which makes the same checks of the npm stages.
+  // For npm_images.js and fetch_images.js, which make the same checks of
+  // the npm and fetch stages.
   helpers: { ROOT: ROOT, MIRROR_LIST: MIRROR_LIST, SCRIPT: SCRIPT,
              WORKFLOW: WORKFLOW, COMPOSE: COMPOSE, DIGEST: DIGEST,
              read: read, sha256: sha256, scriptOf: scriptOf,
@@ -717,5 +718,5 @@ module.exports = {
              instructions: instructions, mirrored: mirrored,
              composeDockerfiles: composeDockerfiles, KINDS: KINDS,
              kindArg: kindArg, selectorOf: selectorOf,
-             imageLine: imageLine }
+             imageLine: imageLine, allDockerfiles: allDockerfiles }
 };

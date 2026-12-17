@@ -98,6 +98,19 @@ jobs:
             debian:bookworm-slim=docker-image://ghcr.io/rcbj/iya-sts/mirror/debian:bookworm-slim
             node:24.22.1-bookworm-slim=docker-image://ghcr.io/rcbj/iya-sts/mirror/node:24.22.1-bookworm-slim
           cache-from: type=gha
+      # THE PEP'S CRATES AND cargo-audit FROM THEIR PREBUILT fetch IMAGES
+      # (#2854), where the images for this ref's lock file are there, and
+      # in-line otherwise. Unlike the apt stages below, nothing here moves
+      # by the day: rust/Cargo.lock pins every crate and its checksum, and
+      # each tool is pinned and installed `--locked`, so the image scanned
+      # and the lock file audited are the ones an in-line build makes. Only
+      # the fetch kind: the PEP's runtime apt stage stays in-line, for
+      # icap-clamav/CLAUDE.md's reason.
+      - name: The PEP's crates and cargo-audit, from their prebuilt images
+        id: pep-fetch
+        run: >-
+          tests/tools/dependency-images.sh fetch action-inputs
+          xacml-pep/Dockerfile >> "$GITHUB_OUTPUT"
       - name: Build the remote PEP's image of this ref
         uses: docker/build-push-action@v7
         with:
@@ -106,9 +119,11 @@ jobs:
           tags: iya-sts-xacml-pep:scan
           load: true
           push: false
+          build-args: ${{ steps.pep-fetch.outputs.build-args }}
           build-contexts: |
             rust:1.97-bookworm=docker-image://ghcr.io/rcbj/iya-sts/mirror/rust:1.97-bookworm
             debian:bookworm-slim=docker-image://ghcr.io/rcbj/iya-sts/mirror/debian:bookworm-slim
+            ${{ steps.pep-fetch.outputs.build-contexts }}
           cache-from: type=gha,scope=xacml-pep
       # In-line, as the two builds above are: no STS_APT_ICAP_CLAMAV, so its
       # `icap-apt` stage installs from Debian now rather than from the
@@ -154,10 +169,28 @@ jobs:
             --image-report=iya-sts-xacml-pep-report.json \
             --image-report=iya-sts-icap-clamav-report.json \
             --image-report=clamav-report.json "${args[@]}"
+      # The TOOL is xacml-pep/Dockerfile's `audit` stage (cargo-audit,
+      # pinned, `--locked`), from its prebuilt image where it is there
+      # (#2854); it was a `cargo install` from crates.io on every run. The
+      # ADVISORY DATABASE stays live: `cargo audit` fetches RustSec's when it
+      # runs, which is what makes this today's audit.
+      - name: Build cargo-audit
+        if: ${{ !cancelled() }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: xacml-pep/Dockerfile
+          target: audit
+          tags: iya-sts-cargo-audit:scan
+          load: true
+          push: false
+          build-args: ${{ steps.pep-fetch.outputs.build-args }}
+          build-contexts: |
+            rust:1.97-bookworm=docker-image://ghcr.io/rcbj/iya-sts/mirror/rust:1.97-bookworm
+            ${{ steps.pep-fetch.outputs.build-contexts }}
       - name: Audit rust/Cargo.lock against the RustSec advisories
         if: ${{ !cancelled() }}
         run: >-
           docker run --rm -v "${PWD}:/src" -w /src/rust
           -e CARGO_TERM_COLOR=always
-          ghcr.io/rcbj/iya-sts/mirror/rust:1.97-bookworm
-          bash -c "cargo install cargo-audit --version 0.22.2 --locked --quiet && cargo audit"
+          iya-sts-cargo-audit:scan cargo audit

@@ -495,5 +495,7 @@ module.exports = {
             'tag dependency-images.sh computes over the lockfiles, and the ' +
             'Dockerfiles, compose, the launchers and the workflow agreeing ' +
             'with it',
-  run: run
+  run: run,
+  // For fetch_images.js, whose client-lab row names a directory too.
+  helpers: { dirFiles: dirFiles }
 };

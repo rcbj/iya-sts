@@ -40,6 +40,12 @@
 # attempts outside it.
 ARG STS_APT_CLIENT_LAB_CARDS=cards-apt
 ARG STS_APT_CLIENT_LAB_RUNTIME=lab-apt
+# AND THE CARDS' BUILD THE SAME WAY (#2854, *THE fetch STAGES*): the
+# `cards-fetch` stage below fetches the three repositories from GitHub, the
+# Java Card API jar, and jcardsim's Maven dependencies from Maven Central,
+# and builds; its published result is the cards, and a build that takes it
+# fetches none of that.
+ARG STS_FETCH_CLIENT_LAB_CARDS=cards-fetch
 
 # ---------------------------------------------------------------------------
 # THE CARDS: jcardsim and the two applets, compiled to class files. jcardsim
@@ -58,7 +64,7 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
-FROM ${STS_APT_CLIENT_LAB_CARDS} AS cards
+FROM ${STS_APT_CLIENT_LAB_CARDS} AS cards-fetch
 
 # THE PINS (tests/CLAUDE.md, *THE CLIENT LAB*, lists them with their dates).
 ARG JCARDSIM_COMMIT=7cd4b51db322e9b7f8bb883e3832197892504b99
@@ -70,9 +76,23 @@ ARG JCSDK_API_SHA256=686c789a2a7a0176366b45dbe1971c02b4d24f8a185ae0aee7c67fedfae
 WORKDIR /build
 COPY build-cards.sh ./
 COPY patches/ ./patches/
-RUN JCARDSIM_COMMIT="${JCARDSIM_COMMIT}" SMARTPGP_COMMIT="${SMARTPGP_COMMIT}" \
-    PIVAPPLET_COMMIT="${PIVAPPLET_COMMIT}" JCSDK_COMMIT="${JCSDK_COMMIT}" \
-    JCSDK_API_SHA256="${JCSDK_API_SHA256}" bash ./build-cards.sh /opt/cards
+# Retried whole, four times a minute apart, from clean directories (the
+# script makes each with `git init` and `mkdir`); what Maven fetched stays
+# in ~/.m2 between attempts, as the script's own retries keep it.
+RUN for i in 1 2 3 4; do \
+      rm -rf /opt/cards /build/jcsdk /build/jcardsim /build/smartpgp \
+        /build/pivapplet; \
+      JCARDSIM_COMMIT="${JCARDSIM_COMMIT}" \
+        SMARTPGP_COMMIT="${SMARTPGP_COMMIT}" \
+        PIVAPPLET_COMMIT="${PIVAPPLET_COMMIT}" \
+        JCSDK_COMMIT="${JCSDK_COMMIT}" \
+        JCSDK_API_SHA256="${JCSDK_API_SHA256}" \
+        bash ./build-cards.sh /opt/cards \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+FROM ${STS_FETCH_CLIENT_LAB_CARDS} AS cards
 
 # ---------------------------------------------------------------------------
 # THE LAB: the clients, pcscd and vpcd, a Java runtime for the cards, and

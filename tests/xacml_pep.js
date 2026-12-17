@@ -220,14 +220,21 @@ async function run(t) {
   'is there for the daily `cargo audit`');
   // The audit is daily (dependency-windows.yml), never in the merge-gating
   // `rust` job: an advisory published today must fail the check that
-  // watches for it, not every merge.
+  // watches for it, not every merge. The tool is the Dockerfile's `audit`
+  // stage since #2854 (from its prebuilt image when that is there), and
+  // the advisory database stays what `cargo audit` fetches when it runs.
   const daily = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
                                           'dependency-windows.yml'), 'utf8');
   t.check(/cargo install cargo-audit --version \d+\.\d+\.\d+ --locked/
-            .test(daily) && /&& cargo audit"/.test(daily) &&
-          /-w \/src\/rust/.test(daily),
+            .test(dockerfile) &&
+          /^FROM \$\{STS_FETCH_XACML_PEP_AUDIT\} AS audit$/m
+            .test(dockerfile) &&
+          /file: xacml-pep\/Dockerfile\n\s+target: audit\n\s+tags: iya-sts-cargo-audit:scan\n/
+            .test(daily) &&
+          /-w \/src\/rust\n.*\n\s+iya-sts-cargo-audit:scan cargo audit$/m
+            .test(daily),
           'the daily workflow audits rust/Cargo.lock with a pinned ' +
-          'cargo-audit');
+          'cargo-audit, the Dockerfile\'s audit stage');
   t.check(!/cargo audit/.test(fs.readFileSync(
     path.join(ROOT, '.github', 'workflows', 'tests.yml'), 'utf8')),
   'and no job of tests.yml, which gates the merge queue, runs it');

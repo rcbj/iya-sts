@@ -201,6 +201,12 @@ x-mirror-contexts: &mirror-contexts
   fetch-tests-node: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-node:${STS_FETCH_TESTS_NODE_TAG:-absent}
   fetch-tests-chrome: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-chrome:${STS_FETCH_TESTS_CHROME_TAG:-absent}
   fetch-tests-python: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-python:${STS_FETCH_TESTS_PYTHON_TAG:-absent}
+  fetch-xacml-pep-cargo: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/xacml-pep-cargo:${STS_FETCH_XACML_PEP_CARGO_TAG:-absent}
+  fetch-xacml-pep-audit: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/xacml-pep-audit:${STS_FETCH_XACML_PEP_AUDIT_TAG:-absent}
+  fetch-client-lab-cards: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/client-lab-cards:${STS_FETCH_CLIENT_LAB_CARDS_TAG:-absent}
+  fetch-saml-shibboleth: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/saml-shibboleth:${STS_FETCH_SAML_SHIBBOLETH_TAG:-absent}
+  fetch-saml-simplesamlphp: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/saml-simplesamlphp:${STS_FETCH_SAML_SIMPLESAMLPHP_TAG:-absent}
+  fetch-saml-pysaml2: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/saml-pysaml2:${STS_FETCH_SAML_PYSAML2_TAG:-absent}
 
 # Every service that BUILDS the sts tag passes these. The last build of the
 # tag wins, so one of them omitting STS_CLOUD_SDKS would ship an image the
@@ -1088,8 +1094,11 @@ services:
       # numbers for two artifacts and is the honest default.
       args:
         GIT_COMMIT: "${GIT_COMMIT:-}"
-        # Its apt stage, in-line unless the launcher saw its image.
+        # Its apt stage and its crates, each in-line unless the launcher
+        # saw its image; the audit tool's only for the arg's sake.
         STS_APT_XACML_PEP_RUNTIME: ${STS_APT_XACML_PEP_RUNTIME:-runtime-apt}
+        STS_FETCH_XACML_PEP_CARGO: ${STS_FETCH_XACML_PEP_CARGO:-cargo-fetch}
+        STS_FETCH_XACML_PEP_AUDIT: ${STS_FETCH_XACML_PEP_AUDIT:-audit-fetch}
     depends_on:
       sts:
         condition: service_healthy
@@ -1514,6 +1523,9 @@ services:
       context: tests/saml-peers/shibboleth
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its dnf stage, in-line unless the launcher saw the image.
+      args:
+        STS_FETCH_SAML_SHIBBOLETH: ${STS_FETCH_SAML_SHIBBOLETH:-peer-fetch}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-shib
@@ -1531,9 +1543,11 @@ services:
       context: tests/saml-peers/simplesamlphp
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
-      # Its apt stage, in-line unless the launcher saw the image.
+      # Its apt stage and its tarball, in-line unless the launcher saw the
+      # image.
       args:
         STS_APT_SAML_SIMPLESAMLPHP: ${STS_APT_SAML_SIMPLESAMLPHP:-peer-apt}
+        STS_FETCH_SAML_SIMPLESAMLPHP: ${STS_FETCH_SAML_SIMPLESAMLPHP:-peer-fetch}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-ssp
@@ -1551,9 +1565,11 @@ services:
       context: tests/saml-peers/pysaml2
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
-      # Its apt stage, in-line unless the launcher saw the image.
+      # Its apt stage and its pip install, in-line unless the launcher saw
+      # the image.
       args:
         STS_APT_SAML_PYSAML2: ${STS_APT_SAML_PYSAML2:-peer-apt}
+        STS_FETCH_SAML_PYSAML2: ${STS_FETCH_SAML_PYSAML2:-peer-fetch}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-pysaml2
@@ -1721,10 +1737,12 @@ services:
       context: tests/client-lab
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
-      # Its two apt stages, in-line unless the launcher saw the image.
+      # Its two apt stages and the cards' build, in-line unless the
+      # launcher saw the image.
       args:
         STS_APT_CLIENT_LAB_CARDS: ${STS_APT_CLIENT_LAB_CARDS:-cards-apt}
         STS_APT_CLIENT_LAB_RUNTIME: ${STS_APT_CLIENT_LAB_RUNTIME:-lab-apt}
+        STS_FETCH_CLIENT_LAB_CARDS: ${STS_FETCH_CLIENT_LAB_CARDS:-cards-fetch}
     environment:
       - CLIENT_LAB_PORT=9610
       - LOG_LEVEL=${LOG_LEVEL:-info}

@@ -18,20 +18,39 @@
 # "official" as the SP comes. tests/CLAUDE.md, *THE SAML PEERS*, argues the
 # rest.
 # ===========================================================================
-FROM rockylinux/rockylinux:9
+# THE dnf STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (#2854, 2026-12-17): the
+# default is the `peer-fetch` stage below, so a plain build installs from
+# the Consortium's and Rocky's repositories; a test-stack launcher that has
+# seen its published result passes the named context instead and the build
+# talks to neither (tests/tools/dependency-images.sh,
+# .github/fetch-images.txt; tests/CLAUDE.md, *THE fetch STAGES*). A `fetch`
+# row, not a kind of its own: dnf is the one package manager of its kind
+# here, and its stage hashes as an apt stage does — its text, the base's
+# digest and the one file it copies.
+ARG STS_FETCH_SAML_SHIBBOLETH=peer-fetch
+
+FROM rockylinux/rockylinux:9 AS peer-fetch
 
 # THE RELEASE UNDER TEST. The repository file is the Consortium's generator's
-# output for this platform; its packages are signed with the key it names and
-# dnf checks them (gpgcheck=1 in that file).
+# output for this platform, kept beside this file (shibboleth.repo says
+# why); its packages are signed with the key it names and dnf checks them
+# (gpgcheck=1 in that file). Retried: five tries per file inside dnf, four
+# whole attempts outside it.
 ARG SHIBBOLETH_SP_VERSION=3.6.0-1.el9
 
-RUN curl -fsS -o /etc/yum.repos.d/shibboleth.repo \
-      "https://shibboleth.net/cgi-bin/sp_repo.cgi?platform=rockylinux9" && \
-    dnf -y install "shibboleth-${SHIBBOLETH_SP_VERSION}" httpd python3 \
-      procps-ng && \
+COPY shibboleth.repo /etc/yum.repos.d/shibboleth.repo
+RUN for i in 1 2 3 4; do \
+      dnf -y --setopt=retries=5 install \
+        "shibboleth-${SHIBBOLETH_SP_VERSION}" httpd python3 procps-ng \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done && \
     dnf clean all && \
     rm -f /etc/shibboleth/sp-*.pem /etc/httpd/conf.d/welcome.conf \
       /etc/httpd/conf.d/ssl.conf
+
+FROM ${STS_FETCH_SAML_SHIBBOLETH}
 
 COPY shibboleth2.xml attribute-map.xml /etc/shibboleth/
 COPY peer.conf /etc/httpd/conf.d/peer.conf
