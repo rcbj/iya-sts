@@ -1381,6 +1381,14 @@ function revoke(jti, via, how, expSec) {
  */
 function restore(jti) {
   log.debug("Entering restore(). jti=" + jti);
+  // A token of a REVOKED GRANT stays refused while its grant's mark is kept
+  // (`revokedByGrant()`), so taking it off the list would change nothing in
+  // this cell and would let every other cell, which reads only the list,
+  // accept it again (#1590). The callers say why; this keeps it whoever asks.
+  if (revokedByGrant(jti)) {
+    log.debug("Leaving restore(). Its grant was revoked.");
+    return false;
+  }
   const was = revokedJtis.delete(jti);
   const record = tokens.get(jti);
   if (was) {
@@ -1398,6 +1406,19 @@ function restore(jti) {
   log.debug("Leaving restore(). " + (was ? "It had been revoked." : "It had " +
       "not been revoked."));
   return was;
+}
+
+/**
+ * Says whether a token was minted under an OAuth grant that was revoked,
+ * which refuses it whatever the list of revoked tokens holds.
+ *
+ * @param jti - the token's jti
+ * @returns true when its grant was revoked
+ */
+function revokedByGrant(jti) {
+  log.debug("Entering revokedByGrant().");
+  log.debug("Leaving revokedByGrant().");
+  return !!jti && !!(endedGrantCheck && endedGrantCheck(String(jti)));
 }
 
 /**
@@ -8569,6 +8590,7 @@ module.exports = {
   revoke: revoke,
   setRevocationObserver: setRevocationObserver,
   restore: restore,
+  revokedByGrant: revokedByGrant,
   purgeExpiredTokens: purgeExpiredTokens,
   ensureTokenPurgeJob: ensureTokenPurgeJob,
   revokeWhere: revokeWhere,

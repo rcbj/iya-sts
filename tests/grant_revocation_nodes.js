@@ -25,6 +25,8 @@
 //      undo the revocation here
 //   G  a merge of the grant whose tokens were minted while it was revoked
 //   H  CONCURRENCY: twenty grants refreshed here while each is revoked
+//   J  a token of a revoked grant is not restored, by the console or by
+//      `restore()` itself, and stays on the list every other cell reads
 //
 // The same over HTTP at two nodes needs a database.
 // ===========================================================================
@@ -36,7 +38,7 @@ const log = require('bunyan').createLogger({ name: 'grant_revocation_nodes',
 
 const HANDLE = 'oauth2.grants';
 const ISSUED = 'oauth2.grantIssued';
-const ASSERTIONS = 13;
+const ASSERTIONS = 15;
 const DAY_S = 86400;
 
 function text(row) {
@@ -231,6 +233,32 @@ async function body(t, node) {
           grants.current(five.id) === null && stats.isRevoked(merged),
           'G. a merge whose tokens were minted while the grant was revoked ' +
           'does not bring it back, and its tokens are revoked');
+
+  // J.
+  const actions = require('../admin-core/admin_actions');
+  const errorCodes = require('../common/error_codes');
+  const seven = await grant();
+  stats.revoke(seven.first, 'the test');
+  grants.revoke(seven.id, 'ann', 'client');
+  await node.minted.flush();
+  const listed = stats.revokedCount();
+  // `/admin/logout`'s restore-token asks the same as this one, and needs the
+  // logout module this child does not load; `restore()` itself refuses too.
+  const asked = [actions.tokenAction({ action: 'restore',
+                                      target: seven.first })];
+  t.check(asked.every(function (a) {
+    return a.ok === false && errorCodes.codeOf(a) === 'STS-ADMIN-1132';
+  }) && !stats.restore(seven.first) && stats.isRevoked(seven.first) &&
+          stats.revokedCount() === listed,
+          'J. a token of a revoked grant is not restored, and stays on the ' +
+          'list another cell reads', JSON.stringify(asked));
+  const kept = await grant();
+  stats.revoke(kept.first, 'the test');
+  const control = actions.tokenAction({ action: 'restore',
+                                        target: kept.first });
+  t.check(control.ok === true && !stats.isRevoked(kept.first),
+          'J. control: a token of a live grant is restored',
+          JSON.stringify(control));
 
   // H.
   const many = [];
