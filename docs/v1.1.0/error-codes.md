@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5780** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5782** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -63,14 +63,14 @@ is an ordinary outcome.
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
 * [EST (RFC 7030) (`STS-EST`)](#sts-est) — 30
 * [SCEP (RFC 8894) (`STS-SCEP`)](#sts-scep) — 48
-* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 438
+* [Sign-in, second factors and sessions (`STS-AUTHN`)](#sts-authn) — 439
 * [OAuth 2.0 and OpenID Connect (`STS-OAUTH`)](#sts-oauth) — 761
 * [SAML 2.0 and SAML 1.1 (`STS-SAML`)](#sts-saml) — 121
 * [WS-Trust (`STS-WSTRUST`)](#sts-wstrust) — 83
 * [WS-Federation (`STS-WSFED`)](#sts-wsfed) — 32
 * [Federation (`STS-FED`)](#sts-fed) — 228
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
-* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 259
+* [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 260
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 179
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
@@ -1805,6 +1805,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0557` | An authenticator app enrolment was begun for a name holding a control character or a NUL. No directory name holds one, and the pending enrolment is keyed by the name, which PostgreSQL cannot store with a NUL in it (STS-STORE-0063), so it was refused before the pending record was touched. | action result with the reason |
 | `STS-AUTHN-0638` | A one-time code or recovery code page or act was asked for a passwordless (passkey alone) sign-in step (#2136). Neither code is a first factor, so neither follows a passkey used in place of a password: it signed the person in on the code alone, with an amr claiming the password nobody typed. The step draws no link to either, and this is the refusal for a hand-made request. | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8, #2136). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
+| `STS-AUTHN-0642` | Whether an account is disabled (pwdAccountLockedTime) could not be read, because the directory's read threw. The account is treated as disabled and refused at every door that asks, until the directory answers (#2865); a session found while it cannot be read is not honoured for that request and is not ended. | none — the door gives its own disabled refusal (STS-AUTHN-0200, STS-AUTHN-0201) |
 
 ## STS-OAUTH
 
@@ -3419,6 +3420,7 @@ Raised from: kerberos/.
 | `STS-KRB-0257` | A person whose password must be changed asked for a ticket, in product (ASVS 5.0.0 6.4.1). | KDC_ERR_KEY_EXPIRED |
 | `STS-KRB-0258` | GET /authn/spnego was asked to withhold the AP-REP (?mutual=off) where the test controls are closed (#896). | none (RFC 4120 section 3.2.5; a development test control) |
 | `STS-KRB-0259` | An AS-REQ or TGS-REQ changed the store and the commit of that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE instead of its reply; the change is retried (GitHub run #569). | KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9 |
+| `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
 
 ## STS-LDAP
 

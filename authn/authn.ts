@@ -2123,9 +2123,11 @@ class Authn {
    * @param ignoreBinding - true to hand out a device-bound session without
    *   its bound cookie, which only `device_bound_sessions.ts`'s two endpoints
    *   pass (#725)
+   * @param toEnd - true when the caller is a sign-out, which is handed a
+   *   session whose account's disabled state could not be read (#2865)
    * @returns the session row, or null
    */
-  sessionOf(req, ignoreBinding?) {
+  sessionOf(req, ignoreBinding?, toEnd?) {
     const { log } = this.deps;
     log.debug("Entering Authn.sessionOf().");
     // -----------------------------------------------------------------------
@@ -2158,7 +2160,7 @@ class Authn {
         const chosen = this.honouredSession(req, resolved.sid,
                                             this.accountSessionRead(
                                               resolved.sid).session,
-                                            ignoreBinding);
+                                            ignoreBinding, toEnd);
         log.debug("Leaving Authn.sessionOf(). The account set's choice (" +
                   resolved.how + ").");
         return chosen;
@@ -2171,7 +2173,7 @@ class Authn {
       return null;
     }
     const session = this.honouredSession(req, found.id, found.session,
-                                         ignoreBinding);
+                                         ignoreBinding, toEnd);
     log.debug("Leaving Authn.sessionOf().");
     return session;
   }
@@ -2182,8 +2184,9 @@ class Authn {
   // out for #561 so that the cookie's session and the account set's choice
   // meet exactly the same rules; the body is `sessionOf()`'s as it was —
   // `ignoreBinding` included (#725), which the merge with #561 has to carry
-  // into here, because the binding gate is one of those rules.
-  private honouredSession(req, id, session, ignoreBinding?) {
+  // into here, because the binding gate is one of those rules. `toEnd`
+  // (#2865) is a sign-out's: see the disabled-state branch below.
+  private honouredSession(req, id, session, ignoreBinding?, toEnd?) {
     const { log } = this.deps;
     log.debug("Entering Authn.honouredSession(). sid=" + id);
     if (!session) {
@@ -2244,7 +2247,17 @@ class Authn {
     // written where nothing was listening, another node's copy — and it ends
     // the session through dropSession(), so its consequences (the audit row,
     // CAEP, the back-channel Logout Tokens) are the ones a sign-out has.
-    if (this.sessionAccountDisabled(session)) {
+    const disabledState = this.sessionDisabledState(session);
+    // A SIGN-OUT IS HANDED THE SESSION ANYWAY: refusing to find it would
+    // leave the session alive after the person asked to end it, which is the
+    // opposite of failing closed.
+    if (disabledState === 'unknown' && !toEnd) {
+      log.debug("Leaving Authn.honouredSession(). Whether the account is " +
+                "disabled could not be read; the session is not honoured " +
+                "now and is kept.");
+      return null;
+    }
+    if (disabledState === 'disabled') {
       this.dropSession(id, 'an administrator disabling the account',
                        false, req, 'admin');
       log.debug("Leaving Authn.honouredSession(). The account is " +
@@ -3373,7 +3386,11 @@ class Authn {
   }
 
   // Whether a signed-in session's person is disabled. The anonymous principal
-  // and an unauthenticated session are nobody's account.
+  // and an unauthenticated session are nobody's account. `unknown` (#2865) is
+  // a directory that could not be read: the session is not honoured for this
+  // request and is NOT ended, because ending it is a sign-out with CAEP and
+  // the back-channel Logout Tokens behind it, and a directory that failed for
+  // a second must not sign out everybody it was asked about.
   /**
    * Says whether a signed-in session's person is disabled.
    *
@@ -3381,20 +3398,21 @@ class Authn {
    * account.
    *
    * @param session - the session row
-   * @returns true when the account is disabled
+   * @returns `disabled`, `enabled`, or `unknown` when the directory could
+   *   not be read
    */
-  sessionAccountDisabled(session) {
+  sessionDisabledState(session): 'disabled' | 'enabled' | 'unknown' {
     const { log, accountState } = this.deps;
-    log.debug("Entering Authn.sessionAccountDisabled().");
+    log.debug("Entering Authn.sessionDisabledState().");
     if (!session || !session.user || session.authenticated === false ||
         session.chosen === false || session.credentialKey) {
-      log.debug("Leaving Authn.sessionAccountDisabled(). Not a person's.");
-      return false;
+      log.debug("Leaving Authn.sessionDisabledState(). Not a person's.");
+      return 'enabled';
     }
-    const disabled = accountState.isDisabled(session.user.sub ||
+    const state = accountState.disabledState(session.user.sub ||
                                              session.user.username);
-    log.debug("Leaving Authn.sessionAccountDisabled(). " + disabled);
-    return disabled;
+    log.debug("Leaving Authn.sessionDisabledState(). " + state);
+    return state;
   }
 
   // Whether a signed-in session's person has no directory entry any more

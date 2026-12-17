@@ -8375,6 +8375,14 @@ const CODES = [
       'Refused in the words any refused passkey gets, before anything ' +
       'else is asked.',
     spec: 'none (the wallet surface\'s refusal, HTTP 403)' },
+  { code: 'STS-AUTHN-0642',
+    summary: 'Whether an account is disabled (pwdAccountLockedTime) could ' +
+      'not be read, because the directory\'s read threw. The account is ' +
+      'treated as disabled and refused at every door that asks, until the ' +
+      'directory answers (#2865); a session found while it cannot be read ' +
+      'is not honoured for that request and is not ended.',
+    spec: 'none — the door gives its own disabled refusal (STS-AUTHN-0200, ' +
+      'STS-AUTHN-0201)' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -15910,6 +15918,11 @@ const CODES = [
       'that change failed, so it was answered KDC_ERR_SVC_UNAVAILABLE ' +
       'instead of its reply; the change is retried (GitHub run #569).',
     spec: 'KDC_ERR_SVC_UNAVAILABLE (29); RFC 4120 7.5.9' },
+  { code: 'STS-KRB-0272',
+    summary: 'Whether a client principal\'s account is disabled could not ' +
+      'be read from the directory, so the KDC refused it as it refuses a ' +
+      'disabled account, until the directory answers (#2865).',
+    spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
