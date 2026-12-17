@@ -469,12 +469,16 @@ class VcConfigs {
     // off (#1292): the credential's key is found at `/oauth2/jwks`, which
     // then publishes no OKP key. The CONFIGURED algorithm stays, being the
     // operator's choice; the setting's row says not to make it EdDSA.
+    // NOR ONE `keys.signingAlgorithms` LEAVES OUT (#2771), the configured one
+    // included: the credential endpoint refuses it (STS-KEYS-0166).
     const eddsaOn = helpers.eddsaSigningOn();
     const out = VcAlgorithms.offered([configured].concat(
       allowed.filter(function (alg) {
         return alg !== configured;
       }))).filter(function (alg: string): boolean {
-        return alg === configured || eddsaOn || !helpers.isEddsaJwsAlg(alg);
+        return (alg === configured || eddsaOn ||
+                !helpers.isEddsaJwsAlg(alg)) &&
+          !VcAlgorithms.unlistedCause(alg);
       });
     log.debug("Leaving VcConfigs.vciSigningAlgsFor(). " + out.length + ".");
     return out;

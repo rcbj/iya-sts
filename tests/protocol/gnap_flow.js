@@ -464,6 +464,7 @@ function harness(options) {
     });
     const body = Object.assign({ action: action, right: rights },
                                view.subject ? { subject: "yes" } : {},
+                               action === "allow" ? { shown: view.shown } : {},
                                extra || {});
     const r = await b.json("POST", self.apiOf(approval.approve), body,
                            approval.csrf);

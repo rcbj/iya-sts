@@ -127,7 +127,7 @@ above the person's usual score.
 | `operator-deny` | ×20 | the address is on this realm's operator deny list |
 | `operator-allow` | ×0.2 | the address is on this realm's operator allow list |
 | `automated-client` | ×10 | the User-Agent belongs to an automated client |
-| `new-tls-stack` | ×2 | the connection's TLS client fingerprint (JA4) is one this person has not signed in with before |
+| `new-tls-stack` | ×2 | the connection's TLS client fingerprint (JA4) is one this person has not successfully signed in with before. A refused attempt does not record it, so a retry from the same new browser is still this signal. A rise that is this signal alone, with the score without it still below MEDIUM, is scored and logged and is not stepped up (#1389) |
 | `new-device` | ×2 | the browser's fingerprint is one this person has not signed in from before (only with `risk.fingerprinting` on) |
 | `account-failures` | ×3 | `risk.accountFailureThreshold` (five) or more refused passwords for this person in the last hour |
 | `network-failures` | ×3 | `risk.networkFailureThreshold` (twenty) or more refused passwords from this network in the last hour — **not counted for an address on the realm's operator allow list**, which the operator has declared trusted (#311) |
@@ -239,7 +239,7 @@ A score decides nothing by itself. The service's **issuance policy** — the
 XACML policy asked before anything is issued, whether a session, an access
 token, an ID token, a SAML assertion, a WS-Federation or WS-Trust token, a
 Kerberos ticket or a GNAP grant — is given the risk of the authentication as
-four attributes, and decides on them in the same evaluation that decides the
+these attributes, and decides on them in the same evaluation that decides the
 person's roles:
 
 | Attribute | What it holds |
@@ -249,6 +249,7 @@ person's roles:
 | `urn:sts:xacml:risk-signal` | every evaluator that fired, such as `tor-exit` |
 | `urn:sts:xacml:risk-satisfied` | the step-ups the authentication already meets: `second-factor`, and `security-key` when a WebAuthn key was used |
 | `urn:sts:xacml:risk-held` | the step-ups the person could answer: `second-factor` if they hold an authenticator app or a security key, and `security-key` if they hold a key |
+| `urn:sts:xacml:risk-tls-only` | `true` when `new-tls-stack` is the only raising signal and the score without that factor is still below MEDIUM. Absent otherwise, including on an assessment made before this attribute existed. A missing value is not tls-only |
 
 The built-in policy has four risk rules, ahead of the role rule, and a risk
 Deny overrides a role Permit. The console (`sts-admin-console`) is the
@@ -259,8 +260,9 @@ exception, described below.
 | UNSCORED | decided on roles alone |
 | LOW, with a signal on the `stepUpSignals` list (`tor-exit`, `reputation`, `operator-deny` by default; #503) | refused until the authentication carried a **second factor** |
 | any other LOW | decided on roles alone |
-| MEDIUM, with a signal about the device or TLS client (`automated-client`, `new-tls-stack`) | refused until the authentication used a **security key** |
-| any other MEDIUM | refused until the authentication carried a **second factor** |
+| MEDIUM, with a signal about the device or TLS client (`automated-client`, `new-tls-stack`), other than a TLS-only rise | refused until the authentication used a **security key** |
+| any other MEDIUM, other than a TLS-only rise | refused until the authentication carried a **second factor** |
+| MEDIUM that is the TLS stack alone (`new-tls-stack` is the only raising signal, and the score without it is below MEDIUM) | decided on roles alone. The level and the signal stay on the assessment |
 | HIGH | refused |
 
 A fifth rule exists only when the template's `refuseSignals` parameter names
@@ -275,8 +277,10 @@ unknown is ever a reason to refuse.
 **The admin console is never refused on risk.** A console that nobody can sign
 in to leaves a cluster that nobody can repair (#226). For the applications
 named by the `role-issuance` template's `neverLockOut` parameter
-(`sts-admin-console` by default), HIGH and MEDIUM — and a signal on either
-list above — ask for a step-up instead:
+(`sts-admin-console` by default), HIGH, a MEDIUM that is not the TLS stack
+alone, and a signal on either list above ask for a step-up instead. A
+MEDIUM that is the TLS stack alone is decided on roles, with no step-up
+and no alarm:
 
 | The person holds | Decision at HIGH or MEDIUM, or on a listed signal |
 |---|---|
@@ -323,10 +327,15 @@ assessed, and every authentication is then decided on roles alone.
 that answers it is refused, because an elevated risk suspects exactly the
 person who knows the password and would enrol their own.
 
-**A client is told nothing about the risk.** A refusal says only that
-authentication failed. The level, the signals and the assessment are on the
-audit record, under `STS-RISK-0016` (refused) and `STS-RISK-0017` (a step-up
-the door could not ask for).
+**A program is told nothing about the risk.** A protocol refusal says only
+that authentication failed: the password grant, a WS-Trust fault and the
+KDC's error text are the same sentence whatever the reason. The level, the
+signals and the assessment are on the audit record, under `STS-RISK-0016`
+(refused) and `STS-RISK-0017` (a step-up the door could not ask for). The
+sign-in screen is the exception. When this service already accepted the
+password, or verified a wallet presentation or a partner, and then its own
+policy refused, the screen says the credential was accepted and the sign-in
+was refused by policy. It does not name the level or a signal.
 
 **Every session carries the risk it was decided on**, and every token issued
 on it is decided on that risk. That includes a credential offer a person makes
@@ -343,8 +352,12 @@ Issue or Renew that signs its requester in, and each Kerberos AS-REQ whose
 pre-authentication verified, is assessed and recorded before anything is
 issued. The decision is made on that assessment, not on an earlier one. A
 person refused at MEDIUM is assessed again on their next attempt, and is let
-through as soon as that attempt scores lower. The KDC refuses a ticket on risk
-with `KDC_ERR_POLICY` (12). The service tickets that follow a ticket-granting
+through as soon as that attempt scores lower. A new TLS stack is not one of
+those recoveries: a refusal does not record the fingerprint, so the next
+attempt from the same new browser is still `new-tls-stack`. A rise that is
+that signal alone is scored and is not stepped up. Other signals can still
+recover when the next attempt genuinely scores lower. The KDC refuses a
+ticket on risk with `KDC_ERR_POLICY` (12). The service tickets that follow a ticket-granting
 ticket, and a WS-Trust request that delegates (`OnBehalfOf`, `ActAs`), are
 decided on the person's last assessment, which is the sign-in's.
 
@@ -354,7 +367,11 @@ The rules are an ordinary policy on **XACML → Policies**: a realm's own
 override of `role-issuance` replaces the built-in document in that realm. You
 can permit MEDIUM, refuse it outright for administrators, add a rule on any
 attribute of the person's directory entry, or change which signals demand a
-key — the `role-issuance` template's `keySignals` parameter. Two more
+key — the `role-issuance` template's `keySignals` parameter. `new-tls-stack`
+stays in that list, so a companion signal still asks for a key. A MEDIUM
+that is the TLS stack alone is not stepped up. A stored override that lists
+`new-tls-stack` and does not exclude `urn:sts:xacml:risk-tls-only` keeps the
+old step-up until the document is rebuilt from the template. Two more
 parameters key a decision on the signal rather than the level (#503):
 `stepUpSignals` names the signals that ask for a second factor at LOW
 (`none` builds no such rule), and `refuseSignals` the signals that refuse

@@ -44,6 +44,9 @@ iya-sts behaves as the provider is on the protocol page for that family:
 [WS-Federation](ws-federation.md), [GNAP](gnap.md) and
 [Shared Signals](shared-signals.md).
 
+A [narrated video](authentication-libraries-video.md) tours the libraries,
+with the six Node.js demos as the examples.
+
 A longer guide to the browser OpenID Connect client, to the Swift client
 for native macOS apps and to the Kotlin client for native Android apps, is
 [OpenID Connect and CAEP clients](client-libraries.md).

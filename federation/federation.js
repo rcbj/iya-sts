@@ -3705,7 +3705,10 @@ function attributeMapProblem(value) {
 const UNMAPPED_CAP = FederationProperties.UNMAPPED_CAP;
 const UNMAPPED_REFRESH_MS = FederationProperties.UNMAPPED_REFRESH_MS;
 const unmappedSeen = realms.map({ persist: 'federation.unmapped',
-                                 retain: 'age' });
+                                 retain: 'age',
+                                 // One row every sign-in through the
+                                 // relationship writes (#1590).
+                                 independent: 'what a partner sent was sent' });
 
 /**
  * Records the names a partner sent that were not written, for the console.

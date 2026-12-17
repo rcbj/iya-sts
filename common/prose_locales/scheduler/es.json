@@ -20,8 +20,8 @@
     "text": "Caducidad de las aprobaciones de dos personas"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, elimina un acto terminado una semana después de terminar y repara la lista de los pendientes. Una lectura aplica el plazo por sí misma, así que esto es el registro y la limpieza, nunca lo que decide."
+    "en": "09aece75f51ba3f5",
+    "text": "Pasa a caducado cada acto de administración retenido para un segundo administrador (#2166) cuyo plazo ha vencido, escribiendo su fila de auditoría, da por fallido el acto cuyo nodo se detuvo mientras se ejecutaba y elimina un acto terminado una semana después de terminar. Una lectura aplica el plazo por sí misma, así que un acto caducado nunca se ejecuta entre dos ejecuciones."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -422,6 +422,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Elimina los registros de tokens que hayan superado su caducidad y oauth2.expiredTokenRetentionS, y las revocaciones de tokens que hayan caducado."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: tokens de concesiones revocadas"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Revoca cada token que aún conste como válido bajo una concesión OAuth revocada, para que la lista de estado lo incluya."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",

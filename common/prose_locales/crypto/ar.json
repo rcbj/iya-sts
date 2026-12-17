@@ -1968,8 +1968,8 @@
     "text": "نشر JWKS"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "يُنشر كل مفتاح ما بعد الكم ومركّب على هيئة JWK من نوع `AKP` (RFC 9964) بـ `kid` خاص به، ليتمكن العميل من التحقق مما يُعرض عليه. تُنشأ عند أول استعمال، وهذا ما يجعل أول جلب لـ JWKS في نطاق جديد بطيئًا، وإيقاف `keys.postQuantumSigning` يسحبها."
+    "en": "b3e8815c6674125d",
+    "text": "يُنشر كل مفتاح ما بعد كمّي أو مركّب كمفتاح JWK من نوع `AKP` (RFC 9964) بمعرّف `kid` خاص به، ليتمكن العميل من التحقق مما يُعرض عليه. وتُنشأ عند أول استخدام، ولهذا يكون أول جلب لـ JWKS في نطاق جديد بطيئًا. تعطيل `keys.postQuantumSigning` يسحبها كلها، وقائمة في `keys.signingAlgorithms` تسحب ما لا تذكره."
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "JWS أخرى يوقّعها هذا النطاق — SET الخاصة بـ Shared Signals، وبيانات كيانات OpenID Federation، وJWT الخاصة بـ WS-Trust، وكائنات طلب OpenID4VP، والبيانات الوصفية الموقّعة"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "يُختار كل منها بإعداد خاص به، من بين الخوارزميات التي يعرضها ذلك الإعداد. والاختيار الذي ترفضه سياسة التوقيع يُوقَّع بافتراضي النطاق بدلًا منه."
+    "en": "de225ff3b6b3af17",
+    "text": "يُختار كل منها بإعداد خاص به، من بين الخوارزميات التي يعرضها ذلك الإعداد. والاختيار الذي ترفضه سياسة التوقيع يُوقَّع بافتراضي النطاق بدلًا منه، إلا كائن طلب OpenID4VP: يرفض `oid4vc.walletCompatibility` والسياسة خوارزميته، ولا يُوقَّع شيء بدلًا منه."
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "توقيعات XML — {{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "يُختار لكل سطح: `<surface>.signatureAlgorithm`، أو `saml.signatureAlgorithm` حيث يكون الأول فارغًا. لا توقّع ML-DSA وSLH-DSA إلا تحت `keys.signerModel` = hybrid-groups، بمفتاح XML المعتمد الخاص به ومعرّفات مسودة xmldsig-more؛ والمركّبة فقط حيث يُدرجها `<surface>.xmlComposites`، تحت المعرّفات المؤقتة لهذه الخدمة. ومن دون المفتاح يوقّع النطاق بـ rsa-sha256 ويقول ذلك مرة واحدة."
+    "en": "7057e66ab9bd38f3",
+    "text": "يُختار لكل سطح: `<surface>.signatureAlgorithm`، أو `saml.signatureAlgorithm` حيث يكون الأول فارغًا. لا توقّع ML-DSA وSLH-DSA إلا تحت `keys.signerModel` = hybrid-groups، بمفتاح XML المعتمد الخاص به ومعرّفات مسودة xmldsig-more؛ والمركّبة فقط حيث يُدرجها `<surface>.xmlComposites`، تحت المعرّفات المؤقتة لهذه الخدمة. ومن دون المفتاح يوقّع النطاق بـ rsa-sha256 ويقول ذلك مرة واحدة. وما يقبله السطح لا يحتاج إلى مفتاح خاص به: يقرره `saml.acceptedSignatureAlgorithms`."
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SVID الخاصة بـ SPIFFE"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "يُختار بـ `spiffe.x509KeyType` و`spiffe.jwtKeyType`، من بين أنواع مفاتيح سلطة SPIFFE نفسها، أيًّا كان ما تستعمله سلطة الشهادات في النطاق."
+    "en": "f89cb952290f4138",
+    "text": "يوقّع شهادة X509-SVID المرجع المُصدِر لـ SPIFFE في هذا النطاق، بالمفتاح الذي بُني به، وفي التسلسل الهرمي الهجين بمفتاحه البديل أيضًا. يختار `spiffe.x509KeyType` مفتاح SVID نفسه، ولا يختار مفتاح السلطة إلا في نطاق بلا تسلسل هرمي للشهادات. ويُوقَّع JWT-SVID بمفتاح سلطة JWT الذي يختاره `spiffe.jwtKeyType` عند إنشائها."
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "المُصادِق هو من يوقّع، ويأخذ أول خوارزمية في `webauthn.algorithms` يدعمها — فقائمة تبدأ بـ ML-DSA تُنشئ بيانات اعتماد ML-DSA حيثما استطاع المُصادِق. تحمل الخوارزميات المركّبة معرّفات COSE مؤقتة ولا تُطلب إلا حيث يحددها مسؤول."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "هذا السطح مضبوط ليوقّع بـ {{wanted}}، ولا يملك هذا النطاق مفتاحًا معتمدًا لذلك، فيوقّع بـ {{signed}} إلى أن يملكه. تُطلب الشهادة عندما يوقّع السطح، لا عند قراءة هذه الصفحة. يختار `<surface>.signatureAlgorithm`، أو `saml.signatureAlgorithm` حيث يكون الأول فارغًا؛ والمركّبة يجب أن تُدرج أيضًا في `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

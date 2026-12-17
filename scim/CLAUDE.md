@@ -447,9 +447,49 @@ definition:
   too so the page lists them. The page and `GET /admin-api/scim/clients?
   client=` carry `keptOut` (this cell's records only, in cells).
 
+**WHAT THE FIRST RELEASE OF IT GOT WRONG (#2767, 2026-12-16)**, found by
+reading, and what the client does instead:
+
+* **A ROLE GROUP IS NEVER DELETED THERE.** It went through the ordinary
+  `syncGroup()` deprovisioning, and a group linked before #2733 may be the
+  provider's OWN, adopted by displayName on a 409: the upgrade deleted the
+  provider's admin group with its own administrators in it.
+  `leaveRoleGroup()` PATCHes out the ids in `linkedUserIds()` (and, in cells,
+  the link's `members`) and drops the link; no PATCH, 403, 404, 405 or 501
+  drops it with nothing more sent; anything else fails as a delivery does
+  with the link kept. `roleOfGroupRow()` is asked whatever `groupMode` says,
+  because a role group that leaves the scope is the provider's all the same,
+  and a role group with no link is never looked for by externalId. Across
+  cells each cell takes out its own and the owner cell is not asked.
+  **An administrator's own link may go first**: `deactivate` keeps it, so the
+  id is still known, and it is dropped only where the User is gone there,
+  whose id RFC 7643 section 3.1 never reuses.
+* **AN ADMINISTRATOR THERE WITH NO LINK** was counted as deprovisioned and
+  never was: `sendInRealm()` reads "kept out, no link" as "never pushed".
+  `reconcile()` writes the link from the resource it found by externalId, as
+  `reconcilesUnlinked()` does for the issuance policy.
+* **NOT KNOWN IS NOT A DECISION.** A read that failed deprovisioned everybody
+  in scope. `STS-SCIMC-0038` (`notKnown()`) is a failure retried with nobody
+  paused, like a cell that did not answer. `pushable()`, `membersInScope()`,
+  `groupInScope()`, `groupDefined()` and `shareOf()` take a `doubt` object
+  and set `doubt.unknown`; **a caller that takes something away on their
+  answer passes one**, or it PATCHes members out on a guess.
+  `answerGroupShare()` refuses to answer, so the owner cell reads it as
+  unreachable and neither deletes nor PUTs. `reconcile()` queues such a
+  resource and never counts it. Nothing records `not-known` in `keptOut` any
+  more; the page still words one an earlier build stored.
+* **THE KEPT OUT LIST** is queued again by every reconciliation, because a
+  scope narrowed since puts the resource outside both of its loops.
+* **A 403 TO AN ADMINISTRATOR'S DEPROVISIONING STAYS A DEAD LETTER**
+  (`STS-SCIMC-0009`), which is what this service's own provider answers
+  (`STS-SCIM-0091`): an operator should see it. An upgrade therefore does not
+  remove the administrators an earlier release made there, and
+  `docs/v1.2.0/scim.md` tells the operator to check.
+
 **What has no test yet**: the bootstrap administrator over HTTP (held only
 by `administers()` reading the seeded flag); a role group renamed through
-the console while a client has it linked; two cells.
+the console while a client has it linked; a role group deleted here while
+linked; two cells over HTTP.
 
 ## What it deliberately does not do
 
@@ -1158,9 +1198,11 @@ REALM'S SCHEMAS* below) goes too, and four decisions shape it:
   other's definitions; discovery is keyed by realm already.
 * **REPLACE CLEARS THEM THROUGH `owned`**, keyed `<urn>:<name>` like the
   enterprise members (`USER_EXTENSIONS`), but only while the provider still
-  defines the member (`clearable()`): a member it dropped would be refused,
-  and is no longer this client's to clear. Note what this means against
-  this service's own provider: a PUT that names the extension replaces
+  defines the member (`clearable()`): a member it dropped would be refused.
+  It stays in `owned` (`ownedAfter()`, #2767) and is cleared by the first
+  replace after the provider defines it again; forgotten, a value the entry
+  lost while `/Schemas` was away stayed there for good. Note what this means
+  against this service's own provider: a PUT that names the extension replaces
   EVERY custom value there, so the source realm owns them all once it sends
   one.
 * **THE PAGE SAYS WHAT DOES NOT GO**: the view's

@@ -16,7 +16,8 @@
 #   3. jlink makes the smallest runtime the driver needs, so the runner
 #      carries no JDK.
 #   4. The licences: each jar's own LICENSE/NOTICE where it carries one, and
-#      Keycloak's LICENSE.txt at the release tag, pinned by sha256 — the
+#      Keycloak's LICENSE.txt (keycloak/keycloak-client 26.0.12) from
+#      licenses/ beside this file, still held to its sha256 — the
 #      Keycloak and JBoss Logging jars carry none, and all are Apache-2.0.
 #   5. A launcher, `keycloak-uma-driver <command> < request.json`.
 #
@@ -25,7 +26,6 @@ set -euo pipefail
 
 SRC="${1:?usage: build.sh <source dir> <output dir>}"
 OUT="${2:?usage: build.sh <source dir> <output dir>}"
-KEYCLOAK_LICENCE_URL="https://raw.githubusercontent.com/keycloak/keycloak-client/26.0.12/LICENSE.txt"
 KEYCLOAK_LICENCE_SHA256="cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 
 mkdir -p "${OUT}/lib" "${OUT}/licenses"
@@ -68,8 +68,7 @@ for j in "${OUT}"/lib/*.jar; do
     fi
   done
 done
-curl -fsSL --retry 5 --retry-all-errors \
-  -o "${OUT}/licenses/keycloak.LICENSE.txt" "${KEYCLOAK_LICENCE_URL}"
+cp "${SRC}/licenses/keycloak.LICENSE.txt" "${OUT}/licenses/keycloak.LICENSE.txt"
 echo "${KEYCLOAK_LICENCE_SHA256}  ${OUT}/licenses/keycloak.LICENSE.txt" \
   | sha256sum -c -
 cat > "${OUT}/licenses/apache-2.0-without-a-file.NOTICE.txt" <<'NOTICE'

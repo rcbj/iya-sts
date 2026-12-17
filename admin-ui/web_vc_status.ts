@@ -137,7 +137,11 @@ class VcStatusPage {
         (r.via ? kit.esc(r.via) + '<br><small>' +
          kit.esc(new Date(r.changedAt).toISOString()) + '</small>' : '—') +
         '</td><td><small>' +
-        kit.esc(new Date(r.expiresAt).toISOString()) + '</small></td><td>' +
+        // An entry kept for good (#1590: a credential with no validUntil)
+        // has no end to draw.
+        (Number(r.expiresAt)
+          ? kit.esc(new Date(r.expiresAt).toISOString()) : '—') +
+        '</small></td><td>' +
         controls + '</td></tr>';
     }).join('');
     // THE CREDENTIALS ARE THE PAGE'S ONE TAB (#752); `list-page` is the

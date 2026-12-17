@@ -109,12 +109,7 @@ failed handshake rather than a warning.
 
 ## How it was made
 
-The console was driven in Chrome over the DevTools protocol and recorded from
-its screencast; Chrome trusted the instance by the SPKI pins of its two leaves
-and the Root. Each terminal command was run for real in the OpenSSL 3.5
-container, and its output is what the video shows. The narration is Kokoro's
-`af_heart` voice; the frames were composed with Pillow and encoded with ffmpeg
-(H.264 and AAC).
+The tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#https-listeners-video).
 
 ## Related
 

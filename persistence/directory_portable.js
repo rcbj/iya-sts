@@ -1079,8 +1079,23 @@ function create(deps) {
       ctx.pendingLost.push(one.row);
     });
 
-    await deleteHeld(client, ctx.deletes, locked, tally);
-    ctx.deletes.forEach(function (row) {
+    // A delete of one entry and no other is decided by the row (#1590).
+    const going = [];
+    for (const row of ctx.deletes) {
+      const old = row.onlyUuid
+        ? locked.get(idOf(row.realm, row.key)) || null : null;
+      const theirs = old ? await removedRealmRows.openOrSuperseded(
+        entryFromRow, old, askStore) : null;
+      if (theirs !== removedRealmRows.SUPERSEDED &&
+          directoryMerge.deleteMisses(row, theirs)) {
+        ctx.outcomes.push({ realm: row.realm, key: row.key,
+                            outcome: 'theirs', entry: theirs });
+      } else {
+        going.push(row);
+      }
+    }
+    await deleteHeld(client, going, locked, tally);
+    going.forEach(function (row) {
       moved.push({ realm: row.realm, dn: row.key });
       keysOf(row.realm, row.key, []);
     });

@@ -271,6 +271,18 @@ program calling `/admin-api` gets HTTP **202** with `pending: true`,
 * **Expiry.** An act nobody decides expires after
   `admin.dualControlLifetimeHours` (24 by default) and never runs. Ask
   again.
+* **One decision.** The first decision stands, on every node. Somebody who
+  decides at the same moment is told how the act was decided, and nothing
+  runs twice.
+* **If the act does not complete.** The act is listed as `failed` with the
+  reason, and cannot be approved again; ask for it again. An act that failed
+  with an error is undone, and the reason says so. If the service stopped
+  while the act was running, the reason says the outcome is not known.
+  Check whether the change was made before you ask again.
+* **If the act is slow.** An act that has not finished after two minutes,
+  such as rotating the key-encryption key, keeps running. The approval
+  answers that it is still running, the act stays approved, and nobody can
+  approve it again. Read it later to see how it ended.
 
 Every step is in the audit log under `admin.dual-control.*`, and an approved
 act's row names both administrators.

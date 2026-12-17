@@ -1968,8 +1968,8 @@
     "text": "Publication du JWKS"
   },
   "crypto.pq.signatures.jwks.how": {
-    "en": "a60ef868860c20ce",
-    "text": "Chaque clé post-quantique et composite est publiée comme JWK `AKP` (RFC 9964) avec son propre `kid`, afin qu’un client puisse vérifier ce qu’on lui propose. Elles sont créées à la PREMIÈRE UTILISATION, ce qui rend lente la première lecture du JWKS d’un nouveau domaine, et `keys.postQuantumSigning` désactivé les retire."
+    "en": "b3e8815c6674125d",
+    "text": "Chaque clé post-quantique et composite est publiée sous forme de JWK `AKP` (RFC 9964) avec un `kid` propre, afin qu’un client puisse vérifier ce qui lui est proposé. Elles sont créées à la PREMIÈRE UTILISATION, ce qui rend lente la première lecture du JWKS d’un nouveau domaine. `keys.postQuantumSigning` désactivé les retire toutes, et une liste `keys.signingAlgorithms` retire celles qu’elle omet."
   },
   "crypto.pq.signatures.accessTokens.surface": {
     "en": "627636b4e140b9ec",
@@ -2000,16 +2000,16 @@
     "text": "Autres JWS que ce domaine signe — SET de Shared Signals, déclarations d’entité OpenID Federation, JWT WS-Trust, objets de requête OpenID4VP, métadonnées signées"
   },
   "crypto.pq.signatures.otherJws.how": {
-    "en": "0c2d82376df4a9af",
-    "text": "Chacune est choisie par un paramètre qui lui est propre, parmi les algorithmes que ce paramètre propose. Un choix que la politique de signature refuse signe avec l’algorithme par défaut du domaine à la place."
+    "en": "de225ff3b6b3af17",
+    "text": "Chacune est choisie par un paramètre qui lui est propre, parmi les algorithmes que ce paramètre propose. Un choix que la politique de signature refuse signe avec l’algorithme par défaut du domaine à la place, sauf pour un objet de requête OpenID4VP : `oid4vc.walletCompatibility` et la politique refusent son algorithme, et rien n’est signé à sa place."
   },
   "crypto.pq.signatures.xml.surface": {
     "en": "2182463ca8fbb63e",
     "text": "Signatures XML — {{surface}}"
   },
   "crypto.pq.signatures.xml.how": {
-    "en": "177aa064fc7b6993",
-    "text": "Choisi par surface : `<surface>.signatureAlgorithm`, ou `saml.signatureAlgorithm` là où il est vide. ML-DSA et SLH-DSA ne signent que sous `keys.signerModel` = hybrid-groups, avec sa clé XML certifiée et les identifiants du draft xmldsig-more ; un composite seulement là où `<surface>.xmlComposites` le liste, sous les identifiants provisoires de ce service. Sans la clé, le domaine signe en rsa-sha256 et le dit une fois."
+    "en": "7057e66ab9bd38f3",
+    "text": "Choisi par surface : `<surface>.signatureAlgorithm`, ou `saml.signatureAlgorithm` là où il est vide. ML-DSA et SLH-DSA ne signent que sous `keys.signerModel` = hybrid-groups, avec sa clé XML certifiée et les identifiants du draft xmldsig-more ; un composite seulement là où `<surface>.xmlComposites` le liste, sous les identifiants provisoires de ce service. Sans la clé, le domaine signe en rsa-sha256 et le dit une fois. Ce que la surface accepte ne demande aucune clé propre : `saml.acceptedSignatureAlgorithms` en décide."
   },
   "crypto.pq.signatures.x509.surface": {
     "en": "66e8644632cd0872",
@@ -2024,8 +2024,8 @@
     "text": "SVID SPIFFE"
   },
   "crypto.pq.signatures.spiffe.how": {
-    "en": "fe57bd5e85a016bc",
-    "text": "Choisi par `spiffe.x509KeyType` et `spiffe.jwtKeyType`, parmi les types de clé propres à l’autorité SPIFFE, quel que soit ce qu’utilise l’autorité de certification du domaine."
+    "en": "f89cb952290f4138",
+    "text": "Un X509-SVID est signé par l’AC émettrice SPIFFE de ce domaine, avec la clé avec laquelle elle a été construite et, dans une hiérarchie hybride, aussi avec sa clé alternative. `spiffe.x509KeyType` choisit la clé propre du SVID, et celle de l’autorité seulement dans un domaine sans hiérarchie de certificats. Un JWT-SVID est signé avec la clé de l’autorité JWT, que `spiffe.jwtKeyType` choisit à sa création."
   },
   "crypto.pq.signatures.credentials.surface": {
     "en": "3937c4de31bf3372",
@@ -2058,6 +2058,10 @@
   "crypto.pq.signatures.webauthn.how": {
     "en": "eded1542d2f0b913",
     "text": "C’est l’AUTHENTIFICATEUR qui signe, et il prend le premier algorithme de `webauthn.algorithms` qu’il prend en charge — une liste avec ML-DSA en tête crée donc un identifiant ML-DSA partout où l’authentificateur le peut. Les composites portent des identifiants COSE provisoires et ne sont demandés que là où un administrateur les coche."
+  },
+  "crypto.pq.xmlUncertified": {
+    "en": "269400bafdc72c92",
+    "text": "Cette surface est réglée pour signer avec {{wanted}}, et ce domaine ne détient aucune clé certifiée pour cela ; elle signe donc avec {{signed}} jusque-là. Le certificat est demandé quand la surface signe, pas quand cette page est lue. `<surface>.signatureAlgorithm` choisit, ou `saml.signatureAlgorithm` là où il est vide ; un composite doit aussi figurer dans `<surface>.xmlComposites`."
   },
   "crypto.pq.symmetric.what": {
     "en": "657d0ce4c2df4646",

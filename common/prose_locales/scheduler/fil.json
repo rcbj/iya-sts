@@ -20,8 +20,8 @@
     "text": "Pag-expire ng mga pag-apruba ng dalawang tao"
   },
   "sched.jobs.admin.dual-control.describe": {
-    "en": "523fe645f50f570b",
-    "text": "Inililipat sa expired ang bawat aksyon ng administrator na hinawakan para sa ikalawang administrator (#2166) na lumampas na sa takdang oras, isinusulat ang hilera nito sa audit, inaalis ang natapos na isang linggo matapos itong matapos, at inaayos ang listahan ng mga nakabinbin. Ang pagbasa mismo ang naglalapat ng takdang oras, kaya ito ang tala at ang paglilinis, hindi kailanman ang nagpapasya."
+    "en": "09aece75f51ba3f5",
+    "text": "Inililipat sa expired ang bawat aksyon ng administrator na hinawakan para sa ikalawang administrator (#2166) na lumampas na sa takdang oras, isinusulat ang hilera nito sa audit, tinatapos bilang failed ang aksyon na tumigil ang node habang tumatakbo ito, at inaalis ang natapos na isang linggo matapos itong matapos. Ang pagbasa mismo ang naglalapat ng takdang oras, kaya hindi kailanman pinapatakbo ang expired na aksyon sa pagitan ng dalawang takbo."
   },
   "sched.jobs.attribute-sources.refresh.title": {
     "en": "f3af7a728e869ac5",
@@ -422,6 +422,14 @@
   "sched.jobs.oauth2.expired-token-purge.describe": {
     "en": "f3b55c35762b6af1",
     "text": "Binubura ang mga token record na lampas na sa expiry nila at sa oauth2.expiredTokenRetentionS, at ang mga revocation ng mga token na nag-expire na."
+  },
+  "sched.jobs.oauth2.grant-management-ended.title": {
+    "en": "fd775f0a782538d5",
+    "text": "Grant Management: mga token ng mga binawing grant"
+  },
+  "sched.jobs.oauth2.grant-management-ended.describe": {
+    "en": "cd27b1c2c66addb6",
+    "text": "Binabawi ang bawat token na nakatala pa ring balido sa ilalim ng binawing OAuth grant, para mapangalanan ito ng status list."
   },
   "sched.jobs.oauth2.grant-management-purge.title": {
     "en": "38d564339874ba6d",

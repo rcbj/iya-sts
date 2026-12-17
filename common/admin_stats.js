@@ -221,7 +221,13 @@ const nums = realms.obj(function () {
            // else — not in `callTotal`, not in the call table. See
            // recordCall().
            healthProbes: 0 };
-}, { persist: 'admin_stats.nums', merge: 'own' });
+// `independent`, as the calls, the artifact ring and the account counts below
+// are (#1590): one row every request of a realm writes, so counted in the
+// request's unit one that failed rolled back the others in flight. What is
+// counted or listed here happened, whatever became of the request.
+}, { persist: 'admin_stats.nums', merge: 'own',
+     independent: 'a count is of what was done, whatever became of the ' +
+                  'request' });
 
 
 
@@ -1556,6 +1562,39 @@ function setStatusMarker(fn) {
             (statusMarker ? "Installed." : "Cleared."));
 }
 
+// ---------------------------------------------------------------------------
+// A TOKEN WHOSE GRANT WAS REVOKED (#1590), a slot (rule 3e) filled by
+// `oauth-oidc/grant_management.ts`, which requires this module. Asked by
+// `isRevoked()`, so every door that refuses a revoked token refuses every
+// token of a revoked grant, recorded as revoked itself or not. Called with
+// the jti, answering true only for a grant known to be revoked. UNFILLED, IT
+// WOULD ACCEPT THEM IN SILENCE, so the composition root does not start
+// without it (`hasEndedGrantCheck()`).
+// ---------------------------------------------------------------------------
+let endedGrantCheck = null;
+
+/**
+ * Installs the question whether a token's grant was revoked.
+ *
+ * @param fn - called with a jti; anything that is not a function clears it
+ */
+function setEndedGrantCheck(fn) {
+  log.debug("Entering setEndedGrantCheck().");
+  endedGrantCheck = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving setEndedGrantCheck().");
+}
+
+/**
+ * Tells whether `setEndedGrantCheck()` has been called with a function.
+ *
+ * @returns true when it has
+ */
+function hasEndedGrantCheck() {
+  log.debug("Entering hasEndedGrantCheck().");
+  log.debug("Leaving hasEndedGrantCheck().");
+  return !!endedGrantCheck;
+}
+
 function tellStatusMarker(jti, revoked, record) {
   log.debug("Entering tellStatusMarker().");
   if (statusMarker) {
@@ -1703,7 +1742,8 @@ function restore(jti) {
 function isRevoked(jti) {
   log.debug("Entering isRevoked().");
   log.debug("Leaving isRevoked().");
-  return !!jti && revokedJtis.has(jti);
+  return !!jti && (revokedJtis.has(jti) ||
+                   !!(endedGrantCheck && endedGrantCheck(String(jti))));
 }
 
 /**
@@ -1730,8 +1770,11 @@ function revokedCount() {
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain array it replaced. See common/realms.js.
+// `independent` (#1590): see `nums`. A ring has no undo image in any case.
 const artifacts = realms.arr({ persist: 'admin_stats.artifacts',
-                               merge: 'own' });
+                               merge: 'own',
+                               independent: 'an artifact listed was made, ' +
+                                 'whatever became of the request' });
 
 // ---------------------------------------------------------------------------
 // THE ARTIFACT KEY CARRIES THE PROCESS THAT MINTED IT (2026-09-08).
@@ -2769,7 +2812,9 @@ const accountCounts = realms.obj(function () {
     out[kind] = 0;
   });
   return out;
-}, { persist: 'admin_stats.accountCounts', merge: 'own' });
+}, { persist: 'admin_stats.accountCounts', merge: 'own',
+     independent: 'a count is of what was done, whatever became of the ' +
+                  'request' });
 
 /**
  * Counts one thing a browser's account set did (#561). Never throws.
@@ -9354,6 +9399,8 @@ module.exports = {
   issuedById: issuedById,
   snapshot: snapshot,
   setStatusMarker: setStatusMarker,
+  setEndedGrantCheck: setEndedGrantCheck,
+  hasEndedGrantCheck: hasEndedGrantCheck,
   revokeWhereAsync: revokeWhereAsync,
   tokensOnDemand: tokensOnDemand,
   usersOnDemand: usersOnDemand

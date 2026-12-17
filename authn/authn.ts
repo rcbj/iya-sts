@@ -234,6 +234,7 @@ import cells = require('../common/cells');
 import cellRouting = require('../common/cell_routing');
 import cellPlacement = require('../common/cell_placement');
 import sessionWindow = require('./session_window');
+import writeScope = require('../persistence/write_scope');
 // A BROWSER'S ACCOUNT SET (#561): the list of sign-on sessions one browser
 // holds while `authn.multipleAccounts` is on, and the selection tickets. A
 // LIBRARY that requires only `common/` leaves and nothing of this file, so
@@ -586,6 +587,14 @@ function sessionIndexOf(value: any) {
  * Handed out rather than copied because the console reports on the live store.
  */
 const sessions = realms.map({ persist: 'authn.sessions', tombstone: true,
+                              // Every door edits the held row and then
+                              // notes it (`noteSessionChanged()`), and the
+                              // window holds rows the map does not: what a
+                              // rolled-back request puts back (#1590).
+                              editedInPlace: true,
+                              beside: function (realmId, sid) {
+                                return sessionWindow.beside(realmId, sid);
+                              },
                               // Not expiresAt: that column stays NULL so the
                               // generic purge cannot end a session (#350).
                               indexOf: sessionIndexOf,
@@ -766,7 +775,16 @@ import totp = require('../common/totp');
 // unchanged and every one of them is now realm-correct. In the default realm,
 // and in a service with no realms defined, there is exactly one partition and
 // this behaves as the plain Map it replaced. See common/realms.js.
+// `editedInPlace` (#1590): the handlers edit the step they read and set it.
+// What they write is where the sign-in has got to: the factor, the lane, the
+// page's options, what a post-login activity has made, and all of that goes
+// back with a request that fails. THE ONE THING ON A STEP THAT LIMITS A
+// GUESS is `emailState.attempts`, and `email_factor.ts` writes it outside
+// the request's unit. The other limits are not here: attempts are
+// `security.rateLimitBuckets`, and a ceremony's challenge and a code's
+// single use are cluster claims.
 const pendingMfa = realms.map({ persist: 'authn.pendingMfa', retain: 'age',
+                                editedInPlace: true,
                                 // #333: the step's `expires`, ms.
                                 expiresAt: realms.expiryField('expires', 1) });
 // THE DECOY PASSKEYS (ASVS 5.0.0 6.3.8, `decoyPasskeys()`): the credential id
@@ -792,6 +810,7 @@ let decoyRecoveryHash = '';
 // person has presented one factor and is being asked to replace it.
 const pendingPasswordChange = realms.map({
   persist: 'authn.pendingPasswordChange', retain: 'age',
+  editedInPlace: true,
   // #333: the step's `expires`, ms.
   expiresAt: realms.expiryField('expires', 1) });
 // How long a second-factor step waits. `authn.mfaStepTtlS` since 2026-09-12;
@@ -1543,7 +1562,7 @@ class Authn {
   // from being a write to a persisted store. Written back through the store at
   // most once a second, because `sessionOf()` is called several times per
   // request and the store's journal sees `set()` rather than a stamped field.
-  private noteSessionUsed(store, id, session) {
+  private noteSessionUsed(store, id, session, realmId?) {
     const { log } = this.deps;
     log.debug("Entering Authn.noteSessionUsed().");
     if (!session || !this.sessionIdleTimeoutMs()) {
@@ -1556,8 +1575,21 @@ class Authn {
       return;
     }
     session.lastSeenAt = now;
-    store.set(id, session);
+    this.touchStored(id, function () {
+      store.set(id, session);
+    }, realmId);
     log.debug("Leaving Authn.noteSessionUsed().");
+  }
+
+  // A session written because it was USED, and for nothing else (#1590): every
+  // request of one browser, SCIM client or agent writes that row, so it is no
+  // request's change. Starting, raising and ending a session are, and do not
+  // come here. `writeScope.touch()` says when it is the request's after all.
+  // Hot path: every honoured session. No Entering/Leaving pair.
+  private touchStored(id, write, realmId?): boolean {
+    return writeScope.touch('m', ['authn.sessions',
+                                  realmId || this.deps.realms.currentId(), id]
+      .join('\u0000'), write);
   }
 
   // ---------------------------------------------------------------------------
@@ -3785,7 +3817,9 @@ class Authn {
       log.debug("Leaving Authn.touchArrivalSession().");
       return;
     }
-    sessions.set(id, session);
+    this.touchStored(id, function () {
+      sessions.set(id, session);
+    });
     log.debug("Leaving Authn.touchArrivalSession().");
   }
 
@@ -4135,7 +4169,8 @@ class Authn {
     // session too. Inert with no idle timeout, which is the default.
     this.noteSessionUsed(store, id, session);
     if (session.derivedFrom && parent) {
-      this.noteSessionUsed(parentStore, session.derivedFrom, parent);
+      this.noteSessionUsed(parentStore, session.derivedFrom, parent,
+                           parentRealm);
     }
     log.debug("Leaving Authn.relyingPartySessionOf(). Signed in as " +
               session.user.username + ".");
@@ -9113,7 +9148,10 @@ class Authn {
           !sessionAnswer.risk.observed) {
         // REFUSED ON RISK — HIGH, or a step-up this door did not ask for. The
         // caller reads `refusedWith`; one that can ask for the factor reads
-        // `riskStepUp` as well. The screen says "Authentication failed".
+        // `riskStepUp` as well. The screen says the credential was accepted
+        // and the sign-in was then refused by policy (#1389). The level and
+        // the signals stay on the audit row. A protocol client keeps the
+        // generic refusal.
         const code = sessionAnswer.risk.action === 'step-up'
           ? 'STS-RISK-0017' : 'STS-RISK-0016';
         log.info('authn: a session for "' + username + '" was REFUSED on ' +
@@ -9409,15 +9447,27 @@ class Authn {
         // SCIM client or SPIRE agent was actively using.
         // `touchArrivalSession()` records the same lesson one function up.
         // While the window is on, touches inside one second stay pinned.
+        let apart = true;
         if (!(this.windowOn() && sessionWindow.holdTouch(
             this.deps.realms.currentId(), found.id, found))) {
-          sessions.set(found.id, found);
+          apart = this.touchStored(found.id, function () {
+            sessions.set(found.id, found);
+          });
         }
         // The name may sharpen between calls — a scheme that authenticated
         // anonymously first and by name later — and the creation instant
         // deliberately does not move.
-        this.notifySession('presented', found, { via: via || found.via,
-                                                 req: null });
+        // The CAEP register's row is this session's too, so it is written as
+        // the touch was.
+        const tell = function () {
+          self.notifySession('presented', found, { via: via || found.via,
+                                                   req: null });
+        };
+        if (apart) {
+          writeScope.independent(tell);
+        } else {
+          tell();
+        }
         log.debug("Leaving Authn.startSessionHere(). The credential was " +
                   "presented " +
                   "again; session " + found.id +
@@ -13452,7 +13502,21 @@ class Authn {
     const code = said.refusedWith ||
       (accountState.isDisabled(username) ? 'STS-AUTHN-0201'
                                          : 'STS-AUTHN-0010');
-    const message = (code === 'STS-AUTHN-0010' ||
+    // A RISK REFUSAL OF A CREDENTIAL THIS SERVICE ALREADY ACCEPTED (#1389).
+    // The password screen, and a sign-in whose credential kind was never
+    // recorded, says the password was accepted. A wallet or a partner that
+    // reaches this screen says the sign-in was verified. Neither sentence
+    // names the level or a signal. The codes stay on the audit row.
+    const riskRefusal = code === 'STS-RISK-0016' || code === 'STS-RISK-0017' ||
+      code === 'STS-RISK-0018';
+    const credentialKind = said.credential && said.credential.kind
+      ? String(said.credential.kind) : '';
+    const riskSentence = (!credentialKind || credentialKind === 'password')
+      ? 'refusals.authn.policyRefusedPassword'
+      : 'refusals.authn.policyRefused';
+    const message = riskRefusal
+      ? Sentence.say(riskSentence, { username: username })
+      : ((code === 'STS-AUTHN-0010' ||
                      code === 'STS-AUTHN-0298' ||
                      code === 'STS-AUTHN-0305' ||
                      code === 'STS-AUTHN-0313' ||
@@ -13469,7 +13533,7 @@ class Authn {
                      code === 'STS-AUTHN-0473') && said.refusedWhy
       ? (Sentence.is(said.refusedWhy) ? said.refusedWhy
                                         : String(said.refusedWhy))
-      : Sentence.say('refusals.authn.failedFor', { username: username });
+      : Sentence.say('refusals.authn.failedFor', { username: username }));
     log.info('authn: the session for "' + username + '" was refused at the ' +
              'end of the sign-in screen (' + code + '); drawing the screen ' +
              'again.');
@@ -14250,7 +14314,8 @@ class Authn {
           log.debug("Leaving Authn.beginSecondFactorAfterWallet(). Refused " +
                     "on risk.");
           return { handled: false,
-                   refused: Sentence.say('refusals.authn.failed'),
+                   refused: Sentence.say('refusals.authn.policyRefused',
+                                         { username: username }),
                    onRisk: true, errorCode: code };
         }
         riskFactor = riskAnswer.risk.factor;
@@ -14268,7 +14333,9 @@ class Authn {
                               policy: '' });
       log.debug("Leaving Authn.beginSecondFactorAfterWallet(). After a " +
                 "partner, nothing held answers the step-up.");
-      return { handled: false, refused: Sentence.say('refusals.authn.failed'),
+      return { handled: false,
+               refused: Sentence.say('refusals.authn.policyRefused',
+                                     { username: username }),
                onRisk: true, errorCode: 'STS-RISK-0018' };
     }
     const needed = !!riskFactor ||
@@ -17216,8 +17283,9 @@ class Authn {
     //     below, as it asks for a second factor anybody is configured for.
     //     The assessment rides on the step, and the finisher's session is
     //     decided on it again with both factors, which the policy permits.
-    //   * REFUSE: "Authentication failed", and nothing else — the level and
-    //     the signals are for the audit row, never for the screen.
+    //   * REFUSE: the password was accepted and the sign-in was refused by
+    //     policy (#1389). The level and the signals stay on the audit row.
+    //     A protocol client is told the generic refusal.
     // -----------------------------------------------------------------------
     const assessment = await this.assessSignIn(req, username,
       record.protocol, { application: String(record.application || ''),
@@ -17255,7 +17323,8 @@ class Authn {
       errorCodes.mark(res, 'STS-RISK-0016');
       log.debug("Leaving Authn.finishPasswordSignIn(). Refused on risk.");
       return this.screenRefused(res, record,
-        Sentence.say('refusals.authn.failedFor', { username: username }));
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     if (!roleAnswer.allowed && roleAnswer.risk && !roleAnswer.risk.observed) {
       riskFactor = roleAnswer.risk.factor;
@@ -17327,7 +17396,8 @@ class Authn {
     // configured factor: somebody who knows the password — which is what an
     // elevated risk suspects — must not be handed a ceremony that registers
     // their own authenticator. So a person holding nothing that answers the
-    // demand is refused, and told nothing more than any refusal says.
+    // demand is refused. The screen says the password was accepted and the
+    // sign-in was then refused by policy (#1389).
     // -----------------------------------------------------------------------
     // Only an mfa-role key answers (#898): the step minted below offers only
     // those, so a primary passkey counted here handed its holder the
@@ -17345,7 +17415,8 @@ class Authn {
       log.debug("Leaving Authn.finishPasswordSignIn(). No factor to step " +
                 "up with.");
       return this.screenRefused(res, record,
-        Sentence.say('refusals.authn.failedFor', { username: username }));
+        Sentence.say('refusals.authn.policyRefusedPassword',
+                     { username: username }));
     }
     const riskChoice = riskFactor === 'security-key' ? 'webauthn'
       : (riskFactor ? (enrolled.secondFactor ||

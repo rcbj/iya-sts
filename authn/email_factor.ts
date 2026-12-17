@@ -80,6 +80,7 @@ import authnPolicy = require('../common/authn_policy');
 import mailFactor = require('../common/mail_factor');
 import websecurity = require('../common/websecurity');
 import clusterClaims = require('../cluster/cluster_claims');
+import writeScope = require('../persistence/write_scope');
 // THE SESSION, and the reason this file is below #8 in the require order.
 import authn = require('./authn');
 import HttpStatus = require('../common/http_status');
@@ -784,12 +785,20 @@ class EmailFactor {
       summary: 'a wrong emailed ' + kind + ' for ' + step.username,
       detail: { kind: kind, attempt: state.attempts, limit: limit } });
     errorCodes.mark(res, 'STS-AUTHN-0264');
+    // OUTSIDE THE REQUEST'S UNIT (#1590): the count limits guesses, so it
+    // stands whatever becomes of the request that made the guess, and so
+    // does the end of a step that has used them up. Undone with a request
+    // that failed, it would hand each one back.
     if (state.attempts >= limit) {
-      authn.dropMfaStep(mfaId);
+      writeScope.independent(function () {
+        authn.dropMfaStep(mfaId);
+      });
       log.debug("Leaving EmailFactor.countWrong(). The step ended.");
       return 'ended';
     }
-    authn.saveMfaStep(mfaId, step);
+    writeScope.independent(function () {
+      authn.saveMfaStep(mfaId, step);
+    });
     log.debug("Leaving EmailFactor.countWrong(). " + state.attempts + " of " +
               limit + ".");
     return Sentence.say('refusals.authn.emailWrong',

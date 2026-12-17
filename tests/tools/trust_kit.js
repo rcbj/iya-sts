@@ -59,7 +59,8 @@ function generalName(text) {
  *
  * @param spec - `{ cn, ca, pathLen, usages, eku, san, crls, notBefore,
  *   notAfter, issuer, selfSigned, signatureAlg, pair, critical (an OID),
- *   permittedDns, excludedDns, noKeyUsage, noEku }`; `issuer` omitted means
+ *   permittedDns, excludedDns, permitted, excluded (constraints of any form,
+ *   written as `san` is), noKeyUsage, noEku }`; `issuer` omitted means
  *   self-signed
  * @returns a promise of `{ pem, key, keyAlg, serialHex, cn }`
  */
@@ -90,7 +91,8 @@ async function mint(spec) {
     extensions.cRLDistributionPoints = { present: true, critical: false,
                                          urls: spec.crls };
   }
-  if (spec.permittedDns || spec.excludedDns) {
+  if (spec.permittedDns || spec.excludedDns || spec.permitted ||
+      spec.excluded) {
     // Written as given, so a test can mint a constraint whose base is
     // malformed (#2744): the engine encodes a dNSName without judging it.
     const dns = function (d) {
@@ -98,9 +100,11 @@ async function mint(spec) {
     };
     extensions.nameConstraints = { present: true, critical: true,
                                    permitted: (spec.permittedDns || [])
-                                     .map(dns),
+                                     .map(dns).concat((spec.permitted || [])
+                                       .map(generalName)),
                                    excluded: (spec.excludedDns || [])
-                                     .map(dns) };
+                                     .map(dns).concat((spec.excluded || [])
+                                       .map(generalName)) };
   }
   if (spec.critical) {
     extensions.custom = [{ oid: spec.critical, critical: true,

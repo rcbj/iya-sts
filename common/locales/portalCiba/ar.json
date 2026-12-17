@@ -25,6 +25,7 @@
   "gnap.expires": "ينتهي {when}. أزل التحديد عن أي شيء لا تريد السماح به.",
   "gnap.whoYouAre": "<strong>من أنت</strong>",
   "gnap.everyAction": "كل إجراء تعرّفه API هذه",
+  "gnap.bearer": "— رمز حامل، يمكن لمن يحمله استخدامه",
   "done.codeSet": "عُيّن رمز المستخدم.",
   "done.codeCleared": "مُسح رمز المستخدم.",
   "done.approved": "تمت الموافقة: التطبيق يسجّل دخولك.",

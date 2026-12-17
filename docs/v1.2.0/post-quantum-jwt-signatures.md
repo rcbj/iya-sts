@@ -89,7 +89,7 @@ A relying party checking `at_hash` on an ML-DSA ID token has to make the same ch
   * The administrator creates the application, with the code flow's settings and, in the advanced view, ML-DSA-65 as its ID token signing algorithm.
   * Alice runs the authorization code flow with PKCE from idptools.com, signs in with her password and an authenticator code, and the debugger exchanges the code for an access token and an ID token.
   * On idptools.com's **token details** page, each token's header names `ML-DSA-65`; **Verify Signature** against the realm's JWKS URL says it is verified; **Claims Validation**, with the signature checked as part of it, passes every check, scrolled through to the summary line.
-* **Recorded against** iya-sts 1.2.0 in product mode, on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, the voice and their licences are on [how those were made](oidc-saml-flow-demos-production.md#licences).
+* **Recorded against** iya-sts 1.2.0 in product mode, on a fresh container, the way the [OpenID Connect and SAML videos](oidc-saml-flow-demos.md) were; the tools, and how the recording, the narration and the captions were put together, are on [How the videos are made](how-the-videos-are-made.md#post-quantum-jwt-signatures).
 
 ### Verifying a token on idptools.com yourself
 

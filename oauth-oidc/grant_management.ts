@@ -82,6 +82,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import realms = require('../common/realms');
+import OauthOidcProperties = require('./properties');
 import loopSlices = require('../common/loop_slices');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
@@ -124,14 +125,31 @@ const PATH = '/oauth2/grants';
  * The scheduler job id that purges expired grants and token rows.
  */
 const PURGE_JOB = 'oauth2.grant-management-purge';
+/**
+ * The scheduler job id that revokes the late tokens of a revoked grant.
+ */
+const ENDED_JOB = 'oauth2.grant-management-ended';
 
 // grant_id -> the grant (see `apply()` for its shape). PERSISTED: every node
 // must answer the same grant, and a refresh refused on one node must be
 // refused on all.
 // `expiresAt` (#333): the purge's own rule — the grant's `expiresAt` (epoch
 // SECONDS, the latest exp of its tokens; 0 is none) plus the clock skew.
+//
+// A REVOKED GRANT STAYS AS A MARK (#1590): `{ id, ended, client, gen: 0,
+// clientId: '', expiresAt }`, for longer than any token can live, and two
+// nodes' copies are merged (`mergeGrants()`), the mark over a live grant. The
+// mark is also the PROOF that a grant was revoked
+// (`endedGrantOf()`): an absent grant may only not have arrived here yet, or
+// have expired. `clientId` is empty so that a node on an older build, which
+// knows no mark, refuses the grant to every client.
 const grants = realms.map({
   persist: 'oauth2.grants',
+  // Hot paths (every row a flush or an apply touches): no debug pair.
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return GrantManagement.mergeGrants(mine, theirs);
+  },
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   expiresAt: function (grant: Json): number | null {
     const at = Number(grant && grant.expiresAt);
@@ -198,6 +216,67 @@ class GrantManagement {
    * The scheduler job id that purges expired grants and token rows.
    */
   static readonly PURGE_JOB = PURGE_JOB;
+  /**
+   * The scheduler job id that revokes the late tokens of a revoked grant.
+   */
+  static readonly ENDED_JOB = ENDED_JOB;
+
+  /**
+   * Merges two nodes' copies of one grant: a revocation is final, else the
+   * later generation stands, and the later expiry either way. Pure, and the
+   * same whichever copy is given first.
+   *
+   * @param mine - one copy
+   * @param theirs - the other
+   * @returns the grant both nodes end with, a new object
+   */
+  // A hot path (every grant row a flush or an apply touches): no
+  // Entering/Leaving pair.
+  static mergeGrants(mine: Json, theirs: Json): Json {
+    if (!mine || !theirs) {
+      return mine || theirs;
+    }
+    const rank = function (row: Json): string {
+      return JSON.stringify(row);
+    };
+    const first = mine.ended || theirs.ended
+      ? (mine.ended && theirs.ended
+        ? Number(mine.ended) - Number(theirs.ended)
+        : (mine.ended ? -1 : 1))
+      : (Number(theirs.gen) || 0) - (Number(mine.gen) || 0) ||
+        (Number(theirs.updatedAt) || 0) - (Number(mine.updatedAt) || 0);
+    const kept = first < 0 || (first === 0 && rank(mine) >= rank(theirs))
+      ? mine : theirs;
+    const out = Object.assign({}, kept, {
+      expiresAt: Math.max(Number(mine.expiresAt) || 0,
+                          Number(theirs.expiresAt) || 0) });
+    if (out.ended && (mine.swept || theirs.swept)) {
+      out.swept = true;
+    }
+    return out;
+  }
+
+  // The grant under an id, unless it was revoked. A hot path (every refresh).
+  private held(grantId: Json): Json {
+    const row = grants.get(String(grantId || ''));
+    return row && !row.ended ? row : null;
+  }
+
+  /**
+   * Tells whether a token was minted under a grant that was REVOKED: asked by
+   * `admin_stats.isRevoked()`, so every door of this cell that refuses a
+   * revoked token refuses every token of a revoked grant. It answers true
+   * only on the revocation's own mark, never because the grant is not here.
+   *
+   * @param jti - the token's id
+   * @returns true when its grant was revoked
+   */
+  // A hot path (every token presented): no Entering/Leaving pair.
+  static endedGrantOf(jti: string): boolean {
+    const row = issued.get(String(jti));
+    const grant = row && row.grant ? grants.get(String(row.grant)) : null;
+    return !!(grant && grant.ended);
+  }
 
   /**
    * Builds the module from its dependencies.
@@ -387,7 +466,7 @@ class GrantManagement {
                          'authorization endpoint.');
     }
     if (grantId) {
-      const held = grants.get(grantId);
+      const held = this.held(grantId);
       if (!held || held.clientId !== String(o.clientId || '')) {
         log.debug("Leaving GrantManagement.requestRefusal(). Unknown id.");
         return this.refuse('STS-OAUTH-0668', 'invalid_grant_id', 'no grant ' +
@@ -441,7 +520,7 @@ class GrantManagement {
       return { ok: true, plan: plan };
     }
     const grantId = String(p.grant_id || '');
-    const held = grants.get(grantId);
+    const held = this.held(grantId);
     // "the logged in user doesn't match a resource owner".
     if (!held || held.clientId !== String(a.clientId) ||
         held.sub !== String(a.sub)) {
@@ -499,7 +578,7 @@ class GrantManagement {
       log.debug("Leaving GrantManagement.redemptionRefusal(). Nothing held.");
       return null;
     }
-    const held = grants.get(String(plan.id));
+    const held = this.held(plan.id);
     if (!held || held.clientId !== plan.clientId || held.sub !== plan.sub) {
       log.debug("Leaving GrantManagement.redemptionRefusal(). Gone.");
       return this.refuse('STS-OAUTH-0669', 'invalid_grant', 'the grant ' +
@@ -539,6 +618,12 @@ class GrantManagement {
       }
     });
     const before = grants.get(String(plan.id));
+    if (before && before.ended) {
+      // REVOKED WHILE THESE TOKENS WERE MINTED: the mark stays, and the
+      // tokens are refused as their grant's (`endedGrantOf()`).
+      log.debug("Leaving GrantManagement.apply(). The grant was revoked.");
+      return null;
+    }
     const record = {
       id: String(plan.id), gen: Number(plan.gen), clientId: plan.clientId,
       sub: plan.sub, scope: plan.scope, resources: plan.resources || [],
@@ -615,7 +700,7 @@ class GrantManagement {
       log.debug("Leaving GrantManagement.refreshRefusal(). No grant.");
       return null;
     }
-    const held = grants.get(String(grantId));
+    const held = this.held(grantId);
     if (!held || held.clientId !== String(clientId || '')) {
       log.debug("Leaving GrantManagement.refreshRefusal(). Revoked.");
       return this.refuse('STS-OAUTH-0670', 'invalid_grant', 'the grant ' +
@@ -645,7 +730,7 @@ class GrantManagement {
    */
   current(grantId: Json): Json {
     this.deps.log.debug("Entering GrantManagement.current().");
-    const held = grantId ? grants.get(String(grantId)) : null;
+    const held = this.held(grantId);
     this.deps.log.debug("Leaving GrantManagement.current(). " + !!held);
     return held || null;
   }
@@ -662,7 +747,7 @@ class GrantManagement {
   extend(grantId: Json, expSec: number): void {
     const { log } = this.deps;
     log.debug("Entering GrantManagement.extend().");
-    const held = grantId ? grants.get(String(grantId)) : null;
+    const held = this.held(grantId);
     if (held && Number(expSec) > Number(held.expiresAt || 0)) {
       grants.set(held.id, Object.assign({}, held,
                                         { expiresAt: Number(expSec) }));
@@ -715,12 +800,19 @@ class GrantManagement {
   revoke(grantId: string, actor: string, via: string, entity?: string): Json {
     const { log } = this.deps;
     log.debug("Entering GrantManagement.revoke().");
-    const held = grants.get(String(grantId));
+    const held = this.held(grantId);
     if (!held) {
       log.debug("Leaving GrantManagement.revoke(). Not held.");
       return { ok: false };
     }
-    grants.delete(held.id);
+    // A MARK, never a delete: see the store. The two dates are for a node on
+    // an older build, whose list of grants shows every row and needs them.
+    const nowMs = this.deps.now();
+    grants.set(held.id, {
+      id: held.id, ended: nowMs, client: held.clientId, clientId: '', gen: 0,
+      createdAt: Number(held.createdAt) || nowMs, updatedAt: nowMs,
+      expiresAt: Math.max(Number(held.expiresAt) || 0,
+        Math.floor(nowMs / 1000) + OauthOidcProperties.ENDED_GRANT_KEEP_S) });
     // Its refresh tokens ask the grant register; a refresh on a worker that
     // has not seen this delete must wait for it (the review of #879).
     RevokingWrites.note('grant ' + held.id.slice(0, 8) + '… revoked');
@@ -878,6 +970,9 @@ class GrantManagement {
     const out: Json[] = [];
     const self = this;
     grants.forEach(function (record: Json): void {
+      if (record.ended) {
+        return;
+      }
       if (clientId && record.clientId !== clientId) {
         return;
       }
@@ -910,7 +1005,7 @@ class GrantManagement {
   decorate(row: Json): Json {
     const { log } = this.deps;
     log.debug("Entering GrantManagement.decorate().");
-    const record = grants.get(String(row && row.grantId));
+    const record = this.held(row && row.grantId);
     if (!record) {
       log.debug("Leaving GrantManagement.decorate(). Gone.");
       return Object.assign({}, row);
@@ -969,8 +1064,59 @@ class GrantManagement {
              ' expired grant(s) removed' };
   }
 
+  // ---------------------------------------------------------------------------
+  // EVERY TOKEN OF A REVOKED GRANT IS ON THE STATUS LIST. `endedGrantOf()`
+  // refuses them all in this cell, but the list is built from what was
+  // REVOKED. So once the rows of the grant's tokens have had time to reach
+  // every node, each one not revoked yet is, once per grant. They are
+  // reported to nobody: the grant's end was.
+  // ---------------------------------------------------------------------------
   /**
-   * Registers the purge job on the scheduler, once.
+   * Revokes the tokens of each grant revoked a little while ago that its
+   * revocation had not heard of. The scheduler job's body.
+   *
+   * @returns a promise of `{ summary }` for the scheduler
+   */
+  async sweepEnded(): Promise<Json> {
+    const { log, now, stats } = this.deps;
+    log.debug("Entering GrantManagement.sweepEnded().");
+    const before = now() - OauthOidcProperties.ENDED_GRANT_SETTLE_MS;
+    const due = new Set<string>();
+    await loopSlices.walkInSlices(grants.realmMap(),
+      function (record: Json, id: string): void {
+        if (record.ended && !record.swept && Number(record.ended) <= before) {
+          due.add(id);
+        }
+      });
+    let revoked = 0;
+    if (due.size) {
+      const late: Array<[string, number]> = [];
+      await loopSlices.walkInSlices(issued.realmMap(),
+        function (row: Json, jti: string): void {
+          if (row && due.has(String(row.grant))) {
+            late.push([jti, Number(row.exp) || 0]);
+          }
+        });
+      late.forEach(function (one: [string, number]): void {
+        if (stats.revoke(one[0], 'grant revoked (minted meanwhile)',
+                         { superseded: true }, one[1])) {
+          revoked += 1;
+        }
+      });
+      due.forEach(function (id: string): void {
+        const record = grants.get(id);
+        if (record && record.ended) {
+          grants.set(id, Object.assign({}, record, { swept: true }));
+        }
+      });
+    }
+    log.debug("Leaving GrantManagement.sweepEnded(). " + revoked + ".");
+    return { summary: revoked + ' late token(s) of ' + due.size +
+             ' revoked grant(s) revoked' };
+  }
+
+  /**
+   * Registers the two jobs on the scheduler, once.
    */
   scheduleJobs(): void {
     const { log, scheduler } = this.deps;
@@ -994,6 +1140,20 @@ class GrantManagement {
       manual: true,
       run: function (): Promise<Json> {
         return self.purge();
+      }
+    });
+    s.register({
+      id: ENDED_JOB,
+      title: 'Grant Management: tokens of revoked grants',
+      describe: 'Revokes each token still recorded as good under a revoked ' +
+                'OAuth grant, so that the status list names it.',
+      owner: 'oauth-oidc/grant_management.ts',
+      kind: 'cluster', scope: 'realm', everyMs: function (): number {
+        return OauthOidcProperties.ENDED_GRANT_SWEEP_MS;
+      },
+      manual: true,
+      run: function (): Promise<Json> {
+        return self.sweepEnded();
       }
     });
     log.debug("Leaving GrantManagement.scheduleJobs(). On the scheduler.");
@@ -1055,7 +1215,7 @@ class GrantManagement {
     const mintedUnder = claims.jti ? issued.get(String(claims.jti)) : null;
     if (presented.verified && claims.typ === 'Bearer' &&
         stats.isRevoked(claims.jti) && mintedUnder &&
-        mintedUnder.grant === grantInPath && !grants.get(grantInPath)) {
+        mintedUnder.grant === grantInPath && !this.held(grantInPath)) {
       errorCodes.mark(res, 'STS-OAUTH-0673');
       this.apiError(res, scheme, HttpStatus.NOT_FOUND, 'not_found',
                     'no grant has that ' +
@@ -1090,7 +1250,7 @@ class GrantManagement {
       return;
     }
     const grantId = String((req.params || {}).grantId || '');
-    const held = grants.get(grantId);
+    const held = this.held(grantId);
     if (!held) {
       errorCodes.mark(res, 'STS-OAUTH-0673');
       this.apiError(res, scheme, HttpStatus.NOT_FOUND, 'not_found',
@@ -1161,6 +1321,10 @@ const slot = new InstanceSlot<GrantManagement>(
 
 slot.buildNowUnlessDeferred();
 
+// Installed when this module loads (rule 3e): `admin_stats` cannot require
+// this module, which requires it.
+stats.setEndedGrantCheck(GrantManagement.endedGrantOf);
+
 /**
  * Grant Management for OAuth 2.0: the grant register and its API.
  *
@@ -1190,6 +1354,7 @@ export = {
   REVOKE_SCOPE: REVOKE_SCOPE,
   PATH: PATH,
   PURGE_JOB: PURGE_JOB,
+  ENDED_JOB: ENDED_JOB,
   registerRoutes: slot.forward('registerRoutes'),
   requestRefusal: slot.forward('requestRefusal'),
   planFor: slot.forward('planFor'),
@@ -1205,5 +1370,6 @@ export = {
   list: slot.forward('list'),
   decorate: slot.forward('decorate'),
   act: slot.forward('act'),
-  purge: slot.forward('purge')
+  purge: slot.forward('purge'),
+  sweepEnded: slot.forward('sweepEnded')
 };

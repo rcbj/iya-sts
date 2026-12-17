@@ -797,6 +797,7 @@ class SsfReceivers {
       return false;
     }
     record.delivery = { method: streams.DELIVERY_POLL };
+    streams.revised(record, ['delivery']);
     // A PAUSE FOR HEALTH WAS ABOUT PUSHES, and a poll stream is never pushed
     // to (#771's follow-up): on 8081 the console's stream had been paused
     // over 404s from a receive path #446 removed, with 356,000 SETs queued,
@@ -809,11 +810,13 @@ class SsfReceivers {
       record.nextProbeAtMs = 0;
       record.deadReason = '';
       record.failingSinceMs = 0;
+      record.healthAtMs = Date.now();
       record.pausedForHealth = false;
       if (forHealth && record.status === 'paused') {
         record.status = 'enabled';
         record.statusReason = 'enabled when it moved to poll delivery: its ' +
           'pause was for pushes that were failing';
+        streams.revised(record, ['status']);
       }
     }
     streams.note(record, 'delivery', 'Moved from RFC 8935 push to RFC 8936 ' +
@@ -877,6 +880,7 @@ class SsfReceivers {
     if (delivered.indexOf(uri) < 0) {
       record.events_delivered = delivered.concat([uri]);
     }
+    streams.revised(record, ['events']);
     streams.note(record, 'events', 'Now asks for this service\'s own ' +
       'announcement event (#1086), so that an administrator\'s broadcast ' +
       'reaches the ' + surface.label + '.');

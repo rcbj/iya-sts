@@ -448,6 +448,21 @@ credential; the per-offer choice is from `portal_wallet_signing_alg.js`.
 api config/set '{"key":"oid4vci.credentialSigningAlgorithm","value":"ML-DSA-44"}'
 ```
 
+**It must be an algorithm the realm signs with.** Where
+`keys.signingAlgorithms` is set, changing this setting to an algorithm it does
+not list is refused. If the list is narrowed afterwards, or leaves out the
+`ES384` default, nothing is signed in another algorithm's place:
+
+* a credential request is answered `credential_request_denied`
+  (`STS-KEYS-0166` in the log and the audit record);
+* the status lists signed with that algorithm are not served, so a verifier
+  cannot check credentials already issued;
+* `/.well-known/did-configuration.json` answers 404.
+
+Set this setting to a listed algorithm **before** you narrow the list.
+`ldp_vc` and `mso_mdoc` credentials are signed with other algorithms and are
+not affected. In product mode `ES256K` needs to be listed to be used here.
+
 **A person may choose per offer.** `/portal/wallet` has a **Signing
 algorithm** list for the chosen credential, with the configured default
 selected. Through the account API, add `"signingAlg"` to the offer body; it

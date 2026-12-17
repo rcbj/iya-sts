@@ -4033,18 +4033,22 @@ function noteRefreshRotated(jti) {
     refreshBookkeepingCount.miss();
   }
   if (known) {
-    known.rotated = true;
     // THROUGH THE STORE, for noteRedeemed()'s reason: this is the mark that
     // makes a re-presented refresh token a detected REPLAY, and a mark that
     // does not leave this process is a rotated token another one still accepts.
-    refreshTokens.set(String(jti), known);
+    //
+    // A NEW RECORD RATHER THAN THE HELD ONE EDITED (#1590): a rollback puts
+    // back the object the store held, and an edited one came back marked, so
+    // the retry of a refresh that was rolled back was a replay.
+    refreshTokens.set(String(jti), Object.assign({}, known,
+                                                 { rotated: true }));
     // The chain has just been used, which is what the idle timeout measures
     // from. Recorded HERE — at the successful redemption — rather than when the
     // request arrived, so a run of refused attempts cannot keep a chain alive.
     const family = refreshFamilies.get(known.family);
     if (family) {
-      family.lastUsedAt = Date.now();
-      refreshFamilies.set(known.family, family);
+      refreshFamilies.set(known.family, Object.assign({}, family,
+        { lastUsedAt: Date.now() }));
     }
   }
   log.debug("Leaving noteRefreshRotated(). " + (known ? "Marked." : "It was " +

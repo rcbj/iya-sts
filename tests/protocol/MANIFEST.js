@@ -427,6 +427,9 @@ const JOBS = [
   // approval by an absent owner on /portal/ciba while the client polls. A
   // throwaway realm left behind.
   { file: 'sts_gnap_interaction.js',     browser: false },
+  // A grant modified while its owner is being asked, on the approval page
+  // and on the portal: what is approved is what was shown.
+  { file: 'sts_gnap_modified_while_asked.js', browser: false },
   // CERTIFICATE ENROLLMENT (2026-09-13): ACME, EST and SCEP, each driven by an
   // independent client written from its RFC with no code from acme/, est/ or
   // scep/, each in a throwaway realm it leaves behind.
@@ -2085,6 +2088,10 @@ const JOBS = [
   // base twice (the balancer in cluster mode).
   { file: 'sts_cluster_single_use.js', browser: false, local: true,
     optIn: '444' },
+  // #1590: a Shared Signals stream paused, enabled, patched or deleted at
+  // one node while the other is polled for it: what was asked is what both
+  // answer afterwards. The nodes are STS_TEST_NODE_URLS, as above.
+  { file: 'sts_ssf_cluster_streams.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),

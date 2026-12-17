@@ -365,7 +365,9 @@ no browser and so no cookie — ends the session its `SessionIndex` names, when
 that session signed in to that service provider with the `NameID` the request
 names, in value and, when the request names one other than `unspecified`, in
 `Format`; one naming anybody else's session, or this one's NameID under
-another Format, ends nothing and is answered `UnknownPrincipal`. The `LogoutRequest`s identity-provider-initiated logout
+another Format, ends nothing and is answered `UnknownPrincipal`. So does one
+sent through the browser that names a signed-in person's `NameID` under another
+Format. The `LogoutRequest`s identity-provider-initiated logout
 builds are signed on the Redirect binding's query string (the XML signature is
 removed, as the binding requires) and name the `NameID` each service provider
 was given. A `LogoutResponse` reports `PartialLogout` when the session was also

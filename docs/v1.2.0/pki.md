@@ -1344,7 +1344,8 @@ of RFC 5280 rules (since #201):
   excluded subtree. A constraint whose own base is malformed (a dNSName with a
   leading period or a wildcard, an rfc822Name that is not a mailbox, host or
   domain, an iPAddress whose mask is not contiguous) refuses the path as
-  `malformed`, because what it limits cannot be known;
+  `malformed`, because what it limits cannot be known. An empty DNS, e-mail or
+  URI constraint is well formed and means every name of that form;
 * CERTIFICATE POLICIES are processed as RFC 5280 section 6.1 defines them —
   policy mappings, requireExplicitPolicy, inhibitPolicyMapping and
   inhibitAnyPolicy — and a path whose certificates require an explicit policy

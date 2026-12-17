@@ -279,6 +279,17 @@ nowhere: no sidebar row, no link from another page, no release note.
 `noindex, nofollow`, and the script leaves it out of the search index.
 Listing it later is removing the flag and adding the links.
 
+**How a video was made is on ONE page, `how-the-videos-are-made.md`, never on
+the video's page** (rcbj, 2026-12-16). The video page stays clean: one sentence
+linking to its section there, `how-the-videos-are-made.md#<page>`, in the
+page's own *How it was made* section (or one made for it before *Related*).
+The page has the method once and, per video page, a table of the tools that
+page's videos used: what was recorded, the browser control and capture, the
+narration (and that the voice is synthetic), the composition, the encoding and
+the scripting by Claude Code. Name only what that video used. A new video page
+owes its section there. An unlisted video page is not named on it: its own
+unlisted production page carries the tools.
+
 `search.md` stays at this root, outside every version folder, so a frozen
 version's pages are not edited to add a results page. The box on a frozen
 version still searches that version: the script indexes every folder
