@@ -278,6 +278,34 @@ async function scheduled(t) {
           'E2. a request\'s status write from an older copy at another ' +
           'node leaves the run\'s place where the job put it',
           JSON.stringify({ placed: placed, after: after }));
+  // E3 (#1590): a page whose person the source refused writes that error
+  // and nothing after it, so another node's later error is not written
+  // over with this node's copy.
+  const realRefresh = register.refreshPerson;
+  let theirs = null;
+  register.refreshPerson = async function () {
+    const r = await realRefresh.apply(register, arguments);
+    theirs = { lastError: 'a later error at the other node', failures: 9 };
+    handle.restore(realmId, 'hr', theirs);
+    return { refused: false, changed: [],
+             failures: [{ source: 'hr', error: 'refused' }].concat(
+               r.failures) };
+  };
+  config.setOverride('attributeSources.refreshBatch', '1');
+  try {
+    await register.runScheduled({ params: { source: 'hr' },
+                                  stillOwner: function () {
+                                    return true;
+                                  } });
+  } finally {
+    register.refreshPerson = realRefresh;
+    config.clearOverride('attributeSources.refreshBatch');
+  }
+  const kept = handle.read(realmId, 'hr');
+  t.check(kept.present && kept.value === theirs,
+          'E3. a page with failures writes no status after them, so the ' +
+          'other node\'s later error is the row as it arrived',
+          JSON.stringify(kept.value));
   log.debug('Leaving scheduled().');
 }
 

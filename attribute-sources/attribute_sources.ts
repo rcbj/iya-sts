@@ -929,7 +929,13 @@ class AttributeSources {
         cycleEndedAt: ended ? now() : was.cycleEndedAt,
         lastRunAt: new Date(now()).toISOString(),
         lastRunPeople: page.length });
-      this.noteStatus(source, { force: true, cleared: failures === 0 });
+      // A CLEAN PAGE CLEARS; a page with failures writes nothing more
+      // (#1590 review): each failure wrote its own error as it happened,
+      // and writing the held row back here would carry this node's copy
+      // over a later error another node had written.
+      if (failures === 0) {
+        this.noteStatus(source, { force: true, cleared: true });
+      }
       done.push({ source: source.id, people: page.length, ended: ended,
                   failures: failures });
     }
