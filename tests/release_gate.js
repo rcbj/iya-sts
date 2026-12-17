@@ -69,8 +69,13 @@
 //      `point` declare `environment: release` and carry exactly the `if`
 //      below (RELEASE_IF, FLOATS_IF, POINT_IF); `candidate` declares no
 //      environment and exactly CANDIDATE_IF. The `release`, `floats` and
-//      `point` logins to Docker Hub are REQUIRED; the candidate's is
-//      `optional` (#2806, second review).
+//      `point` logins to Docker Hub are REQUIRED.
+//   4b. A CANDIDATE IS ghcr.io-ONLY BY DECISION (rcbj, 2026-12-17, relayed
+//      by the merger): `candidate` logs in to no Docker Hub, references no
+//      DOCKERHUB_* secret or variable anywhere in the job, names no
+//      docker.io image, and pushes through `push-candidate` only, never
+//      the release's two-registry `push`; and `cmd_push_candidate` is
+//      exactly one call naming ghcr.io/rcbj.
 //   4a. THE OPERATOR'S OVERRIDE, point-latest.yml (rcbj, 2026-12-17): it
 //      moves `latest` outside a published release, so it is held tighter
 //      than a gated job: its one job is `point`; its token is exactly
@@ -749,6 +754,7 @@ function judgeScriptCall(pathWord, args, r) {
   const rest = args.slice(1);
   switch (sub.value) {
   case 'push':
+  case 'push-candidate':
     r.publish.push(OWN_VERSION);
     rest.forEach(function (a) {
       r.publish.push('image ' + a.value);
@@ -1040,13 +1046,40 @@ function releasePath(docs, judged) {
                '", not exactly "' + ifWanted + '"');
     }
     const logins = (judged[file + '/' + name] || emptyJudgement()).hubLogins;
-    if (logins.length !== 1 || logins[0] !== hub) {
+    if (hub === null) {
+      if (logins.length) {
+        out.push(file + ': `' + name + '` logs in to Docker Hub as [' +
+                 logins.join('|') + ']: candidates are ghcr.io only, by ' +
+                 'decision');
+      }
+    } else if (logins.length !== 1 || logins[0] !== hub) {
       out.push(file + ': `' + name + '` logs in to Docker Hub as [' +
                logins.join('|') + '], not once as "' + hub + '"');
     }
   }
   hold('build-container.yml', 'release', 'release', RELEASE_IF, '');
-  hold('build-container.yml', 'candidate', '', CANDIDATE_IF, 'optional');
+  hold('build-container.yml', 'candidate', '', CANDIDATE_IF, null);
+  // Rule 4b: the candidate is ghcr.io only, by decision.
+  const cand = (docs['build-container.yml'] || { jobs: {} }).jobs.candidate;
+  if (cand) {
+    const text = JSON.stringify(cand);
+    if (/DOCKERHUB/i.test(text)) {
+      out.push('build-container.yml: `candidate` references DOCKERHUB: ' +
+               'candidates are ghcr.io only, by decision, and are given no ' +
+               'Docker Hub credential');
+    }
+    if (/docker\.io/i.test(text)) {
+      out.push('build-container.yml: `candidate` names docker.io: ' +
+               'candidates are ghcr.io only, by decision');
+    }
+    const ent = (judged['build-container.yml/candidate'] ||
+      emptyJudgement()).entries;
+    if (ent.indexOf('push') >= 0 || ent.indexOf('push-candidate') < 0) {
+      out.push('build-container.yml: `candidate` pushes with [' +
+               ent.join('|') + '], not `push-candidate` alone (the ' +
+               'release\'s `push` reaches Docker Hub)');
+    }
+  }
   hold('release-published.yml', 'floats', 'release', FLOATS_IF, '');
   // Rule 4a: on a line whose branch has it (an older one may not).
   const point = docs[POINT_FILE];
@@ -1261,7 +1294,7 @@ function oneApproval(docs, judged) {
 // what each subcommand may reach. A subcommand not listed reaches nothing
 // that publishes.
 const SCRIPT_PUBLISHES = {
-  cmd_push: ['image push ${dst}:${tag}'],
+  push_images: ['image push ${dst}:${tag}'],
   cmd_artifacthub: ['image push via oras push ' +
     'ghcr.io/rcbj/${name}:artifacthub.io'],
   cmd_git_tag: ['API POST repos/${GITHUB_REPOSITORY}/git/refs',
@@ -1270,11 +1303,16 @@ const SCRIPT_PUBLISHES = {
   cmd_point_latest: ['image push via imagetools ${registry}/${name}:latest']
 };
 const ENTRY_REACHES = {
-  push: ['cmd_push'], artifacthub: ['cmd_artifacthub'],
+  push: ['push_images'], 'push-candidate': ['push_images'],
+  artifacthub: ['cmd_artifacthub'],
   'git-tag': ['cmd_git_tag'], floats: ['float_line']
 };
 // The calls into a function that publishes, besides the dispatcher's.
-const PUBLISHING_CALLS = new Set(['cmd_floats -> float_line']);
+const PUBLISHING_CALLS = new Set(['cmd_floats -> float_line',
+  'cmd_push -> push_images', 'cmd_push_candidate -> push_images']);
+// Rule 4b: the candidate's push, word for word: ghcr.io and nothing else.
+const PUSH_CANDIDATE = 'cmd_push_candidate() {\n' +
+  '  push_images ghcr.io/rcbj "$@"\n}\n';
 // Commands the gate does not otherwise know, allowed where they are.
 const SCRIPT_KNOWN = new Set([
   'version_at: docker run --rm --entrypoint cat ${image} version.json'
@@ -1437,8 +1475,12 @@ function scriptFindings(text, entries) {
     }
   });
   // `push` tags the version and its arguments, and nothing else.
-  const push = text.slice(text.indexOf('cmd_push() {'),
-    text.indexOf('cmd_artifacthub() {'));
+  if (text.indexOf(PUSH_CANDIDATE) < 0) {
+    out.push(PUBLISH_SCRIPT + ': `cmd_push_candidate` is no longer one ' +
+             'call naming ghcr.io/rcbj alone (rule 4b)');
+  }
+  const push = text.slice(text.indexOf('push_images() {'),
+    text.indexOf('cmd_push() {'));
   if (push.indexOf('      for tag in "${version}" "$@"; do\n' +
       '        docker tag "${src}" "${dst}:${tag}"\n' +
       '        docker push "${dst}:${tag}"\n      done\n') < 0) {
@@ -1487,8 +1529,8 @@ function mutants(texts) {
   const b = texts[B];
   const L = POINT_FILE;
   const l = texts[L];
-  const candidatePush = 'run: bash tests/tools/publish-images.sh push ' +
-    '"${RELEASE_TAG}-candidate"';
+  const candidatePush = 'run: bash tests/tools/publish-images.sh ' +
+    'push-candidate "${RELEASE_TAG}-candidate"';
   const FLOATS_STEP = '      - name: Move M.N and latest\n' +
     '        id: floats\n        run: bash tests/tools/publish-images.sh ' +
     'floats "v${RELEASE_TAG}"\n';
@@ -1526,10 +1568,36 @@ function mutants(texts) {
       addStep(b, 'candidate', ['- env:', '    PUBLISH: docker push',
         '  run: $PUBLISH "ghcr.io/rcbj/iya-sts:latest"']),
       /`candidate` could publish, and runs a command named by an expansion/],
-    ['the candidate logging in to Docker Hub as required', B,
-      replaceOnce(b, 'publish-images.sh docker-hub-login optional',
-        'publish-images.sh docker-hub-login'),
+    // Rule 4b: candidates are ghcr.io only, by decision.
+    ['the candidate\'s optional Docker Hub login re-added', B,
+      addStep(b, 'candidate', ['- env:',
+        '    DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}',
+        '    DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}',
+        '  run: bash tests/tools/publish-images.sh docker-hub-login ' +
+        'optional']),
       /`candidate` logs in to Docker Hub/],
+    ['the candidate logging in to Docker Hub as required', B,
+      addStep(b, 'candidate', ['- run: bash tests/tools/publish-images.sh ' +
+        'docker-hub-login']), /`candidate` logs in to Docker Hub/],
+    ['the candidate pushing a docker.io name', B,
+      addStep(b, 'candidate', ['- run: docker push ' +
+        'docker.io/iyasec/iya-sts:"${RELEASE_TAG}-candidate"']),
+      /`candidate` names docker\.io/],
+    ['a Docker Hub secret in the candidate\'s env', B,
+      replaceOnce(b, '      PEP_ID: ${{ needs.build.outputs.pep_id }}\n' +
+        '      SHA: ${{ github.sha }}\n      GH_TOKEN: ${{ github.token }}\n' +
+        '    steps:\n      - name: Check out\n' +
+        '        uses: actions/checkout@v7\n\n      - name: Download',
+        '      PEP_ID: ${{ needs.build.outputs.pep_id }}\n' +
+        '      SHA: ${{ github.sha }}\n      GH_TOKEN: ${{ github.token }}\n' +
+        '      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}\n' +
+        '    steps:\n      - name: Check out\n' +
+        '        uses: actions/checkout@v7\n\n      - name: Download'),
+      /`candidate` references DOCKERHUB/],
+    ['the candidate using the release\'s two-registry push', B,
+      replaceOnce(b, candidatePush, 'run: bash tests/tools/' +
+        'publish-images.sh push "${RELEASE_TAG}-candidate"'),
+      /`candidate` pushes with \[[^\]]*\], not `push-candidate` alone/],
     ['the release job logging in to Docker Hub as optional', B,
       replaceOnce(b, 'run: bash tests/tools/publish-images.sh ' +
         'docker-hub-login\n', 'run: bash tests/tools/publish-images.sh ' +
@@ -1751,7 +1819,7 @@ function run(t) {
   const collect = { entries: new Set() };
   findings(texts, collect);
   const entries = Array.from(collect.entries).sort();
-  t.check(['load', 'push', 'git-tag', 'docker-hub-login'].every(
+  t.check(['load', 'push-candidate', 'git-tag'].every(
     function (e) {
       return entries.indexOf(e) >= 0;
     }), 'the subcommands jobs outside `release` call are found (the ' +
@@ -1812,7 +1880,16 @@ function run(t) {
     ['cmd_tag_commit moving v1.2.0 through cmd_git_tag',
       replaceOnce(script, 'cmd_tag_commit() {\n',
         'cmd_tag_commit() {\n  cmd_git_tag v1.2.0 "$1" move\n'),
-      /cmd_tag_commit calls cmd_git_tag/]
+      /cmd_tag_commit calls cmd_git_tag/],
+    // Rule 4b: the candidate's push never reaches Docker Hub.
+    ['cmd_push_candidate naming docker.io too',
+      replaceOnce(script, '  push_images ghcr.io/rcbj "$@"\n',
+        '  push_images "ghcr.io/rcbj docker.io/iyasec" "$@"\n'),
+      /`cmd_push_candidate` is no longer one call naming ghcr\.io/],
+    ['cmd_push_candidate going through cmd_push',
+      replaceOnce(script, '  push_images ghcr.io/rcbj "$@"\n',
+        '  cmd_push "$@"\n'),
+      /`cmd_push_candidate` is no longer one call naming ghcr\.io/]
   ].forEach(function (m) {
     const f = scriptFindings(m[1], entries);
     t.check(f.some(function (x) {

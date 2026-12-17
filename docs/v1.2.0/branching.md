@@ -203,10 +203,10 @@ image, and a release's image tags are made once, so it is refused.
 
 Started by hand on another branch with `candidate` ticked, the workflow
 publishes that branch as a release candidate, such as `1.2.0-candidate`,
-without an approval. A candidate goes to Docker Hub only when its job can
-read the Docker Hub secrets; otherwise it goes to `ghcr.io` alone and its
-run summary says so. A release always goes to both, and fails without
-them.
+without an approval. **Candidates are published to `ghcr.io` only, by
+decision**: never to Docker Hub, and no Docker Hub credential is ever given
+to the job that publishes them. A release always goes to both registries,
+and fails without the Docker Hub credentials.
 
 ### The approval gate
 

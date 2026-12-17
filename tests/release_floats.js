@@ -356,7 +356,68 @@ function stubSections(t) {
   t.check(tokenless.status !== 0,
           'check-held, the token fetch failing: refuses', tokenless.stderr);
   pointSections(t);
+  pushSections(t);
   log.debug("Leaving stubSections().");
+}
+
+/**
+ * The two pushes (rcbj, 2026-12-17: candidates are ghcr.io only, by
+ * decision): `push-candidate` reaches ghcr.io alone whatever the
+ * environment says; a release's `push` reaches both or refuses.
+ */
+function pushSections(t) {
+  log.debug("Entering pushSections().");
+  t.log.info('=== publish-images.sh push and push-candidate ===');
+  const images = { VERSION: '1.2.0.20261217000000',
+    PEP_VERSION: '1.2.0.20261217000001' };
+  function pushes(calls) {
+    return calls.split('\n').filter(function (l) {
+      return /^docker (push|tag|login) /.test(l);
+    });
+  }
+  // Even with a Docker Hub login recorded and the secrets in the
+  // environment, a candidate goes to ghcr.io only.
+  const cand = stubbed(['push-candidate', '1.2.0-candidate'], [],
+    Object.assign({ DOCKERHUB_PUSH: 'true', DOCKERHUB_USERNAME: 'u',
+      DOCKERHUB_TOKEN: 't' }, images));
+  const cp1 = pushes(cand.calls);
+  t.check(cand.status === 0 && cp1.length === 8 &&
+          cp1.every(function (l) {
+            return / ghcr\.io\/rcbj\/iya-sts(-xacml-pep)?:/.test(l) &&
+              !/docker\.io|iyasec/.test(l);
+          }) && !/docker\.io|iyasec/.test(cand.calls) &&
+          /ghcr\.io only, by decision/.test(cand.summary),
+  'push-candidate: both images, the version and the candidate tag, to ' +
+  'ghcr.io only, even with Docker Hub\'s secrets and login in its ' +
+  'environment; no docker login, and the summary says it is by decision',
+  cand.calls + cand.stderr.slice(-300));
+  const rel = stubbed(['push', '1.2.0'], [],
+    Object.assign({ DOCKERHUB_PUSH: 'true' }, images));
+  const rp = pushes(rel.calls);
+  t.check(rel.status === 0 && rp.length === 16 &&
+          rp.filter(function (l) {
+            return /docker\.io\/iyasec\//.test(l);
+          }).length === 8,
+  'push (a release): both images to both registries', rel.calls);
+  [[{}, 'no login ran'], [{ DOCKERHUB_PUSH: 'false' }, 'DOCKERHUB_PUSH ' +
+    'false (the old optional login)']].forEach(function (c) {
+    const r = stubbed(['push', '1.2.0'], [], Object.assign({}, images, c[0],
+      { DOCKERHUB_PUSH: c[0].DOCKERHUB_PUSH || '' }));
+    t.check(r.status !== 0 && pushes(r.calls).length === 0,
+            'push (a release), ' + c[1] + ': refused, nothing pushed',
+            r.calls + r.stderr.slice(-300));
+  });
+  const optional = stubbed(['docker-hub-login', 'optional'], [],
+    { DOCKERHUB_USERNAME: '', DOCKERHUB_TOKEN: '' });
+  t.check(optional.status !== 0 && !/docker login/.test(optional.calls),
+          'docker-hub-login takes no `optional` any more: refused',
+          optional.stderr.slice(-300));
+  const missing = stubbed(['docker-hub-login'], [],
+    { DOCKERHUB_USERNAME: '', DOCKERHUB_TOKEN: '' });
+  t.check(missing.status !== 0 && !/docker login/.test(missing.calls),
+          'docker-hub-login without the secrets: refused',
+          missing.stderr.slice(-300));
+  log.debug("Leaving pushSections().");
 }
 
 /**

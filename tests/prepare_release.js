@@ -141,7 +141,7 @@ function makeRepo(withOwed) {
   write(seed, 'common/version.js',
     fs.readFileSync(path.join(ROOT, 'common', 'version.js'), 'utf8'));
   write(seed, 'tests/version.js', "  t.equal(raw.trim(), '1.1.0',\n" +
-    "          'and it says 1.1.0, the release — change this line');\n");
+    "          'and it says the release this branch builds');\n");
   write(seed, 'docs/v1.1.0/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
   git(seed, ['add', '-A']);
@@ -309,6 +309,11 @@ function run(t) {
           'package.json follows (--sync-manifests)');
   t.check(/^\+ {2}t\.equal\(raw\.trim\(\), '1\.1\.1',$/m.test(r.out),
           'tests/version.js\'s pin follows');
+  const pinDiff = r.out.slice(r.out.indexOf('diff --git a/tests/version.js'))
+    .split(/\n(?=diff --git |=== )/)[0];
+  t.check(pinDiff.indexOf('+  t.equal') >= 0 &&
+          !/^\+.*1\.1\.0/m.test(pinDiff),
+  'and no line it writes there names the previous release', pinDiff);
   const added = r.out.split('\n').filter(function (l) {
     return /^\+### /.test(l);
   });
