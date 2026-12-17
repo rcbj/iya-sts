@@ -365,6 +365,17 @@ const UNLINKING_NOTIFICATIONS = ['consent-revoked', 'account-delete'];
 // the victim's.
 const LINK_COOKIE = 'sts_fed_link';
 
+// THE NONCE A CONTEXT SHOWS AN OLDER NODE (#2866). This build keeps only
+// `nonceDigest`; a node of the build before reads `context.nonce`, and checks
+// the ID Token's nonce (and Discourse's echo) only when that member is set.
+// So every context this build writes carries this value as `nonce`: an older
+// node then expects a nonce and compares the partner's against this, which no
+// request has ever sent, so it refuses instead of skipping the check. This
+// build never sends it and never checks against it (`expectsNonce()`,
+// `nonceMatches()`). It is a fixed string, not a secret: it is a value no
+// sign-in can present, not one a sign-in must keep from anybody.
+const NONCE_DIGEST_ONLY = 'sts:nonce-kept-as-a-digest (#2866)';
+
 // THE PER-FLOW COOKIE OF #1497 (`bindFlowToBrowser()`), AND HOW MANY ONE
 // BROWSER MAY HOLD (#2139, ASVS 5.0.0 4.2.5). Each start sets a new cookie
 // that lives as long as the context; until #2139 none was ever cleared, so
@@ -970,22 +981,29 @@ class FederationSp {
     }
     const nonce = 'n-' + randomId(16);
     const nonceDigest = stsCrypto.credentialDigest(nonce);
-    contexts.set(key, Object.assign({}, held, { nonceDigest: nonceDigest }));
+    contexts.set(key, Object.assign({}, held, { nonce: NONCE_DIGEST_ONLY,
+                                                nonceDigest: nonceDigest }));
+    context.nonce = NONCE_DIGEST_ONLY;
     context.nonceDigest = nonceDigest;
     log.debug("Leaving FederationSp.issueNonce().");
     return nonce;
   }
 
-  // Whether a context expects a nonce at all: one was sent for it.
+  // Whether a context expects a nonce at all: one was sent for it. The
+  // value shown to older nodes is not one (`NONCE_DIGEST_ONLY`).
   private expectsNonce(context): boolean {
     const { log } = this.deps;
     log.debug("Entering FederationSp.expectsNonce().");
-    log.debug("Leaving FederationSp.expectsNonce().");
-    return !!(context && (context.nonceDigest || context.nonce));
+    const expects = !!(context && (context.nonceDigest ||
+      (context.nonce && context.nonce !== NONCE_DIGEST_ONLY)));
+    log.debug("Leaving FederationSp.expectsNonce(). " + expects);
+    return expects;
   }
 
   // Whether `presented` is the nonce this context's sign-in sent, by digest
-  // and in constant time. A context of an older build holds it raw.
+  // and in constant time. A context of an older build holds it raw, and is
+  // compared by its digest; the value shown to older nodes never matches,
+  // because a context carrying it without a digest expects nothing.
   private nonceMatches(context, presented): boolean {
     const { log, stsCrypto } = this.deps;
     log.debug("Entering FederationSp.nonceMatches().");
@@ -3289,9 +3307,11 @@ class FederationSp {
       id: record.fedId, protocol: record.fedProtocol, returnTo: '',
       authnPending: '', application: '',
       // NO NONCE HERE (#2866): it is made where the authorization request
-      // is (`issueNonce()`) and only its digest is kept. The PKCE verifier
-      // stays raw because RFC 7636 section 4.5 sends it to the token
-      // endpoint; a digest of it could not be.
+      // is (`issueNonce()`) and only its digest is kept; `nonce` is the
+      // value an older node refuses on. The PKCE verifier stays raw because
+      // RFC 7636 section 4.5 sends it to the token endpoint; a digest of it
+      // could not be.
+      nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge,
       connect: { username: String(spec.username), at: Date.now(),
                  session: String(spec.sessionId || ''),
@@ -6295,6 +6315,7 @@ class FederationSp {
       // NO NONCE HERE (#2866), as in `connectDraft()`; the PKCE verifier
       // stays raw because RFC 7636 section 4.5 sends it to the token
       // endpoint.
+      nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge
     };
     this.bindFlowToBrowser(req, res, contextRecord);
