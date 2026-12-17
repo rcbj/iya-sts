@@ -91,10 +91,10 @@
 // 3. **THE REQUEST CONTEXT IS SERVER-SIDE AND THE PARTNER CARRIES ONLY A
 //    HANDLE.** `RelayState`, `wctx` and `state` all carry one opaque id, and
 //    everything about the flow — the `<AuthnRequest>` ID an assertion must
-//    answer, the OAuth `nonce`, the PKCE verifier, and WHERE THE PERSON WAS
-//    GOING — lives in a Map here. Putting the return URL in the parameter
-//    instead would be an open redirect operated by whoever can forge a
-//    RelayState, which is everybody.
+//    answer, the OAuth `nonce` (its digest, #2866), the PKCE verifier, and
+//    WHERE THE PERSON WAS GOING — lives in a Map here. Putting the return
+//    URL in the parameter instead would be an open redirect operated by
+//    whoever can forge a RelayState, which is everybody.
 //
 // 4. **THE RETURN IS ALWAYS A PATH ON THIS SERVICE.** `returnTo` is validated
 //    the way `authn.beginAuthentication()` validates its own — it must start
@@ -372,6 +372,17 @@ const UNLINKING_NOTIFICATIONS = ['consent-revoked', 'account-delete'];
 // URL, and the victim's own password links the attacker's partner account to
 // the victim's.
 const LINK_COOKIE = 'sts_fed_link';
+
+// THE NONCE A CONTEXT SHOWS AN OLDER NODE (#2866). This build keeps only
+// `nonceDigest`; a node of the build before reads `context.nonce`, and checks
+// the ID Token's nonce (and Discourse's echo) only when that member is set.
+// So every context this build writes carries this value as `nonce`: an older
+// node then expects a nonce and compares the partner's against this, which no
+// request has ever sent, so it refuses instead of skipping the check. This
+// build never sends it and never checks against it (`expectsNonce()`,
+// `nonceMatches()`). It is a fixed string, not a secret: it is a value no
+// sign-in can present, not one a sign-in must keep from anybody.
+const NONCE_DIGEST_ONLY = 'sts:nonce-kept-as-a-digest (#2866)';
 
 // THE PER-FLOW COOKIE OF #1497 (`bindFlowToBrowser()`), AND HOW MANY ONE
 // BROWSER MAY HOLD (#2139, ASVS 5.0.0 4.2.5). Each start sets a new cookie
@@ -963,6 +974,78 @@ class FederationSp {
       Object.assign(held, fields);
     }
     log.debug("Leaving FederationSp.rememberFapi(). " + !!held);
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE NONCE OF A SIGN-IN, KEPT AS A DIGEST (#2866, rcbj's standing rule of
+  // 2026-12-17: no token or one-time value is stored raw unless a
+  // specification requires it). OpenID Connect Core 1.0 section 3.1.3.7 step
+  // 11 asks only that the ID Token's nonce EQUAL the one sent, and section
+  // 15.5.2 itself suggests keeping a value derived from it; DiscourseConnect
+  // asks the same of its echo. So the nonce is made here, as the request
+  // that carries it is built, sent once, and the context keeps
+  // `credentialDigest()` of it and nothing else. A context written before
+  // this change carries `nonce` raw, and is still checked, by its digest.
+  //
+  // The digest is written back with `contexts.set()` rather than onto the
+  // object `get()` handed out, so that a store that persists the map
+  // records it. A context that is not held — nothing to keep the digest on —
+  // THROWS: a nonce that could not be checked must not be sent.
+  //
+  // ONE RAW COPY REMAINS, AND A SPECIFICATION REQUIRES IT: a Request Object
+  // by reference (RFC 9101 section 5.2) is a signed JWT carrying every
+  // parameter, the nonce among them, held until the partner fetches it once.
+  // ---------------------------------------------------------------------------
+  private issueNonce(context): string {
+    const { log, randomId, stsCrypto } = this.deps;
+    log.debug("Entering FederationSp.issueNonce().");
+    const key = stsCrypto.credentialDigest(String(
+      (context && context.handle) || ''));
+    const held = context && context.handle ? contexts.get(key) : null;
+    if (!held) {
+      log.debug("Leaving FederationSp.issueNonce(). No context.");
+      throw new Error('federation: a nonce was asked for a sign-in whose ' +
+                      'context is not held, so it could not be checked');
+    }
+    const nonce = 'n-' + randomId(16);
+    const nonceDigest = stsCrypto.credentialDigest(nonce);
+    contexts.set(key, Object.assign({}, held, { nonce: NONCE_DIGEST_ONLY,
+                                                nonceDigest: nonceDigest }));
+    context.nonce = NONCE_DIGEST_ONLY;
+    context.nonceDigest = nonceDigest;
+    log.debug("Leaving FederationSp.issueNonce().");
+    return nonce;
+  }
+
+  // Whether a context expects a nonce at all: one was sent for it. The
+  // value shown to older nodes is not one (`NONCE_DIGEST_ONLY`).
+  private expectsNonce(context): boolean {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.expectsNonce().");
+    const expects = !!(context && (context.nonceDigest ||
+      (context.nonce && context.nonce !== NONCE_DIGEST_ONLY)));
+    log.debug("Leaving FederationSp.expectsNonce(). " + expects);
+    return expects;
+  }
+
+  // Whether `presented` is the nonce this context's sign-in sent, by digest
+  // and in constant time. A context of an older build holds it raw, and is
+  // compared by its digest; the value shown to older nodes never matches,
+  // because a context carrying it without a digest expects nothing.
+  private nonceMatches(context, presented): boolean {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering FederationSp.nonceMatches().");
+    if (!this.expectsNonce(context) || typeof presented !== 'string' ||
+        !presented) {
+      log.debug("Leaving FederationSp.nonceMatches(). Nothing to match.");
+      return false;
+    }
+    const held = String(context.nonceDigest ||
+                        stsCrypto.credentialDigest(String(context.nonce)));
+    const same = stsCrypto.constantTimeEquals(
+      held, stsCrypto.credentialDigest(presented));
+    log.debug("Leaving FederationSp.nonceMatches(). " + same);
+    return same;
   }
 
   private enabled() {
@@ -3312,7 +3395,12 @@ class FederationSp {
     const handle = this.putContext({
       id: record.fedId, protocol: record.fedProtocol, returnTo: '',
       authnPending: '', application: '',
-      nonce: 'n-' + randomId(16),
+      // NO NONCE HERE (#2866): it is made where the authorization request
+      // is (`issueNonce()`) and only its digest is kept; `nonce` is the
+      // value an older node refuses on. The PKCE verifier stays raw because
+      // RFC 7636 section 4.5 sends it to the token endpoint; a digest of it
+      // could not be.
+      nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge,
       connect: { username: String(spec.username), at: Date.now(),
                  session: String(spec.sessionId || ''),
@@ -4519,7 +4607,13 @@ class FederationSp {
       credential: { kind: 'federation', id: record.fedId,
                     relationship: record.fedId },
       application: record.fedApplication || '',
-      risk: assessed || undefined
+      risk: assessed || undefined,
+      // THIS DOOR CAN ANSWER A CONDITIONAL ACCESS STEP-UP (#1396) — the
+      // one trip `beginStepUp()` takes, below — for a person who exists
+      // and has not just taken it. A newcomer is created by this sign-in
+      // and has no factor here to step up with.
+      conditionalAccessCanStepUp: decision.create !== true &&
+        !result.steppedUp
     }, detail);
     // THE ACCOUNT THIS SIGN-IN WOULD CREATE IS ITS OWN QUESTION (#565), asked
     // before the session whose funnel creates it, so a refusal creates
@@ -4631,6 +4725,31 @@ class FederationSp {
       errorCodes.mark(res, said.refusedWith === 'STS-RISK-0017'
         ? 'STS-RISK-0017' : 'STS-RISK-0016');
       log.debug("Leaving FederationSp.startFederatedSession(). Risk.");
+      return this.refuse(res, record, HttpStatus.FORBIDDEN,
+        Sentence.say('refusals.federation.what.authenticationFailed'),
+        Sentence.say('refusals.federation.noSessionStarted'));
+    }
+    // A STEP-UP CONDITIONAL ACCESS ASKED FOR (#1396). The factor string is
+    // a note; the door always asks for a second factor held here.
+    if (!session && said.conditionalAccessStepUp &&
+        decision.create !== true && !result.steppedUp &&
+        said.refusedWith === 'STS-CA-0004') {
+      log.debug("Leaving FederationSp.startFederatedSession(). A " +
+                "conditional-access step-up.");
+      return this.beginStepUp(req, res, record, result, decision, assessed,
+                              'mfa');
+    }
+    // A hard denial keeps its own code. A step-up code that did not take
+    // the trip above is included, so neither falls through to 0044.
+    if (!session && String(said.refusedWith || '').indexOf('STS-CA-') === 0) {
+      log.info('federation: a session for ' + username + ' arriving ' +
+               'through ' + record.fedId + ' was refused by conditional ' +
+               'access.');
+      // The session already named the code (STS-CA-0003, or another
+      // denial from that family). This page records it unchanged.
+      errorCodes.mark(res, said.refusedWith);
+      log.debug("Leaving FederationSp.startFederatedSession(). Conditional " +
+                "access.");
       return this.refuse(res, record, HttpStatus.FORBIDDEN,
         Sentence.say('refusals.federation.what.authenticationFailed'),
         Sentence.say('refusals.federation.noSessionStarted'));
@@ -5783,7 +5902,7 @@ class FederationSp {
     const { federation, log } = this.deps;
     log.debug("Entering FederationSp.discourseRequestUrl().");
     const payload = Buffer.from(new URLSearchParams({
-      nonce: String(context.nonce),
+      nonce: this.issueNonce(context),
       return_sso_url: this.acsUrl(base, record) + '?state=' +
                       encodeURIComponent(String(context.handle))
     }).toString(), 'utf8').toString('base64');
@@ -5810,7 +5929,8 @@ class FederationSp {
       expected, String(params.sig || '').toLowerCase());
     const said: any = signed ? Object.fromEntries(new URLSearchParams(
       Buffer.from(payload, 'base64').toString('utf8')).entries()) : {};
-    if (!signed || said.nonce !== String(context.nonce) || !said.external_id) {
+    if (!signed || !this.nonceMatches(context, said.nonce) ||
+        !said.external_id) {
       errorCodes.mark(res, 'STS-FED-0229');
       log.debug("Leaving FederationSp.consumeDiscourseAnswer(). Refused.");
       return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
@@ -6273,7 +6393,7 @@ class FederationSp {
     params.set('state', context.handle);
     if (shaped.fedScope) params.set('scope', String(shaped.fedScope));
     if (record.fedProtocol === 'oidc') {
-      params.set('nonce', context.nonce);
+      params.set('nonce', this.issueNonce(context));
       if (parts.idToken || parts.token) {
         // An ID Token cannot come back on a query string — it would be in the
         // browser's history, in the Referer of everything that page loads, and
@@ -6386,7 +6506,7 @@ class FederationSp {
   private loginEndpoint(req, res, initiated?: { returnTo: string;
                                                loginHint: string }) {
     const {
-      federation, errorCodes, log, baseUrlOf, randomId
+      federation, errorCodes, log, baseUrlOf
     } = this.deps;
     log.debug("Entering the federation login endpoint. id=" + req.params.id);
     // A PAGE OF THE FEDERATION SURFACE (#580): what this endpoint SAYS — it
@@ -6493,7 +6613,10 @@ class FederationSp {
         .slice(0, this.maxApplicationLength()),
       loginHint: initiated ? String(initiated.loginHint || '')
         .slice(0, 256) : '',
-      nonce: 'n-' + randomId(16),
+      // NO NONCE HERE (#2866), as in `connectDraft()`; the PKCE verifier
+      // stays raw because RFC 7636 section 4.5 sends it to the token
+      // endpoint.
+      nonce: NONCE_DIGEST_ONLY,
       pkceVerifier: pkce.verifier, pkceChallenge: pkce.challenge
     };
     this.bindFlowToBrowser(req, res, contextRecord);
@@ -10167,23 +10290,25 @@ class FederationSp {
             : 'It names ' + audiences.length + ' audiences and no azp ' +
               '(OpenID Connect Core 1.0 section 3.1.3.7 step 4).');
       }
-      if (context.nonce && payload.nonce === undefined) {
+      if (this.expectsNonce(context) && payload.nonce === undefined) {
         return refused(401, 'STS-FED-0198', 'The ID Token carries no nonce',
           'This sign-in sent a nonce, and OpenID Connect Core 1.0 section ' +
           '3.1.3.7 step 11 requires the ID Token to carry it back. Without ' +
           'it nothing ties the token to this request: a token issued for ' +
           'another one would be indistinguishable.');
       }
-      if (context.nonce && payload.nonce !== context.nonce) {
+      if (this.expectsNonce(context) &&
+          !this.nonceMatches(context, payload.nonce)) {
         // The nonce check. OpenID Connect Core section 3.1.3.7 step 11, and it
         // is the check `oauth2_bcp.js` records as `enforced: 'no'` on the
         // ISSUING side because nothing there can observe a client doing it.
-        // Here this service IS the client, so it does it.
+        // Here this service IS the client, so it does it. Neither nonce is
+        // quoted (#2866): the one sent is held only as a digest, and the
+        // one received is a value a log line has no use for.
         return refused(401, 'STS-FED-0039',
           'The ID Token answers a different request',
-          'Its nonce is "' + String(payload.nonce) + '" and this sign-in ' +
-          'sent "' + context.nonce + '". A replayed ID Token looks exactly ' +
-          'like this.');
+          'Its nonce is not the one this sign-in sent. A replayed ID Token ' +
+          'looks exactly like this.');
       }
       // ISSUED FOR THIS SIGN-IN, NOT BEFORE IT OR AFTER NOW (#931's first
       // run, 2026-11-13: the FAPI 1.0 Advanced plan's

@@ -524,6 +524,29 @@ hundred names at a time and a `byName` per name not at `uid=<name>`, all
 asynchronous; `credentialCensus()` there is still a round trip per person,
 for a synchronous caller.
 
+## A pasted token is read, never kept (#2863, 2026-12-17)
+
+**`AdminActions.jtiFrom()` is the one reader of what an administrator
+pastes** to revoke or restore a token (`/admin-api/tokens`' revoke and
+restore, and `/admin-api/logout`'s `restore-token`). It took a value it could
+not read a jti out of as the jti itself, so an opaque handle, another realm's
+encrypted refresh token or a mangled JWT became a key of the persisted
+`revokedJtis`, a line of the log and a sentence of the answer, in full.
+rcbj's rule (2026-12-17) is that no token is stored or logged unless a
+specification requires it.
+
+It now answers a jti only when it READ one: out of a JWT's payload, out of an
+encrypted refresh token this realm can open, out of an opaque access token
+this realm issued (`opaque_access_token.jtiOf()`, which looks the handle up
+by its digest), or as a bare value the register or the revoked set already
+holds. Anything else is `unread`, refused `STS-ADMIN-1133`, and the action
+puts the value nowhere: not into the set, not into a log line of its own,
+not into the refusal's sentence. **What it does not cover**: in development
+mode at debug level, `app.js`'s call log records request bodies, this one
+included (`redactsRequestLog()` is product-only). The cost is that a bare jti this realm has forgotten (the register
+is capped) can no longer be revoked by typing it; pasting the token itself
+still works. `tests/admin_token_paste_kept.js` holds it.
+
 ## `properties.ts`: the fixed bounds (2026-12-13)
 
 The numbers this directory used to spell at the use — page sizes, the

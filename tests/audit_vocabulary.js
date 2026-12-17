@@ -259,6 +259,10 @@ const BUILT = {
   // naming its action at the call.
   'ws-trust/ws_decryption_key.ts|action': {
     via: { call: 'WsDecryptionKey.audited', arg: 0 } },
+  // ---- conditional access: auditAdmin() is handed the verb.
+  "conditional-access/ca_service.ts|'conditional-access.' + action": {
+    via: { call: 'this.auditAdmin', arg: 1,
+           prefix: 'conditional-access.' } },
   // ---- xacml
   "xacml/xacml_admin.ts|'xacml.pep.' + (on ? 'enable' : 'disable')": {
     values: ['xacml.pep.enable', 'xacml.pep.disable'] },

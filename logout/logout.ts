@@ -4210,7 +4210,9 @@ class Logout {
         // closed, the name is compared with the session's identity — by the
         // same `identityKeyOf()` normalisation everything downstream uses — and
         // honoured when it is the same person.
-        const own = authn.sessionOf(req);
+        // A sign-out (#2865): found even while the directory cannot say
+        // whether the account is disabled, so that it can be ended.
+        const own = authn.sessionOf(req, false, true);
         const ownName = own && own.user ? own.user.username : '';
         if (ownName &&
             stats.identityKeyOf(ownName) === stats.identityKeyOf(asked)) {
@@ -4227,7 +4229,7 @@ class Logout {
       log.debug("Leaving Logout.subjectOf(). Named: " + asked);
       return { username: asked, key: stats.identityKeyOf(asked), named: true };
     }
-    const session = authn.sessionOf(req);
+    const session = authn.sessionOf(req, false, true);
     if (session) {
       const username = (session.user && session.user.username) || '';
       log.debug("Leaving Logout.subjectOf(). From the session cookie: " +

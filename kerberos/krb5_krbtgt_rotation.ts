@@ -71,6 +71,7 @@ import config = require('../common/config');
 import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
 import InstanceSlot = require('../common/instance_slot');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -384,10 +385,15 @@ class KrbtgtRotation {
     const o = options || {};
     log.debug("Entering KrbtgtRotation.rotate(). realm=" + realmId +
               " invalidate=" + !!o.invalidate);
-    const done = await keys().rotateKrbtgt({
-      invalidate: !!o.invalidate, reason: String(o.reason || 'requested'),
-      context: { actor: String(o.actor || ''),
-                 via: String(o.via || 'scheduler') } });
+    // ONE UNIT (#1590 P7): a rotation that made the krbtgt entry and then
+    // could not store its key takes the entry back with it.
+    const done = await writeScope.item('the krbtgt rotation of "' +
+      (realmId || 'default') + '"', function (): Promise<Json> {
+      return keys().rotateKrbtgt({
+        invalidate: !!o.invalidate, reason: String(o.reason || 'requested'),
+        context: { actor: String(o.actor || ''),
+                   via: String(o.via || 'scheduler') } });
+    });
     // ANNOUNCED WHENEVER THE KEY THAT SEALED THE LIVE TGTs IS GONE (#245):
     // the invalidate form, and an ordinary rotation that kept nothing —
     // `krb5.retainedKeyVersions` 0 turns the schedule off for exactly this
@@ -702,11 +708,15 @@ class KrbtgtRotation {
       }
       // A PROMISE since #2668: the rotation's write is decided by the
       // store before it answers.
-      const done = await Promise.resolve(this.inRealm(realmId,
-        function (): Json {
-          return keys().rotateServicePrincipal(row.spn,
-            { actor: '', via: 'scheduler' });
-        }));
+      // EACH KEY ITS OWN UNIT (#1590 P7): one that fails undoes only
+      // itself, and the next is still rotated.
+      const done = await this.inRealm(realmId, function (): Json {
+        return writeScope.item('the rotation of ' + row.principal,
+          function (): Json {
+            return keys().rotateServicePrincipal(row.spn,
+              { actor: '', via: 'scheduler' });
+          });
+      });
       if (done && done.ok) {
         rotated.push({ principal: row.principal, kvno: done.kvno,
                        previousKvno: row.kvno });

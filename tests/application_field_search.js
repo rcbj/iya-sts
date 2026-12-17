@@ -137,6 +137,11 @@ function run(t) {
                    'by its audience'][n] + ' is refused',
                   JSON.stringify(added && added.errors));
         });
+      // EACH ATTRIBUTE OF THE GRID'S SAVE IS ATOMIC (#1590 P7, rcbj's Q4):
+      // the refused value takes the other one with it, and the list keeps
+      // exactly what it held before the Save.
+      const before = [].concat((applications.get(ID) || { fields: {} })
+        .fields[attribute] || []).map(String).sort();
       const grid = adminActions.applicationsAction({
         action: 'update-fields', application: ID,
         present: attribute,
@@ -148,10 +153,11 @@ function run(t) {
       t.check(grid && grid.ok === false &&
               /names this application itself/.test(
                 (grid.errors || []).join(' ')) &&
-              held.indexOf(ID) < 0 && held.indexOf(others[0]) >= 0,
+              held.map(String).sort().join('\n') === before.join('\n'),
               '1e. the grid\'s Save of ' + attribute + ' refuses the value ' +
-              'naming itself and writes the other application',
-              JSON.stringify({ errors: grid && grid.errors, held: held }));
+              'naming itself, and the list keeps what it held',
+              JSON.stringify({ errors: grid && grid.errors, held: held,
+                               before: before }));
     });
   t.check(applications.selfReferenceProblem('appDelegationSubjectGroup',
                                             ID, ID, {}) === '',

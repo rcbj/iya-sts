@@ -51,6 +51,17 @@ const SKIP = new RegExp('(^|/)(node_modules|tests|coverage|debugger/embedded|' +
                         'node-ldapjs|deploy|xacml-pep|docs|' +
                         '\\.claude|types|companion)(/|$)');
 
+// AND THE LOAD AND SOAK CLIENTS UNDER utilities/ (2026-12-17). The million-
+// person loader and the million-session driver (`utilities/README.md`) run
+// on an operator's machine AGAINST a service, over its management API and
+// LDAPS; their `setInterval`s are a client's progress line, checkpoint and
+// pacing, not work this service does, so there is no scheduler for them to
+// be jobs on. `.dockerignore` keeps them out of the image. The rest of
+// utilities/ stays walked, so a timer added to a tool the image does ship
+// (`config-dump.js`, `register-remote-pep.js`) is still found.
+const OUTSIDE_THE_SERVICE = new RegExp('^utilities/(load-users\\.js|' +
+                                       'sessions-1m)(/|$)');
+
 // The scheduler itself is the one place a repeating timer belongs.
 const THE_SCHEDULER = 'cluster/scheduler.ts';
 
@@ -179,7 +190,7 @@ function walk(dir, out) {
   fs.readdirSync(dir, { withFileTypes: true }).forEach(function (entry) {
     const full = path.join(dir, entry.name);
     const rel = path.relative(ROOT, full).split(path.sep).join('/');
-    if (SKIP.test(rel)) {
+    if (SKIP.test(rel) || OUTSIDE_THE_SERVICE.test(rel)) {
       return;
     }
     if (entry.isDirectory()) {
