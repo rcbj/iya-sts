@@ -3843,6 +3843,12 @@ const CODES = [
       'after the realm was removed — and was skipped and deleted rather ' +
       'than refusing the start or kept.',
     spec: '' },
+  { code: 'STS-KEYS-0254',
+    summary: 'A caller asked the shared JWT verifier (`verifyJws()` or ' +
+      '`verifyJwsAsync()`) to verify a token without naming the algorithms ' +
+      'it accepts. Nothing was verified: the list may never come from the ' +
+      'token itself (RFC 8725 section 3.1). A defect in the caller.',
+    spec: 'the verification fails as an invalid token would' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -11913,6 +11919,13 @@ const CODES = [
       'DPoP proof: every token issued to that client is DPoP-bound (RFC ' +
       '9449) to the PEP\'s assertion key (#1827\'s follow-up).',
     spec: 'invalid_dpop_proof (HTTP 400)' },
+  { code: 'STS-OAUTH-1030',
+    summary: 'UserInfo refused an access token whose subject names nobody ' +
+      'now: the person it was issued for was deleted. Its username is not ' +
+      'used instead, because a new person may hold that name (product ' +
+      'mode, `mode.refusesTokenForGoneSubject()`).',
+    spec: '401 invalid_token with a WWW-Authenticate challenge (RFC 6750 ' +
+      'section 3.1)' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
