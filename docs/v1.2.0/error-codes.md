@@ -2009,6 +2009,7 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0639` | A recovery code was posted at a passwordless (passkey alone) sign-in step for a person who holds a password. There a recovery code signs in only a person with no password, on the code alone; somebody with a password gives the code after it. Refused in the words any refused passkey gets, so the answer does not say who holds a password, and no code is compared or spent. | none (HTTP 400 from /authn-api) |
 | `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 | `STS-AUTHN-0641` | A password policy save was refused because its minimum length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored policy below 8 is read at the floor of 8 and its problem shown on Directory → Policies until it is saved again. | action result with the reason |
+| `STS-AUTHN-0642` | Whether an account is disabled (pwdAccountLockedTime) could not be read, because the directory's read threw. The account is treated as disabled and refused at every door that asks, until the directory answers (#2865); a session found while it cannot be read is not honoured for that request and is not ended. | none — the door gives its own disabled refusal (STS-AUTHN-0200, STS-AUTHN-0201) |
 
 ## STS-OAUTH
 
@@ -3667,6 +3668,7 @@ Raised from: kerberos/.
 | `STS-KRB-0269` | The grace for old-count Kerberos keys could not be recorded or read in a realm (the krb5.s2k-grace job, or the KDC asking it). Nothing is refused for the old count until it can be; the job runs again (#2618). | none (logged; the key is used) |
 | `STS-KRB-0270` | A Kerberos trust added, changed or rotated with a shared password was refused because krb5.allowPasswordTrustKeys is off, its product default (#2618). Give no key source, or keySource generate, for a generated key; turn the setting on only for a partner that can take nothing but a password. | none (a refused administrative change) |
 | `STS-KRB-0271` | A PKINIT AuthPack was signed with an RFC 10082 composite (ML-DSA-87-ES384, ML-DSA-65-ES384 or ML-DSA-65-ES256) while keys.postQuantumSigning is off in the realm, which refuses every composite signature in both directions (#2636). | RFC 4556 section 3.2.2: KDC_ERR_INVALID_SIG (64); RFC 10082 |
+| `STS-KRB-0272` | Whether a client principal's account is disabled could not be read from the directory, so the KDC refused it as it refuses a disabled account, until the directory answers (#2865). | RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18) |
 
 ## STS-LDAP
 
