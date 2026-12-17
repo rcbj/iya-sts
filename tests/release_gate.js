@@ -247,8 +247,9 @@ const PUBLISH_ACTIONS = new Set(['softprops/action-gh-release',
 // and why. None is on the release path; each publishes only the PRIVATE
 // mirror, and an entry nothing uses is reported.
 const CHECKOUT_ELSEWHERE = {
-  'apt-images.yml/publish': 'builds the PRIVATE apt stage images of ' +
-    'develop and main on a schedule (its matrix ref)',
+  'dependency-images.yml/publish': 'builds the PRIVATE apt and npm stage ' +
+    'images of develop and main on a schedule (its matrix ref; ' +
+    'apt-images.yml until #2862)',
   'tests.yml/mirror': 'refreshes the PRIVATE base-image mirror from ' +
     'develop on a schedule'
 };
