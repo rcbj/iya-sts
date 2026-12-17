@@ -2,6 +2,7 @@
 title: "A person is reminded before a certificate of theirs expires"
 kind: security
 issue: 2247
+backport: "none — the feature is new in 1.2.0"
 ---
 A person is now mailed before a certificate they hold expires: one this
 realm issued over ACME, EST or SCEP, a PIV smart card certificate, an S/MIME

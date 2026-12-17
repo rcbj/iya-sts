@@ -293,4 +293,5 @@
 - section: For contributors
   items:
     - { title: Repository layout, url: /layout.html }
+    - { title: Branches and releases, url: /branching.html }
     - { title: Parent project migration, url: /parent-project-migration.html }

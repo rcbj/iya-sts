@@ -2,6 +2,7 @@
 title: "in product mode, a RIPEMD-160 XML signature or digest is refused"
 kind: security
 issue: 2584
+backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
 In product mode, an XML signature whose SignatureMethod is RSA-RIPEMD160,
