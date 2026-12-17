@@ -828,8 +828,8 @@
     "text": "Sondeo de Shared Signals de socios de federación"
   },
   "sched.jobs.ssf.foreign-poll.describe": {
-    "en": "51871a2d4ac5a3aa",
-    "text": "Sondea cada relación de federación cuyo flujo de Shared Signals del socio sea un flujo de sondeo (RFC 8936): los Security Event Tokens que contiene se verifican, se procesan y se confirman."
+    "en": "82fb8976a2ca5609",
+    "text": "Sondea cada relación de federación cuyo flujo de Shared Signals del socio sea un flujo de sondeo (RFC 8936): los Security Event Tokens que contiene se verifican, se procesan y se confirman. Antes elimina las marcas de flujo de las relaciones olvidadas hace un día."
   },
   "sched.jobs.ssf.internal-poll.title": {
     "en": "61d86947032a491a",
