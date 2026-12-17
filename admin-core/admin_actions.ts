@@ -146,6 +146,7 @@ import config = require('../common/config');
 // whether the override is kept across a restart (rcbj, 2026-10-07). A
 // library, required in the ordinary direction, as `admin_views.ts` does.
 import persistence = require('../persistence/persistence');
+import writeScope = require('../persistence/write_scope');
 import credentials = require('../common/credentials');
 import DirectorySecrets = require('../ldap/directory_secrets');
 import realms = require('../common/realms');
@@ -1093,6 +1094,15 @@ const KERBEROS_PRINCIPAL_ACTIONS = ['create-service', 'rotate-service',
 const KERBEROS_TRUST_ACTIONS = ['add', 'update', 'enable', 'disable',
                                 'rotate-key', 'remove', 'pair'];
 
+/**
+ * How `eachFieldAtomic()` reads an attribute back and writes it back by
+ * hand, for what a savepoint could not undo (#1590 P7).
+ */
+interface FieldGuard {
+  read(name: string): string[] | null;
+  restore(name: string, held: string[]): boolean;
+}
+
 interface AdminActionsDeps {
   log: typeof helpers.log;
   b64uDecode: typeof helpers.b64uDecode;
@@ -1115,6 +1125,10 @@ interface AdminActionsDeps {
   saml11: typeof saml11;
   authorizationServers: typeof authorizationServers;
   refreshTokenCrypto: typeof refreshTokenCrypto;
+  // The opaque access tokens (#501), lazily: a pasted handle is looked up
+  // there (#2863), and a require at load would close a cycle through
+  // `admin_stats`.
+  loadOpaqueAccessToken: () => any;
   resourceMetadata: typeof resourceMetadata;
   softwareStatement: typeof softwareStatement;
   tlsClientCertificates: typeof tlsClientCertificates;
@@ -1210,6 +1224,9 @@ class AdminActions {
       saml11: saml11,
       authorizationServers: authorizationServers,
       refreshTokenCrypto: refreshTokenCrypto,
+      loadOpaqueAccessToken: function () {
+        return require('../oauth-oidc/opaque_access_token');
+      },
       resourceMetadata: resourceMetadata,
       softwareStatement: softwareStatement,
       tlsClientCertificates: tlsClientCertificates,
@@ -1256,6 +1273,16 @@ class AdminActions {
   }
 
   // A refusal THIS LAYER decided. Returns the result, so it wraps the literal.
+  // Why a token of a revoked OAuth grant is not un-revoked (#1590): the
+  // grant's revocation refuses it, and nothing here undoes that.
+  static grantRevokedSentence(jti: string): string {
+    helpers.log.debug("Entering AdminActions.grantRevokedSentence().");
+    helpers.log.debug("Leaving AdminActions.grantRevokedSentence().");
+    return 'The token with jti ' + jti + ' was issued under an OAuth grant ' +
+      'that was revoked, and every token of a revoked grant stays refused, ' +
+      'so it cannot be restored. Nothing was changed.';
+  }
+
   private refused(code, result) {
     const { log, errorCodes } = this.deps;
     log.debug("Entering AdminActions.refused().");
@@ -1406,27 +1433,40 @@ class AdminActions {
   // RFC 7009's endpoint does verify, because there the token is the credential
   // being presented; here it is merely a way of typing a jti that is 22
   // characters long.
+  // WHAT IS NOT READ IS NEVER KEPT (#2863, rcbj's rule of 2026-12-17: no
+  // token is stored or logged unless a specification requires it). A pasted
+  // value this realm cannot read a jti out of was taken as the jti itself,
+  // so an opaque handle, another realm's encrypted token or a mangled JWT
+  // became a key of the persisted `revokedJtis`, a line of the log and a
+  // sentence of the answer, in full. A bare value is now a jti only when
+  // this realm knows it as one (the register or the revoked set), and an
+  // opaque access token this realm issued is read through its handle's
+  // digest to the jti it carries. Anything else is refused with
+  // `unread`, and neither the value nor any part of it goes anywhere.
   /**
-   * Reads the `jti` out of what an administrator pasted: a jti, a JWT, or an
-   * encrypted refresh token opened with this realm's keys. The signature is not
+   * Reads the `jti` out of what an administrator pasted: a jti this realm
+   * knows, a JWT, an encrypted refresh token opened with this realm's keys,
+   * or an opaque access token this realm issued. The signature is not
    * verified; the jti is only looked up in this service's own registry.
    *
    * @param target - the pasted text
-   * @returns the jti, and how it was read
+   * @returns `{ jti, how }`; `jti` is '' and `unread` true when nothing was
+   *   read, and the text is then neither kept nor repeated
    */
-  jtiFrom(target) {
-    const { log, b64uDecode, refreshTokenCrypto } = this.deps;
+  jtiFrom(target): { jti: string; how: string; claims?: any;
+                    unread?: boolean } {
+    const { log, b64uDecode, refreshTokenCrypto, stats } = this.deps;
     log.debug("Entering AdminActions.jtiFrom().");
     const text = String(target || '').trim();
     if (!text) {
       log.debug("Leaving AdminActions.jtiFrom(). Nothing was given.");
       return { jti: '', how: 'nothing was given' };
     }
+    const unread = { jti: '', unread: true as boolean,
+                     how: 'not a jti or a token this realm can read' };
     const parts = text.split('.');
     // AN ENCRYPTED REFRESH TOKEN (2026-09-12) is five parts, and its jti is
-    // inside the JWE. Opened with this realm's keys; one that will not open is
-    // read as a jti, which matches nothing and says so, rather than being
-    // refused.
+    // inside the JWE, opened with this realm's keys.
     if (parts.length === 5) {
       const opened = refreshTokenCrypto.claimsOfIssued(text);
       if (opened && opened.jti) {
@@ -1437,28 +1477,44 @@ class AdminActions {
                    'read out of an encrypted refresh token after decrypting ' +
                    'it' };
       }
+      log.debug("Leaving AdminActions.jtiFrom(). Five parts that will not " +
+                "open.");
+      return unread;
     }
-    if (parts.length !== 3) {
-      log.debug("Leaving AdminActions.jtiFrom(). Treating it as a jti.");
+    if (parts.length === 3) {
+      let claims = null;
+      try {
+        claims = JSON.parse(b64uDecode(parts[1]).toString('utf8'));
+      } catch (e) {
+        log.debug("Caught in AdminActions.jtiFrom(): " +
+                  ((e && e.message) || e));
+        claims = null;
+      }
+      if (claims && typeof claims === 'object' && claims.jti) {
+        log.debug("Leaving AdminActions.jtiFrom(). Read the jti out of a " +
+                  "JWT.");
+        return { jti: String(claims.jti), how: 'read out of the JWT ' +
+                                               'payload without verifying it',
+                 claims: claims };
+      }
+      // Three parts, but no jti to read: a known jti that happens to hold
+      // two dots is still one, below.
+    }
+    if (stats.tokenRecordOf(text) || stats.isRevoked(text)) {
+      log.debug("Leaving AdminActions.jtiFrom(). A jti this realm knows.");
       return { jti: text, how: 'read as a jti' };
     }
-    try {
-      const claims = JSON.parse(b64uDecode(parts[1]).toString('utf8'));
-      log.debug("Leaving AdminActions.jtiFrom(). Read the jti out of a JWT.");
-      return { jti: String(claims.jti || ''), how: 'read out of the JWT ' +
-                                                   'payload without ' +
-                                                       'verifying it',
-               claims: claims };
-    } catch (e) {
-      // Three dot-separated parts that are not a JWT. Fall back to treating the
-      // whole string as a jti rather than refusing: it costs nothing and a jti
-      // containing two dots is not forbidden anywhere.
-      log.debug("Leaving AdminActions.jtiFrom(). It has three parts but is " +
-                "not a JWT: " +
-                e.message);
-      return { jti: text, how: 'read as a jti (it looked like a JWT but did ' +
-                               'not decode)' };
+    if (parts.length === 1) {
+      const opaqueJti = this.deps.loadOpaqueAccessToken().jtiOf(text);
+      if (opaqueJti) {
+        log.debug("Leaving AdminActions.jtiFrom(). Read the jti of an " +
+                  "opaque access token.");
+        return { jti: opaqueJti, how: 'read from the opaque access token ' +
+                                      'this realm issued' };
+      }
     }
+    log.debug("Leaving AdminActions.jtiFrom(). Not read.");
+    return unread;
   }
 
   /**
@@ -1480,11 +1536,23 @@ class AdminActions {
 
     if (action === 'revoke' || action === 'restore') {
       const found = this.jtiFrom(body.target || body.jti || body.token);
+      if (found.unread) {
+        log.debug("Leaving AdminActions.tokenAction(). Not read.");
+        return this.refused('STS-ADMIN-1133', { ok: false, errors: ['That ' +
+          'is not a jti this realm knows, nor a token it can read a jti out ' +
+          'of, so nothing was changed. Paste the whole token as it was ' +
+          'issued, or its jti as /admin/tokens lists it.'] });
+      }
       if (!found.jti) {
         log.debug("Leaving AdminActions.tokenAction(). No jti was given.");
         return this.refused('STS-ADMIN-0502', { ok: false, errors: ['Give a ' +
                                      'jti, or paste the whole token and the ' +
                                           'jti will be read out of it.'] });
+      }
+      if (action === 'restore' && stats.revokedByGrant(found.jti)) {
+        log.debug("Leaving AdminActions.tokenAction(). Its grant was revoked.");
+        return this.refused('STS-ADMIN-1132', { ok: false,
+          errors: [AdminActions.grantRevokedSentence(found.jti)] });
       }
       if (action === 'restore') {
         const was = stats.restore(found.jti);
@@ -1660,6 +1728,25 @@ class AdminActions {
           'UserInfo response has no jti, and the WS-Trust JWT is signed ' +
           'directly rather than through signJwt(). There is nothing to name ' +
           'in a revocation.'] });
+      }
+      // A SET HOLDING A TOKEN OF A REVOKED OAUTH GRANT IS NOT RESTORED AT
+      // ALL (#1590): that token cannot be (`restore()`), and restoring the
+      // rest while saying so would answer a half-done act. Nothing changes.
+      const grantRevoked = action === 'restore-set'
+        ? revocable.filter(function (member) {
+          return member.revocationReach !== 'record-only' && member.jti &&
+            stats.revokedByGrant(member.jti);
+        }) : [];
+      if (grantRevoked.length) {
+        log.debug("Leaving AdminActions.tokenAction(). The set holds a " +
+                  "token of a revoked grant.");
+        return this.refused('STS-ADMIN-1132', { ok: false, setKey: setKey,
+          errors: ['Nothing in this set was restored: it holds ' +
+                   grantRevoked.length + ' token(s) of a revoked OAuth ' +
+                   'grant, which stay revoked.'].concat(
+            grantRevoked.map(function (member) {
+              return AdminActions.grantRevokedSentence(member.jti);
+            })) });
       }
       // EACH MEMBER THROUGH ITS OWN MECHANISM, decided by `revocationReach` and
       // never by the family: a JWT goes into the revoked-jti set that
@@ -2086,10 +2173,23 @@ class AdminActions {
       // it was always spelt `found.jti` — which is why /admin/tokens' restore
       // worked and this one did not.
       const found = this.jtiFrom(String(body.jti || ''));
+      if (found.unread) {
+        log.debug("Leaving AdminActions.logoutAction(). Not read.");
+        return this.refused('STS-ADMIN-1133', { ok: false, errors: ['That ' +
+          'is not a jti this realm knows, nor a token it can read a jti out ' +
+          'of, so nothing was changed. Paste the whole token as it was ' +
+          'issued, or its jti as /admin/tokens lists it.'] });
+      }
       if (!found.jti) {
         log.debug("Leaving AdminActions.logoutAction().");
         return this.refused('STS-ADMIN-0502', { ok: false, errors: ['Name ' +
             'the token to restore in `jti`.'] });
+      }
+      if (stats.revokedByGrant(found.jti)) {
+        log.debug("Leaving AdminActions.logoutAction(). Its grant was " +
+                  "revoked.");
+        return this.refused('STS-ADMIN-1132', { ok: false,
+          errors: [AdminActions.grantRevokedSentence(found.jti)] });
       }
       const was = stats.restore(found.jti);
       log.debug("Leaving AdminActions.logoutAction().");
@@ -7359,7 +7459,26 @@ class AdminActions {
     // is written (the declared families above all, which decide which
     // descriptor is read), as `set` consumes one: consumeWrittenMetadata().
     let metadataDocument = '';
-    changes.forEach(function (change) {
+    // Each attribute its own savepoint (#1590 P7, rcbj's Q4): this save
+    // keeps partial success, and an attribute it refused is left exactly
+    // as it was, its removes and adds undone together. What the savepoint
+    // could not undo (memory mode, or no unit) the guard puts back.
+    const appSelf = this;
+    const guard: FieldGuard = {
+      read: function (name) {
+        const now = applications.get(identifier);
+        return now ? valuesOf(now.fields[name]).map(String) : null;
+      },
+      restore: function (name, held) {
+        const now = guard.read(name) || [];
+        return appSelf.putBack(now, held, modes[name] !== 'set',
+                               function (verb, value) {
+          return applications.updateApplication(identifier, {
+            mode: verb, attribute: name, value: value, confirm: confirm });
+        });
+      }
+    };
+    this.eachFieldAtomic(changes, errors, function (change) {
       const name = change.attribute;
       const mode = modes[name];
       if (!mode) {
@@ -7439,7 +7558,7 @@ class AdminActions {
       if (ok) {
         changed.push(name);
       }
-    });
+    }, guard);
     // A FAMILY THIS SAVE ADDED gets its primary name from the identifier
     // when the attribute is empty and this body did not name it (#393). A
     // re-save of the same families writes nothing, so an entry that
@@ -7608,6 +7727,104 @@ class AdminActions {
    * @param ctx - `actor` and `via`, for the audit rows
    * @returns `{ ok, changed, errors, message }`
    */
+  // A SAVEPOINT OF A FIELD-GRID SAVE (ASVS 5.0.0 2.3.3, #1590 P7, rcbj's
+  // Q4): `fn` runs as a savepoint of the request's unit, and when it calls
+  // `writeScope.abort()` only its own writes are undone. Outside a unit (a
+  // caller with none, or units switched off) it runs as it always did, and
+  // `abort()` answers false, so a caller's own putting-back still runs.
+  private fieldSavepoint(name: string, fn: () => any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.fieldSavepoint(). " + name);
+    if (!writeScope.current()) {
+      log.debug("Leaving AdminActions.fieldSavepoint(). No unit.");
+      return fn();
+    }
+    const out = writeScope.unit(name, fn);
+    log.debug("Leaving AdminActions.fieldSavepoint().");
+    return out;
+  }
+
+  // EACH ATTRIBUTE OF A FIELD-GRID SAVE IS ITS OWN SAVEPOINT (#1590 P7). A
+  // list is edited by adds and removes, and a refusal of one of them after
+  // another had been written left the attribute half-changed: an attribute
+  // whose `edit` added to `errors` is rolled back whole, and only it.
+  // An item is an attribute's name, or a change naming it (`attribute`).
+  //
+  // WHAT A SAVEPOINT CANNOT PUT BACK IS PUT BACK BY HAND. In memory mode
+  // the directory keeps no before-image (persistence/CLAUDE.md, *What P1
+  // does not close*), so an aborted savepoint leaves a directory write
+  // standing, and outside a unit nothing is undone at all. With `guard`,
+  // a refused attribute is read back after its savepoint and, where it no
+  // longer holds what it held before, written back by hand; with a store
+  // the rollback has already restored it and nothing is written. A value
+  // that could not be put back is a refusal of its own.
+  private eachFieldAtomic(items: any[], errors: string[],
+                          edit: (item: any) => void,
+                          guard?: FieldGuard): void {
+    const { log } = this.deps;
+    log.debug("Entering AdminActions.eachFieldAtomic(). " + items.length);
+    const self = this;
+    items.forEach(function (item) {
+      const name = typeof item === 'string' ? item : String(item.attribute);
+      const held = guard ? guard.read(name) : null;
+      const before = errors.length;
+      self.fieldSavepoint('field:' + name, function () {
+        edit(item);
+        if (errors.length > before) {
+          writeScope.abort(name + ' was refused');
+        }
+      });
+      if (guard && held && errors.length > before &&
+          !self.sameValues(guard.read(name), held) &&
+          !guard.restore(name, held)) {
+        errors.push(name + ' was refused, and could not be put back.');
+      }
+    });
+    log.debug("Leaving AdminActions.eachFieldAtomic().");
+  }
+
+  // Two lists of an attribute's values hold the same values, in any order.
+  private sameValues(a: string[] | null, b: string[] | null): boolean {
+    const { log } = this.deps;
+    log.debug("Entering self.sameValues().");
+    const sorted = function (list) {
+      return (list || []).map(String).sort();
+    };
+    const x = sorted(a);
+    const y = sorted(b);
+    const same = x.length === y.length && x.every(function (one, i) {
+      return one === y[i];
+    });
+    log.debug("Leaving self.sameValues().");
+    return same;
+  }
+
+  // Writes `held` back over what an attribute holds now, by the editor's
+  // own acts (`write(mode, value)`): one `set` for a single value, or the
+  // missing values added and the extra ones removed for a list. Answers
+  // whether every write was accepted.
+  private putBack(now: string[], held: string[], multi: boolean,
+                  write: (mode: string, value: string) => any): boolean {
+    const { log } = this.deps;
+    log.debug("Entering self.putBack().");
+    const results = multi
+      ? held.filter(function (one) {
+        return now.indexOf(one) < 0;
+      }).map(function (value) {
+        return write('add', value);
+      }).concat(now.filter(function (one) {
+        return held.indexOf(one) < 0;
+      }).map(function (value) {
+        return write('remove', value);
+      }))
+      : [write('set', held[0] || '')];
+    const ok = results.every(function (one) {
+      return one && one.ok;
+    });
+    log.debug("Leaving self.putBack(). ok=" + ok);
+    return ok;
+  }
+
   updatePersonFields(who, body, ctx) {
     const { log, personEditor } = this.deps;
     log.debug("Entering AdminActions.updatePersonFields(). who=" + who);
@@ -7651,113 +7868,125 @@ class AdminActions {
     const changed = [];
     const errors = [];
     const context = { actor: ctx && ctx.actor, via: ctx && ctx.via };
-    covered.forEach(function (asked) {
-      const row = rows[asked.toLowerCase()];
-      if (!row) {
-        // Refused by the editor, which names the door to use instead.
-        const refusal = personEditor.update(who, { attribute: asked,
-          mode: 'set', value: '' }, context);
-        (refusal.errors || [asked + ' is not edited here.'])
-          .forEach(function (one) { errors.push(one); });
-        return;
-      }
-      const name = row.name;
-      const current = row.values.map(String);
-      const wanted = [];
-      valuesOf(given[asked] !== undefined ? given[asked] : given[name])
-        .forEach(function (one) {
-          if (!wanted.some(function (held) {
-            return held.toLowerCase() === one.toLowerCase();
-          })) {
-            wanted.push(one);
-          }
-        });
-      const same = current.length === wanted.length &&
-        current.every(function (one) { return wanted.indexOf(one) >= 0; });
-      if (same) {
-        return;
-      }
-      if (!row.editable) {
-        errors.push(name + ' is not edited here. ' + row.why);
-        return;
-      }
-      if (!row.multi || wanted.length <= 1 && !current.length) {
-        if (wanted.length > 1) {
-          errors.push(name + ' holds one value, and ' + wanted.length +
-                      ' were given.');
+    const self = this;
+    // THE WHOLE SAVE IS ONE SAVEPOINT, EACH ATTRIBUTE ONE INSIDE IT (#1590
+    // P7): a refusal anywhere rolls the save back, which is what #1555 put
+    // back by hand below — and a rollback cannot half-fail.
+    this.fieldSavepoint('the field save of ' + who,
+                                       function () {
+      self.eachFieldAtomic(covered, errors, function (asked) {
+        const row = rows[asked.toLowerCase()];
+        if (!row) {
+          // Refused by the editor, which names the door to use instead.
+          const refusal = personEditor.update(who, { attribute: asked,
+            mode: 'set', value: '' }, context);
+          (refusal.errors || [asked + ' is not edited here.'])
+            .forEach(function (one) { errors.push(one); });
           return;
         }
-        const set = personEditor.update(who, { attribute: name, mode: 'set',
-                                               value: wanted[0] || '' },
-                                        context);
-        if (set.ok) {
-          changed.push(name);
-        } else {
-          (set.errors || []).forEach(function (one) { errors.push(one); });
-        }
-        return;
-      }
-      // A LIST: the values put in are ADDED before the ones taken out are
-      // removed, so a MUST attribute (cn) changed from one value to another
-      // is never empty in between.
-      let ok = true;
-      const lower = function (list) {
-        return list.map(function (one) { return one.toLowerCase(); });
-      };
-      wanted.filter(function (one) {
-        return lower(current).indexOf(one.toLowerCase()) < 0;
-      }).forEach(function (value) {
-        const added = personEditor.update(who, { attribute: name,
-                                                 mode: 'add', value: value },
-                                          context);
-        if (!added.ok) {
-          ok = false;
-          (added.errors || []).forEach(function (one) { errors.push(one); });
-        }
-      });
-      current.filter(function (one) {
-        return lower(wanted).indexOf(one.toLowerCase()) < 0;
-      }).forEach(function (value) {
-        const removed = personEditor.update(who, { attribute: name,
-                                                   mode: 'remove',
-                                                   value: value }, context);
-        if (!removed.ok) {
-          ok = false;
-          (removed.errors || []).forEach(function (one) {
-            errors.push(one);
+        const name = row.name;
+        const current = row.values.map(String);
+        const wanted = [];
+        valuesOf(given[asked] !== undefined ? given[asked] : given[name])
+          .forEach(function (one) {
+            if (!wanted.some(function (held) {
+              return held.toLowerCase() === one.toLowerCase();
+            })) {
+              wanted.push(one);
+            }
           });
+        const same = current.length === wanted.length &&
+          current.every(function (one) { return wanted.indexOf(one) >= 0; });
+        if (same) {
+          return;
+        }
+        if (!row.editable) {
+          errors.push(name + ' is not edited here. ' + row.why);
+          return;
+        }
+        if (!row.multi || wanted.length <= 1 && !current.length) {
+          if (wanted.length > 1) {
+            errors.push(name + ' holds one value, and ' + wanted.length +
+                        ' were given.');
+            return;
+          }
+          const set = personEditor.update(who, { attribute: name, mode: 'set',
+                                                 value: wanted[0] || '' },
+                                          context);
+          if (set.ok) {
+            changed.push(name);
+          } else {
+            (set.errors || []).forEach(function (one) { errors.push(one); });
+          }
+          return;
+        }
+        // A LIST: the values put in are ADDED before the ones taken out are
+        // removed, so a MUST attribute (cn) changed from one value to another
+        // is never empty in between.
+        let ok = true;
+        const lower = function (list) {
+          return list.map(function (one) { return one.toLowerCase(); });
+        };
+        wanted.filter(function (one) {
+          return lower(current).indexOf(one.toLowerCase()) < 0;
+        }).forEach(function (value) {
+          const added = personEditor.update(who, { attribute: name,
+                                                   mode: 'add', value: value },
+                                            context);
+          if (!added.ok) {
+            ok = false;
+            (added.errors || []).forEach(function (one) { errors.push(one); });
+          }
+        });
+        current.filter(function (one) {
+          return lower(wanted).indexOf(one.toLowerCase()) < 0;
+        }).forEach(function (value) {
+          const removed = personEditor.update(who, { attribute: name,
+                                                     mode: 'remove',
+                                                     value: value }, context);
+          if (!removed.ok) {
+            ok = false;
+            (removed.errors || []).forEach(function (one) {
+              errors.push(one);
+            });
+          }
+        });
+        if (ok) {
+          changed.push(name);
         }
       });
-      if (ok) {
-        changed.push(name);
-      }
+      return errors.length > 0 &&
+        writeScope.abort('part of the field save of ' + who + ' was refused');
     });
     if (errors.length) {
       // ALL OR NOTHING (#1555, ASVS 5.0.0 2.3.3): a save that is partly refused
-      // puts back what it had already changed.
-      const notRestored = changed.filter(function (name) {
-        const held = rows[name.toLowerCase()].values.map(String);
-        const now = (personEditor.editorFor(who).attributes
-          .filter(function (one) {
-            return one.name === name;
-          })[0] || { values: [] }).values.map(String);
-        const results = rows[name.toLowerCase()].multi
-          ? held.filter(function (one) {
-            return now.indexOf(one) < 0;
-          }).map(function (value) {
-            return personEditor.update(who, { attribute: name, mode: 'add',
-                                              value: value }, context);
-          }).concat(now.filter(function (one) {
-            return held.indexOf(one) < 0;
-          }).map(function (value) {
-            return personEditor.update(who, { attribute: name, mode: 'remove',
-                                              value: value }, context);
-          }))
-          : [personEditor.update(who, { attribute: name, mode: 'set',
-                                        value: held[0] || '' }, context)];
-        return !results.every(function (one) {
-          return one.ok;
+      // puts back what it had already changed. The savepoint's rollback
+      // above does it where the directory keeps a before-image; what it
+      // could not (memory mode, or no unit) is read back and put back here
+      // by hand, every attribute the save covered, a half-changed list
+      // included. With a store nothing differs and nothing is written.
+      const now = {};
+      (personEditor.editorFor(who) || { attributes: [] }).attributes
+        .forEach(function (one) {
+          now[one.name.toLowerCase()] = one.values.map(String);
         });
+      const notRestored = covered.map(function (asked) {
+        return rows[asked.toLowerCase()];
+      }).filter(function (row, i, all) {
+        return row && all.indexOf(row) === i;
+      }).filter(function (row) {
+        const held = row.values.map(String);
+        const there = now[row.name.toLowerCase()] || [];
+        if (self.sameValues(there, held)) {
+          return false;
+        }
+        return !self.putBack(there, held, !!row.multi,
+                                     function (mode, value) {
+          return personEditor.update(who, { attribute: row.name, mode: mode,
+                                            value: value }, context);
+        });
+      }).map(function (row) {
+        return row.name;
       });
       log.debug("Leaving AdminActions.updatePersonFields(). " +
                 errors.length + " refusal(s).");

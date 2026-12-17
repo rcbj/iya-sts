@@ -66,18 +66,37 @@ function sleep(ms) {
 // A fresh copy of each named module under `common/`, with the cached
 // originals restored afterwards. Required in the order given, so a later name
 // requiring an earlier one gets the fresh copy.
+//
+// AND THE PROCESS'S OWN ROLLBACK OF A CERTIFICATE AUTHORITY IS LEFT ALONE
+// (2026-12-17). `pki.js` installs `writeScope.setApplier('p', undoPkiRow)`
+// when it loads, so every fresh copy made here replaced the process's one
+// with its own — which restores rows into the fresh copy's keystore. Every
+// later file in the same process (`run.js` runs them in one) then rolled a
+// unit back into a keystore nobody reads: `tests/unit_pki_atomicity.js`
+// failed its checks 1, 3 and 6 after this file, and passed alone. A fresh
+// node here never rolls a unit back, so its applier is not installed.
 function freshNode(names) {
   log.debug("Entering freshNode().");
   const saved = {};
   const out = {};
+  const writeScope = require('../persistence/write_scope');
+  const setApplier = writeScope.setApplier;
   names.forEach(function (name) {
     const file = require.resolve(path.join(COMMON, name));
     saved[file] = require.cache[file];
     delete require.cache[file];
   });
-  names.forEach(function (name) {
-    out[name] = require(path.join(COMMON, name));
-  });
+  writeScope.setApplier = function (kind) {
+    log.debug("Entering the held setApplier(). " + kind);
+    log.debug("Leaving the held setApplier(). Not installed.");
+  };
+  try {
+    names.forEach(function (name) {
+      out[name] = require(path.join(COMMON, name));
+    });
+  } finally {
+    writeScope.setApplier = setApplier;
+  }
   Object.keys(saved).forEach(function (file) {
     if (saved[file]) {
       require.cache[file] = saved[file];

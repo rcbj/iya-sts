@@ -203,6 +203,7 @@
     - { title: Authorization overview, url: /authorization.html }
     - { title: XACML 3.0 and ALFA, url: /xacml.html }
     - { title: "Configuring XACML and ALFA", url: /configure-xacml.html }
+    - { title: Conditional access, url: /conditional-access.html }
     - { title: Fine-grained authorization, url: /fga.html }
     - { title: Dynamic selectable roles, url: /dynamic-roles.html }
     - { title: AuthZEN, url: /authzen.html }

@@ -22,7 +22,8 @@ name: Mirror Images
 #
 # THE PACKAGES ARE PRIVATE. A package a personal token creates on first push
 # is private; ONE THIS WORKFLOW'S GITHUB_TOKEN CREATES TAKES THE REPOSITORY'S
-# VISIBILITY, which is public (2026-12-09: the fourteen apt-images.yml
+# VISIBILITY, which is public (2026-12-09: the fourteen apt-images.yml, now
+# dependency-images.yml,
 # packages were created public). So a NEW package needs one visit to its
 # settings page (Danger Zone, Change visibility, Private) after its first
 # push, and the job fails until it has had it. The check at the end fails

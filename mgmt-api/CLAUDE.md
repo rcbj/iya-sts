@@ -2811,7 +2811,14 @@ per attribute, so every rule those hold still holds, and an unchanged attribute
 is not written. `protocols` replaces the declared families and is written
 first, so a family-scoped attribute can be set in the same call. Neither given
 is `STS-ADMIN-0835`; an empty list box `0834`; a partial save `0836`, naming
-what was saved and what was refused. Its resource's `mirrors` names three
+what was saved and what was refused. **Each attribute is a savepoint of
+the request's unit (#1590 P7, rcbj's Q4)**: the partial save stays, and an
+attribute it refused is exactly as it was. Its removes are written before its
+adds, so a refused add used to leave the list with values taken out and
+nothing put in. `users/update-fields` is the same, with the whole save a
+savepoint around them, because #1555 made it all or nothing: a refusal rolls
+it back, which replaced #1555's putting back by hand inside a unit (still the
+path outside one). `tests/unit_field_grid.js`. Its resource's `mirrors` names three
 console paths (`/admin/applications`, `/admin/applications/new`,
 `/admin/applications/edit`).
 

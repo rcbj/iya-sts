@@ -1243,6 +1243,22 @@ const ACTIONS = [
   // has: `ssf.event.transmit` and `ssf.event.refused` are the same push seen
   // from the two ends, and a receiver's refusal is a fact only the
   // transmitter can record.
+  // CONDITIONAL ACCESS (#1396). The decision is a protocol fact about an
+  // issuance. The administrator's acts are `admin`, with the token's
+  // caller as the actor, as every other management change is.
+  { action: 'conditional-access.decide', category: 'protocol',
+    label: 'Conditional access decided an issuance' },
+  { action: 'conditional-access.save', category: 'admin',
+    label: 'An administrator saved a conditional access policy' },
+  { action: 'conditional-access.remove', category: 'admin',
+    label: 'An administrator removed a conditional access policy' },
+  { action: 'conditional-access.import', category: 'admin',
+    label: 'An administrator imported conditional access policies' },
+  { action: 'conditional-access.simulate', category: 'admin',
+    label: 'An administrator simulated a conditional access decision' },
+  { action: 'conditional-access.clear', category: 'admin',
+    label: 'An administrator cleared a person\'s conditional access ' +
+           'restrictions and signals' },
   { action: 'xacml.decision', category: 'authorization',
     label: 'The PDP reached a decision' },
   { action: 'xacml.enforcement', category: 'authorization',

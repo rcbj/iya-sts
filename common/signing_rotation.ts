@@ -756,6 +756,15 @@ class SigningRotation {
     });
     let rotated: Json[] = [];
     let generation = 0;
+    // NOT A UNIT OF WORK (#1590 P7, the review of #2766). A rotation that
+    // ran as a unit item would claim that a refusal of a later
+    // move takes the earlier back, and it cannot: `promoteGenerations()`
+    // goes through `keystore.replaceKeySet()`, which publishes the new
+    // generation as confirmed and records nothing a unit can put back. So
+    // the moves are separate, each standing once made, and a refusal leaves
+    // the earlier ones in place for the next rotation to finish. Making
+    // `replaceKeySet()` unit-aware (an image and an applier, as the PKI's
+    // P3) is the way to make it one, after #2750's keystore changes.
     // THE REFRESH-TOKEN ENCRYPTION KEYS (D7), when named — or with every unit.
     if (!o.units || !o.units.length || o.units.indexOf('refresh:enc') >= 0 ||
         o.units.indexOf('refresh') >= 0) {

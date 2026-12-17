@@ -119,6 +119,14 @@
     "en": "fb2e7e7289cce894",
     "text": "Rotiert jedes gemeinsame Secret, das ein Schlüssel ist (die Schlüssel für CSRF, ACME-Nonce, Shared-Signals-Empfänger, OpenID-Federation-Seite, Abmeldeergebnis und DBSC), alle cluster.secretRotationDays: ein nächster Wert wird veröffentlicht, zehn Minuten später gültig gemacht, und der alte wird noch für cluster.secretOverlapS akzeptiert. Die Secrets für Pairwise-Subject und Bootstrap-Namen sind Bezeichner und rotieren nie."
   },
+  "sched.jobs.conditional-access.sweep.title": {
+    "en": "f9108ac4ac7aa2c1",
+    "text": "Bereinigung des bedingten Zugriffs"
+  },
+  "sched.jobs.conditional-access.sweep.describe": {
+    "en": "664f89cb1be69a70",
+    "text": "Entfernt die Signale des bedingten Zugriffs, die älter als conditionalAccess.signalTtlMinutes sind, hebt die Sitzungsobergrenzen auf, deren Richtlinie geändert oder entfernt wurde, und entfernt die Entscheidungszeilen jenseits ihrer Aufbewahrung oder der Obergrenze, in jedem Realm."
+  },
   "sched.jobs.devices.android-status-recheck.title": {
     "en": "fe97755c55eeb3e2",
     "text": "Erneute Prüfung der Android-Attestierung"
@@ -652,8 +660,8 @@
     "text": "Wirksam werdende RISC-Opt-outs"
   },
   "sched.jobs.risc.opt-out-effective.describe": {
-    "en": "8aeeb2e505277a9f",
-    "text": "Sendet RISC opt-out-effective für jedes Konto, dessen Inhaber vor mindestens risc.optOutDelayHours auf /portal/signals das Opt-out erklärt hat und es nicht zurückgenommen hat (RISC 1.0 section 2.8), wodurch das Konto in den Opt-out-Zustand versetzt wird."
+    "en": "ce7e6c2ec269fec6",
+    "text": "Sendet RISC opt-out-effective für jedes Konto, dessen Inhaber vor mindestens risc.optOutDelayHours auf /portal/signals das Opt-out erklärt hat und es nicht zurückgenommen hat (RISC 1.0 section 2.8), wodurch das Konto in den Opt-out-Zustand versetzt wird. Zuvor löscht er die einen Tag alten Markierungen des Registers."
   },
   "sched.jobs.risk.dataset-directory.title": {
     "en": "73f11f291cb6c096",

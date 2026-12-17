@@ -1159,6 +1159,30 @@
     "en": "40d52233dda92cda",
     "text": "Ein Aufruf der SPIRE Server API wurde wegen der Identität des Aufrufers abgelehnt"
   },
+  "audit.actions.conditional-access.decide.label": {
+    "en": "4465bff55448089f",
+    "text": "Bedingter Zugriff hat über eine Ausstellung entschieden"
+  },
+  "audit.actions.conditional-access.save.label": {
+    "en": "e2906d3158b62e10",
+    "text": "Ein Administrator hat eine Richtlinie für bedingten Zugriff gespeichert"
+  },
+  "audit.actions.conditional-access.remove.label": {
+    "en": "167bf4af47210675",
+    "text": "Ein Administrator hat eine Richtlinie für bedingten Zugriff entfernt"
+  },
+  "audit.actions.conditional-access.import.label": {
+    "en": "d3bd691b392654cf",
+    "text": "Ein Administrator hat Richtlinien für bedingten Zugriff importiert"
+  },
+  "audit.actions.conditional-access.simulate.label": {
+    "en": "4dd162d1f3ffe671",
+    "text": "Ein Administrator hat eine Entscheidung des bedingten Zugriffs simuliert"
+  },
+  "audit.actions.conditional-access.clear.label": {
+    "en": "abb3bb466b2264e2",
+    "text": "Ein Administrator hat die Beschränkungen und Signale des bedingten Zugriffs einer Person aufgehoben"
+  },
   "audit.actions.xacml.decision.label": {
     "en": "8930a657b99988a7",
     "text": "Der PDP hat eine Entscheidung getroffen"

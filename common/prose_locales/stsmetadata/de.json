@@ -2531,6 +2531,14 @@
     "en": "6c8c19ee983ea097",
     "text": "NON-SPEC (#717). save schreibt die Branding-Einstellungen des Vertrauensbereichs gemeinsam und lehnt Text oder Links unter 4.5:1 gegenüber der Karte ab; remove-logo entfernt das Logo und wird auditiert."
   },
+  "stsmetadata.endpoints./admin-api/conditional-access.what": {
+    "en": "4f9d2ae46f822f4e",
+    "text": "NON-SPEC (#1396). Die Dokumente für bedingten Zugriff dieses Realms und ob conditionalAccess.enabled eingeschaltet ist. Der Schalter ist eine Einstellung der XACML-Gruppe, dargestellt auf /admin/xacml. Es gibt keine eigene Seite für bedingten Zugriff."
+  },
+  "stsmetadata.endpoints./admin-api/conditional-access/:action.what": {
+    "en": "c2ac0c68147287a7",
+    "text": "NON-SPEC (#1396). save, remove, import, export, simulate, history und clear. Export, simulate und history lesen nur und verlangen admin:read. Eine Simulation erklärt einen hypothetischen Kontext und ändert nichts. clear hebt die gespeicherten Obergrenzen und Signale einer Person auf. Die Sätze einer Ablehnung tragen keinen Fehlercode. Kein Token, Geheimnis oder Passwort wird angenommen oder zurückgegeben."
+  },
   "stsmetadata.endpoints./admin-api/audit/integrity.what": {
     "en": "80d0dc13ebf1f23b",
     "text": "NON-SPEC (#1552). Vergleicht jede gehaltene Audit-Zeile mit ihrer schlüsselgebundenen Prüfsumme und meldet jede, die nicht mehr übereinstimmt. Es ändert nichts."

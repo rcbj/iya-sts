@@ -1416,6 +1416,13 @@ var config = {
     caFile: ""                  // CA certificates file
   },
 
+  // --- XACML -----------------------------------------------------------
+  conditionalAccess: {
+    enabled: false,          // Conditional access
+    maxPolicies: 200,        // Conditional access policies a realm may hold
+    signalTtlMinutes: 1440   // How long a shared signal counts
+  },
+
   // --- AuthZEN ---------------------------------------------------------
   authzen: {
     enabled: true,                     // AuthZEN enabled

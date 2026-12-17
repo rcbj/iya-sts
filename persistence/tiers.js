@@ -412,7 +412,13 @@ const GLOBAL_MINTED = {
   // so a certificate issued in one cell and revoked in another must be on
   // every cell's KRL. A row is a serial, a key fingerprint, two times and
   // the owner's urn:uuid subject — what the PKI row held, globally.
-  'ssh_user_ca.issued': 'the SSH user certificates a realm issued'
+  'ssh_user_ca.issued': 'the SSH user certificates a realm issued',
+  // CONDITIONAL ACCESS POLICIES (#1396): the documents an administrator
+  // saved. Configuration every cell enforces alike: a policy saved in
+  // one cell must refuse, step up or restrict in every cell. A document
+  // names conditions and actions, not a person. The decision log, the
+  // signal types and the stored caps are cell-tier: each is somebody's.
+  'conditionalAccess.policies': 'a realm\'s conditional access policies'
 };
 
 // Cell-tier: minted here, or somebody's. Listed rather than defaulted — see
@@ -440,6 +446,14 @@ const CELL_MINTED = [
   // A destination's cursor over THIS cell's audit ring (#641), beside the
   // ring itself: another cell's cursor would point into events it never held.
   'audit.export.cursors',
+  // Conditional access (#1396) remembered about a person, in the cell
+  // that decided it. History is this cell's decision log, as the audit
+  // ring is. Signals are the CAEP and RISC types seen for a person, kept
+  // in the person's HOME cell, where their sign-ins are decided.
+  // Restrictions are the session caps an enforcing allow stored for them.
+  // The policy documents are global, above: every cell enforces those.
+  'conditionalAccess.history', 'conditionalAccess.signals',
+  'conditionalAccess.restrictions',
   'audit.nums', 'authn.pending',
   // People's stored certificates under the XML RSA floor when 1.2.0 first
   // ran (#2404): they name the person, so they are the cell's, with a mark

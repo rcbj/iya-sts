@@ -65,6 +65,7 @@ import config = require('./config');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import InstanceSlot = require('./instance_slot');
+import writeScope = require('../persistence/write_scope');
 
 type Json = any;
 
@@ -274,11 +275,16 @@ class KeyRenewal {
                    renewed: renewed };
         }
         const one = due[i];
-        const done = await pki().renewCaCertificate(one.scope, one.tier,
-                                                    one.useCase, nowMs);
         const named = one.tier + (one.useCase ? ' ' + one.useCase : '') +
                       ' of ' + (one.tier === 'root' ? 'the service'
                                 : '"' + (one.scope || 'default') + '"');
+        // EACH AUTHORITY ITS OWN UNIT (#1590 P7): a renewal that fails
+        // undoes only itself, and the next tier is still planned.
+        const done = await writeScope.item('the renewal of the ' + named +
+                                           ' CA', function (): Json {
+          return pki().renewCaCertificate(one.scope, one.tier, one.useCase,
+                                          nowMs);
+        });
         if (done && done.ok && done.renewed) {
           renewed.push({ scope: one.scope, tier: one.tier,
                          useCase: one.useCase, from: done.from,
@@ -413,9 +419,18 @@ class KeyRenewal {
       let done = null;
       try {
         done = await this.inRealm(realmId, function (): Json {
-          return credentialSigner().rotateFamilyAsync(set,
-            due[i].familySlot, keys().CURVE_KEY_SPECS);
+          return writeScope.item('the ' + due[i].familySlot +
+                                 ' credential signer rotation',
+                                 function (): Json {
+            return credentialSigner().rotateFamilyAsync(set,
+              due[i].familySlot, keys().CURVE_KEY_SPECS);
+          });
         });
+        if (done && done.ok === false) {
+          // The store rolled the rotation back: a failure like any other.
+          throw errorCodes.mark(new Error((done.errors || []).join(' ')),
+                                done.code || 'STS-PKI-0312');
+        }
       } catch (e) {
         log.error(errorCodes.tag(errorCodes.codeOf(e) || 'STS-PKI-0312') +
                   'key renewal: the "' + (realmId || 'default') + '" ' +
@@ -555,9 +570,14 @@ class KeyRenewal {
       return { summary: 'not rotated: this node no longer owns the run',
                rotated: [] };
     }
-    const done = await keys().rotateEncryptionKeys(realmId, kinds,
-      this.encryptionOverlapMs(), 'a scheduled rotation of the ' +
-      'request-decryption keys (' + kinds.join(', ') + ')');
+    const overlapMs = this.encryptionOverlapMs();
+    // ONE UNIT (#1590 P7): the kinds rotate together or not at all.
+    const done = await writeScope.item('the request-decryption key ' +
+                                       'rotation', function (): Json {
+      return keys().rotateEncryptionKeys(realmId, kinds, overlapMs,
+        'a scheduled rotation of the request-decryption keys (' +
+        kinds.join(', ') + ')');
+    });
     if (!done || !done.ok) {
       const why = String((done && done.why) || 'refused');
       log.error(errorCodes.tag('STS-KEYS-0217') + 'key renewal: the "' +

@@ -4104,6 +4104,12 @@ class GnapGrants {
                                     'STS-GNAP-0714');
     if (spent.ok) {
       spentBox.handle = spent.handle;
+      // Rolled back, the operation is undone but the old token STAYS
+      // REVOKED (a revocation is never undone), so a retry is refused as
+      // revoked rather than as a spent value. The spend is given back with
+      // the operation: a claim is in the store at once, and this keeps it
+      // from outliving what took it (#1590).
+      store.unspendOnRollback(spent.handle);
       log.debug("Leaving GnapGrants.spendManagement(). Spent.");
       return { ok: true };
     }
