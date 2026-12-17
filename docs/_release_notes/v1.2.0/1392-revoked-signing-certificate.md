@@ -23,7 +23,10 @@ page moves that credential family to a new key, whatever the reason. A
 revoke with the reason `certificateHold` rotates for good: releasing the
 hold does not make the old key current again. Two request workers minting
 the same next key at once now agree on one, and a revoked next key is
-replaced in a single step.
+replaced in a single step. A rotation is agreed the same way before it is
+used, so one that races another process's change is built again on that
+change rather than lost, and is recorded as a rotation only once it is in
+place.
 
 Every advertised algorithm is published with a current certificate and a
 next one. The next key is minted when the key set is made, in every mode,

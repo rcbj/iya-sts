@@ -12352,7 +12352,24 @@ other worker, and answers the loser with the winner's set, which it
 adopts. A confirmed publish lower than the held generation, or the same
 generation with other keys, is refused (`keystore.rollsBack()`).
 `tests/cluster_key_pki_agreement.js` section 5d, `tests/signing_rotation.js`
-K11. **A revoked next key and its replacement are one generation**:
+K11. A decision that reaches a worker after its wait gave up is adopted
+when it is newer than the set the worker holds
+(`RequestWorker.settleKeysDecision()`): the front had already told every
+other worker, and that worker would have gone on alone.
+
+**Every generation a run writes is offered, not installed** (the second
+review of #1392): the promotion, a pinned unit's next-key drop and the
+request-decryption key rotation go through `replaceGenerationAgreed()` like
+the mint. A promotion installed in a worker and then published could reach
+the front after another worker's lazy mint had taken the same generation;
+the front refused it as a roll-back, and the run had already recorded
+`rotated`. One that lost is built again on the winner's set and offered
+again, `KEY_GENERATION_RETRIES` times; a unit whose current key the winner
+had already moved on is not rotated twice, and `rotated` names only what was
+taken. A promotion that never wins fails the run (`STS-KEYS-0063`), which
+writes no audit row. `tests/signing_rotation.js` K12–K12c. The retirement
+(`retireExpiredGenerations()`) and the refresh-token key rotation still
+install through `replaceGeneration()`. **A revoked next key and its replacement are one generation**:
 `replaceNextGenerations()` mints first and offers the drop and the new key
 together, so there is never a set with that unit's next key gone and no
 replacement.
@@ -12368,8 +12385,9 @@ emergency's) was given a fresh certificate in the window, and promotion
 carried it into the retired key's slot. `tests/signing_rotation.js` K9 and
 K10, both orders of revoking the current and the next certificate. An
 emergency rotation marks the keys it revokes the same way. A cluster merge
-keeps the mark (`mergeRevokedList()` prefers, at the same date, the entry
-that names the key). A revoke made with `pki_revocation.revoke()` directly
+keeps the mark from either copy whichever date wins (`mergeRevokedList()`;
+the other node's copy lacks it and may carry the earlier date),
+`tests/cluster_key_pki_agreement.js` section 5f. A revoke made with `pki_revocation.revoke()` directly
 (a script, a test) marks nothing and keeps the older behaviour.
 
 **A credential signer rotates too (#1880).** Its rows are not signing
