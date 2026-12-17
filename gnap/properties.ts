@@ -19,6 +19,8 @@
 //
 
 class GnapProperties {
+  // gnap/gnap_store.ts, gnap/grant_merge.ts
+  static readonly GRANT_HISTORY = 40;
   // gnap/gnap_access.ts
   static readonly MAX_POINTS = 1024;
   // gnap/gnap_access.ts
