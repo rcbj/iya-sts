@@ -497,12 +497,30 @@ each fall out of that and none of them is a preference:
   the stored row like any other copy. Every reader goes through `register`,
   a facade over the map: an opted-in marker is no row, and one carrying an
   opt-out reads as the blank row with the holder's choice (its mark taken
-  off the held copy, so an in-place move to opt-in leaves a row). An
-  opted-in marker a day old is deleted for good in `trim()`
-  (`RISC_MARKER_KEEP_MS`). **What it cannot do**: a marker
-  for a rename or a namesake's move carries no opt state, so a later opt
-  move the OLD account made at another node, merged onto the name, is read
-  by whoever holds the name now; and the day-old delete is still a delete.
+  off the held copy, so an in-place move to opt-in leaves a row).
+  **Markers count against `risc.maxAccountsTracked`**: `trim()` compares
+  everything the store holds (`registerRows.size`, O(1)) with the cap, and
+  over it deletes the opted-in markers past `RISC_MARKER_SETTLE_MS` (ten
+  minutes), oldest first, before it evicts a row; an evicted row becomes a
+  marker that leaves at a later trim, so the store holds the cap and at most
+  the markers of the last few minutes. An opted-in marker a day old
+  (`RISC_MARKER_KEEP_MS`) is deleted by `purgeMarkers()`, which the
+  `risc.opt-out-effective` job runs every five minutes.
+  **What it cannot do**:
+  - A rename's or a namesake's marker carries no opt state. An opt move the
+    OLD account makes under the old name at another node before the rename
+    or the move reaches it is merged onto the old name's marker: after a
+    rename it stays there and does not follow the row to the new name; after
+    a namesake's move it lands on the name, where the next holder reads it.
+    Carrying it over needs the marker's `movedTo` to survive a merge with the
+    later copy, which a rename back to the old name then breaks, so it was
+    left out (the review of #2860).
+  - The day-old delete, and the cap's delete of a settled marker, are still
+    deletes.
+  - **A node on an older build during a rolling upgrade** reads a marker as
+    a blank row; an in-place edit it writes back merges as a newer row, and
+    can hide activity the new nodes recorded meanwhile. It never loses an
+    opt-out: the opt state is merged by its own rank.
 
 ---
 

@@ -29,7 +29,8 @@
 //   E2E the same through `ssf.emitRiscAccountAct()` and three poll streams
 //   X  A DROP IS A MARKER (#2841): a reset here, and the cap's eviction,
 //      keep an opt-out the other node recorded meanwhile; an opted-in
-//      marker goes a day later; CONCURRENCY: twenty accounts opted out
+//      marker goes a day later; markers count against the cap, the settled
+//      ones going first; CONCURRENCY: twenty accounts opted out
 //      there while one reset here drops them all
 // ===========================================================================
 
@@ -39,7 +40,7 @@ const log = require('bunyan').createLogger({ name: 'risc_opt_out_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'risc.register';
-const ASSERTIONS = 19;
+const ASSERTIONS = 20;
 const ISS = 'https://sts.example';
 
 function row(fields) {
@@ -429,11 +430,36 @@ async function body(t, node) {
     updatedAt: later }));
   await node.arrives(HANDLE, 'x5');
   const hidden = !risc.get('x5');
-  act('x4', 'credentialChangeRequired');
+  const purgedNow = risc.purgeMarkers();
   await node.minted.flush();
-  t.check(hidden && storedOr('x5') === undefined,
-          'X. an opted-in marker is no row here, and goes for good a day ' +
-          'after the drop', JSON.stringify(storedOr('x5')));
+  t.check(hidden && purgedNow >= 1 && storedOr('x5') === undefined,
+          'X. an opted-in marker is no row here, and the job deletes it for ' +
+          'good a day after the drop', JSON.stringify(storedOr('x5')));
+  // MARKERS COUNT AGAINST THE CAP: two opted-in markers past the settle
+  // window go first when a new row takes the store over it, and an
+  // opt-out's marker stays.
+  const settledAgo = new Date(Date.now() - 20 * 60000).toISOString();
+  for (const who of ['y1', 'y2']) {
+    act(who, 'credentialChangeRequired');
+    await node.minted.flush();
+    node.write(HANDLE, who, Object.assign({}, node.stored(HANDLE, who), {
+      dropped: settledAgo, updatedAt: new Date(Date.now() + 2000)
+        .toISOString() }));
+    await node.arrives(HANDLE, who);
+  }
+  const shownBefore = risc.list().length;
+  config.setOverride('risc.maxAccountsTracked', String(shownBefore + 1));
+  act('y3', 'credentialChangeRequired');
+  config.clearOverride('risc.maxAccountsTracked');
+  await node.minted.flush();
+  t.check(storedOr('y1') === undefined && storedOr('y2') === undefined &&
+          !!risc.get('y3') && (storedOr('x1') || {}).optOut ===
+            'opt-out-initiated' && risc.list().length === shownBefore + 1,
+          'X. markers count against the cap: over it, the settled opted-in ' +
+          'markers go before any row, and an opt-out stays',
+          JSON.stringify([storedOr('y1'), storedOr('y2'), !!risc.get('y3'),
+            (storedOr('x1') || {}).optOut, risc.list().length,
+            shownBefore]));
   const crowd = [];
   for (let i = 0; i < 20; i += 1) {
     crowd.push('xc' + i);
