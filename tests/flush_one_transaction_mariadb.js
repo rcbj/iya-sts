@@ -31,6 +31,8 @@
 //   G  a COMMIT whose answer was lost: found in the store, the flush is
 //      settled and not sent again; not found, it fails and is sent again;
 //      and a connection KILLED at COMMIT (70100) is asked about too
+//   J  `persistence.atomicUnits` off: the steps; and a secret setting
+//      flushed with a directory write in the one transaction is sealed
 // At the driver, two of them over one store, as two nodes:
 //   H  a claim the flush gives back is still held after a failed COMMIT and
 //      gone with the one that commits; a guarded write another node
@@ -395,6 +397,52 @@ async function throughPersistence(check, db, double) {
           JSON.stringify([gone, same, outcomes, driver.commitOutcomes()]));
   }
   db.onPool = null;
+
+  // J. The review of #2904, on MariaDB.
+  config.setOverride('persistence.atomicUnits', false);
+  await persistence.flush();
+  mark = db.trace.length;
+  stats = persistence.togetherStats();
+  changeAll();
+  await persistence.flush();
+  const jTx = flushes(mark);
+  check(jTx.length >= 3 && jTx.every(function (one) {
+    return tablesOf(one).length === 1 && one.end === 'COMMIT';
+  }) && persistence.togetherStats().committed === stats.committed &&
+        stored() === expected(),
+        'J. with persistence.atomicUnits off, the three parts go step by ' +
+        'step, each its own transaction', spelled(jTx));
+  config.setOverride('persistence.atomicUnits', true);
+  await persistence.flush();
+  // A durable key-encryption key, as product mode has: the wrapper seals.
+  const keystore = require('../common/keystore');
+  const real = { persists: keystore.persists, sealed: keystore.sealed,
+                 seal: keystore.seal };
+  keystore.persists = function () {
+    return true;
+  };
+  keystore.sealed = function () {
+    return true;
+  };
+  keystore.seal = function (v) {
+    return 'SEALED-FOR-THE-TEST(' + String(v).length + ')';
+  };
+  let secret = '';
+  try {
+    mark = db.trace.length;
+    stats = persistence.togetherStats();
+    writeEntry();
+    config.setOverride('scim.digestPassword', 'together-on-mariadb');
+    await persistence.flush();
+    secret = String(db.tables.appconfig.get('scim.digestPassword'));
+  } finally {
+    Object.assign(keystore, real);
+  }
+  check(/SEALED-FOR-THE-TEST/.test(secret) &&
+        secret.indexOf('together-on-mariadb') < 0 &&
+        persistence.togetherStats().committed === stats.committed + 1,
+        'J. a secret setting flushed with a directory write, in the one ' +
+        'transaction, is stored sealed', secret);
   log.debug("Leaving throughPersistence().");
 }
 
