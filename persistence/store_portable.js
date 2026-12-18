@@ -419,9 +419,48 @@ function create(deps) {
   }
 
   /**
-   * `saveRealms()`'s contract: the removed rows deleted and the upserts
-   * written, in the order given, with one change row, in one fenced
-   * transaction.
+   * The realm rows of a flush, on a connection already in a transaction
+   * (#1590 P4b): the removed rows deleted and the upserts written, in the
+   * order given, with one change row. What `saveRealms()` runs in a
+   * transaction of its own and the driver's `saveTogether()` in the flush's.
+   *
+   * @param client - the transaction's connection
+   * @param upserts - the delta's upserts
+   * @param removed - the ids removed
+   * @returns nothing
+   */
+  function realmsOn(client, upserts, removed) {
+    log.debug("Entering realmsOn(). " + upserts.length + " upsert(s).");
+    log.debug("Leaving realmsOn().");
+    // IN ID ORDER (#1590): in `saveTogether()` these rows stay locked for
+    // the whole directory write, so two nodes taking them in opposite
+    // orders could deadlock.
+    let chain = Promise.resolve();
+    removed.slice().map(String).sort().forEach(function (id) {
+      chain = chain.then(function () {
+        return run(client, 'saveRealms.remove',
+          kx('sts_realms').where({ id: id }).del());
+      });
+    });
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
+      chain = chain.then(function () {
+        return writeRealm(client, one);
+      });
+    });
+    return chain.then(function () {
+      if (!upserts.length && !removed.length) {
+        return null;
+      }
+      return deps.recordChanges(client, [{ kind: 'realms' }]);
+    });
+  }
+
+  /**
+   * `saveRealms()`'s contract: `realmsOn()` in one fenced transaction.
    *
    * @param upserts - the delta's upserts
    * @param removed - the ids removed
@@ -431,24 +470,7 @@ function create(deps) {
     log.debug("Entering saveRealms().");
     log.debug("Leaving saveRealms().");
     return fenced('saveRealms', function (client) {
-      let chain = Promise.resolve();
-      removed.forEach(function (id) {
-        chain = chain.then(function () {
-          return run(client, 'saveRealms.remove',
-            kx('sts_realms').where({ id: String(id) }).del());
-        });
-      });
-      upserts.forEach(function (one) {
-        chain = chain.then(function () {
-          return writeRealm(client, one);
-        });
-      });
-      return chain.then(function () {
-        if (!upserts.length && !removed.length) {
-          return null;
-        }
-        return deps.recordChanges(client, [{ kind: 'realms' }]);
-      });
+      return realmsOn(client, upserts, removed);
     });
   }
 
@@ -478,8 +500,46 @@ function create(deps) {
   }
 
   /**
-   * `saveOverrides()`'s contract: the cleared keys deleted, the set ones
-   * upserted, one change row, one fenced transaction.
+   * The settings rows of a flush, on a connection already in a transaction
+   * (#1590 P4b), for `realmsOn()`'s reason: the cleared keys deleted, the
+   * set ones upserted, one change row.
+   *
+   * @param client - the transaction's connection
+   * @param set - the keys set
+   * @param cleared - the keys cleared
+   * @returns nothing
+   */
+  function overridesOn(client, set, cleared) {
+    log.debug("Entering overridesOn(). " + cleared.length + " cleared.");
+    log.debug("Leaving overridesOn().");
+    let chain = Promise.resolve();
+    if (cleared.length) {
+      chain = chain.then(function () {
+        return run(client, 'saveOverrides.clear',
+          kx('sts_appconfig').whereIn('key', cleared.map(String)).del());
+      });
+    }
+    // In key order: one lock order (the driver's `realmUpserts()`).
+    Object.keys(set).sort().forEach(function (key) {
+      chain = chain.then(function () {
+        return run(client, 'saveOverrides.set',
+          kx('sts_appconfig').insert({
+            key: bounded('sts_appconfig.key', key, WIDTH.appconfigKey),
+            value: dialect.json({ raw: set[key] })
+          }).onConflict('key').merge(['value']));
+      });
+    });
+    return chain.then(function () {
+      if (!cleared.length && !Object.keys(set).length) {
+        return null;
+      }
+      return deps.recordChanges(client, [{ kind: 'appconfig' }]);
+    });
+  }
+
+  /**
+   * `saveOverrides()`'s contract: `overridesOn()` in one fenced
+   * transaction.
    *
    * @param set - the keys set
    * @param cleared - the keys cleared
@@ -489,28 +549,7 @@ function create(deps) {
     log.debug("Entering saveOverrides().");
     log.debug("Leaving saveOverrides().");
     return fenced('saveOverrides', function (client) {
-      let chain = Promise.resolve();
-      if (cleared.length) {
-        chain = chain.then(function () {
-          return run(client, 'saveOverrides.clear',
-            kx('sts_appconfig').whereIn('key', cleared.map(String)).del());
-        });
-      }
-      Object.keys(set).forEach(function (key) {
-        chain = chain.then(function () {
-          return run(client, 'saveOverrides.set',
-            kx('sts_appconfig').insert({
-              key: bounded('sts_appconfig.key', key, WIDTH.appconfigKey),
-              value: dialect.json({ raw: set[key] })
-            }).onConflict('key').merge(['value']));
-        });
-      });
-      return chain.then(function () {
-        if (!cleared.length && !Object.keys(set).length) {
-          return null;
-        }
-        return deps.recordChanges(client, [{ kind: 'appconfig' }]);
-      });
+      return overridesOn(client, set, cleared);
     });
   }
 
@@ -1216,8 +1255,10 @@ function create(deps) {
   log.debug("Leaving create().");
   return {
     loadRealms: loadRealms,
+    realmsOn: realmsOn,
     saveRealms: saveRealms,
     loadOverrides: loadOverrides,
+    overridesOn: overridesOn,
     saveOverrides: saveOverrides,
     loadKeys: loadKeys,
     loadDekRows: loadDekRows,

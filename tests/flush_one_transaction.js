@@ -20,8 +20,8 @@
 //      their own transaction, and every part commits
 //   E  the driver: `saveTogether()` without directory rows is one
 //      transaction of realms and settings; the cells driver does not offer
-//      it (it would put global rows in the cell); MariaDB's statements do
-//      not either
+//      it (it would put global rows in the cell). MariaDB's does, and
+//      `flush_one_transaction_mariadb.js` is this file on MariaDB
 //   G  `persistence.atomicUnits` off: the separate steps, as before
 //   F  CONCURRENCY: ten flushes asked at once while realms, settings and
 //      entries keep changing: every transaction that touched more than
@@ -95,10 +95,14 @@ async function childMain() {
     const db = lww.fakeDatabase();
     const inner = db.query;
     db.trace = [];
+    db.realmsWritten = [];
     db.failNext = null;
     db.query = function (sql, params) {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       db.trace.push(text);
+      if (/^INSERT INTO sts_realms\b/.test(text)) {
+        db.realmsWritten.push(String((params || [])[0]));
+      }
       if (db.failNext && db.failNext.test(text)) {
         const why = db.failNext;
         db.failNext = null;
@@ -264,15 +268,30 @@ async function childMain() {
           eTx[0].end === 'COMMIT',
           'E. saveTogether() without directory rows is one transaction ' +
           'of realms and settings', JSON.stringify(eTx));
+    // IN ID ORDER, whatever order they are handed over in: `realmsOn()`
+    // sorts once, and two nodes taking the rows in opposite orders could
+    // deadlock (the review of #2912).
+    const made = new Date().toISOString();
+    const eRow = function (id) {
+      return { id: id, name: id, description: 'e', createdAt: made,
+               overrides: {} };
+    };
+    db.realmsWritten = [];
+    await driver.saveTogether({
+      realms: { rows: [eRow('e-zulu'), eRow('e-alpha'), eRow('e-mike')],
+                delta: null },
+      overrides: null, directory: null });
+    check(db.realmsWritten.join() === 'e-alpha,e-mike,e-zulu',
+          'E. the realms are written in id order, whatever order they come ' +
+          'in', db.realmsWritten.join());
+    await driver.saveTogether({
+      realms: { rows: [], delta: { upserts: [],
+                                   removed: ['e-zulu', 'e-alpha', 'e-mike'] } },
+      overrides: null, directory: null });
     const tiered = fs.readFileSync(path.join(__dirname, '..',
       'persistence', 'persistence_tiered.js'), 'utf8');
     check(/delete driver\.saveTogether;/.test(tiered),
           'E. the cells driver does not offer it');
-    const pgSource = fs.readFileSync(path.join(__dirname, '..',
-      'persistence', 'persistence_postgres.js'), 'utf8');
-    check(/saveTogether: \(small \|\| directoryStore\) \? undefined/
-      .test(pgSource),
-          'E. nor do the portable (MariaDB) statements, until P4b');
 
     // F.
     mark = db.trace.length;

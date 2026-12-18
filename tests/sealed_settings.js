@@ -203,6 +203,14 @@ function childMain() {
     const serviceDek = crypto.dekIdOf(map['scim.digestPassword']);
     note(realmDek && serviceDek && realmDek !== serviceDek,
          'B2. under the realm\'s own data key, not the service\'s');
+    // The delta's `set` is sealed apart from the row (the review of #2912):
+    // each is checked, since a `set` under the service's key loses nothing
+    // another check would see.
+    note(crypto.dekIdOf(savedSet['scim.digestPassword']) === realmDek &&
+         crypto.dekIdOf(d.held.realmsDelta.upserts[0].row.overrides[
+           'scim.digestPassword']) === realmDek,
+         'B2b. the delta\'s `set` and row under the realm\'s data key too',
+         String(crypto.dekIdOf(savedSet['scim.digestPassword'])));
     const realmsBack = await d.loadRealms();
     note(realmsBack[0].overrides['scim.digestPassword'] === 'acme-pw' &&
          row.overrides['scim.digestPassword'] === 'acme-pw',
@@ -240,9 +248,18 @@ function childMain() {
          JSON.stringify(tValues.map(function (v) {
            return String(v).slice(0, 12);
          })));
-    note(crypto.dekIdOf(tp.realms.rows[0].overrides['scim.digestPassword']) ===
-         realmDek,
-         'H2. a realm\'s secret under that realm\'s data key');
+    const tRealmValues = [tp.realms.rows[0].overrides['scim.digestPassword'],
+                          tp.realms.delta.upserts[0].set['scim.digestPassword'],
+                          tp.realms.delta.upserts[0].row.overrides[
+                            'scim.digestPassword']];
+    note(tRealmValues.every(function (v) {
+      return crypto.dekIdOf(v) === realmDek;
+    }),
+         'H2. a realm\'s secret under that realm\'s data key, in the rows, ' +
+         'the delta\'s `set` and its row',
+         JSON.stringify(tRealmValues.map(function (v) {
+           return crypto.dekIdOf(v);
+         })));
     note(tLive['scim.digestPassword'] === 'together-pw' &&
          tRow.overrides['scim.digestPassword'] === 'acme-together',
          'H3. the caller\'s plan is not changed');

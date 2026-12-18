@@ -5661,7 +5661,8 @@ function create(options) {
   // Whether a COMMIT's failure leaves its outcome unknown (#1590 P5): no
   // SQLSTATE from the server (the connection or the socket failed), a lost
   // connection (class 08), a server shutting down (57P01–57P03), a cancel
-  // (57014), or MariaDB's `fatal`. Any other SQLSTATE is the server saying
+  // (57014), or MariaDB's `fatal` and its 70100 (the statement or the
+  // connection killed, #1590 P4b). Any other SQLSTATE is the server saying
   // it rolled the transaction back: a serialization failure at commit, a
   // deferred constraint.
   function commitOutcomeUnknown(err) {
@@ -5681,7 +5682,7 @@ function create(options) {
                          (err.severity ? err.code || '' : ''));
     log.debug('Leaving commitOutcomeUnknown().');
     return !/^[0-9A-Z]{5}$/.test(state) || /^08/.test(state) ||
-      /^57P0[1-3]$/.test(state) || state === '57014';
+      /^57P0[1-3]$/.test(state) || state === '57014' || state === '70100';
   }
 
   // The server's own number for the connection a client holds: node-pg's
@@ -5890,18 +5891,35 @@ function create(options) {
   // `saveRealms()` runs in its own, and `saveTogether()` in the flush's
   // one (#1590 P4a).
   // A realm save's upserts: the delta's, or every row whole without one.
+  //
+  // IN ID ORDER, AND THE SETTINGS IN KEY ORDER (#1590 P4b). Each row is
+  // locked as it is written and held to COMMIT, and a process's own order is
+  // its registry's, which differs between two nodes. In a transaction of
+  // their own two such saves rarely met; held through the directory's writes
+  // they do. Four MariaDB writers sending three realms in opposite orders
+  // deadlocked 120 times in 320 flushes, and five flushes ran out of
+  // retries.
   function realmUpserts(rows, delta) {
     log.debug('Entering realmUpserts().');
-    log.debug('Leaving realmUpserts().');
-    return delta && Array.isArray(delta.upserts) ? delta.upserts
+    const upserts = delta && Array.isArray(delta.upserts)
+      ? delta.upserts.slice()
       : (rows || []).map(function (row) {
         return { row: row, name: true, description: true,
                  set: row.overrides || {}, cleared: [], whole: true };
       });
+    // Not sorted here: `realmsOn()`, which every path writes through on
+    // both engines, takes them in id order, ONE sort so that removing it is
+    // seen (the review of #2912).
+    log.debug('Leaving realmUpserts().');
+    return upserts;
   }
 
   function realmsOn(client, upserts, removed) {
     log.debug('Entering realmsOn(). ' + upserts.length + ' upsert(s).');
+    if (small) {
+      log.debug('Leaving realmsOn(). Portable.');
+      return small.realmsOn(client, upserts, removed);
+    }
     log.debug('Leaving realmsOn().');
     // IN ID ORDER (#1590 P4a review): these rows stay locked for the whole
     // directory write now, so two nodes taking them in opposite orders
@@ -5961,6 +5979,10 @@ function create(options) {
   // for `realmsOn()`'s reason.
   function overridesOn(client, set, cleared) {
     log.debug('Entering overridesOn(). ' + cleared.length + ' cleared.');
+    if (small) {
+      log.debug('Leaving overridesOn(). Portable.');
+      return small.overridesOn(client, set, cleared);
+    }
     log.debug('Leaving overridesOn().');
     let chain = Promise.resolve();
     if (cleared.length) {
@@ -6880,23 +6902,25 @@ function create(options) {
         // directory and the shadow after the attempt that committed.
         outcomes.length = 0;
         pendingLost.length = 0;
-        if (directoryStore) {
-          // MARIADB'S FLUSH (#677): the same locks, merge, writes, claims and
-          // change rows, and the key rows and counts this engine keeps in
-          // the driver (`directory_portable.js`).
-          return directoryStore.flushBody(client, {
-            merging: merging, blind: blind, deletes: change.deletes,
-            removedRealms: change.removedRealms,
-            releasing: change.releaseClaims || [], outcomes: outcomes,
-            pendingLost: pendingLost
-          });
-        }
         // WHAT THE FLUSH WRITES BESIDE THE DIRECTORY, IN THIS TRANSACTION
         // (#1590 P4a): `saveTogether()`'s realm and settings rows, first, in
         // the order the step-by-step flush commits them. A retry of the body
         // runs them again with it.
         let chain = Promise.resolve(how && typeof how.before === 'function'
           ? how.before(client) : null);
+        if (directoryStore) {
+          // MARIADB'S FLUSH (#677): the same locks, merge, writes, claims and
+          // change rows, and the key rows and counts this engine keeps in
+          // the driver (`directory_portable.js`).
+          return chain.then(function () {
+            return directoryStore.flushBody(client, {
+              merging: merging, blind: blind, deletes: change.deletes,
+              removedRealms: change.removedRealms,
+              releasing: change.releaseClaims || [], outcomes: outcomes,
+              pendingLost: pendingLost
+            });
+          });
+        }
         const moved = [];
         const stored = new Map();
         // Merged rows of a removed realm, written by nobody (#2597).
@@ -7246,11 +7270,12 @@ function create(options) {
     //
     // `plan` is `{ realms: { rows, delta }, overrides: { map, delta },
     // directory: change }`, any of them null. Answers what `saveDirectory()`
-    // answers, or `{ outcomes: [] }` with no directory rows. Offered only on
-    // PostgreSQL's own statements: the portable ones (MariaDB) keep the
-    // step-by-step flush until #1590 P4b.
+    // answers, or `{ outcomes: [] }` with no directory rows. On both engines
+    // since #1590 P4b: `realmsOn()` and `overridesOn()` are the portable
+    // statements' where those are in use, and `saveDirectory()`'s body is
+    // `directory_portable.js`'s on MariaDB, in this one transaction.
     // -----------------------------------------------------------------------
-    saveTogether: (small || directoryStore) ? undefined : function (plan) {
+    saveTogether: function (plan) {
       log.debug('Entering the postgres driver saveTogether().');
       const p = plan || {};
       const realmsPart = p.realms

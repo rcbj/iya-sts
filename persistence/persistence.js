@@ -3855,6 +3855,9 @@ function flush() {
   // otherwise fail the whole transaction and every retry of it, and the
   // steps are what isolate it to the one row (#1391) or the one request's
   // rows (#2454). Nothing committed, so the steps send everything again.
+  // So does a DN too long for MariaDB (STS-STORE-0140, #1590 P4b), which the
+  // driver refuses on every try before it is sent: the steps commit the
+  // realms and the settings, which it would otherwise hold back for good.
   // Any other error is the flush's failure, as before, and every part of
   // it is retried.
   // ---------------------------------------------------------------------
@@ -3885,7 +3888,8 @@ function flush() {
       together = result || { outcomes: [] };
       togetherCounts.committed += 1;
     }, function (err) {
-      if (!sqlDialect.isPermanentDataError(err)) {
+      if (!sqlDialect.isPermanentDataError(err) &&
+          errorCodes.codeOf(err) !== 'STS-STORE-0140') {
         throw err;
       }
       togetherCounts.fellBack += 1;
