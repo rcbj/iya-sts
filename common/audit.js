@@ -587,6 +587,11 @@ const ACTIONS = [
   { action: 'keys.rotate.emergency', category: 'service',
     label: 'A realm\'s signing keys were rotated in an EMERGENCY: ' +
            'certificates revoked for keyCompromise, sessions ended' },
+  // A next key whose certificate was revoked (#1392). It had signed nothing,
+  // so it is replaced rather than promoted.
+  { action: 'keys.next-replaced', category: 'service',
+    label: 'A realm\'s next signing key was replaced after its ' +
+           'certificate was revoked' },
   // CLIENT-SECRET EXPIRY (#49 P5): the daily sweep's two warnings.
   { action: 'application.secret-expiring', category: 'admin',
     label: 'An application\'s client secret expires soon' },
@@ -830,6 +835,34 @@ const ACTIONS = [
     label: 'A user was exported to an LDIF file' },
   { action: 'user.import', category: 'directory',
     label: 'A user was imported from an LDIF file' },
+  // SELF-REGISTRATION (#1395). Beside user.create, which the directory
+  // still writes. The ceremony's own rows are these.
+  { action: 'registration.create', category: 'directory',
+    label: 'A person registered themselves' },
+  { action: 'registration.collision', category: 'directory',
+    label: 'A registration collided with an existing person' },
+  { action: 'registration.refuse', category: 'directory',
+    label: 'A registration was refused' },
+  { action: 'registration.verify', category: 'directory',
+    label: 'A registration\'s mail proof advanced its status' },
+  { action: 'registration.approve', category: 'directory',
+    label: 'An administrator approved a registration' },
+  { action: 'registration.reject', category: 'directory',
+    label: 'An administrator rejected a registration' },
+  { action: 'registration.expire', category: 'directory',
+    label: 'An incomplete registration expired' },
+  { action: 'registration.delete-request', category: 'directory',
+    label: 'A person asked for their account to be deleted' },
+  { action: 'registration.delete', category: 'directory',
+    label: 'A registration was deleted after its retention' },
+  { action: 'registration.link', category: 'directory',
+    label: 'A registration linked a provider subject' },
+  { action: 'registration.unlink', category: 'directory',
+    label: 'A registration link or mechanism was removed' },
+  { action: 'registration.export', category: 'directory',
+    label: 'A person exported their registration record' },
+  { action: 'registration.consent', category: 'directory',
+    label: 'A registration recorded consent' },
   // A MASKED VALUE SHOWN ON THE CONSOLE (ASVS 5.0.0 14.2.6,
   // `common/sensitive_values.ts`): who pressed Show, on which entry, for
   // which attribute — never the value. Not written for the administrator's

@@ -30,7 +30,11 @@ function run(t) {
       'changeAppPasswords', 'changeCertificates', 'changeMfa',
       'changePassword', 'changeSigningKeys', 'connectAccount',
       'decideAccessRequest', 'enrolKey', 'issueSshCertificate',
-      'linkClaimSource', 'makeKeytab', 'postEmail', 'postTransactionsProbe',
+      'linkClaimSource', 'makeKeytab', 'postEmail',
+      'postSelfServiceDeletion', 'postSelfServiceLinksStart',
+      'postSelfServiceLinksUnlink', 'postSelfServiceMarketingWithdraw',
+      'postSelfServiceMechanismsRemove', 'postSelfServiceProfile',
+      'postSelfServiceSessionsEnd', 'postTransactionsProbe',
       'postTransactionsProbeNavigation', 'removeIssuedCredential', 'removeKey',
       'renameKey', 'revokeGnapGrant', 'revokeSshCertificate', 'setDelegate',
       'withdrawConsent'
@@ -60,7 +64,11 @@ function run(t) {
     authn: [
       'answerConsent', 'changePassword', 'checkCode', 'checkEmailedCode',
       'checkFactorPassword', 'chooseRoles', 'chooseSignOutAccount',
-      'confirmAppEnrolment', 'finishPasskeyStep', 'postAuthnTransactionsProbe',
+      'confirmAppEnrolment', 'finishPasskeyStep',
+      'postAuthnRegisterNative', 'postAuthnRegisterStart',
+      'postAuthnRegisterSocialStart', 'postAuthnRegisterVerify',
+      'postAuthnRegisterResend',
+      'postAuthnTransactionsProbe',
       'postAuthnTransactionsProbeNavigation', 'signInWithPasskey',
       'signInWithPassword', 'signOut', 'spendRecoveryCode'
     ],

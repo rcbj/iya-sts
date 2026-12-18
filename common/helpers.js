@@ -951,6 +951,7 @@ function makeRequestEncryptionKey(made) {
 // ---------------------------------------------------------------------------
 const CommonProperties = require('./properties');
 const REFRESH_TOKEN_SECRET_BYTES = CommonProperties.REFRESH_TOKEN_SECRET_BYTES;
+const KEY_GENERATION_RETRIES = CommonProperties.KEY_GENERATION_RETRIES;
 
 const REFRESH_TOKEN_CURVES = { 'P-256': 'prime256v1', 'P-384': 'secp384r1',
                                'P-521': 'secp521r1' };
@@ -1846,10 +1847,63 @@ function plainKeySet(realmId, stored) {
 // `CERTIFICATE_WAIT_MS`. A read that cannot wait still signs at once, as
 // before; it is the requests that no longer do.
 const certifying = new Map();   // realm id -> promise of the certification
+// One mint of a realm's next keys at a time (#1392). Two callers that both
+// see "no next" would each append one, and the second write would keep both.
+// The chain lives on the call every caller makes, so a test's own mint and
+// the one `certifyLater()` starts cannot pass each other. A drop of a pinned
+// unit's next key and a rotation of the request-decryption keys take the
+// same chain: each replaces the generation, and the one that copied the set
+// first would be refused as not newer. The body never calls back into the
+// chain: `replaceGenerationAgreed()` certifies with `mintNext: false`,
+// which is what keeps a mint from waiting on itself.
+const nextMinting = new Map();  // realm id -> promise of the latest mint
 
-function certifyLater(realmId, keys) {
+// An empty id and `default` are the same realm (`realms.get`). Filing a
+// mint under '' writes a second keystore row and waits on a queue the
+// realm's own mint is not on (#1392).
+function realmKeyId(realmId) {
+  log.debug("Entering realmKeyId().");
+  const raw = String(realmId || '');
+  if (!raw || raw === realms.DEFAULT_ID) {
+    log.debug("Leaving realmKeyId().");
+    return realms.DEFAULT_ID;
+  }
+  log.debug("Leaving realmKeyId().");
+  return raw;
+}
+
+// Runs `fn` after every mint, drop and encryption-key rotation already
+// queued for this realm, and holds the queue until `fn` settles. A previous
+// failure still runs `fn`: the chain is a queue, not a fuse. The map entry
+// is removed when this run settles, and only while nothing newer has
+// chained behind it.
+function afterNextMint(realmId, fn) {
+  log.debug("Entering afterNextMint().");
+  const id = realmKeyId(realmId);
+  const prev = nextMinting.get(id) || Promise.resolve();
+  const run = prev.then(function () {
+    return fn();
+  }, function (e) {
+    log.debug("Caught in afterNextMint(): " +
+              ((e && e.message) || e));
+    return fn();
+  });
+  nextMinting.set(id, run);
+  run.finally(function () {
+    if (nextMinting.get(id) === run) {
+      nextMinting.delete(id);
+    }
+  });
+  log.debug("Leaving afterNextMint().");
+  return run;
+}
+
+function certifyLater(realmId, keys, options) {
   log.debug("Entering certifyLater().");
   const id = String(realmId || '');
+  // A follow-up from `replaceGenerationAgreed()` certifies the keys just
+  // stored, including a next key this call minted, and must not mint again.
+  const mintNext = !options || options.mintNext !== false;
   /** @type {{ resolve: (() => void) | null }} */
   const deferred = { resolve: null };
   const done = new Promise(function (resolve) {
@@ -1879,9 +1933,9 @@ function certifyLater(realmId, keys) {
                 ((e && e.message) || e));
       // No certificate authority in this process. The key set keeps the
       // self-signed certificate it was born with, which is what this service
-      // did before the hierarchy existed.
-      finish();
-      return;
+      // did before the hierarchy existed. A next key is still minted below:
+      // publication does not wait on a hierarchy (#1392).
+      pki = null;
     }
     // **NOT `certifyKeySet()` DIRECTLY (2026-11-04).** A realm created at
     // runtime makes its keys on first use, and in a cluster that is often
@@ -1904,21 +1958,43 @@ function certifyLater(realmId, keys) {
       }
       return !now || now === keys || now.kid === keys.kid;
     };
-    Promise.resolve(pki.certifyKeySetWhenBranched(realmId, keys, current))
-      .then(function (done) {
-        if (done && !done.ok && (done.errors || []).length) {
-          log.debug('The "' + realmId + '" realm\'s keys were not ' +
-                    'certified: ' + done.errors.join(' '));
-        }
-      }).catch(function (e) {
-        log.error(errorCodes.tag('STS-CORE-0024') +
-                  'The "' + realmId + '" realm\'s signing keys could not be ' +
-                  'certified under its Issuing CAs: ' + e.message + '. They ' +
-                  'still SIGN — what they lack is a certificate chaining to ' +
-                  'this service\'s Root.');
-      }).then(finish);
+    const certify = pki
+      ? Promise.resolve(pki.certifyKeySetWhenBranched(realmId, keys,
+                                                      current))
+        .then(function (result) {
+          if (result && !result.ok && (result.errors || []).length) {
+            log.debug('The "' + realmId + '" realm\'s keys were not ' +
+                      'certified: ' + result.errors.join(' '));
+          }
+        }).catch(function (e) {
+          log.error(errorCodes.tag('STS-CORE-0024') +
+                    'The "' + realmId + '" realm\'s signing keys could not ' +
+                    'be certified under its Issuing CAs: ' + e.message +
+                    '. They still SIGN — what they lack is a certificate ' +
+                    'chaining to this service\'s Root.');
+        })
+      : Promise.resolve();
+    // AFTER the certificates, whether or not they landed. `prepareKeySet()`
+    // waits on this promise, so the first request sees a next key for every
+    // unit the set already holds (#1392). The follow-up certification of
+    // those next keys is `replaceGenerationAgreed()`'s, with minting off,
+    // so this wait cannot include a second mint of the same realm.
+    certify.then(function () {
+      if (!mintNext) {
+        return null;
+      }
+      return scheduleNextGenerations(id);
+    }).then(finish, function (e) {
+      log.debug("Caught in a callback in certifyLater(): " +
+                ((e && e.message) || e));
+      // The promise is what a request waits on. Leaving it pending would
+      // hold that request until CERTIFICATE_WAIT_MS for a mint that has
+      // already failed.
+      finish();
+    });
   });
   log.debug("Leaving certifyLater().");
+  return done;
 }
 
 // The certification `certifyLater()` has in flight for a realm's key set, or
@@ -3223,8 +3299,11 @@ const stsKeysFor = realms.keyed(function (realm) {
   // being defined on would recurse.
   certifiedView(keys, realm.id,
                 { certPem: keys.certPem, certB64: keys.certB64 });
-  // The XML signing key's view, over the pair makeStsKeys() just made; a new
-  // set has no standby generations until a rotation mints one (#42).
+  // The XML signing key's view, over the pair makeStsKeys() just made. The
+  // next key of every unit this set already holds is minted by
+  // `certifyLater()` once the certificates are asked for (#1392), in every
+  // mode: a relying party must be able to fetch current and next before the
+  // hourly job, which does not run in development.
   keys.xmlKey = xmlKeyView(realm.id, keys.xmlKey, null);
   keys.generations = null;
   // ---------------------------------------------------------------------
@@ -7088,6 +7167,13 @@ async function mintStandbyKey(unitRow, role, realmId) {
         return makeRsaSigningKeyAsync(unitRow.useCase, pair.privateKey);
       })
       : makeRsaSigningKey(unitRow.useCase, pair.privateKey);
+    if (hsm) {
+      // The reference is a string until it is resolved. Doing that here,
+      // off the event loop, fills the cache `privateKeyFrom` reads.
+      // Resolving on this thread would be C_FindObjects and
+      // C_GetAttributeValue on the event loop (#1955 P8).
+      await stsCrypto.resolveHsmKeysAsync([made.privateKeyPem]);
+    }
     const kid = kidOf(made.certB64);
     log.debug("Leaving mintStandbyKey(). RSA " + kid);
     return Object.assign(base, {
@@ -7281,9 +7367,16 @@ function plainCopyOf(keys, overrides) {
     // VC-API keys do: a credential outlives the realm's token keys, and the
     // key that signed it is the one its certificate names.
     credentialSigners: credentialSigner.membersOf(keys).map(function (one) {
-      return { group: one.group, slot: one.slot, alg: one.alg,
-               kind: one.kind, pairedSlot: null,
-               privateKey: one.privateKey, publicJwk: one.publicJwk };
+      const copy = { group: one.group, slot: one.slot, alg: one.alg,
+                     kind: one.kind, pairedSlot: null,
+                     privateKey: one.privateKey, publicJwk: one.publicJwk };
+      // An mdoc row's certificate (#1862). A next-key replace that
+      // dropped it minted a second IACA, and a status list signed
+      // under the first no longer chained (#1392).
+      if (one.certPem) {
+        copy.certPem = one.certPem;
+      }
+      return copy;
     }),
     generations: {
       generation: Number(keys.generations && keys.generations.generation) || 0,
@@ -7318,14 +7411,29 @@ function plainCopyOf(keys, overrides) {
   return Object.assign(out, overrides || {});
 }
 
-// Hand a new generation to every copy, then certify its new keys.
-function replaceGeneration(realmId, next, why) {
-  log.debug("Entering replaceGeneration(). realm=" + realmId);
-  // THE CERTIFICATE THIS GENERATION REPLACES. Read from the set still in
-  // use: a promotion has already swapped the copy's birth certificate, and
-  // an emergency rotation does not leave the old key on standby. Without
-  // this name, `supersedes()` would refuse the rotation and put the old
-  // set back.
+// A generation offered and not taken because another process's was first
+// (#1392's review): `lost`, where the store or the front process chose the
+// other one and this process adopted it, and `not-newer`, where this process
+// had already adopted a later one before it offered. Either way the caller
+// builds its change again on the set now held and offers that; anything else
+// (`store`, `serialise`) is a refusal to report.
+function lostTheOffer(answer) {
+  log.debug("Entering lostTheOffer().");
+  const lost = !!answer && !answer.ok &&
+               (answer.reason === 'lost' || answer.reason === 'not-newer');
+  log.debug("Leaving lostTheOffer(). " + lost);
+  return lost;
+}
+
+// HAND A NEW GENERATION TO EVERY COPY, then certify its new keys — agreed
+// with the store BEFORE this process uses it (#1392): the
+// next-key mint runs wherever a set or a lazy unit is made, so two nodes can
+// mint one realm's next keys at once. `keystore.proposeKeySet()` lets the
+// store choose; the keys are certified only when this generation is the one
+// it took. A loser has adopted the winner's set and certifies nothing: its
+// keys were never published, so no certificate is left over a dropped key.
+async function replaceGenerationAgreed(realmId, next, why) {
+  log.debug("Entering replaceGenerationAgreed(). realm=" + realmId);
   const current = stsKeysFor.of(realmId);
   const birth = (current &&
                  (current.selfSignedCertB64 || current.certB64)) || '';
@@ -7337,11 +7445,12 @@ function replaceGeneration(realmId, next, why) {
   next.generations.parentCerts = parents;
   next.generations.generation =
     (Number(next.generations.generation) || 0) + 1;
-  const answer = keystore.replaceKeySet(realmId, next, why);
+  const answer = await keystore.proposeKeySet(realmId, next, why);
   if (answer.ok) {
-    certifyLater(realmId, stsKeysFor.of(realmId));
+    answer.certification = certifyLater(realmId, stsKeysFor.of(realmId),
+                                        { mintNext: false });
   }
-  log.debug("Leaving replaceGeneration(). " + JSON.stringify(answer));
+  log.debug("Leaving replaceGenerationAgreed(). " + JSON.stringify(answer));
   return answer;
 }
 
@@ -7381,22 +7490,92 @@ function unitsWanted(keys, units) {
  * Makes sure every wanted signing unit of a realm has a `next` key, minting the
  * ones that lack one and storing the set once. Idempotent.
  *
+ * Calls for one realm run one at a time. Two that both saw no `next` key
+ * would each append one (#1392).
+ *
  * @param realmId - the realm
  * @param options - `units`, the units to consider; every unit when absent
  * @returns `{ ok, minted, generation }`
  */
 async function ensureNextGenerations(realmId, options) {
   log.debug("Entering ensureNextGenerations(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  try {
+    const answer = await afterNextMint(id, function () {
+      return ensureNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving ensureNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in ensureNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving ensureNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+// The mint itself. Never calls `ensureNextGenerations()`: that call would
+// queue behind this one and wait for it.
+// Units whose signer is a pin that is still pending or active. A generated
+// next key of one of these is not published: the pin is the signer, and a
+// promotion under it would announce a rotation of a key the realm is not
+// signing with (#263, #1392). Empty when the setting is off, and empty when
+// the certificate authority cannot be read — the mint then proceeds, and
+// `signing.rotate` drops the next key once the pins can be read.
+function pinnedSigningUnits(realmId) {
+  log.debug("Entering pinnedSigningUnits().");
+  const pki = pkiForPins();
+  if (!pki || !pki.pinnedSignersOn(realmId)) {
+    log.debug("Leaving pinnedSigningUnits(). Off.");
+    return [];
+  }
+  let rows = [];
+  try {
+    rows = pki.pinnedSignersFor(realmId) || [];
+  } catch (e) {
+    log.debug("Caught in pinnedSigningUnits(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving pinnedSigningUnits(). Unreadable.");
+    return [];
+  }
+  const out = rows.filter(function (one) {
+    return one && one.role !== 'retired' && one.unit;
+  }).map(function (one) {
+    return one.unit;
+  });
+  log.debug("Leaving pinnedSigningUnits(). " + out.length + ".");
+  return out;
+}
+
+async function ensureNextGenerationsNow(realmId, options) {
+  log.debug("Entering ensureNextGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
+  const pinned = pinnedSigningUnits(id);
+  // THE NEXT KEYS THIS GENERATION REPLACES (#1392's review), by kid: they
+  // leave in the SAME generation that adds their replacements, so no
+  // process ever holds the set with the unit's next key gone and none in
+  // its place. A kid already gone (another node replaced it first) is
+  // nothing to drop.
+  const replacing = (o.replace || []).map(String);
+  const isReplaced = function (one) {
+    return one.role === 'next' && replacing.indexOf(String(one.kid)) >= 0;
+  };
   const lacking = unitsWanted(keys, o.units).filter(function (row) {
+    // A pinned unit keeps no generated next key (#1392). One minted
+    // before the pin is dropped by the pin and again by signing.rotate.
+    if (pinned.indexOf(row.unit) >= 0) {
+      return false;
+    }
     return !standbyOf(keys, row.unit).some(function (one) {
-      return one.role === 'next';
+      return one.role === 'next' && !isReplaced(one);
     });
   });
-  if (!lacking.length) {
-    log.debug("Leaving ensureNextGenerations(). Nothing to mint.");
+  const dropping = (keys.generations && keys.generations.standby || [])
+    .filter(isReplaced);
+  if (!lacking.length && !dropping.length) {
+    log.debug("Leaving ensureNextGenerationsNow(). Nothing to mint.");
     return { ok: true, minted: [],
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
@@ -7407,18 +7586,227 @@ async function ensureNextGenerations(realmId, options) {
   }
   const current = stsKeysFor.of(id);
   const copy = plainCopyOf(current);
+  copy.generations.standby = copy.generations.standby.filter(function (one) {
+    return !isReplaced(one);
+  });
   made.forEach(function (one) {
     copy.generations.standby = copy.generations.standby
       .concat(standbyEntriesOf(one));
   });
-  const answer = replaceGeneration(id, copy, 'a next key minted for ' +
-    made.map(function (one) {
+  const answer = await replaceGenerationAgreed(id, copy,
+    (dropping.length ? 'the next key replaced after its certificate was ' +
+                       'revoked: ' : 'a next key minted for ') +
+    (made.length ? made : dropping).map(function (one) {
       return one.unit;
     }).join(', '));
-  log.debug("Leaving ensureNextGenerations(). " + made.length + " minted.");
+  if (answer.certification) {
+    await answer.certification;
+  }
+  // ANOTHER NODE'S MINT WAS FIRST (#1392). This process has adopted its set,
+  // and the keys made here were never used. Asked again of the adopted set:
+  // a unit the winner did not mint still lacks a next key. Twice at most, as
+  // the store is asked once per try.
+  if (!answer.ok && answer.reason === 'lost' &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving ensureNextGenerationsNow(). Lost; asking again.");
+    return ensureNextGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1 }));
+  }
+  log.debug("Leaving ensureNextGenerationsNow(). " + made.length +
+            " minted.");
   return { ok: answer.ok, minted: made.map(function (one) {
     return one.unit;
   }), generation: answer.generation, why: answer.reason };
+}
+
+// Mint, and record the failure without throwing it at a caller that has
+// already published the current keys. `certifyLater()` awaits this so a
+// request waits for the next keys; a lazy unit fires it and goes on.
+function scheduleNextGenerations(realmId, options) {
+  log.debug("Entering scheduleNextGenerations().");
+  const pending = ensureNextGenerations(realmId, options)
+    .catch(function (e) {
+      // The current keys still sign. The next mint — the hourly job in
+      // product, or the next act that asks — tries again.
+      const units = options && options.units
+        ? [].concat(options.units).join(', ') : 'every unit';
+      log.error(errorCodes.tag('STS-KEYS-0298') + 'The "' + realmId +
+                '" realm\'s next signing key could not be minted (' +
+                units + '): ' + ((e && e.message) || e) + '. The current ' +
+                'keys still sign.');
+    });
+  log.debug("Leaving scheduleNextGenerations().");
+  return pending;
+}
+
+// ---------------------------------------------------------------------------
+// REPLACE A REVOKED `next` KEY (#1392). It has signed nothing, so it leaves
+// publication at once — retiring it would keep a revoked key in every
+// document until a grace that nothing it signed needs. A new `next` is
+// minted. The current key is not touched: promoting here would install the
+// key whose certificate was just revoked.
+// ---------------------------------------------------------------------------
+/**
+ * Drops the named units' `next` keys and mints a replacement for each.
+ * The current key is left as it is.
+ *
+ * @param realmId - the realm
+ * @param options - `units`, the units to replace; every unit when absent
+ * @returns `{ ok, replaced, minted, generation }`
+ */
+async function replaceNextGenerations(realmId, options) {
+  log.debug("Entering replaceNextGenerations(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  // On the mint's queue (#1392): it reads the set, writes a generation and
+  // mints, and a mint or a promotion of the same realm in between would
+  // write a generation from the same copy.
+  try {
+    const answer = await afterNextMint(id, function () {
+      return replaceNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving replaceNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in replaceNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving replaceNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function replaceNextGenerationsNow(realmId, options) {
+  log.debug("Entering replaceNextGenerationsNow(). realm=" + realmId);
+  const o = options || {};
+  const id = realmKeyId(realmId);
+  const keys = stsKeysFor.of(id);
+  const rows = unitsWanted(keys, o.units);
+  const wanted = {};
+  rows.forEach(function (row) {
+    wanted[row.unit] = true;
+  });
+  // ONLY THE KEYS NAMED, when the caller names them (#1392, rcbj's
+  // decision on #2750): a replacement asked for because one next key was
+  // revoked replaces THAT key. A second caller that saw the same revoked
+  // key — a concurrent revoke of the same compromise — finds it already
+  // gone and replaces nothing, rather than discarding the fresh next key
+  // the first one published.
+  const only = Array.isArray(o.onlyKids) ? o.onlyKids.map(String) : null;
+  const replaced = [];
+  ((keys.generations && keys.generations.standby) || [])
+    .forEach(function (one) {
+      if (one.role === 'next' && wanted[one.unit] &&
+          (!only || only.indexOf(one.kid) >= 0)) {
+        replaced.push({ unit: one.unit, kid: one.kid, role: 'next' });
+      }
+    });
+  const generation = Number(keys.generations &&
+                            keys.generations.generation) || 0;
+  if (only && !replaced.length) {
+    log.debug("Leaving replaceNextGenerationsNow(). The keys named are " +
+              "already gone.");
+    return { ok: true, replaced: [], minted: [], generation: generation };
+  }
+  // THE DROP AND THE MINT ARE ONE GENERATION (#1392's review): the revoked
+  // next key leaves in the generation that adds its replacement, agreed
+  // with the store (or the front process) first, so there is no moment
+  // with no next key and no generation a second writer could take apart.
+  // The mint itself, not `ensureNextGenerations()`: this runs inside the
+  // queue that call would wait on.
+  const again = await ensureNextGenerationsNow(id, {
+    units: rows.map(function (row) {
+      return row.unit;
+    }),
+    replace: replaced.map(function (one) {
+      return one.kid;
+    })
+  });
+  if (!again.ok) {
+    log.debug("Leaving replaceNextGenerationsNow(). Refused.");
+    return { ok: false, why: again.why, replaced: [], minted: [] };
+  }
+  log.debug("Leaving replaceNextGenerationsNow(). " + replaced.length +
+            " replaced.");
+  return { ok: !!again.ok, replaced: replaced,
+           minted: again.minted || [],
+           generation: again.generation || generation, why: again.why };
+}
+
+// ---------------------------------------------------------------------------
+// DROP A PINNED UNIT'S GENERATED `next` KEY (#1392). The pin is the signer.
+// The generated next key was minted with the set, before anybody pinned, and
+// publishing it would offer a key the rotation will not promote. It leaves
+// at once — it has signed nothing. No new next is minted while the pin
+// stands. On the same queue as the mint, so a mint that had already passed
+// the pin check still writes first, and this drop removes what it wrote.
+// ---------------------------------------------------------------------------
+/**
+ * Drops the named units' `next` keys and does not mint a replacement.
+ *
+ * @param realmId - the realm
+ * @param options - `units`, the units to drop; every unit when absent
+ * @returns `{ ok, dropped, generation }`
+ */
+async function dropNextGenerations(realmId, options) {
+  log.debug("Entering dropNextGenerations(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  try {
+    const answer = await afterNextMint(id, function () {
+      return dropNextGenerationsNow(id, options);
+    });
+    log.debug("Leaving dropNextGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in dropNextGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving dropNextGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function dropNextGenerationsNow(realmId, options) {
+  log.debug("Entering dropNextGenerationsNow(). realm=" + realmId);
+  const o = options || {};
+  const id = realmKeyId(realmId);
+  const keys = stsKeysFor.of(id);
+  const wanted = {};
+  unitsWanted(keys, o.units).forEach(function (row) {
+    wanted[row.unit] = true;
+  });
+  const copy = plainCopyOf(keys);
+  const dropped = [];
+  copy.generations.standby = copy.generations.standby.filter(function (one) {
+    if (one.role === 'next' && wanted[one.unit]) {
+      if (dropped.indexOf(one.unit) < 0) {
+        dropped.push(one.unit);
+      }
+      return false;
+    }
+    return true;
+  });
+  if (!dropped.length) {
+    log.debug("Leaving dropNextGenerationsNow(). Nothing to drop.");
+    return { ok: true, dropped: [],
+             generation: Number(keys.generations &&
+                                keys.generations.generation) || 0 };
+  }
+  // AGREED, NOT INSTALLED AND PUBLISHED (#1392's review): in a request
+  // worker another worker's mint may already be the generation the front
+  // process holds, and a set published over it is refused there.
+  const answer = await replaceGenerationAgreed(id, copy,
+    'a pinned unit\'s next key dropped: ' + dropped.join(', '));
+  if (answer.certification) {
+    await answer.certification;
+  }
+  if (lostTheOffer(answer) &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving dropNextGenerationsNow(). Lost; asking again.");
+    return dropNextGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1 }));
+  }
+  log.debug("Leaving dropNextGenerationsNow(). " + dropped.length +
+            " dropped.");
+  return { ok: answer.ok, dropped: answer.ok ? dropped : [],
+           generation: answer.generation, why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -7445,17 +7833,49 @@ async function ensureNextGenerations(realmId, options) {
  * of retired, and the caller revokes their certificates.
  *
  * @param realmId - the realm
- * @param options - `units`, `graceMs` and `emergency`
+ * @param options - `units`, `graceMs`, `emergency` and `retireReason`
  * @returns `{ ok, rotated, dropped, generation }`
  */
 async function promoteGenerations(realmId, options) {
   log.debug("Entering promoteGenerations(). realm=" + realmId);
+  // On the mint's queue (#1392). A promotion copies the set after minting
+  // and writes a generation; a next-key mint of the same realm finishing in
+  // between wrote one from the same copy, and the store keeps only one.
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return promoteGenerationsNow(realmId, options);
+    });
+    log.debug("Leaving promoteGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in promoteGenerations(): " + ((e && e.message) || e));
+    log.debug("Leaving promoteGenerations(). Failed.");
+    throw e;
+  }
+}
+
+async function promoteGenerationsNow(realmId, options) {
+  log.debug("Entering promoteGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  const id = String(realmId || '');
+  // The id the queue and the cache use (#1392's review): '' and the
+  // default realm's id are one set.
+  const id = realmKeyId(realmId);
   const now = Date.now();
   const graceMs = Math.max(0, Number(o.graceMs) || 0);
   let keys = stsKeysFor.of(id);
-  const rows = unitsWanted(keys, o.units);
+  // THE KEYS THIS ROTATION MOVES ON FROM, fixed at the first attempt. A
+  // retry (below) is built on the set another process offered first; a unit
+  // whose current key that set already moved on is not rotated a second
+  // time.
+  const fromKids = o.fromKids || {};
+  const rows = unitsWanted(keys, o.units).filter(function (row) {
+    return !o.fromKids || fromKids[row.unit] === row.kid;
+  });
+  if (!o.fromKids) {
+    rows.forEach(function (row) {
+      fromKids[row.unit] = row.kid;
+    });
+  }
   // A unit must have a `next` to promote. An emergency never promotes the one
   // it has — it was stored beside the compromised key — so it mints fresh.
   const fresh = {};
@@ -7518,7 +7938,8 @@ async function promoteGenerations(realmId, options) {
                           useCase: row.useCase, slot: row.slot,
                           kid: row.kid, createdAt: 0, retiredAt: now,
                           retiredUntil: now + graceMs,
-                          reason: o.emergency ? 'emergency' : 'rotated' };
+                          reason: o.emergency ? 'emergency'
+                            : (o.retireReason || 'rotated') };
     if (row.unit === 'jose:RS256') {
       Object.assign(retiredFrom, {
         privateKeyPem: copy.privateKeyPem,
@@ -7604,25 +8025,42 @@ async function promoteGenerations(realmId, options) {
   });
   copy.generations.standby = standby;
   if (!rotated.length) {
-    log.debug("Leaving promoteGenerations(). Nothing rotated.");
+    log.debug("Leaving promoteGenerationsNow(). Nothing rotated.");
     return { ok: true, rotated: [], dropped: [],
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
   }
-  const answer = replaceGeneration(id, copy, (o.emergency ? 'an EMERGENCY ' +
-    'rotation' : 'a rotation') + ' of ' + rotated.map(function (one) {
-    return one.unit;
-  }).join(', '));
+  // AGREED BEFORE IT IS USED (#1392's review). Installed here and then
+  // published, a promotion in a request worker could reach the front
+  // process after another worker's next-key mint (a lazy unit's first key,
+  // a new set's next key) had taken the same generation there: the front
+  // refused it as a roll-back, and this run had already said `rotated` —
+  // the revoked key stayed current, or the other worker's key was lost.
+  // Offered first, a promotion that lost is built again on the set the
+  // winner made, and `rotated` is said only of the one that was taken.
+  const answer = await replaceGenerationAgreed(id, copy, (o.emergency
+    ? 'an EMERGENCY rotation' : 'a rotation') + ' of ' +
+    rotated.map(function (one) {
+      return one.unit;
+    }).join(', '));
+  if (lostTheOffer(answer) &&
+      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving promoteGenerationsNow(). Lost; asking again.");
+    return promoteGenerationsNow(id, Object.assign({}, o, {
+      attempt: (Number(o.attempt) || 0) + 1, fromKids: fromKids }));
+  }
   if (!answer.ok) {
-    log.debug("Leaving promoteGenerations(). Refused: " + answer.reason);
+    log.debug("Leaving promoteGenerationsNow(). Refused: " + answer.reason);
     return { ok: false, why: answer.reason, rotated: [], dropped: [] };
   }
   // AND ONE ROTATION AHEAD AGAIN: a `next` for every unit just rotated.
-  const again = await ensureNextGenerations(id, { units: rotated.map(
+  // The mint itself: this runs inside the queue `ensureNextGenerations()`
+  // would wait on.
+  const again = await ensureNextGenerationsNow(id, { units: rotated.map(
     function (one) {
       return one.unit;
     }) });
-  log.debug("Leaving promoteGenerations(). " + rotated.length + " rotated.");
+  log.debug("Leaving promoteGenerationsNow(). " + rotated.length + " rotated.");
   return { ok: true, rotated: rotated, dropped: dropped,
            generation: again.generation || answer.generation };
 }
@@ -7689,9 +8127,34 @@ function keySetIfMade(realmId) {
   return stsKeysFor.of(id);
 }
 
-function retireExpiredGenerations(realmId, nowMs) {
+async function retireExpiredGenerations(realmId, nowMs) {
   log.debug("Entering retireExpiredGenerations(). realm=" + realmId);
-  const id = String(realmId || '');
+  // On the mint's queue, as a promotion is: a retirement copies the set and
+  // writes a generation, and a mint finishing in between wrote one from the
+  // same copy (#1392's review).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return retireExpiredGenerationsNow(realmId, nowMs, 0);
+    });
+    log.debug("Leaving retireExpiredGenerations().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in retireExpiredGenerations(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving retireExpiredGenerations(). Failed.");
+    throw e;
+  }
+}
+
+// AGREED, NOT INSTALLED AND PUBLISHED (#1392's review): in a request worker
+// another worker's mint may already be the generation the front process
+// holds, and a set published over it is refused there while this run had
+// already reported its keys dropped and superseded their certificates. A
+// retirement that lost is worked out again on the set the winner made (what
+// is past its grace there), and `dropped` names only what was taken.
+async function retireExpiredGenerationsNow(realmId, nowMs, attempt) {
+  log.debug("Entering retireExpiredGenerationsNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
   const now = nowMs || Date.now();
   const keys = stsKeysFor.of(id);
   const expired = standbyOf(keys).filter(function (one) {
@@ -7709,7 +8172,7 @@ function retireExpiredGenerations(realmId, nowMs) {
       return Number(one.retiredUntil) > 0 && Number(one.retiredUntil) <= now;
     });
   if (!expired.length && !refreshGone.length && !encGone.length) {
-    log.debug("Leaving retireExpiredGenerations(). Nothing due.");
+    log.debug("Leaving retireExpiredGenerationsNow(). Nothing due.");
     return { ok: true, dropped: [],
              generation: Number(keys.generations &&
                                 keys.generations.generation) || 0 };
@@ -7735,15 +8198,24 @@ function retireExpiredGenerations(realmId, nowMs) {
     .filter(function (one) {
       return encKids.indexOf(one.kid) < 0;
     });
-  const answer = replaceGeneration(id, copy, (gone.length +
+  const answer = await replaceGenerationAgreed(id, copy, (gone.length +
     refreshKids.length + encKids.length) +
     ' retired key(s) past their grace dropped');
-  log.debug("Leaving retireExpiredGenerations(). " + gone.length +
+  if (lostTheOffer(answer) &&
+      (Number(attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving retireExpiredGenerationsNow(). Lost; asking again.");
+    return retireExpiredGenerationsNow(id, nowMs, (Number(attempt) || 0) + 1);
+  }
+  log.debug("Leaving retireExpiredGenerationsNow(). " + gone.length +
             " signing and " + refreshKids.length + " refresh set(s) dropped.");
   return { ok: answer.ok, generation: answer.generation, why: answer.reason,
            dropped: answer.ok ? expired.map(function (one) {
+             // `reason` says why it was retired: `revoked` and `compromised`
+             // are a revoked signer, whose tokens' sessions are ended when
+             // it is dropped (#1392, rcbj's D4).
              return { unit: one.unit, kid: one.kid, useCase: one.useCase,
-                      slot: one.slot, role: 'retired' };
+                      slot: one.slot, role: 'retired',
+                      reason: String(one.reason || '') };
            }).concat(refreshGone.map(function (one) {
              return { unit: 'refresh:enc', kid: one.kid, useCase: 'refresh',
                       slot: '', role: 'retired' };
@@ -7751,6 +8223,75 @@ function retireExpiredGenerations(realmId, nowMs) {
              return { unit: 'request:enc', kid: one.kid, useCase: one.kind,
                       slot: '', role: 'retired' };
            })) : [] };
+}
+
+// ---------------------------------------------------------------------------
+// END A RETIRED KEY'S GRACE NOW (#1392, rcbj's D4). An administrator revoked
+// the certificate of a key already retired, for keyCompromise: it goes on
+// verifying nothing from this moment. `retiredUntil` becomes now, so every
+// reader that asks `standbyLive()` — the JWKS, the metadata, every verifier
+// here — drops it at once, and `signing.retire` drops the key itself.
+// Agreed like every generation a run writes, on the mint's queue.
+// ---------------------------------------------------------------------------
+/**
+ * Ends a retired signing key's grace now, recording why.
+ *
+ * @param realmId - the realm
+ * @param kid - the retired key's id
+ * @param reason - why, recorded on the retired entry (`compromised`)
+ * @returns a promise of `{ ok, ended, generation, why }`; `ended` is false
+ *   when no retired key of that id is held
+ */
+async function endRetiredGrace(realmId, kid, reason) {
+  log.debug("Entering endRetiredGrace(). realm=" + realmId + " " + kid);
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return endRetiredGraceNow(realmId, kid, reason, 0);
+    });
+    log.debug("Leaving endRetiredGrace().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in endRetiredGrace(): " + ((e && e.message) || e));
+    log.debug("Leaving endRetiredGrace(). Failed.");
+    throw e;
+  }
+}
+
+async function endRetiredGraceNow(realmId, kid, reason, attempt) {
+  log.debug("Entering endRetiredGraceNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
+  const now = Date.now();
+  const keys = stsKeysFor.of(id);
+  const wanted = String(kid || '');
+  const held = standbyOf(keys).filter(function (one) {
+    return one.role === 'retired' && one.kid === wanted &&
+           standbyLive(one, now);
+  });
+  if (!held.length) {
+    log.debug("Leaving endRetiredGraceNow(). Not a retired key in grace.");
+    return { ok: true, ended: false,
+             generation: Number(keys.generations &&
+                                keys.generations.generation) || 0 };
+  }
+  const copy = plainCopyOf(keys);
+  copy.generations.standby.forEach(function (one) {
+    if (one.role === 'retired' && one.kid === wanted) {
+      one.retiredUntil = now;
+      one.reason = String(reason || 'compromised');
+    }
+  });
+  const answer = await replaceGenerationAgreed(id, copy, 'the grace of ' +
+    'retired key ' + wanted + ' ended (' + String(reason || 'compromised') +
+    ')');
+  if (lostTheOffer(answer) &&
+      (Number(attempt) || 0) < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving endRetiredGraceNow(). Lost; asking again.");
+    return endRetiredGraceNow(id, kid, reason, (Number(attempt) || 0) + 1);
+  }
+  log.debug("Leaving endRetiredGraceNow(). " + (answer.ok ? 'Ended.'
+                                                         : 'Refused.'));
+  return { ok: answer.ok, ended: !!answer.ok, generation: answer.generation,
+           why: answer.reason };
 }
 
 // ---------------------------------------------------------------------------
@@ -7769,13 +8310,46 @@ function retireExpiredGenerations(realmId, nowMs) {
  * @param why - the reason, for the log
  * @param madeKeys - a set already made off the event loop, to install in
  *   place of making one here
- * @returns what storing the new generation answered
+ * @returns a promise of what storing the new generation answered, with
+ *   `skipped` when a set another process offered first had already rotated
+ *   them
  */
-function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
+async function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
   log.debug("Entering rotateRefreshTokenKeys(). realm=" + realmId);
-  const id = String(realmId || '');
+  // On the mint's queue, as a promotion is (#1392's review).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys,
+                                       null);
+    });
+    log.debug("Leaving rotateRefreshTokenKeys().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in rotateRefreshTokenKeys(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving rotateRefreshTokenKeys(). Failed.");
+    throw e;
+  }
+}
+
+// Agreed before it is used, as a promotion is (#1392's review). `retry` is
+// this function's own: the attempt, and the key set's kid it was moving on
+// from at the first one. A rotation that lost is built again on the set the
+// winner made, unless that set has already moved on from that kid — then
+// nothing is rotated here (`skipped`), and the caller says nothing rotated.
+async function rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys,
+                                         retry) {
+  log.debug("Entering rotateRefreshTokenKeysNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
   const keys = stsKeysFor.of(id);
   const old = refreshTokenKeysFor(keys);
+  if (retry && retry.from !== old.secretKid) {
+    log.debug("Leaving rotateRefreshTokenKeysNow(). Already rotated by " +
+              "the set that won.");
+    return { ok: true, skipped: true, generation: Number(keys.generations &&
+             keys.generations.generation) || 0, from: retry.from,
+             to: old.secretKid };
+  }
   const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
   // `madeKeys`, when given, is the set `makeRefreshTokenEncryptionKeysAsync()`
   // made off the event loop (#704); a caller that has none gets one made here.
@@ -7788,9 +8362,17 @@ function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
     { kid: old.secretKid, retiredAt: now,
       retiredUntil: now + Math.max(0, Number(graceMs) || 0), keys: old }]);
   copy.generations.rotated['refresh:enc'] = now;
-  const answer = replaceGeneration(id, copy, why ||
-                                   'a rotation of the refresh-token keys');
-  log.debug("Leaving rotateRefreshTokenKeys(). " + JSON.stringify(answer));
+  const answer = await replaceGenerationAgreed(id, copy, why ||
+    'a rotation of the refresh-token keys');
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateRefreshTokenKeysNow(). Lost; asking again.");
+    // The keys made for the lost offer were never installed, so the same
+    // ones are offered again.
+    return rotateRefreshTokenKeysNow(id, graceMs, why, made, {
+      attempt: attempt + 1, from: old.secretKid });
+  }
+  log.debug("Leaving rotateRefreshTokenKeysNow(). " + JSON.stringify(answer));
   return { ok: answer.ok, why: answer.reason, generation: answer.generation,
            from: old.secretKid, to: made.secretKid };
 }
@@ -7902,17 +8484,50 @@ function encryptionKeysHeld(keySet) {
 async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   log.debug("Entering rotateEncryptionKeys(). realm=" + realmId + " " +
             (kinds || []).join(','));
-  const id = String(realmId || '');
+  const id = realmKeyId(realmId);
+  // On the mint's queue, and the set is read inside it. A next-key mint
+  // and this rotation both replace the generation; the one that copied
+  // the set first is refused as not newer (#1392).
+  let answer;
+  try {
+    answer = await afterNextMint(id, async function () {
+      return rotateEncryptionKeysNow(id, kinds, overlapMs, why);
+    });
+  } catch (e) {
+    log.debug("Caught in rotateEncryptionKeys(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving rotateEncryptionKeys(). Failed.");
+    throw e;
+  }
+  log.debug("Leaving rotateEncryptionKeys(). " + JSON.stringify(answer));
+  return answer;
+}
+
+// `retry` is this function's own, when a rotation that lost is built again
+// on the set another process offered first (#1392's review): the attempt,
+// and the key each kind was moving on from at the first one. A kind whose
+// key that set has already replaced is not rotated a second time.
+async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why,
+                                       retry) {
+  log.debug("Entering rotateEncryptionKeysNow(). realm=" + realmId);
+  const id = realmKeyId(realmId);
   const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
   const wanted = (kinds || []).filter(function (one) {
     return ENCRYPTION_KEY_KINDS.indexOf(one) >= 0;
   });
   const keys = stsKeysFor.of(id);
+  const fromKids = (retry && retry.fromKids) || {};
   const held = encryptionKeysHeld(keys).filter(function (one) {
-    return wanted.indexOf(one.kind) >= 0;
+    return wanted.indexOf(one.kind) >= 0 &&
+           (!retry || fromKids[one.kind] === one.kid);
   });
+  if (!retry) {
+    held.forEach(function (one) {
+      fromKids[one.kind] = one.kid;
+    });
+  }
   if (!held.length) {
-    log.debug("Leaving rotateEncryptionKeys(). Nothing held to replace.");
+    log.debug("Leaving rotateEncryptionKeysNow(). Nothing held to replace.");
     return { ok: true, rotated: [], generation: 0, why: 'none held' };
   }
   const bits = realms.run(realm, function () {
@@ -7978,9 +8593,16 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   wanted.forEach(function (kind) {
     copy.generations.rotated['enc:' + kind] = now;
   });
-  const answer = replaceGeneration(id, copy, why ||
-                                   'a rotation of the request-decryption keys');
-  log.debug("Leaving rotateEncryptionKeys(). " + JSON.stringify(answer));
+  // Agreed before it is used, as a promotion is (#1392's review).
+  const answer = await replaceGenerationAgreed(id, copy, why ||
+    'a rotation of the request-decryption keys');
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateEncryptionKeysNow(). Lost; asking again.");
+    return rotateEncryptionKeysNow(id, kinds, overlapMs, why, {
+      attempt: attempt + 1, fromKids: fromKids });
+  }
+  log.debug("Leaving rotateEncryptionKeysNow(). " + JSON.stringify(answer));
   return { ok: answer.ok, why: answer.reason, generation: answer.generation,
            rotated: answer.ok ? rotated : [] };
 }
@@ -8221,15 +8843,20 @@ function bbsKeyFor(keys) {
   if (held) {
     held.source = 'the keystore (another process made it)';
     keys.bbsKey = held;
+    // This set had no BBS key. A next key is owed in every mode (#1392).
     log.debug("Leaving bbsKeyFor(). Already made by this service.");
-    return Promise.resolve(keys.bbsKey);
+    return scheduleNextGenerations(realmId).then(function () {
+      return keys.bbsKey;
+    });
   }
   if (keys.bbsKeyPromise) {
     log.debug("Leaving bbsKeyFor(). One is already in flight.");
     return keys.bbsKeyPromise;
   }
   keys.bbsKeyPromise = bbs2023Suite().generateKeyPair().then(function (made) {
+    let mintedHere = false;
     if (!keys.bbsKey) {
+      mintedHere = true;
       keys.bbsKey = { secretKey: Uint8Array.from(made.secretKey),
                       publicKey: Uint8Array.from(made.publicKey),
                       source: 'generated by this process' };
@@ -8268,7 +8895,13 @@ function bbsKeyFor(keys) {
       }
     }
     keys.bbsKeyPromise = null;
-    return keys.bbsKey;
+    if (!mintedHere) {
+      return keys.bbsKey;
+    }
+    // The caller's promise waits for the next key (#1392).
+    return scheduleNextGenerations(realmId).then(function () {
+      return keys.bbsKey;
+    });
   }, function (e) {
     keys.bbsKeyPromise = null;
     throw e;
@@ -8817,6 +9450,9 @@ function pqKeysFor(keys) {
     // And issued from this realm's JOSE Issuing CA, as every other key it
     // signs with is. Not awaited: this is a synchronous caller.
     certifyPqLater(keys.realm, keys.pqKeys);
+    // A next key for each algorithm just made, in every mode (#1392). The
+    // set's earlier units already have one; this mint skips those.
+    scheduleNextGenerations(keys.realm);
   }
   log.debug("Leaving pqKeysFor(). " + keys.pqKeys.length + " key(s).");
   return keys.pqKeys;
@@ -8994,6 +9630,18 @@ function pqKeysForAsync(keys) {
                'service went on answering throughout.' +
                (target !== keys ? ' The set that asked for them had been ' +
                 'replaced meanwhile; they are on the one held now.' : ''));
+      // The caller's promise waits for the next keys, so a JWKS fetched
+      // from this generation publishes current and next together (#1392).
+      // A process that lost the race adopts the winner's keys, which
+      // already carry theirs.
+      if (took !== false) {
+        if (!keys.pqKeys) {
+          keys.pqKeys = target.pqKeys;
+        }
+        return scheduleNextGenerations(keys.realm).then(function () {
+          return target.pqKeys;
+        });
+      }
     }
     // The set that asked answers with the realm's keys too, so a caller
     // still holding it cannot publish a different post-quantum half.
@@ -9262,6 +9910,47 @@ async function mintOrAwaitSignerGroups(keys) {
   return made;
 }
 
+// Puts groups on the set the realm holds NOW. A mint already in flight
+// adopts that set out from under the caller, so assigning onto the object
+// this call started from leaves the live set without groups (#1392).
+// Never calls `afterNextMint` or `scheduleNextGenerations`: the caller is
+// already inside the mint queue, and scheduling from here would wait on
+// itself.
+function installSignerGroups(keys, made, started) {
+  log.debug("Entering installSignerGroups().");
+  const id = realmKeyId(keys.realm);
+  let live = keys;
+  try {
+    live = stsKeysFor.of(id);
+  } catch (e) {
+    log.debug("Caught in installSignerGroups(): " +
+              ((e && e.message) || e));
+    live = keys;
+  }
+  if (!(live.signerGroups || []).length) {
+    live.signerGroups = made;
+  }
+  if (live !== keys) {
+    keys.signerGroups = live.signerGroups;
+  }
+  // Shared, written down and certified under the rules
+  // pqKeysForAsync() gives at length, and only by the winner.
+  // JOINED to the held set rather than published as this process's
+  // whole view of it — see keystore.joinSignerGroups() for the failure
+  // that made the difference.
+  const took = keystore.joinSignerGroups(id, live);
+  if (took !== false) {
+    certifySignerGroupsLater(keys.realm, made);
+    log.info('The signer-group keys were generated for the "' +
+             keys.realm + '" realm: ' + made.length + ' key(s) in ' +
+             signerGroups.GROUPS.length + ' group(s), in ' +
+             (Date.now() - started) + 'ms (keys.signerModel=' +
+             signerGroups.HYBRID_MODEL + ').');
+  }
+  log.debug("Leaving installSignerGroups(). took=" + took);
+  return took;
+}
+
 /**
  * Returns a key set's signer-group keys, making them on libuv's thread pool
  * where they do not exist yet; concurrent callers share one generation.
@@ -9286,27 +9975,35 @@ function signerGroupsForAsync(keys) {
       // Another node or worker minted them, and they are held now.
       return keys.signerGroups;
     }
-    if (!(keys.signerGroups || []).length) {
+    if ((keys.signerGroups || []).length) {
+      return keys.signerGroups;
+    }
+    // A set with no realm is not filed under `default`: that id is a
+    // realm, and this object is not its key set (#1392).
+    if (keys.realm === undefined) {
       keys.signerGroups = made;
-      // Shared, written down and certified under the rules
-      // pqKeysForAsync() gives at length, and only by the winner.
-      // JOINED to the held set rather than published as this process's
-      // whole view of it — see keystore.joinSignerGroups() for the failure
-      // that made the difference.
-      let took;
-      if (keys.realm !== undefined) {
-        took = keystore.joinSignerGroups(keys.realm, keys);
-      }
-      if (took !== false) {
-        certifySignerGroupsLater(keys.realm, made);
-      }
+      certifySignerGroupsLater(keys.realm, made);
       log.info('The signer-group keys were generated for the "' +
                keys.realm + '" realm: ' + made.length + ' key(s) in ' +
                signerGroups.GROUPS.length + ' group(s), in ' +
                (Date.now() - started) + 'ms (keys.signerModel=' +
                signerGroups.HYBRID_MODEL + ').');
+      return keys.signerGroups;
     }
-    return keys.signerGroups;
+    const id = realmKeyId(keys.realm);
+    // After any mint already replacing this realm's set. The next mint
+    // of the new units is scheduled once this join has returned, never
+    // from inside it: that call would wait on itself (#1392).
+    return afterNextMint(id, function () {
+      return installSignerGroups(keys, made, started);
+    }).then(function (took) {
+      if (took === false) {
+        return keys.signerGroups;
+      }
+      return scheduleNextGenerations(id).then(function () {
+        return keys.signerGroups;
+      });
+    });
   }).catch(function (err) {
     keys.signerGroupsPromise = null;
     throw err;
@@ -11221,6 +11918,7 @@ module.exports = {
   pinnedJoseSigner: pinnedJoseSigner,
   joseSlotForAlg: joseSlotForAlg,
   standbyOf: standbyOf,
+  realmKeyId: realmKeyId,
   ownRsaCertificates: ownRsaCertificates,
   ownCandidatesFor: ownCandidatesFor,
   verifyOwnJws: verifyOwnJws,
@@ -11235,10 +11933,13 @@ module.exports = {
   allVerificationKeysAsync: allVerificationKeysAsync,
   xmlKeyFor: xmlKeyFor,
   ensureNextGenerations: ensureNextGenerations,
+  replaceNextGenerations: replaceNextGenerations,
+  dropNextGenerations: dropNextGenerations,
   // A realm's signing keys in the HSM (#1955 P8): which are, and which not.
   hsmKeyReport: hsmKeyReport,
   promoteGenerations: promoteGenerations,
   retireExpiredGenerations: retireExpiredGenerations,
+  endRetiredGrace: endRetiredGrace,
   keySetIfMade: keySetIfMade,
   signingKeyFor: signingKeyFor,
   signingKeyForAsync: signingKeyForAsync,

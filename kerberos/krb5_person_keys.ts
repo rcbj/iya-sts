@@ -171,6 +171,7 @@ import credentials = require('../common/credentials');
 import applications = require('../common/applications');
 import audit = require('../common/audit');
 import errorCodes = require('../common/error_codes');
+import RegistrationGate = require('../common/registration_gate');
 import mode = require('../common/mode');
 import kbytes = require('./krb5_bytes');
 import principals = require('./krb5_principals');
@@ -1542,7 +1543,7 @@ class Krb5PersonKeys {
    * @returns whether it is, or true when the directory could not be read
    */
   personDisabled(name: string): boolean {
-    const { log, errorCodes } = this.deps;
+    const { log, audit, errorCodes } = this.deps;
     const directory = this.directory;
     log.debug('Entering Krb5PersonKeys.personDisabled(). name=' + name);
     if (!directory || this.personNameProblem(name)) {
@@ -1564,6 +1565,25 @@ class Krb5PersonKeys {
     }
     if (current && current.disabled) {
       log.debug('Leaving Krb5PersonKeys.personDisabled(). Disabled.');
+      return true;
+    }
+    // A REGISTRATION STATUS (#1395), after the disabled attribute and
+    // before the service-account test. The KDC still answers
+    // KDC_ERR_CLIENT_REVOKED. The audit row is this code, not
+    // STS-SVCACCT-0012 and not a bare disabled bit.
+    if (RegistrationGate.blocks(name)) {
+      log.info(errorCodes.tag('STS-SREG-0014') + 'krb5: ' +
+               name + ' has a registration status that blocks ' +
+               'authentication; refused as a revoked client.');
+      audit.audit({
+        action: 'authentication.refused', actor: name,
+        errorCode: 'STS-SREG-0014', protocol: 'Kerberos',
+        channel: 'internal', target: name,
+        summary: 'a Kerberos request for ' + name + ' was refused: the ' +
+                 'registration status blocks authentication',
+        detail: { door: 'kerberos' }
+      });
+      log.debug('Leaving Krb5PersonKeys.personDisabled(). Registration.');
       return true;
     }
     // A SERVICE ACCOUNT WHOSE POLICY CLOSES THE KERBEROS DOOR (#221) is

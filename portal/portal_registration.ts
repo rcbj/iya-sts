@@ -1,0 +1,1347 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: portal_registration.ts
+//
+// ===========================================================================
+// SELF-SERVICE FOR A PERSON WHO ALREADY HAS AN ACCOUNT (#1395).
+//
+// One provider, inserted in account-api's PROVIDERS immediately before
+// account_transactions. The person is the account:manage token's subject.
+// No operation reads a username from the body. Existing portal pages are
+// not in this file and are not gated by these switches.
+//
+// A switch that is off is HTTP 403 "Registration is not available." The
+// sentence does not say which child is off. Anonymous registration is
+// authn/registration.ts. This file does not create a person and does not
+// start a session.
+//
+// Unlink requires identityLinking and authenticationManagement. Removing
+// a password or a passkey requires authenticationManagement only, and is
+// refused when it would be the last way in (STS-SREG-0018), the same rule
+// as the portal's disconnect. Totp is not a way in.
+//
+// Deletion writes stsDeletionRequestedAt and disables the account. The
+// HTTP request does not delete. The retention job does, later.
+//
+// Profile names have to be in RegistrationPolicy.creatableNames(). A name
+// outside that list is STS-SREG-0010. A store refusal of an allowed name
+// is STS-SREG-0015. Marketing withdrawal appends one line and does not
+// delete the earlier acceptance.
+// ===========================================================================
+
+import helpers = require('../common/helpers');
+import InstanceSlot = require('../common/instance_slot');
+import errorCodes = require('../common/error_codes');
+import audit = require('../common/audit');
+import ModelZod = require('../common/model_zod');
+import RegistrationPolicy = require('../common/registration_policy');
+import DomainMap = require('../common/domain_map');
+import RedirectNotice = require('../common/redirect_notice');
+import HttpStatus = require('../common/http_status');
+import RegistrationLock = require('../common/registration_lock');
+
+type Json = any;
+type AccountOperation = import('../types/account-api').AccountOperation;
+type AccountContext = import('../types/account-api').AccountContext;
+type AccountCaller = import('../types/account-api').AccountCaller;
+
+const UNAVAILABLE = 'Registration is not available.';
+const NOT_STORED = 'The directory did not store that change.';
+const FIELD = 'That field cannot be set.';
+const NOT_YOURS = 'That session is not one of yours.';
+const DELETED = 'Deletion was requested. This account is disabled, and ' +
+  'removal waits for the retention period.';
+
+const PROFILE_BODY = ModelZod.body('account', 'postSelfServiceProfile');
+const REMOVE_BODY = ModelZod.body('account',
+  'postSelfServiceMechanismsRemove');
+const UNLINK_BODY = ModelZod.body('account', 'postSelfServiceLinksUnlink');
+const LINK_BODY = ModelZod.body('account', 'postSelfServiceLinksStart');
+const DELETE_BODY = ModelZod.body('account', 'postSelfServiceDeletion');
+const MARKET_BODY = ModelZod.body('account',
+  'postSelfServiceMarketingWithdraw');
+const SESSION_BODY = ModelZod.body('account', 'postSelfServiceSessionsEnd');
+
+// Names an export must not carry. Compared in lower case.
+const SECRET: { [name: string]: boolean } = {
+  userpassword: true,
+  pwdhistory: true,
+  stsbackupcodes: true,
+  stsoathtoken: true,
+  stsyubiotptoken: true,
+  stswebauthncredential: true,
+  krbprincipalkey: true,
+  krb5key: true,
+  userpkcs12: true,
+  stsmailverifytoken: true,
+  federationlink: true
+};
+
+interface PortalRegistrationDeps {
+  log: typeof helpers.log;
+  errorCodes: typeof errorCodes;
+  audit: typeof audit;
+  policy: typeof RegistrationPolicy;
+  now(): number;
+  directory(): Json;
+  credentials(): Json;
+  editor(): Json;
+  federation(): Json;
+  federationSp(): Json;
+  connected(): Json;
+  accountState(): Json;
+  authn(): Json;
+  links(): Json;
+}
+
+/**
+ * The self-service account operations (#1395).
+ */
+class PortalRegistration {
+  /**
+   * Builds the module over its dependencies.
+   *
+   * @param deps - the modules the operations read and write through
+   */
+  constructor(private readonly deps: PortalRegistrationDeps) {
+    deps.log.debug("Entering PortalRegistration.constructor().");
+    deps.log.debug("Leaving PortalRegistration.constructor().");
+  }
+
+  /**
+   * Returns the dependencies the composition root passes.
+   *
+   * @returns the production dependency set
+   */
+  static defaultDeps(): PortalRegistrationDeps {
+    helpers.log.debug("Entering PortalRegistration.defaultDeps().");
+    helpers.log.debug("Leaving PortalRegistration.defaultDeps().");
+    return {
+      log: helpers.log,
+      errorCodes: errorCodes,
+      audit: audit,
+      policy: RegistrationPolicy,
+      now: function (): number {
+        return Date.now();
+      },
+      directory: function (): Json {
+        helpers.log.debug("Entering directory().");
+        helpers.log.debug("Leaving directory().");
+        return require('../ldap/ldap_server');
+      },
+      credentials: function (): Json {
+        helpers.log.debug("Entering credentials().");
+        helpers.log.debug("Leaving credentials().");
+        return require('../common/credentials');
+      },
+      editor: function (): Json {
+        helpers.log.debug("Entering editor().");
+        helpers.log.debug("Leaving editor().");
+        return require('../ldap/person_editor');
+      },
+      federation: function (): Json {
+        helpers.log.debug("Entering federation().");
+        helpers.log.debug("Leaving federation().");
+        return require('../federation/federation');
+      },
+      federationSp: function (): Json {
+        helpers.log.debug("Entering federationSp().");
+        helpers.log.debug("Leaving federationSp().");
+        return require('../federation/federation_sp');
+      },
+      connected: function (): Json {
+        helpers.log.debug("Entering connected().");
+        helpers.log.debug("Leaving connected().");
+        return require('./portal_connected_accounts');
+      },
+      accountState: function (): Json {
+        helpers.log.debug("Entering accountState().");
+        helpers.log.debug("Leaving accountState().");
+        return require('../common/account_state');
+      },
+      authn: function (): Json {
+        helpers.log.debug("Entering authn().");
+        helpers.log.debug("Leaving authn().");
+        return require('../authn/authn');
+      },
+      links: function (): Json {
+        helpers.log.debug("Entering links().");
+        helpers.log.debug("Leaving links().");
+        return require('../federation/federation_links');
+      }
+    };
+  }
+
+  /**
+   * UTC generalized time, YYYYMMDDHHMMSSZ.
+   *
+   * @param ms - milliseconds since the epoch
+   * @returns the stamp
+   */
+  static generalized(ms: number): string {
+    helpers.log.debug("Entering PortalRegistration.generalized().");
+    const date = new Date(ms);
+    const pad = function (value: number, width: number): string {
+      return String(value).padStart(width, '0');
+    };
+    const stamp = pad(date.getUTCFullYear(), 4) +
+      pad(date.getUTCMonth() + 1, 2) + pad(date.getUTCDate(), 2) +
+      pad(date.getUTCHours(), 2) + pad(date.getUTCMinutes(), 2) +
+      pad(date.getUTCSeconds(), 2) + 'Z';
+    helpers.log.debug("Leaving PortalRegistration.generalized().");
+    return stamp;
+  }
+
+  /**
+   * Whether a stored attribute name is a secret or a sealed credential.
+   *
+   * @param name - the attribute
+   * @returns true when an export must omit it
+   */
+  static secretName(name: string): boolean {
+    helpers.log.debug("Entering PortalRegistration.secretName().");
+    const key = String(name || '').toLowerCase();
+    const secret = SECRET[key] === true ||
+      key.indexOf('password') >= 0 || key.indexOf('secret') >= 0 ||
+      key.indexOf('privatekey') >= 0 || key.indexOf('verifytoken') >= 0 ||
+      key.indexOf('backupcode') >= 0;
+    helpers.log.debug("Leaving PortalRegistration.secretName(). " + secret);
+    return secret;
+  }
+
+  /**
+   * One audit row. A throw here does not change the HTTP answer.
+   *
+   * @param action - the registration action
+   * @param code - the error code, or empty on success
+   * @param outcome - success or refused
+   * @param username - the actor
+   * @param summary - the sentence
+   * @param detail - the detail object
+   * @returns nothing
+   */
+  private note(action: string, code: string, outcome: string,
+               username: string, summary: string, detail: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.note().");
+    try {
+      this.deps.audit.audit({
+        action: action,
+        actor: username || '',
+        errorCode: code || '',
+        outcome: outcome,
+        protocol: 'Registration',
+        channel: 'https',
+        target: username || '',
+        summary: summary,
+        detail: detail || {}
+      });
+    } catch (e) {
+      // The act already finished or already refused. Losing the row is
+      // recorded here and does not become a second failure.
+      log.debug("Caught in PortalRegistration.note(): " +
+        ((e && e.message) || e));
+    }
+    log.debug("Leaving PortalRegistration.note().");
+  }
+
+  /**
+   * Whether the switch product allows the operation.
+   *
+   * @param operation - the policy operation
+   * @returns whether it does
+   */
+  private allowed(operation: string): boolean {
+    const { log, policy } = this.deps;
+    log.debug("Entering PortalRegistration.allowed().");
+    const on = policy.allowed(policy.switches(), operation) === true;
+    log.debug("Leaving PortalRegistration.allowed(). " + on);
+    return on;
+  }
+
+  /**
+   * Refuses when the product is off. The sentence does not name the child.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param operation - the policy operation
+   * @returns whether the handler may continue
+   */
+  private open(ctx: AccountContext, res: Json, caller: AccountCaller,
+               operation: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.open(). " + operation);
+    if (this.allowed(operation)) {
+      log.debug("Leaving PortalRegistration.open(). Allowed.");
+      return true;
+    }
+    this.note('registration.refuse', 'STS-SREG-0001', 'refused',
+      caller.username, UNAVAILABLE, { operation: operation });
+    ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0001', UNAVAILABLE);
+    log.debug("Leaving PortalRegistration.open(). Off.");
+    return false;
+  }
+
+  /**
+   * The person's mechanisms, or null when they cannot be read.
+   *
+   * @param username - the person
+   * @returns the mechanisms, or null
+   */
+  private mechanisms(username: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.mechanisms().");
+    let held: Json = null;
+    try {
+      held = this.deps.credentials().mechanismsFor(username);
+    } catch (e) {
+      // Fail closed. A removal that cannot see the other ways in does
+      // not remove anything.
+      log.debug("Caught in PortalRegistration.mechanisms(): " +
+        ((e && e.message) || e));
+      held = null;
+    }
+    log.debug("Leaving PortalRegistration.mechanisms().");
+    return held;
+  }
+
+  /**
+   * Whether any enabled signing relationship is still linked.
+   *
+   * @param username - the person
+   * @returns whether one is
+   */
+  private signingLink(username: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.signingLink().");
+    let links: Json[] = [];
+    try {
+      links = this.deps.connected().linksOf(username) || [];
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.signingLink(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving PortalRegistration.signingLink(). Unread.");
+      return false;
+    }
+    const federation = this.deps.federation();
+    const found = links.some(function (one: Json): boolean {
+      const record = federation.get(one.relationship);
+      return !!record && record.fedRole === 'service-provider' &&
+        federation.signsIn(record) && federation.isEnabled(record);
+    });
+    log.debug("Leaving PortalRegistration.signingLink(). " + found);
+    return found;
+  }
+
+  /**
+   * Whether a password or a passkey removal would leave a way in.
+   *
+   * @param username - the person
+   * @param kind - password or passkey
+   * @param id - the passkey id, when kind is passkey
+   * @returns whether another way remains
+   */
+  private keepsWay(username: string, kind: string, id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.keepsWay().");
+    const held = this.mechanisms(username);
+    if (!held) {
+      log.debug("Leaving PortalRegistration.keepsWay(). Unread.");
+      return false;
+    }
+    let password = !!held.password;
+    let keys = Number(held.primaryKeys) || 0;
+    if (kind === 'password') {
+      password = false;
+    }
+    if (kind === 'passkey') {
+      const match = (held.keys || []).filter(function (one: Json): boolean {
+        return String(one && one.credentialId || '') === id;
+      })[0];
+      if (match && !match.possiblyReplacedBy && keys > 0) {
+        keys -= 1;
+      }
+    }
+    const kept = password || keys > 0 || this.signingLink(username);
+    log.debug("Leaving PortalRegistration.keepsWay(). " + kept);
+    return kept;
+  }
+
+  /**
+   * The last-mechanism refusal, in the portal's own sentence.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  private lastWay(ctx: AccountContext, res: Json,
+                  caller: AccountCaller): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.lastWay().");
+    const sentence = ctx.translatorFor(caller.username)
+      .text('portalConnectedAccounts.onlyWayIn');
+    this.note('registration.unlink', 'STS-SREG-0018', 'refused',
+      caller.username, sentence, {});
+    ctx.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0018', sentence);
+    log.debug("Leaving PortalRegistration.lastWay().");
+  }
+
+  /**
+   * A store refusal of a change the policy allowed.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param action - the audit action
+   * @returns nothing
+   */
+  private notStored(ctx: AccountContext, res: Json, caller: AccountCaller,
+                    action: string): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.notStored().");
+    this.note(action, 'STS-SREG-0015', 'refused', caller.username,
+      NOT_STORED, {});
+    ctx.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', NOT_STORED);
+    log.debug("Leaving PortalRegistration.notStored().");
+  }
+
+  /**
+   * Writes the profile attributes the person may edit, all or none.
+   *
+   * The list is RegistrationPolicy.selfEditableNames(): what a person
+   * asserts about themselves. employeeType, employeeNumber, title,
+   * departmentNumber and the rest are claim sources a relying party
+   * authorizes on, so they are refused here (#1395's review). Every value
+   * is checked by the editor's rules BEFORE the first write, and a write
+   * that fails puts back what the earlier ones replaced, so a refusal
+   * leaves the profile as it was.
+   *
+   * @param ctx - the account API helpers
+   * @param req - the request
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  async updateProfile(ctx: AccountContext, req: Json, res: Json,
+                      caller: AccountCaller, body: Json): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.updateProfile().");
+    void req;
+    if (!this.open(ctx, res, caller, 'updateRegistrationProfile')) {
+      log.debug("Leaving PortalRegistration.updateProfile(). Off.");
+      return;
+    }
+    const who = caller.username;
+    const allow = this.deps.policy.selfEditableNames();
+    const bag = body && body.attributes;
+    if (!allow || !bag || typeof bag !== 'object' || Array.isArray(bag)) {
+      this.note('registration.refuse', 'STS-SREG-0010', 'refused', who,
+        FIELD, {});
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010', FIELD);
+      log.debug("Leaving PortalRegistration.updateProfile(). No allowlist.");
+      return;
+    }
+    const names = Object.keys(bag);
+    if (!names.length) {
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+        'Name an attribute to change.');
+      log.debug("Leaving PortalRegistration.updateProfile(). Empty.");
+      return;
+    }
+    const editor = this.deps.editor();
+    const wanted: { name: string; values: string[] }[] = [];
+    const seenNames: { [lower: string]: boolean } = {};
+    for (let i = 0; i < names.length; i += 1) {
+      const name = String(names[i] || '').trim().toLowerCase();
+      if (!name || allow.indexOf(name) < 0) {
+        this.note('registration.refuse', 'STS-SREG-0010', 'refused', who,
+          FIELD, { attribute: name });
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010', FIELD);
+        log.debug("Leaving PortalRegistration.updateProfile(). Forbidden.");
+        return;
+      }
+      if (seenNames[name]) {
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+          'The field "' + name + '" is named twice.');
+        log.debug("Leaving PortalRegistration.updateProfile(). Twice.");
+        return;
+      }
+      seenNames[name] = true;
+      const raw = bag[names[i]];
+      const list = Array.isArray(raw) ? raw : [raw];
+      const values: string[] = [];
+      for (let j = 0; j < list.length; j += 1) {
+        if (typeof list[j] !== 'string') {
+          ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+            'The field "' + name + '" is not text.');
+          log.debug("Leaving PortalRegistration.updateProfile(). Shape.");
+          return;
+        }
+        if (String(list[j]).trim() !== '') {
+          values.push(String(list[j]));
+        }
+      }
+      // EVERY VALUE IS CHECKED BEFORE ANY IS WRITTEN: a refusal of the
+      // third attribute must not leave the first two changed.
+      let checked: Json = null;
+      try {
+        checked = editor.checkCreateValues(name, values);
+      } catch (e) {
+        // A check that throws refuses the whole change, as a bad value.
+        log.debug("Caught in PortalRegistration.updateProfile(): " +
+          ((e && e.message) || e));
+        checked = { error: 'The field "' + name + '" could not be checked.' };
+      }
+      if (!checked || checked.error !== undefined) {
+        const sentence = checked && checked.error
+          ? String(checked.error) : FIELD;
+        this.note('registration.refuse', 'STS-SREG-0005', 'refused', who,
+          sentence, { attribute: name });
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', sentence);
+        log.debug("Leaving PortalRegistration.updateProfile(). Value.");
+        return;
+      }
+      wanted.push({ name: String(checked.name || name),
+                    values: (checked.values || []).map(String) });
+    }
+    // UNDER THE PERSON'S REGISTRATION LOCK (#1395's review, round two):
+    // the values read for a put-back and the writes are one act, so a
+    // put-back cannot restore over another self-service edit, an approve
+    // or a job that ran between them. The lock is given back after the
+    // directory commit.
+    const self = this;
+    const stored = await RegistrationLock.withLock(who,
+      async function (): Promise<Json> {
+        const before = self.profileValues(who, wanted.map(function (one) {
+          return one.name;
+        }));
+        const done: { name: string; values: string[] }[] = [];
+        for (let k = 0; k < wanted.length; k += 1) {
+          let written: Json = null;
+          try {
+            written = await editor.replaceValues(who, wanted[k].name,
+              wanted[k].values, null,
+              { actor: who, via: 'the user portal' });
+          } catch (e) {
+            log.debug("Caught in PortalRegistration.updateProfile(): " +
+              ((e && e.message) || e));
+            written = null;
+          }
+          if (!written || written.ok === false) {
+            await self.putBack(who, done, before);
+            return { ok: false };
+          }
+          done.push(wanted[k]);
+        }
+        return { ok: true };
+      });
+    if (!stored || stored.ok !== true) {
+      this.notStored(ctx, res, caller, 'registration.refuse');
+      log.debug("Leaving PortalRegistration.updateProfile(). Not stored.");
+      return;
+    }
+    ctx.json(res, HttpStatus.OK, { ok: true,
+      message: 'Your profile was updated.' });
+    log.debug("Leaving PortalRegistration.updateProfile().");
+  }
+
+  /**
+   * The values the named attributes hold now, by their editor spelling.
+   *
+   * @param who - the person
+   * @param names - the attributes
+   * @returns name → values; an attribute not held maps to []
+   */
+  private profileValues(who: string, names: string[]):
+      { [name: string]: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.profileValues().");
+    const out: { [name: string]: string[] } = {};
+    let attrs: Json = {};
+    try {
+      const located = this.deps.directory().locateEntry(who);
+      attrs = (located && located.stored && located.stored.attributes) || {};
+    } catch (e) {
+      // Nothing read means nothing to put back but emptiness. The write
+      // itself still checks the entry.
+      log.debug("Caught in PortalRegistration.profileValues(): " +
+        ((e && e.message) || e));
+      attrs = {};
+    }
+    names.forEach(function (name) {
+      const held = attrs[name.toLowerCase()];
+      out[name] = Array.isArray(held) ? held.map(String) : [];
+    });
+    log.debug("Leaving PortalRegistration.profileValues().");
+    return out;
+  }
+
+  /**
+   * Puts back what an incomplete profile write replaced. Best effort: a
+   * put-back that fails is logged, and the person is told nothing was
+   * stored either way.
+   *
+   * @param who - the person
+   * @param done - the attributes already written
+   * @param before - their values before the write
+   * @returns a promise settled once every put-back has been tried
+   */
+  private async putBack(who: string, done: { name: string }[],
+                        before: { [name: string]: string[] }): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.putBack(). " + done.length);
+    const editor = this.deps.editor();
+    for (let i = done.length - 1; i >= 0; i -= 1) {
+      const name = done[i].name;
+      try {
+        await editor.replaceValues(who, name, before[name] || [], null,
+          { actor: who, via: 'the user portal' });
+      } catch (e) {
+        // The earlier value could not be restored. Recorded; the answer is
+        // the refusal already chosen.
+        log.debug("Caught in PortalRegistration.putBack(): " +
+          ((e && e.message) || e));
+      }
+    }
+    log.debug("Leaving PortalRegistration.putBack().");
+  }
+
+  /**
+   * Lists mechanisms without secrets.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  listMechanisms(ctx: AccountContext, res: Json,
+                 caller: AccountCaller): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.listMechanisms().");
+    if (!this.open(ctx, res, caller, 'listMechanisms')) {
+      log.debug("Leaving PortalRegistration.listMechanisms(). Off.");
+      return;
+    }
+    const held = this.mechanisms(caller.username);
+    if (!held) {
+      this.notStored(ctx, res, caller, 'registration.refuse');
+      log.debug("Leaving PortalRegistration.listMechanisms(). Unread.");
+      return;
+    }
+    const keys = (held.keys || []).map(function (one: Json): Json {
+      return { id: String(one && one.credentialId || ''),
+               name: String(one && (one.name || one.nickname) || '') };
+    });
+    const parser = this.deps.links();
+    let linked: Json[] = [];
+    try {
+      linked = this.deps.connected().linksOf(caller.username) || [];
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.listMechanisms(): " +
+        ((e && e.message) || e));
+      linked = [];
+    }
+    const links = linked.map(function (one: Json): Json {
+      const parsed = parser.parse(one.value) || {};
+      return { relationship: String(one.relationship || ''),
+               subject: String(parsed.subject || '') };
+    });
+    ctx.json(res, HttpStatus.OK, { ok: true, password: !!held.password,
+      keys: keys, totp: !!held.totp, links: links });
+    log.debug("Leaving PortalRegistration.listMechanisms().");
+  }
+
+  /**
+   * Removes a password, a passkey or an authenticator app.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  removeMechanism(ctx: AccountContext, res: Json, caller: AccountCaller,
+                  body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.removeMechanism().");
+    if (!this.open(ctx, res, caller, 'removeMechanism')) {
+      log.debug("Leaving PortalRegistration.removeMechanism(). Off.");
+      return;
+    }
+    const kind = String(body.kind || '');
+    const id = String(body.id || '');
+    const who = caller.username;
+    const credentials = this.deps.credentials();
+    if (kind === 'password' || kind === 'passkey') {
+      if ((kind === 'passkey' && !id) ||
+          !this.keepsWay(who, kind, id)) {
+        this.lastWay(ctx, res, caller);
+        log.debug("Leaving PortalRegistration.removeMechanism(). Last.");
+        return;
+      }
+    }
+    let written: Json = null;
+    try {
+      if (kind === 'password') {
+        written = credentials.removePassword(who);
+      } else if (kind === 'passkey') {
+        written = credentials.removeKey(who, id);
+      } else if (kind === 'totp') {
+        written = credentials.removeTotp(who);
+      } else {
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+          'Name a password, a passkey or an authenticator app.');
+        log.debug("Leaving PortalRegistration.removeMechanism(). Kind.");
+        return;
+      }
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.removeMechanism(): " +
+        ((e && e.message) || e));
+      written = null;
+    }
+    const code = this.deps.errorCodes.codeOf(written);
+    if (code === 'STS-AUTHN-0070') {
+      this.lastWay(ctx, res, caller);
+      log.debug("Leaving PortalRegistration.removeMechanism(). Last way.");
+      return;
+    }
+    if (!written || written.ok === false) {
+      this.notStored(ctx, res, caller, 'registration.unlink');
+      log.debug("Leaving PortalRegistration.removeMechanism(). Not stored.");
+      return;
+    }
+    this.note('registration.unlink', '', 'success', who,
+      'A mechanism was removed.', { kind: kind });
+    ctx.json(res, HttpStatus.OK, { ok: true,
+      message: 'That mechanism was removed.' });
+    log.debug("Leaving PortalRegistration.removeMechanism().");
+  }
+
+  /**
+   * Removes one federation link when another way in remains.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  unlink(ctx: AccountContext, res: Json, caller: AccountCaller,
+         body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.unlink().");
+    if (!this.open(ctx, res, caller, 'unlink') ||
+        !this.open(ctx, res, caller, 'removeFederationMechanism')) {
+      log.debug("Leaving PortalRegistration.unlink(). Off.");
+      return;
+    }
+    const who = caller.username;
+    const relationship = String(body.relationship || '').trim();
+    const subject = String(body.subject || '').trim();
+    if (!relationship) {
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+        'Name the provider to disconnect.');
+      log.debug("Leaving PortalRegistration.unlink(). No relationship.");
+      return;
+    }
+    let other = false;
+    try {
+      other = this.deps.connected().otherWayIn(who, relationship) === true;
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.unlink(): " +
+        ((e && e.message) || e));
+      other = false;
+    }
+    if (!other) {
+      this.lastWay(ctx, res, caller);
+      log.debug("Leaving PortalRegistration.unlink(). Last.");
+      return;
+    }
+    const parser = this.deps.links();
+    const mine = (this.deps.connected().linksOf(who) || [])
+      .filter(function (one: Json): boolean {
+        if (one.relationship !== relationship) {
+          return false;
+        }
+        if (!subject) {
+          return true;
+        }
+        const parsed = parser.parse(one.value) || {};
+        return String(parsed.subject || '') === subject;
+      });
+    if (!mine.length) {
+      this.notStored(ctx, res, caller, 'registration.unlink');
+      log.debug("Leaving PortalRegistration.unlink(). None.");
+      return;
+    }
+    const federation = this.deps.federation();
+    for (let i = 0; i < mine.length; i += 1) {
+      const written = federation.writeFederationLink(who, mine[i].value,
+        false, {});
+      const missed = this.deps.errorCodes.codeOf(written);
+      if (missed === 'STS-FED-0108') {
+        this.note('registration.unlink', 'STS-FED-0108', 'refused', who,
+          'That provider is not connected.',
+          { relationship: relationship });
+        ctx.refuse(res, HttpStatus.CONFLICT, 'STS-FED-0108',
+          'That provider is not connected.');
+        log.debug("Leaving PortalRegistration.unlink(). Not carried.");
+        return;
+      }
+      if (!written || written.ok === false) {
+        this.notStored(ctx, res, caller, 'registration.unlink');
+        log.debug("Leaving PortalRegistration.unlink(). Not written.");
+        return;
+      }
+    }
+    this.note('registration.unlink', '', 'success', who,
+      'A provider was disconnected.', { relationship: relationship });
+    ctx.json(res, HttpStatus.OK, { ok: true,
+      message: 'That provider was disconnected.' });
+    log.debug("Leaving PortalRegistration.unlink().");
+  }
+
+  /**
+   * Starts an authenticated link. The subject is not known yet, so the
+   * per-provider limit is finishConnect's, not this call's.
+   *
+   * @param ctx - the account API helpers
+   * @param req - the request
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  linkStart(ctx: AccountContext, req: Json, res: Json,
+            caller: AccountCaller, body: Json): unknown {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.linkStart().");
+    if (!this.open(ctx, res, caller, 'linkStart')) {
+      log.debug("Leaving PortalRegistration.linkStart(). Off.");
+      return undefined;
+    }
+    const who = caller.username;
+    const relationship = String(body.relationship || '').trim();
+    if (!relationship) {
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+        'Name the provider to connect.');
+      log.debug("Leaving PortalRegistration.linkStart(). No provider.");
+      return undefined;
+    }
+    // THE SAME THREE REFUSALS AS /portal/connected-accounts' connect
+    // (#1395's review): linking an outside identity is the takeover path,
+    // so it needs a sign-on session, a session risk scoring does not
+    // doubt, and a sign-in recent enough for federation.connectRecent-
+    // AuthMinutes. A stale one is a step-up, as connectAccount answers it.
+    const signOn = caller.signOn;
+    if (!caller.sessionId || !signOn) {
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-PORTAL-0610',
+        'Sign in again and name the provider to connect.');
+      log.debug("Leaving PortalRegistration.linkStart(). No session.");
+      return undefined;
+    }
+    const level = String((signOn.risk && signOn.risk.level) ||
+      (caller.session && caller.session.risk &&
+       caller.session.risk.level) || '');
+    if (level === 'MEDIUM' || level === 'HIGH') {
+      this.note('registration.refuse', 'STS-PORTAL-0611', 'refused', who,
+        'A provider connection was refused for the session\'s risk.',
+        { relationship: relationship, risk: level });
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-PORTAL-0611',
+        'Sign in again before you connect a provider.');
+      log.debug("Leaving PortalRegistration.linkStart(). Risk " + level);
+      return undefined;
+    }
+    let recent = false;
+    try {
+      recent = this.deps.connected().recentEnough(signOn) === true;
+    } catch (e) {
+      // Not known to be recent is not recent: the person signs in again.
+      log.debug("Caught in PortalRegistration.linkStart(): " +
+        ((e && e.message) || e));
+      recent = false;
+    }
+    if (!recent) {
+      ctx.json(res, HttpStatus.OK, { ok: false, stepUp: {
+        prompt: 'login',
+        maxAge: this.deps.policy.integer(
+          'federation.connectRecentAuthMinutes') * 60 } });
+      log.debug("Leaving PortalRegistration.linkStart(). Sign in again.");
+      return undefined;
+    }
+    const asked = String(body.back || '').trim();
+    let back = ctx.baseUrlOf(req) + '/portal/connected-accounts';
+    if (asked) {
+      const bad = asked.charAt(0) !== '/' || asked.charAt(1) === '/' ||
+        asked.indexOf('://') >= 0 || asked.indexOf('\\') >= 0;
+      if (bad) {
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+          'That return address is not on this service.');
+        log.debug("Leaving PortalRegistration.linkStart(). Back.");
+        return undefined;
+      }
+      back = ctx.baseUrlOf(req) + asked;
+    }
+    const self = this;
+    log.debug("Leaving PortalRegistration.linkStart(). Starting.");
+    return this.deps.federationSp().beginConnectAsync(req, {
+      username: who, relationship: relationship,
+      sessionId: caller.sessionId, back: back,
+      purpose: 'self-service-link'
+    }).then(function (started: Json): unknown {
+      if (!started || started.ok === false) {
+        self.note('registration.refuse', 'STS-SREG-0016', 'refused', who,
+          UNAVAILABLE, { relationship: relationship });
+        return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0016',
+          UNAVAILABLE);
+      }
+      if (started.cookie) {
+        res.append('Set-Cookie', started.cookie);
+      }
+      const leaving = RedirectNotice.enabled() &&
+        RedirectNotice.leaves(req, started.location);
+      const answer: Json = { ok: true, location: started.location };
+      if (leaving) {
+        answer.leaving = true;
+      }
+      return ctx.json(res, HttpStatus.OK, answer);
+    });
+  }
+
+  /**
+   * Records a deletion request and disables the account. It does not
+   * delete the entry.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  requestDeletion(ctx: AccountContext, res: Json, caller: AccountCaller,
+                  body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.requestDeletion().");
+    if (!this.open(ctx, res, caller, 'requestDeletion')) {
+      log.debug("Leaving PortalRegistration.requestDeletion(). Off.");
+      return;
+    }
+    const who = caller.username;
+    if (!body || body.confirm !== true) {
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
+        'Say confirm to ask for deletion.');
+      log.debug("Leaving PortalRegistration.requestDeletion(). Confirm.");
+      return;
+    }
+    let disabled: Json = null;
+    try {
+      disabled = this.deps.accountState().setDisabled(who, true, {
+        actor: who, via: 'api',
+        door: '/account-api/self-service/deletion',
+        reason: 'self-service deletion'
+      });
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.requestDeletion(): " +
+        ((e && e.message) || e));
+      disabled = null;
+    }
+    if (!disabled || disabled.ok === false) {
+      this.notStored(ctx, res, caller, 'registration.delete-request');
+      log.debug("Leaving PortalRegistration.requestDeletion(). Not " +
+        "disabled.");
+      return;
+    }
+    const stamp = PortalRegistration.generalized(this.deps.now());
+    let facts: Json = null;
+    try {
+      facts = this.deps.directory().setRegistrationFacts(who, {
+        deletionRequestedAt: stamp
+      });
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.requestDeletion(): " +
+        ((e && e.message) || e));
+      facts = null;
+    }
+    if (!facts || facts.ok === false) {
+      this.notStored(ctx, res, caller, 'registration.delete-request');
+      log.debug("Leaving PortalRegistration.requestDeletion(). Not stamped.");
+      return;
+    }
+    this.note('registration.delete-request', 'STS-SREG-0020', 'success',
+      who, DELETED, {});
+    ctx.json(res, HttpStatus.OK, { ok: true, message: DELETED });
+    log.debug("Leaving PortalRegistration.requestDeletion().");
+  }
+
+  /**
+   * Appends a marketing-withdrawn consent line.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  withdrawMarketing(ctx: AccountContext, res: Json, caller: AccountCaller,
+                    body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.withdrawMarketing().");
+    if (!this.open(ctx, res, caller, 'withdrawMarketing')) {
+      log.debug("Leaving PortalRegistration.withdrawMarketing(). Off.");
+      return;
+    }
+    const who = caller.username;
+    let version = String(body && body.version || '').trim();
+    if (!version) {
+      version = 'withdrawn';
+    }
+    version = version.replace(/[\r\n]/g, '').slice(0, 128);
+    const line = PortalRegistration.generalized(this.deps.now()) +
+      ' marketing-withdrawn ' + version;
+    let facts: Json = null;
+    try {
+      facts = this.deps.directory().setRegistrationFacts(who, {
+        consent: [line]
+      });
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.withdrawMarketing(): " +
+        ((e && e.message) || e));
+      facts = null;
+    }
+    if (!facts || facts.ok === false) {
+      this.notStored(ctx, res, caller, 'registration.consent');
+      log.debug("Leaving PortalRegistration.withdrawMarketing(). Not " +
+        "stored.");
+      return;
+    }
+    this.note('registration.consent', '', 'success', who,
+      'Marketing consent was withdrawn.', { kind: 'marketing-withdrawn' });
+    ctx.json(res, HttpStatus.OK, { ok: true,
+      message: 'Marketing consent was withdrawn.' });
+    log.debug("Leaving PortalRegistration.withdrawMarketing().");
+  }
+
+  /**
+   * The person's non-secret attributes, status, provenance, consent and
+   * links.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  exportAccount(ctx: AccountContext, res: Json,
+                caller: AccountCaller): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.exportAccount().");
+    if (!this.open(ctx, res, caller, 'export')) {
+      log.debug("Leaving PortalRegistration.exportAccount(). Off.");
+      return;
+    }
+    const who = caller.username;
+    let entry: Json = null;
+    try {
+      entry = this.deps.directory().existingUserEntry(who);
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.exportAccount(): " +
+        ((e && e.message) || e));
+      entry = null;
+    }
+    if (!entry) {
+      this.notStored(ctx, res, caller, 'registration.export');
+      log.debug("Leaving PortalRegistration.exportAccount(). No entry.");
+      return;
+    }
+    const attrs = entry.attributes || {};
+    const attributes: Json = {};
+    Object.keys(attrs).forEach(function (name: string): void {
+      if (PortalRegistration.secretName(name)) {
+        return;
+      }
+      const values = attrs[name];
+      attributes[name] = Array.isArray(values) ? values.map(String) :
+        [String(values)];
+    });
+    const parser = this.deps.links();
+    const list = DomainMap.fieldOf('PersonRecord', 'federationLink',
+      attrs) || [];
+    const links = list.map(function (value: Json): Json {
+      return parser.parse(value);
+    }).filter(function (one: Json): boolean {
+      return !!one;
+    }).map(function (one: Json): Json {
+      return { relationship: String(one.relationship || ''),
+               subject: String(one.subject || '') };
+    });
+    const status = DomainMap.fieldOf('PersonRecord', 'registrationStatus',
+      attrs) || '';
+    const stamp = DomainMap.fieldOf('PersonRecord', 'provisionedBy',
+      attrs) || '';
+    const consent = DomainMap.fieldOf('PersonRecord', 'registrationConsent',
+      attrs) || [];
+    this.note('registration.export', '', 'success', who,
+      'The account was exported.', {});
+    ctx.json(res, HttpStatus.OK, { ok: true, attributes: attributes,
+      status: String(status),
+      provenance: { provisionedBy: String(stamp),
+                    origin: String(entry.origin || '') },
+      consent: consent, links: links });
+    log.debug("Leaving PortalRegistration.exportAccount().");
+  }
+
+  /**
+   * The caller's own sign-on sessions.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns the rows, or null when the index could not be read
+   */
+  private sessionRows(ctx: AccountContext, res: Json,
+                      caller: AccountCaller): Json[] | null {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.sessionRows().");
+    void ctx;
+    void res;
+    let rows: Json = null;
+    try {
+      rows = this.deps.authn().sessionsOf(caller.username);
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.sessionRows(): " +
+        ((e && e.message) || e));
+      rows = null;
+    }
+    if (!Array.isArray(rows)) {
+      log.debug("Leaving PortalRegistration.sessionRows(). Unread.");
+      return null;
+    }
+    const current = String(caller.sessionId || '');
+    const out = rows.map(function (session: Json): Json {
+      return {
+        id: String(session && session.id || ''),
+        started: Number(session && (session.startedAt || session.authTime) ||
+          0),
+        lastSeen: Number(session && session.lastSeenAt || 0),
+        current: String(session && session.id || '') === current
+      };
+    });
+    log.debug("Leaving PortalRegistration.sessionRows().");
+    return out;
+  }
+
+  /**
+   * Lists the caller's sessions.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  listSessions(ctx: AccountContext, res: Json, caller: AccountCaller): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.listSessions().");
+    if (!this.open(ctx, res, caller, 'listSessions')) {
+      log.debug("Leaving PortalRegistration.listSessions(). Off.");
+      return;
+    }
+    const rows = this.sessionRows(ctx, res, caller);
+    if (!rows) {
+      this.notStored(ctx, res, caller, 'registration.refuse');
+      log.debug("Leaving PortalRegistration.listSessions(). Unread.");
+      return;
+    }
+    ctx.json(res, HttpStatus.OK, { ok: true, sessions: rows });
+    log.debug("Leaving PortalRegistration.listSessions().");
+  }
+
+  /**
+   * Ends one session from that list. Ending the current one is allowed.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns nothing
+   */
+  endSession(ctx: AccountContext, res: Json, caller: AccountCaller,
+             body: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.endSession().");
+    if (!this.open(ctx, res, caller, 'endSession')) {
+      log.debug("Leaving PortalRegistration.endSession(). Off.");
+      return;
+    }
+    const id = String(body && body.id || '').trim();
+    const rows = this.sessionRows(ctx, res, caller);
+    if (!rows) {
+      this.notStored(ctx, res, caller, 'registration.refuse');
+      log.debug("Leaving PortalRegistration.endSession(). Unread.");
+      return;
+    }
+    const mine = rows.some(function (one: Json): boolean {
+      return one.id === id;
+    });
+    if (!id || !mine) {
+      this.note('registration.refuse', 'STS-SREG-0023', 'refused',
+        caller.username, NOT_YOURS, {});
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0023', NOT_YOURS);
+      log.debug("Leaving PortalRegistration.endSession(). Not theirs.");
+      return;
+    }
+    let ended: Json = null;
+    try {
+      ended = this.deps.authn().endSessionById(id, 'self-service');
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.endSession(): " +
+        ((e && e.message) || e));
+      ended = null;
+    }
+    if (!ended) {
+      this.note('registration.refuse', 'STS-SREG-0023', 'refused',
+        caller.username, NOT_YOURS, {});
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0023', NOT_YOURS);
+      log.debug("Leaving PortalRegistration.endSession(). Gone.");
+      return;
+    }
+    ctx.json(res, HttpStatus.OK, { ok: true,
+      message: 'That session was ended.' });
+    log.debug("Leaving PortalRegistration.endSession().");
+  }
+
+  /**
+   * The operations, for account-api.
+   *
+   * @param ctx - the account API helpers
+   * @returns the operations
+   */
+  accountOperations(ctx: AccountContext): AccountOperation[] {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering PortalRegistration.accountOperations().");
+    const base = ctx.BASE + '/self-service';
+    // EVERY OPERATION ASKS FOR A RECENT SIGN-IN (#1395's review), as the
+    // portal operations they mirror do: a profile, a mechanism, a link, a
+    // deletion, the export of everything held and the list of sessions are
+    // each what a token lifted from a browser would be used for.
+    const rows: any[] = [
+      { method: 'POST', path: base + '/profile',
+        operationId: 'postSelfServiceProfile', access: 'person',
+        recentAuth: true,
+        body: PROFILE_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          return self.updateProfile(ctx, req, res, caller, input.body);
+        } },
+      { method: 'GET', path: base + '/mechanisms',
+        operationId: 'getSelfServiceMechanisms', access: 'person',
+        recentAuth: true,
+        handler: function (req, res, caller: AccountCaller): unknown {
+          void req;
+          self.listMechanisms(ctx, res, caller);
+          return undefined;
+        } },
+      { method: 'POST', path: base + '/mechanisms/remove',
+        operationId: 'postSelfServiceMechanismsRemove', access: 'person',
+        recentAuth: true,
+        body: REMOVE_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          void req;
+          self.removeMechanism(ctx, res, caller, input.body);
+          return undefined;
+        } },
+      { method: 'POST', path: base + '/links/unlink',
+        operationId: 'postSelfServiceLinksUnlink', access: 'person',
+        recentAuth: true,
+        body: UNLINK_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          void req;
+          self.unlink(ctx, res, caller, input.body);
+          return undefined;
+        } },
+      { method: 'POST', path: base + '/links/start',
+        operationId: 'postSelfServiceLinksStart', access: 'person',
+        recentAuth: true,
+        body: LINK_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          return self.linkStart(ctx, req, res, caller, input.body);
+        } },
+      { method: 'POST', path: base + '/deletion',
+        operationId: 'postSelfServiceDeletion', access: 'person',
+        recentAuth: true,
+        body: DELETE_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          void req;
+          self.requestDeletion(ctx, res, caller, input.body);
+          return undefined;
+        } },
+      { method: 'POST', path: base + '/marketing/withdraw',
+        operationId: 'postSelfServiceMarketingWithdraw', access: 'person',
+        recentAuth: true,
+        body: MARKET_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          void req;
+          self.withdrawMarketing(ctx, res, caller, input.body);
+          return undefined;
+        } },
+      { method: 'GET', path: base + '/export',
+        operationId: 'getSelfServiceExport', access: 'person',
+        recentAuth: true,
+        handler: function (req, res, caller: AccountCaller): unknown {
+          void req;
+          self.exportAccount(ctx, res, caller);
+          return undefined;
+        } },
+      { method: 'GET', path: base + '/sessions',
+        operationId: 'getSelfServiceSessions', access: 'person',
+        recentAuth: true,
+        handler: function (req, res, caller: AccountCaller): unknown {
+          void req;
+          self.listSessions(ctx, res, caller);
+          return undefined;
+        } },
+      { method: 'POST', path: base + '/sessions/end',
+        operationId: 'postSelfServiceSessionsEnd', access: 'person',
+        recentAuth: true,
+        body: SESSION_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          void req;
+          self.endSession(ctx, res, caller, input.body);
+          return undefined;
+        } }
+    ];
+    log.debug("Leaving PortalRegistration.accountOperations().");
+    return rows as AccountOperation[];
+  }
+}
+
+const slot = new InstanceSlot<PortalRegistration>(
+  'portal/portal_registration',
+  () => new PortalRegistration(PortalRegistration.defaultDeps()),
+  null,
+  helpers.log);
+
+slot.buildNowUnlessDeferred();
+
+/**
+ * Self-service account operations (#1395).
+ * @namespace
+ */
+export = {
+  PortalRegistration: PortalRegistration,
+  installInstance: (instance: PortalRegistration): void =>
+    slot.install(instance),
+  instanceOrigin: (): string => slot.origin(),
+  accountOperations: slot.forward('accountOperations')
+};

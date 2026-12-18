@@ -273,7 +273,12 @@ async function childBody() {
     const cert = forge.pki.createCertificate();
     cert.publicKey = forge.pki.publicKeyFromPem(keys.publicKey.export(
       { type: 'spki', format: 'pem' }));
-    cert.serialNumber = '0' + nodeCrypto.randomBytes(8).toString('hex');
+    // '01' and not '0': forge writes the hex as the INTEGER's bytes, so a
+    // random first byte under 0x10 gave a leading 0x00 before a byte
+    // below 0x80, which DER forbids, and node's X509Certificate refused
+    // the recipient certificate - every response-encryption case failed
+    // together (#2892).
+    cert.serialNumber = '01' + nodeCrypto.randomBytes(8).toString('hex');
     cert.validity.notBefore = new Date(Date.now() - 60000);
     cert.validity.notAfter = new Date(Date.now() + 86400000);
     cert.setSubject([{ name: 'commonName', value: name }]);
@@ -320,7 +325,12 @@ async function childBody() {
     const cert = forge.pki.createCertificate();
     cert.publicKey = forge.pki.publicKeyFromPem(dualKeys.publicKey.export(
       { type: 'spki', format: 'pem' }));
-    cert.serialNumber = '0' + nodeCrypto.randomBytes(8).toString('hex');
+    // '01' and not '0': forge writes the hex as the INTEGER's bytes, so a
+    // random first byte under 0x10 gave a leading 0x00 before a byte
+    // below 0x80, which DER forbids, and node's X509Certificate refused
+    // the recipient certificate - every response-encryption case failed
+    // together (#2892).
+    cert.serialNumber = '01' + nodeCrypto.randomBytes(8).toString('hex');
     cert.validity.notBefore = new Date(Date.now() - 60000);
     cert.validity.notAfter = new Date(Date.now() + 86400000);
     cert.setSubject([{ name: 'commonName', value: USER }]);

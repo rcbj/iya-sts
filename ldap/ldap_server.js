@@ -2957,14 +2957,171 @@ function usernameKeysOf(entry) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// THE SAME NAMES, FOLDED (#1395's review, round three). Self-registration
+// refuses a name that folds to an existing person's name — `Al.ice` beside
+// `alice` — and the fold is lower case with `.`, `-` and `_` dropped
+// (`RegistrationPolicy.usernameFold()`; this file folds the same way and
+// keeps no dependency on it). Asking that by walking every name made each
+// registration a function of the directory's size, the cost the index above
+// exists to remove. So the username index counts its names by fold as it
+// changes: every `set()` of a new name and every `delete()` goes through
+// this Map, which keeps `folds` in step, whichever of the sites above
+// (build, put, refresh, delete) made the change. A lookup is one Map read.
+//
+// THE SET AND DELETE HERE HAVE NO Entering/Leaving PAIR, deliberately: a
+// rebuild calls set() once per name in the realm, the hot path the style
+// rule's exception names, and a pair would be two debug lines per person.
+// ---------------------------------------------------------------------------
+function separatorFold(name) {
+  // Hot path: once per name at a rebuild. No Entering/Leaving pair.
+  return String(name == null ? '' : name).toLowerCase().replace(/[._-]/g, '');
+}
+
+// The statuses of a registration nobody has activated, the codec's list.
+const UNACTIVATED_REGISTRATION =
+  require('../persistence/directory_codec').UNACTIVATED_STATUSES;
+
+class FoldCountedIndex extends Map {
+  constructor() {
+    super();
+    log.debug('Entering FoldCountedIndex.constructor().');
+    this.folds = new Map();
+    // The keys of the entries under `ou=users` that are registrations
+    // nobody has activated (#1395's review, round four): the quota's count,
+    // kept in step by the same three sites that keep the names
+    // (buildUsernameIndex(), noteUsernameIndexPut(), noteIndexesDelete()),
+    // so a write nobody hooked costs a rebuild and never a wrong count.
+    this.unactivated = new Set();
+    log.debug('Leaving FoldCountedIndex.constructor().');
+  }
+
+  set(name, key) {
+    // Hot path: no Entering/Leaving pair (the block above).
+    if (this.folds && !super.has(name)) {
+      const fold = separatorFold(name);
+      this.folds.set(fold, (this.folds.get(fold) || 0) + 1);
+    }
+    return super.set(name, key);
+  }
+
+  delete(name) {
+    // Hot path: no Entering/Leaving pair (the block above).
+    if (this.folds && super.has(name)) {
+      const fold = separatorFold(name);
+      const left = (this.folds.get(fold) || 0) - 1;
+      if (left > 0) {
+        this.folds.set(fold, left);
+      } else {
+        this.folds.delete(fold);
+      }
+    }
+    return super.delete(name);
+  }
+}
+
+/**
+ * Whether a name in this realm's `ou=users` folds as this one does, asked
+ * of the username index (one Map read once the index is current).
+ *
+ * @param {string} name - the username
+ * @returns {boolean|null} whether one does; null when it is not known: a
+ *   windowed process whose store has not finished keying the folds of the
+ *   people written before #1395 (the caller refuses, round seven)
+ */
+function personFoldTaken(name) {
+  log.debug('Entering personFoldTaken().');
+  const fold = separatorFold(String(name == null ? '' : name).trim());
+  if (!fold) {
+    log.debug('Leaving personFoldTaken(). Nothing to fold.');
+    return false;
+  }
+  // A WINDOWED PROCESS ASKS THE STORE (#1395's review, round four): on a
+  // postgres store `ldap.workerDirectory=auto` windows every process, so
+  // without this the fold was never checked in production. The codec keys
+  // `usernamefold` from every `uid` (`directory_codec.js`), and the
+  // predicate holds the answer to a person under `ou=users` whose name
+  // really folds so. The window adds the resident entries and what this
+  // process wrote and has not flushed.
+  const users = normalizeDn(usersDn());
+  const asked = windowedFind('byAttribute', ['usernamefold', fold, 2],
+    function (entry) {
+      return normalizeDn(parentDn(entry.dn)) === users &&
+        usernameKeysOf(entry).some(function (one) {
+          return separatorFold(one) === fold;
+        });
+    });
+  if (asked) {
+    // A person written before #1395 carries the key only once the one-time
+    // walk has reached its row (`persistence/fold_index_backfill.js`); until
+    // its mark is seen, a miss may be one of those, and the log says so.
+    // Required here, not at load: it is a persistence library.
+    // FAIL CLOSED (round seven): a miss before the mark is seen is not a
+    // "no", so it is answered null — not known — and the caller refuses
+    // and says to try again. A hit is a hit whenever it is found.
+    if (asked.length === 0 &&
+        !require('../persistence/fold_index_backfill').keysComplete()) {
+      log.debug('Leaving personFoldTaken(). The fold key backfill has not ' +
+                'finished; a miss is not known.');
+      return null;
+    }
+    log.debug('Leaving personFoldTaken(). Asked the store: ' + asked.length);
+    return asked.length > 0;
+  }
+  const index = usernameIndexNow();
+  const found = !!(index && index.folds && index.folds.get(fold));
+  log.debug('Leaving personFoldTaken(). ' + found);
+  return found;
+}
+
+// Whether a stored entry is a registration nobody has activated: its
+// `stsRegistrationStatus` is one of the codec's UNACTIVATED_STATUSES.
+function isUnactivatedRegistration(entry) {
+  // Hot path: once per person at a rebuild. No Entering/Leaving pair.
+  const values = (entry && entry.attributes &&
+                  entry.attributes.stsregistrationstatus) || [];
+  return UNACTIVATED_REGISTRATION.indexOf(String(values[0] || '').trim()) >= 0;
+}
+
+/**
+ * How many entries under this realm's `ou=users` are registrations nobody
+ * has activated, counted no further than `limit` (#1395's review, round
+ * four: the quota). From the username index's set outside a window; from
+ * the store's `registrationpending` key inside one, at most `limit` rows.
+ *
+ * @param {number} limit - stop counting here
+ * @returns {number} the count, at most `limit`
+ */
+function unactivatedRegistrationCount(limit) {
+  log.debug('Entering unactivatedRegistrationCount().');
+  const cap = Math.max(1, Math.floor(Number(limit) || 1));
+  const users = normalizeDn(usersDn());
+  const asked = windowedFind('byAttribute', ['registrationpending', '1', cap],
+    function (entry) {
+      return normalizeDn(parentDn(entry.dn)) === users &&
+        isUnactivatedRegistration(entry);
+    });
+  if (asked) {
+    log.debug('Leaving unactivatedRegistrationCount(). Asked the store.');
+    return Math.min(cap, asked.length);
+  }
+  const index = usernameIndexNow();
+  const n = index && index.unactivated ? index.unactivated.size : 0;
+  log.debug('Leaving unactivatedRegistrationCount(). ' + n);
+  return Math.min(cap, n);
+}
+
 function buildUsernameIndex() {
   log.debug('Entering buildUsernameIndex().');
   const parent = normalizeDn(usersDn());
-  const index = new Map();
+  const index = new FoldCountedIndex();
   let collisions = 0;
   eachEntryInRealm(function (entry) {
     if (normalizeDn(parentDn(entry.dn)) !== parent) {
       return;
+    }
+    if (isUnactivatedRegistration(entry)) {
+      index.unactivated.add(normalizeDn(entry.dn));
     }
     usernameKeysOf(entry).forEach(function (key) {
       if (index.has(key) && index.get(key) !== normalizeDn(entry.dn)) {
@@ -3028,6 +3185,11 @@ function noteUsernameIndexPut(stored, hadNames, wasCurrent) {
   if (normalizeDn(parentDn(stored.dn)) === cache.usersDn) {
     const key = normalizeDn(stored.dn);
     const now = usernameKeysOf(stored);
+    if (isUnactivatedRegistration(stored)) {
+      cache.index.unactivated.add(key);
+    } else {
+      cache.index.unactivated.delete(key);
+    }
     // ---------------------------------------------------------------------
     // AN OVERWRITE IS FOLLOWED PRECISELY RATHER THAN DECLINED, and the first
     // implementation declined it — which was safe, and cost the whole benefit
@@ -3303,6 +3465,9 @@ function noteUsernameIndexRefresh(stored, wasCurrent) {
   }
   if (normalizeDn(parentDn(stored.dn)) === cache.usersDn) {
     const key = normalizeDn(stored.dn);
+    if (isUnactivatedRegistration(stored)) {
+      cache.index.unactivated.add(key);
+    }
     usernameKeysOf(stored).forEach(function (name) {
       if (!cache.index.has(name)) {
         cache.index.set(name, key);
@@ -9322,7 +9487,11 @@ function createUser(name, options) {
   }
   const created = putEntry(plan.dn, attributes,
                            { origin: opts.origin || 'console',
-                             application: String(opts.application || '') });
+                             application: String(opts.application || ''),
+                             // Empty for every caller that does not say.
+                             // putEntry stamps stsProvisionedBy only from
+                             // this, and only on a create (#1395).
+                             provisionedBy: opts.provisionedBy || '' });
   // `putEntry()` writes nothing when a value carries a NUL (#1391) or a
   // description carries an operator code (#1416), and hands back the
   // refusal. Checked before any of the fills below, which read
@@ -9407,7 +9576,9 @@ function createUser(name, options) {
               typed: Object.keys(supplied.attributes).join(', '),
               invented: invent,
               entriesNow: totalEntries(),
-              note: 'created by hand through the console or the management ' +
+              note: opts.origin === 'self-registration' ?
+                'self-registered; not created by hand on the console' :
+                'created by hand through the console or the management ' +
                     'API, not by an LDAP client and not by an authentication' }
   });
   log.debug('Leaving createUser(). ' + created.dn + ' was created.');
@@ -12882,7 +13053,11 @@ const SECRET_ATTRIBUTES = DirectorySecrets.SECRET_ATTRIBUTES;
 
 const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
                                     'entrydn', 'entryuuid', ENTRY_UUID_ALIAS,
-                                    PROVISIONED_BY];
+                                    PROVISIONED_BY,
+                                    'stsregistrationstatus',
+                                    'stsregistrationapprovedat',
+                                    'stsregistrationconsent',
+                                    'stsdeletionrequestedat'];
 
 // The operational attributes refused in EVERY mode (2026-09-14). `entryUUID`
 // is a person's `sub`; a client that could write one could make their entry
@@ -12891,8 +13066,14 @@ const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
 // (2026-10-20) for the same kind of reason: whoever could write or remove it
 // could make a partner's person native here, or a native one a partner's —
 // and the native ones are who a person may find on /portal/delegate.
+// The four registration attributes (#1395) are the same kind of fact:
+// setRegistrationFacts is their door, and an LDAP add or modify is not.
 const ALWAYS_PROTECTED_OPERATIONAL = ['entryuuid', ENTRY_UUID_ALIAS,
-                                      PROVISIONED_BY];
+                                      PROVISIONED_BY,
+                                      'stsregistrationstatus',
+                                      'stsregistrationapprovedat',
+                                      'stsregistrationconsent',
+                                      'stsdeletionrequestedat'];
 
 function isSecretAttribute(name) {
   log.debug("Entering isSecretAttribute().");
@@ -18742,6 +18923,127 @@ function writePersonAttribute(dn, name, values) {
   return true;
 }
 
+// Statuses setRegistrationFacts will store. Anything else is refused here
+// and is not STS-SREG-0028, which is the admin approve/reject door.
+const REGISTRATION_STATUSES = {
+  'pending': true,
+  'pending-verification': true,
+  'pending-approval': true,
+  'inactive': true,
+  'active': true,
+  'rejected': true
+};
+
+// ---------------------------------------------------------------------------
+// THE REGISTRATION FACTS ON A PERSON (#1395).
+//
+// The only writer of stsRegistrationStatus, stsRegistrationApprovedAt,
+// stsRegistrationConsent and stsDeletionRequestedAt. It also stamps
+// stsMailVerified when a provider already proved the address, because that
+// write is part of the same ceremony and must not notify the mail watcher:
+// EntryObserver.entryChanged from here would recurse if the watcher called
+// back. Callers record their own codes. A missing person, or a status
+// outside the enum, is { ok: false } and nothing is written.
+// ---------------------------------------------------------------------------
+/**
+ * Writes registration facts onto an existing person.
+ *
+ * @param username - the person's username
+ * @param facts - status, approvedAt, consent lines to append,
+ *   deletionRequestedAt, mailVerified, clearDeletionRequested, and
+ *   expectStatus (the status or statuses the caller read)
+ * @returns `{ ok: true, cleared }`, or `{ ok: false }` when nothing was
+ *   written (`changed: true` when expectStatus no longer held)
+ */
+function setRegistrationFacts(username, facts) {
+  log.debug('Entering setRegistrationFacts().');
+  const given = facts || {};
+  const stored = existingUserEntry(username);
+  if (!stored || !isPersonEntry(stored)) {
+    log.debug('Leaving setRegistrationFacts(). Not a person.');
+    return { ok: false };
+  }
+  if (given.status !== undefined && given.status !== null &&
+      REGISTRATION_STATUSES[String(given.status)] !== true) {
+    log.debug('Leaving setRegistrationFacts(). Status is not in the enum.');
+    return { ok: false };
+  }
+  // COMPARE AND SET (#1395's review, blocker 6): `expectStatus` names the
+  // status (or statuses) the caller read, and nothing is written when the
+  // entry holds another one now. In this process nothing yields between
+  // this read and the write below; across nodes the caller holds
+  // common/registration_lock.ts's claim and caught up first.
+  if (given.expectStatus !== undefined) {
+    const statuses = stored.attributes.stsregistrationstatus || [];
+    const held = String(statuses[0] || '');
+    const allowed = (Array.isArray(given.expectStatus)
+      ? given.expectStatus : [given.expectStatus]).map(String);
+    if (allowed.indexOf(held) < 0) {
+      log.debug('Leaving setRegistrationFacts(). The status changed.');
+      return { ok: false, changed: true, status: held };
+    }
+  }
+  const attrs = stored.attributes;
+  // A DELETION REQUEST CANCELLED (#1395's review, blocker 7): an account
+  // enabled again keeps nothing that would have the retention job delete
+  // it. Asked alone, an entry with no request is left untouched.
+  const clearing = given.clearDeletionRequested === true &&
+    Array.isArray(attrs.stsdeletionrequestedat) &&
+    attrs.stsdeletionrequestedat.length > 0;
+  const writes = clearing || (given.status !== undefined &&
+    given.status !== null) || !!given.approvedAt ||
+    !!given.deletionRequestedAt || !!given.mailVerified ||
+    (Array.isArray(given.consent) && given.consent.length > 0);
+  if (!writes) {
+    log.debug('Leaving setRegistrationFacts(). Nothing to write.');
+    return { ok: true, cleared: false };
+  }
+  const before = attributeSnapshot(stored);
+  if (clearing) {
+    delete attrs.stsdeletionrequestedat;
+  }
+  if (given.status !== undefined && given.status !== null) {
+    attrs.stsregistrationstatus = [String(given.status)];
+  }
+  if (given.approvedAt) {
+    attrs.stsregistrationapprovedat = [String(given.approvedAt)];
+  }
+  if (given.deletionRequestedAt) {
+    attrs.stsdeletionrequestedat = [String(given.deletionRequestedAt)];
+  }
+  if (given.mailVerified) {
+    attrs.stsmailverified = [String(given.mailVerified)];
+  }
+  const lines = Array.isArray(given.consent) ? given.consent : [];
+  if (lines.length) {
+    const held = attrs.stsregistrationconsent ?
+      attrs.stsregistrationconsent.slice() : [];
+    lines.forEach(function (line) {
+      if (line) {
+        held.push(String(line));
+      }
+    });
+    attrs.stsregistrationconsent = held;
+  }
+  stored.modifiedAt = generalizedTime();
+  attrs.modifytimestamp = [stored.modifiedAt];
+  touchDirectory(stored.dn);
+  // A provider-proved address is written here with the status the ceremony
+  // already chose. The mail watcher must not see that address as newly
+  // verified, or it would advance the status a second time.
+  // The snapshot is a plain map. Naming one attribute on the copy is
+  // what keeps the mail watcher from seeing a proved address as new.
+  /** @type {Record<string, string[]>} */
+  const toldBefore = Object.assign({}, before);
+  if (given.mailVerified) {
+    toldBefore.stsmailverified = [String(given.mailVerified)];
+  }
+  noteAccountChange('updated', stored.dn, toldBefore,
+                    attributeSnapshot(stored));
+  log.debug('Leaving setRegistrationFacts().');
+  return { ok: true, cleared: clearing };
+}
+
 // ---------------------------------------------------------------------------
 // A PERSON'S CREDENTIALS, AS AN LDIF IMPORT CARRIES THEM (2026-11-14).
 //
@@ -21902,6 +22204,26 @@ function externalBind(req, res, next) {
     return refuse('STS-LDAP-0188', 'it names "' + identity.username +
       '", whose account is disabled',
       new ldap.InvalidCredentialsError('this account is disabled'), entryDn);
+  }
+  // A REGISTRATION STATUS (#1395), beside the disability test. A simple
+  // bind already asks this inside credentials.verify(). A certificate
+  // bind does not, and a pending person must not get in through it. The
+  // client sees an empty invalidCredentials. The code is the audit row's.
+  let registrationBlocked = false;
+  try {
+    registrationBlocked = !!require('../common/registration_gate')
+      .blocks(identity.username);
+  } catch (e) {
+    // The gate could not be asked. This is an authentication, so it
+    // fails closed rather than binding the certificate.
+    log.debug("Caught in externalBind(): " + ((e && e.message) || e));
+    registrationBlocked = true;
+  }
+  if (registrationBlocked) {
+    log.debug("Leaving externalBind(). Registration status.");
+    return refuse('STS-SREG-0014', 'it names "' + identity.username +
+      '", whose registration status blocks authentication',
+      new ldap.InvalidCredentialsError(), entryDn);
   }
   if (name && normalizeDn(name) !== normalizeDn(entryDn)) {
     log.debug("Leaving externalBind(). The name is somebody else.");
@@ -31585,6 +31907,9 @@ function noteIndexesDelete(stored, current) {
         names.index.delete(name);
       }
     });
+    if (names.index.unactivated) {
+      names.index.unactivated.delete(key);
+    }
     names.version = directoryVersion;
   }
   const uuids = uuidIndexes();
@@ -35133,6 +35458,12 @@ module.exports = {
   // loaded; the portal and set-pseudonyms ask the second.
   personNameOf: personNameOf,
   writePseudonyms: writePseudonyms,
+  // The only writer of the registration operational attributes (#1395).
+  setRegistrationFacts: setRegistrationFacts,
+  // The people holding an address, case folded (#1395's review): the
+  // registration door asks it before it creates, and was calling a name
+  // this module did not export, so every address read as taken.
+  peopleByMail: peopleByMail,
   // The census's asynchronous resolution and the census itself (#621), for
   // tests/credential_census_async.js, which compares each with its
   // synchronous twin and counts what the store was asked.
@@ -35201,6 +35532,8 @@ module.exports = {
   // instead of listing everybody (SCIM's `userName eq`).
   directoryIsWindowed: directoryIsWindowed,
   personNames: personNames,
+  personFoldTaken: personFoldTaken,
+  unactivatedRegistrationCount: unactivatedRegistrationCount,
   personDns: personDns,
   residentsPage: residentsPage,
   residentsPageAsync: residentsPageAsync,

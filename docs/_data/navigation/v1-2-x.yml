@@ -130,6 +130,7 @@
     - { title: Signing out, url: /signing-out.html }
     - { title: Risk scoring, url: /risk-scoring.html }
     - { title: Devices, url: /devices.html }
+    - { title: Self-registration, url: /self-registration.html }
     - { title: Hardware tokens, url: /hardware-tokens.html }
     - { title: "One-time code tokens (HOTP, PSKC)", url: /one-time-code-tokens.html }
     - { title: YubiKey OTP, url: /yubiotp.html }

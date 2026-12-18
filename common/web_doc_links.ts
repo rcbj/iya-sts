@@ -101,6 +101,7 @@ const CONSOLE: Record<string, string> = {
     'admin-console.html#the-embedded-protocol-debugger',
   '/admin/deliveries': 'signing-out.html',
   '/admin/device-registration': 'devices.html',
+  '/admin/registration': 'self-registration.html',
   '/admin/devices': 'devices.html',
   '/admin/devices/new':
     'devices.html#registering-a-device--admindevicesnew',

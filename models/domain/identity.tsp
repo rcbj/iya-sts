@@ -670,6 +670,20 @@ model PersonRecord {
   @fromAttr(#{attr: "stsMailVerified"})
   `mailVerified`?: string;
 
+  // #1395: self-registration state. Absent status means the person may
+  // authenticate. Consent is every line, not the first.
+  @fromAttr(#{attr: "stsRegistrationStatus"})
+  `registrationStatus`?: string;
+
+  @fromAttr(#{attr: "stsRegistrationApprovedAt"})
+  `registrationApprovedAt`?: string;
+
+  @fromAttr(#{attr: "stsRegistrationConsent"})
+  `registrationConsent`?: string[];
+
+  @fromAttr(#{attr: "stsDeletionRequestedAt"})
+  `deletionRequestedAt`?: string;
+
   // #1955 P6: how mail to the person is encrypted.
   @fromAttr(#{attr: "stsMailEncryption"})
   `mailEncryption`?: string;

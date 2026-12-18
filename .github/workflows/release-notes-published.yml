@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# TAKES THE PRERELEASE MARKER OFF A PUBLISHED MAINTENANCE RELEASE'S NOTES
+# ON DEVELOP (#2908, rcbj 2026-12-17).
+#
+# tests/tools/prepare-release.sh M.N.x opens two pull requests: the one into
+# M.N.x whose merge starts the release, and one into develop that puts the
+# same `## M.N.O` section on develop's page of the line (docs/vM.N.x/, or
+# docs/vM.N.0/ before #2897), which is the page the website is built from,
+# with a fixed line under the heading saying it is not published yet
+# (release-prepare-notes.js's PRERELEASE_MARKER). This workflow, HOURLY and
+# on dispatch, finds each marker on develop whose vM.N.O is a PUBLISHED
+# GitHub release (not a draft) and opens one pull request into develop,
+# from release/notes-published-M.N.O, that removes it. A release with that
+# branch on origin, or an open pull request from it, is left: one pull
+# request per release, however often this runs. What it decides is
+# tests/tools/release-notes-published.js, which tests/prepare_release.js
+# drives with fixtures; the run block below only reads GitHub and pushes.
+#
+# IT IS NOT A STEP OF THE GATED `release` JOB (build-container.yml), by
+# decision: that job publishes, waits for an approval, and is held step by
+# step by tests/release_gate.js; a pull request into develop is none of
+# that, and a failure here must never fail a release.
+#
+# IT ALWAYS WORKS ON develop, whatever ref it runs from: GitHub runs a
+# schedule from the DEFAULT branch's copy of this file, which is `main`,
+# so until this file reaches main (the 1.2.0 release) the schedule does
+# not fire, and a dispatch (`gh workflow run release-notes-published.yml
+# --ref develop`) needs the file on the default branch too. Its own
+# checkout supplies the script; develop is fetched into a worktree beside
+# it and only the page there is changed, so no other ref's code runs.
+#
+# LEAST PRIVILEGE: `contents: write` for the branch, `pull-requests: write`
+# for the pull request, GITHUB_TOKEN alone. No registry, no tag, no
+# release, no secret. tests/release_gate.js holds that: its allow-list
+# entry for this job names exactly the branch push and the pull request.
+#
+# A PULL REQUEST OPENED WITH GITHUB_TOKEN STARTS NO WORKFLOW (GitHub's rule
+# against recursive runs), so its CI does not run by itself: the merger
+# closes and reopens it, which starts CI, and then merges it. That is
+# acceptable: the change is one line of a docs page.
+#
+# AND GITHUB_TOKEN MAY OPEN A PULL REQUEST ONLY WHEN THE REPOSITORY ALLOWS
+# IT: Settings -> Actions -> General -> "Allow GitHub Actions to create and
+# approve pull requests". On 2026-12-17 it was off
+# (can_approve_pull_request_reviews: false), and turning it on is the
+# owner's decision. While it is off, the branch is still pushed, the run
+# fails and its summary says which pull request to open by hand; the next
+# runs leave that release alone, since its branch is on origin.
+name: Release notes published
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: release-notes-published
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  unmark:
+    name: Unmark published releases on develop's pages
+    runs-on: ubuntu-latest
+    permissions:
+      # The branch release/notes-published-M.N.O.
+      contents: write
+      # Its pull request into develop.
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Open a pull request per published release still marked
+        run: |
+          set -euo pipefail
+          shopt -s inherit_errexit
+          tmp="${RUNNER_TEMP}"
+          git fetch -q --depth=1 origin refs/heads/develop
+          develop="$(git rev-parse FETCH_HEAD)"
+          git worktree add -q --detach "${tmp}/develop" "${develop}"
+          gh release list --limit 1000 --json tagName,isDraft \
+            > "${tmp}/releases.json"
+          git ls-remote --heads origin 'refs/heads/release/notes-published-*' \
+            > "${tmp}/branches.txt"
+          gh pr list --state open --limit 1000 --json headRefName \
+            > "${tmp}/open.json"
+          node tests/tools/release-notes-published.js plan \
+            "${tmp}/develop/docs" "${tmp}/releases.json" \
+            "${tmp}/branches.txt" "${tmp}/open.json" > "${tmp}/plan.txt"
+          git -C "${tmp}/develop" config user.name 'github-actions[bot]'
+          git -C "${tmp}/develop" config user.email \
+            '41898282+github-actions[bot]@users.noreply.github.com'
+          failed=0
+          while read -r release page; do
+            branch="release/notes-published-${release}"
+            rel="${page#"${tmp}/develop/"}"
+            git -C "${tmp}/develop" reset -q --hard "${develop}"
+            node tests/tools/release-notes-published.js unmark \
+              "${page}" "${release}"
+            git -C "${tmp}/develop" commit -q -a \
+              -m "Release notes: ${release} is published (#2908)"
+            git -C "${tmp}/develop" push -q origin \
+              "HEAD:refs/heads/${branch}"
+            {
+              echo "v${release} is a published GitHub release, so its"
+              echo "section of \`${rel}\` is no longer marked as a"
+              echo "prerelease. Opened by"
+              echo "\`.github/workflows/release-notes-published.yml\`."
+              echo ""
+              echo "Opened with GITHUB_TOKEN, so CI did not start by itself:"
+              echo "close and reopen this pull request to run it."
+            } > "${tmp}/body.md"
+            if gh pr create --repo "${GITHUB_REPOSITORY}" --base develop \
+                --head "${branch}" \
+                --title "Release notes: ${release} is published" \
+                --body-file "${tmp}/body.md"; then
+              echo "Opened the pull request for ${release} (${rel})." \
+                >> "${GITHUB_STEP_SUMMARY}"
+            else
+              echo "::error::${branch} is pushed, and its pull request" \
+                   "could not be opened: gh pr create --base develop" \
+                   "--head ${branch}"
+              echo "${branch} is pushed; open its pull request into" \
+                   "develop by hand." >> "${GITHUB_STEP_SUMMARY}"
+              failed=1
+            fi
+          done < "${tmp}/plan.txt"
+          exit "${failed}"

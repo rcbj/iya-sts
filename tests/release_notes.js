@@ -30,6 +30,11 @@
 //      too (`backport`, rcbj 2026-12-16): one or more maintenance branches
 //      (`1.1.x`), each owing a pull request there, or `none — ` and why. So
 //      a patch release is never assembled by reading develop's history.
+//   7. folding the page (tests/tools/prepare-release.sh main, #2806) draws
+//      every fragment under the loop's heading, in its order; and once the
+//      page IS folded (the pull request that prepares 1.2.0, where the
+//      fragments folder is gone), the section is held to being text with
+//      entries in it instead of to 1-4;
 //
 // WHY IN PROCESS: it reads files of the repository; nothing runs. The site
 // itself is built by GitHub's Pages action, which this cannot run.
@@ -39,6 +44,8 @@ delete process.env.CONFIG_FILE;
 
 const fs = require('fs');
 const path = require('path');
+
+const notesTool = require('./tools/release-prepare-notes.js');
 
 const log = require('bunyan').createLogger({ name: 'release_notes',
   level: process.env.LOG_LEVEL || 'info' });
@@ -256,10 +263,66 @@ function checkConfig(t) {
   log.debug("Leaving checkConfig().");
 }
 
+/**
+ * THE PAGE AFTER THE FOLD (#2806): on the pull request that prepares 1.2.0
+ * for main (tests/tools/prepare-release.sh main), the loop is replaced by
+ * the text it draws and the fragments folder is removed. That page is held
+ * to being text: the section is there, holds entries and no Liquid.
+ */
+function checkFolded(t) {
+  log.debug("Entering checkFolded().");
+  const text = fs.readFileSync(PAGE, 'utf8');
+  const got = notesTool.section(text, '1.2.0');
+  t.check(got.ok, 'the folded 1.2.0 section is text (no loop) and not ' +
+          'empty', got.ok ? '' : got.problem);
+  t.check(got.ok && /^### \S/m.test(got.text),
+          'the folded 1.2.0 section holds its entries');
+  log.debug("Leaving checkFolded().");
+}
+
+/**
+ * The fold of the fragments as they stand draws one entry per fragment,
+ * under the heading the loop draws, in the loop's order: what the site
+ * shows before the fold is what the release carries after it.
+ */
+function checkFold(t) {
+  log.debug("Entering checkFold().");
+  const text = fs.readFileSync(PAGE, 'utf8');
+  const folded = notesTool.fold(text, '1.2.0',
+    path.join(ROOT, 'docs', '_release_notes'));
+  const want = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
+    return '### ' + headingOf(f.fields);
+  });
+  const got = folded.ok ? notesTool.section(folded.text, '1.2.0') : folded;
+  const drawn = got.ok ? got.text.split('\n').filter(function (l) {
+    return /^### \S/.test(l);
+  }) : [];
+  const order = Object.keys(KINDS);
+  const kinds = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
+    return order.indexOf(f.fields.kind);
+  });
+  t.check(got.ok && want.every(function (h, k) {
+    return drawn.indexOf(h) >= 0 && (k === 0 || kinds[k] >= kinds[k - 1]);
+  }) && !/\{%/.test(got.text),
+  'folding the page (prepare-release.sh main) draws every fragment, under ' +
+  'its heading, by kind, and leaves no Liquid', got.ok ? want.filter(
+    function (h) {
+      return drawn.indexOf(h) < 0;
+    }).join('; ') : got.problem);
+  log.debug("Leaving checkFold().");
+}
+
 function run(t) {
   log.debug("Entering run().");
-  checkFragments(t);
-  checkPage(t);
+  if (!fs.existsSync(FRAGMENTS) &&
+      !/\{%/.test(fs.readFileSync(PAGE, 'utf8'))) {
+    t.log.info('=== 1.2.0 is folded (a release being prepared) ===');
+    checkFolded(t);
+  } else {
+    checkFragments(t);
+    checkPage(t);
+    checkFold(t);
+  }
   checkConfig(t);
   const kind = parse('---\ntitle: "A: b"\nkind: security   # comment\n' +
                      'issue: 7\n---\nBody.\n');

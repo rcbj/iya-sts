@@ -43,6 +43,10 @@ class CommonProperties {
   static readonly REPAIR_MAX = 1000;
   // common/account_review.ts
   static readonly MEMO_MAX = 20000;
+  // common/admin_stats.js: the longest protected header a token's signing
+  // key id is read from, and the longest key id kept (#1392, rcbj's D4)
+  static readonly SIGNED_HEADER_MAX = 4096;
+  static readonly SIGNED_KID_MAX = 256;
   // common/admin_stats.js
   static readonly MAX_TOKENS = 5000;
   // common/admin_stats.js
@@ -657,6 +661,13 @@ class CommonProperties {
   static readonly START_GIVE_UP_FACTOR = 4;
   // common/request_worker.ts
   static readonly RELEASE_WAIT_MS = 2000;
+  // common/request_worker.ts: how long a new key generation waits for the
+  // front process's decision before it is refused (#1392's review)
+  static readonly KEY_PROPOSAL_WAIT_MS = 30 * 1000;
+  // common/helpers.js: how many times a key generation that lost to one
+  // another process offered first is built again on the adopted set and
+  // offered again (#1392's review)
+  static readonly KEY_GENERATION_RETRIES = 2;
   // common/response_models.ts
   static readonly RETRY_MS = 60 * 1000;
   // common/response_models.ts
@@ -775,6 +786,29 @@ class CommonProperties {
   static readonly FAILURE_DELAY_BASE_MS = 250;
   // common/websecurity.ts
   static readonly FAILURE_DELAY_CAP_MS = 4000;
+  // common/registration_lock.ts: one registration act on one person
+  static readonly REGISTRATION_LOCK_TTL_MS = 30 * 1000;
+  // common/registration_jobs.ts: the expiry job's fixed interval
+  static readonly REGISTRATION_EXPIRE_EVERY_MS = 5 * 60 * 1000;
+  // authn/registration_signups.ts: how long one step-2 submit holds a
+  // sign-up link against a second (#1395, email-first); a submit that dies
+  // without giving it back frees it after this
+  static readonly REGISTRATION_SIGNUP_ATTEMPT_MS = 60 * 1000;
+  // authn/registration_signups.ts: how many failed step-2 submits a sign-up
+  // link survives; the link is gone at this many
+  static readonly REGISTRATION_SIGNUP_ATTEMPTS = 5;
+  // authn/registration_signups.ts: how long a spent link's mark outlives
+  // the link's own expiry, so a copy replicated late is still refused
+  static readonly REGISTRATION_SIGNUP_SPENT_SLACK_MS = 60 * 1000;
+  // authn/registration_signups.ts: how many live sign-up links one address
+  // holds at once; the oldest goes only once a newer one has been queued
+  static readonly REGISTRATION_SIGNUP_LINKS_PER_ADDRESS = 3;
+  // authn/registration_signups.ts: the rolling window the sign-up limits
+  // count step-1 attempts in (rcbj on PR #2754: one hour, rolling)
+  static readonly REGISTRATION_SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+  // authn/registration_signups.ts: how many limits' search hints one
+  // process keeps per realm; past it the oldest goes (a longer search)
+  static readonly REGISTRATION_SIGNUP_WINDOW_HINTS = 1024;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

@@ -68,6 +68,7 @@ const KEYS = {
   'oauth2_bcp.grantTokens': 'a refresh token\'s jti',
   'oauth2_bcp.refreshTokens': 'a refresh token\'s jti',
   'piv.supersedes': 'the serial number of a certificate just issued',
+  'registration.signups': 'the digest of a random sign-up token',
   'ssf_streams.streams': 'a random id. This service\'s own receivers are ' +
                          'made again under theirs, and its function of the ' +
                          'key keeps no tombstone of those',

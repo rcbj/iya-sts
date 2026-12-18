@@ -3994,6 +3994,7 @@ The scheduled rotation of a realm's signing keys. Server configuration (`/admin/
 | `signing.rotationIntervalDays` | `STS_SIGNING_ROTATION_INTERVAL_DAYS` | `90` | yes | How long a signing key stays CURRENT before the scheduler promotes the NEXT key of its unit — (realm, use case, algorithm): the JOSE and XML RSA keys, each curve key and each post-quantum key — and mints a new next one. |
 | `signing.credentialRotationIntervalDays` | `STS_SIGNING_CREDENTIAL_ROTATION_INTERVAL_DAYS` | `365` | yes | How long the key verifiable credentials are signed with (oid4vci.credentialSigningAlgorithm) works before its next key is promoted, in product mode. |
 | `signing.retiredKeyGraceDays` | `STS_SIGNING_RETIRED_KEY_GRACE_DAYS` | `0` | yes | How long a key that was just replaced goes on VERIFYING what it signed — and, for an RSA key, decrypting what was encrypted to it — before `signing.retire` drops it and revokes its certificate with reason superseded. |
+| `signing.revokedKeyGraceLimitHours` | `STS_SIGNING_REVOKED_KEY_GRACE_LIMIT_HOURS` | `24` | yes | The longest a signing key whose certificate was revoked for any reason but keyCompromise goes on verifying the tokens it signed. After it the key is withdrawn and the sessions still holding its tokens are ended. A keyCompromise revoke withdraws the key at once. |
 
 ### Scheduler
 

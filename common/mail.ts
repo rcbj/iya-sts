@@ -1751,6 +1751,133 @@ class Mail {
     return out;
   }
 
+  // -------------------------------------------------------------------------
+  // THE ONE MESSAGE SENT TO AN ADDRESS NO ENTRY HOLDS (#1395, email-first
+  // native registration): the sign-up link, to the address step 1 named.
+  // One template only, `registration-signup`, and only a link this service
+  // drew. The recipient key — the dedup window's and the ceilings' — is the
+  // address's digest, so a person cannot be mail-bombed under several names
+  // and no person's name is borrowed. Nothing is encrypted: there is no
+  // entry, and so no key, to encrypt to.
+  // -------------------------------------------------------------------------
+  /**
+   * Sends the sign-up link to an address no entry holds; only the
+   * `registration-signup` template.
+   *
+   * @param req - as for `send()`, with `address`
+   * @returns as for `send()`
+   */
+  sendToSignupAddress(req: Json): Json {
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering Mail.sendToSignupAddress().");
+    const out: Json = { ok: false, queued: [], refused: [], duplicates: [] };
+    const spec = MailTemplates.builtIn('registration-signup');
+    if (!req || req.template !== 'registration-signup' ||
+        !this.available()) {
+      out.error = 'no mail transport is configured';
+      log.debug("Leaving Mail.sendToSignupAddress(). Not this template, or " +
+                "no transport.");
+      return out;
+    }
+    const base = this.linkBase();
+    if (!base) {
+      out.error = 'global.publicBaseUrl is not set';
+      log.debug("Leaving Mail.sendToSignupAddress(). No link base.");
+      return out;
+    }
+    const address = String(req.address || '').trim();
+    // THE CEILINGS' KEY IS THE MAILBOX, NOT THE SPELLING (round seven):
+    // `bomb+1@`, `bomb+2@` … are one mailbox, so they share one bucket. The
+    // message still goes to the address as it was typed.
+    const key = 'signup:' + stsCrypto.digest('sha256',
+      Mail.mailboxKey(address), 'base64url').slice(0, 22);
+    try {
+      const one = this.queueOne(req, spec, key, base, undefined,
+                                { username: key, address: address,
+                                  verified: false, language: '',
+                                  name: '', group: false });
+      if (one.refused) {
+        out.refused.push(one.refused);
+        out.error = one.refused.why;
+      } else if (one.duplicate) {
+        out.duplicates.push(one.duplicate);
+      } else {
+        out.queued.push(one.queued);
+      }
+      out.ok = out.queued.length + out.duplicates.length > 0;
+      Object.defineProperty(out, 'delivered',
+                            { value: this.dispatch(out.queued),
+                              enumerable: false });
+    } catch (e) {
+      log.debug("Caught in Mail.sendToSignupAddress(): " +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-MAIL-0031') + 'mail: a sign-up link ' +
+               'could not be queued: ' + ((e && e.message) || e));
+      out.error = String((e && e.message) || e);
+    }
+    log.debug("Leaving Mail.sendToSignupAddress().");
+    return out;
+  }
+
+  /**
+   * The mailbox an address names, for a ceiling's or a limit's key:
+   * lower-cased, and the local part's `+tag` dropped. Never the address a
+   * message is sent to.
+   *
+   * @param address - the address as typed
+   * @returns the key
+   */
+  static mailboxKey(address: string): string {
+    helpers.log.debug("Entering Mail.mailboxKey().");
+    const lower = String(address || '').trim().toLowerCase();
+    const at = lower.lastIndexOf('@');
+    if (at <= 0) {
+      helpers.log.debug("Leaving Mail.mailboxKey(). No domain.");
+      return lower;
+    }
+    const local = lower.slice(0, at);
+    const plus = local.indexOf('+');
+    helpers.log.debug("Leaving Mail.mailboxKey().");
+    return (plus > 0 ? local.slice(0, plus) : local) + lower.slice(at);
+  }
+
+  // -------------------------------------------------------------------------
+  // A SIGN-UP LINK'S BODY GOES WITH THE LINK (#1395, round seven; rcbj's
+  // rule that a one-time value is not kept). The sign-up record calls this
+  // when its link is spent, dropped or expires: the outbox row loses its
+  // body, and a message still waiting is finished dead (STS-MAIL-0252)
+  // rather than sent with a link that no longer works. A row being sent
+  // now is left; a sent row has no body already.
+  // -------------------------------------------------------------------------
+  /**
+   * Clears the body of one sign-up mail.
+   *
+   * @param id - the outbox id
+   * @param realmId - the realm the message is in
+   * @returns whether a body was cleared
+   */
+  withdrawBody(id: string, realmId: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Mail.withdrawBody(). " + id);
+    const held = outbox.realmMap(String(realmId || '')).get(String(id || ''));
+    if (!held || held.template !== 'registration-signup' ||
+        !(held.text || held.html) || held.inFlight) {
+      log.debug("Leaving Mail.withdrawBody(). Nothing to clear.");
+      return false;
+    }
+    const row = Object.assign({}, held) as Message;
+    row.text = '';
+    row.html = '';
+    if (row.state === 'pending') {
+      this.finish(row, 'dead', 'STS-MAIL-0252', 'withdrawn: the sign-up ' +
+        'link it carried is no longer valid');
+    } else {
+      this.writeRow(row);
+    }
+    log.debug("Leaving Mail.withdrawBody().");
+    return true;
+  }
+
   /**
    * Sends the `address-changed` notice to the address the entry had, handed in
    * by the directory; only that template.
@@ -2285,7 +2412,11 @@ class Mail {
     row.finishedAt = now();
     row.inFlight = 0;
     row.nextAttemptAt = 0;
-    if (state === 'sent') {
+    // A SIGN-UP LINK IS NOT KEPT IN A DEAD LETTER either (#1395, round
+    // seven): the person asks again, and nobody who reads the outbox can
+    // finish their registration with it.
+    if (state === 'sent' ||
+        (state === 'dead' && row.template === 'registration-signup')) {
       row.text = '';
       row.html = '';
     }
@@ -2696,8 +2827,22 @@ class Mail {
     const due: string[] = [];
     const finished: Json[] = [];
     const stale: Message[] = [];
+    // A SIGN-UP LINK OUTLIVED BY ITS MAIL'S BODY (#1395, round eight): the
+    // sign-up record withdraws the body when its link expires in a process
+    // that holds the record, but a database store's expiry purge deletes
+    // persisted records without reading them. The link cannot outlive
+    // mail.verificationTtlMinutes, so a sign-up mail older than that has
+    // its body withdrawn here, through the same `withdrawBody()`.
+    const linkMs = Math.max(1,
+      Number(this.setting('mail.verificationTtlMinutes'))) * 60000;
+    const outlived: string[] = [];
     store.forEach(function (row: Json, id: string) {
       if (!row) {
+        return;
+      }
+      if (row.template === 'registration-signup' &&
+          (row.text || row.html) && at - Number(row.queuedAt) >= linkMs) {
+        outlived.push(id);
         return;
       }
       if (row.state === 'pending') {
@@ -2709,6 +2854,9 @@ class Mail {
         return;
       }
       finished.push(row);
+    });
+    outlived.forEach(function (id: string) {
+      self.withdrawBody(id, realmId);
     });
     let dead = 0;
     stale.forEach(function (row) {
@@ -3138,6 +3286,9 @@ export = {
   sendToFormerAddress: slot.forward('sendToFormerAddress'),
   sendToPendingAddress: slot.forward('sendToPendingAddress'),
   sendToPseudonymAddress: slot.forward('sendToPseudonymAddress'),
+  sendToSignupAddress: slot.forward('sendToSignupAddress'),
+  withdrawBody: slot.forward('withdrawBody'),
+  mailboxKey: Mail.mailboxKey,
   attempt: slot.forward('attempt'),
   dispatch: slot.forward('dispatch'),
   retry: slot.forward('retry'),

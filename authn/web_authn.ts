@@ -229,6 +229,11 @@ class AuthnSurface extends WebSurface {
   private certcont: string;
   private certxfer: string;
   private certHandoff: string;
+  // Discovery, only when native or social registration is effectively on.
+  private registrationOffer: Json;
+  // The sign-up link's token (#1395, email-first step 2), taken off the
+  // address bar as soon as it is read and kept only in memory.
+  private signupToken: string;
 
   /**
    * Makes the runtime.
@@ -253,6 +258,8 @@ class AuthnSurface extends WebSurface {
     this.certcont = '';
     this.certxfer = '';
     this.certHandoff = '';
+    this.registrationOffer = null;
+    this.signupToken = '';
   }
 
   /**
@@ -417,12 +424,20 @@ class AuthnSurface extends WebSurface {
    */
   async route(): Promise<void> {
     this.keepCertificateReturn();
+    const path = this.surfacePath(this.env.location.pathname) || '';
+    if (path === '/authn/login' || path === '/authn/register') {
+      await this.loadRegistrationOffer();
+    }
+    if (path === '/authn/register') {
+      this.keepSignupToken();
+      await this.routeRegister();
+      return;
+    }
     if (!this.embeddedHere()) {
       await super.route();
       await this.offerCertificateReturn();
       return;
     }
-    const path = this.surfacePath(this.env.location.pathname) || '';
     const page: Json = this.find(path);
     const query = this.pageQuery();
     const state = AuthnSurface.embeddedState(this.env);
@@ -442,6 +457,229 @@ class AuthnSurface extends WebSurface {
     this.view = { page: page, query: query, json: state.view };
     this.drawView();
     await this.offerCertificateReturn();
+  }
+
+  /**
+   * Reads discovery. A failure, or both doors off, leaves the sign-in
+   * page unchanged. This module is the browser bundle and logs nothing.
+   *
+   * @returns nothing
+   */
+  async loadRegistrationOffer(): Promise<void> {
+    this.registrationOffer = null;
+    try {
+      const answer = await this.publicJson('GET',
+        '/authn-api/register/discovery');
+      const json = answer && answer.json;
+      if (answer && answer.status === HttpStatus.OK && json &&
+          (json.nativeRegistration === true ||
+           json.socialRegistration === true)) {
+        this.registrationOffer = json;
+      }
+    } catch (e) {
+      // Discovery is optional on the sign-in page. A failure draws the
+      // page that already existed, with no Register link.
+      void e;
+      this.registrationOffer = null;
+    }
+  }
+
+  /**
+   * The registration shell. Discovery stays free of the CSRF token. The
+   * status answer carries it, and the next POST reads lastAnswer.
+   *
+   * @returns nothing
+   */
+  async routeRegister(): Promise<void> {
+    const query = this.pageQuery();
+    this.t = await this.i18n.load({ uiLocales: query.ui_locales });
+    const page = this.find('/authn/register');
+    const discovery = this.registrationOffer ||
+      AuthnSurface.registrationClosed();
+    let ceremonyStatus = '';
+    try {
+      const status = await this.publicJson('GET',
+        '/authn-api/register/status');
+      if (status && status.status === HttpStatus.OK && status.json) {
+        this.lastAnswer = status.json;
+        ceremonyStatus = String(status.json.status || '');
+      }
+    } catch (e) {
+      // Without a status the page still draws. A later POST is refused
+      // by the binding, which is the same as an empty token.
+      void e;
+    }
+    this.view = {
+      page: page,
+      query: query,
+      json: Object.assign({}, discovery, {
+        ceremonyStatus: ceremonyStatus,
+        signupStep: this.signupToken ? 2 : 1
+      })
+    };
+    this.drawView();
+  }
+
+  /**
+   * Reads a sign-up link's `token` from the fragment and takes it off the
+   * address bar, so it is in no history entry and no later page's
+   * address (#1395, email-first). It is kept only in memory.
+   */
+  private keepSignupToken(): void {
+    const loc = this.env.location;
+    const hash = String((loc && loc.hash) || '').replace(/^#/, '');
+    if (!hash) {
+      return;
+    }
+    const params = new URLSearchParams(hash);
+    const token = params.get('token');
+    if (!token) {
+      return;
+    }
+    this.signupToken = String(token);
+    params.delete('token');
+    const rest = params.toString();
+    const next = String(loc.pathname || '') + String(loc.search || '') +
+      (rest ? '#' + rest : '');
+    if (this.env.history && this.env.history.replaceState) {
+      this.env.history.replaceState(null, '', next);
+    }
+    loc.hash = rest ? '#' + rest : '';
+  }
+
+  /**
+   * Discovery with every door off. The same shape the service returns
+   * when the master is off, and no csrf field.
+   *
+   * @returns the closed document
+   */
+  static registrationClosed(): Json {
+    return {
+      enabled: false,
+      nativeRegistration: false,
+      socialRegistration: false,
+      identityLinking: false,
+      emailVerificationRequired: false,
+      additionalSteps: false,
+      terms: { required: false },
+      privacy: { required: false },
+      marketingOffered: false,
+      requiredAttributes: [],
+      allowedEmailDomains: [],
+      providers: []
+    };
+  }
+
+  /**
+   * A registration form. Native fields go to the native create. A
+   * provider button starts that provider. Success with a location leaves
+   * this origin. Success without one draws the status again.
+   *
+   * @param fields - the form
+   * @returns nothing
+   */
+  async registerAct(fields: Json): Promise<void> {
+    const typed = this.registrationInputs();
+    const provider = String((fields && fields.provider) || '');
+    let answer: Json = null;
+    if (provider) {
+      answer = await this.sendProtected(
+        '/authn-api/register/social/start',
+        this.consentOf(typed, { provider: provider,
+          username: typed.username, sn: typed.sn,
+          givenName: typed.givenName, cn: typed.cn, mail: typed.mail }),
+        { operationId: 'postAuthnRegisterSocialStart', type: 'api' });
+    } else if (this.signupToken) {
+      // STEP 2: the link's token, and the name and password chosen now.
+      // The address is the link's; the form has no box for it.
+      answer = await this.sendProtected('/authn-api/register/native',
+        this.consentOf(typed, {
+          token: this.signupToken,
+          username: typed.username,
+          password: typed.password,
+          sn: typed.sn,
+          givenName: typed.givenName,
+          cn: typed.cn
+        }),
+        { operationId: 'postAuthnRegisterNative', type: 'api' });
+    } else {
+      // STEP 1: the address only. The answer is the same for every one.
+      answer = await this.sendProtected('/authn-api/register/start',
+        { mail: typed.startMail },
+        { operationId: 'postAuthnRegisterStart', type: 'api' });
+      const said = answer && answer.json;
+      if (said && said.ok === true) {
+        this.flash = { message: String(said.message || '') };
+        await this.route();
+        return;
+      }
+    }
+    const json = answer && answer.json;
+    if (json && json.location) {
+      await this.goTo(String(json.location));
+      return;
+    }
+    if (json && json.ok === true) {
+      this.signupToken = '';
+      await this.route();
+      return;
+    }
+    this.flash = { error: this.said(json || {}) };
+    await this.route();
+  }
+
+  /**
+   * Adds the boxes the person ticked to a registration body: the native
+   * create and a provider start both carry them.
+   *
+   * @param typed - registrationInputs()
+   * @param body - the body so far
+   * @returns the body
+   */
+  consentOf(typed: Json, body: Json): Json {
+    if (typed.termsVersion) {
+      body.termsVersion = typed.termsVersion;
+    }
+    if (typed.privacyVersion) {
+      body.privacyVersion = typed.privacyVersion;
+    }
+    if (typed.marketing) {
+      body.marketing = true;
+    }
+    return body;
+  }
+
+  /**
+   * The registration form's inputs, read from the document so a provider
+   * button in its own form still sends the names the person typed.
+   *
+   * @returns the fields, empty when the document has none
+   */
+  registrationInputs(): Json {
+    const doc = this.env && this.env.document;
+    const read = function (id: string): string {
+      const el = doc && doc.getElementById && doc.getElementById(id);
+      return el && el.value ? String(el.value) : '';
+    };
+    const box = doc && doc.getElementById &&
+      doc.getElementById('reg-marketing');
+    // A consent box sends its value, the version, only when ticked.
+    const ticked = function (id: string): string {
+      const el = doc && doc.getElementById && doc.getElementById(id);
+      return el && el.checked && el.value ? String(el.value) : '';
+    };
+    return {
+      username: read('reg-username'),
+      password: read('reg-password'),
+      sn: read('reg-sn'),
+      givenName: read('reg-given'),
+      cn: read('reg-cn'),
+      mail: read('reg-mail'),
+      startMail: read('reg-start-mail'),
+      termsVersion: ticked('reg-terms'),
+      privacyVersion: ticked('reg-privacy'),
+      marketing: !!(box && box.checked)
+    };
   }
 
   /**
@@ -1096,6 +1334,10 @@ class AuthnSurface extends WebSurface {
       await this.accountsAct(fields);
       return;
     }
+    if (path === '/authn/register') {
+      await this.registerAct(fields);
+      return;
+    }
     if (STEP_ACTS[path]) {
       await this.stepAct(path, fields);
       return;
@@ -1302,6 +1544,14 @@ class AuthnSurface extends WebSurface {
    * @returns nothing
    */
   drawView(): void {
+    const offer = this.registrationOffer;
+    if (offer && this.view && this.view.json &&
+        (offer.nativeRegistration || offer.socialRegistration)) {
+      this.view.json.registration = {
+        native: offer.nativeRegistration === true,
+        social: offer.socialRegistration === true
+      };
+    }
     if (this.view && this.view.json && this.view.json.state === 'end') {
       this.flash = null;
     }

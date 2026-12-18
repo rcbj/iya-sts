@@ -149,6 +149,8 @@ const directoryPortable = require('./directory_portable');
 // The one-time `grantinggroup` key backfill's walk (#1311): a library this
 // driver hands its statements to (`indexGrantingKeys()`). A leaf here.
 const grantingBackfill = require('./granting_index_backfill');
+// The second walk's (#1395): its handle, keys and candidates, a leaf too.
+const foldBackfill = require('./fold_index_backfill');
 // The risk engine's statements on MariaDB (#677). A LIBRARY, built in
 // create() only on an engine that is not PostgreSQL.
 const riskPortable = require('./risk_portable');
@@ -3229,98 +3231,110 @@ function create(options) {
   // `attr_names` names a granting attribute; a write is compare-and-set on
   // the blob read, `value_keys` only, and logs no change.
   // ---------------------------------------------------------------------------
-  const grantingOps = {
-    readState: function () {
-      log.debug("Entering grantingOps.readState().");
-      log.debug("Leaving grantingOps.readState().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'SELECT index_key, key FROM sts_minted_index WHERE handle = $1 AND ' +
-        'realm = \'\' AND index_key = ANY($2::text[])',
-        [grantingBackfill.HANDLE,
-         [grantingBackfill.MARK_KEY, grantingBackfill.CURSOR_KEY]]
-      ).then(function (r) {
-        const rows = (r && r.rows) || [];
-        const mark = rows.some(function (row) {
-          return row.index_key === grantingBackfill.MARK_KEY;
+  // ONE SET OF STATEMENTS PER WALK (#1395): `walker` is the walk's module —
+  // its handle, mark and cursor keys, candidate attributes and label
+  // (`granting_index_backfill.js`, `fold_index_backfill.js`).
+  function backfillOps(walker) {
+    log.debug("Entering backfillOps(). " + walker.HANDLE);
+    const step = walker.LABEL;
+    log.debug("Leaving backfillOps().");
+    return {
+      label: walker.LABEL,
+      skippedCode: walker.SKIPPED_CODE,
+      readState: function () {
+        log.debug("Entering grantingOps.readState().");
+        log.debug("Leaving grantingOps.readState().");
+        return maintenanceQuery(step,
+          'SELECT index_key, key FROM sts_minted_index WHERE handle = $1 AND ' +
+          'realm = \'\' AND index_key = ANY($2::text[])',
+          [walker.HANDLE,
+           [walker.MARK_KEY, walker.CURSOR_KEY]]
+        ).then(function (r) {
+          const rows = (r && r.rows) || [];
+          const mark = rows.some(function (row) {
+            return row.index_key === walker.MARK_KEY;
+          });
+          const at = rows.filter(function (row) {
+            return row.index_key === walker.CURSOR_KEY;
+          })[0];
+          return { done: mark,
+                   cursor: at ? grantingBackfill.cursorOf(at.key) : null };
         });
-        const at = rows.filter(function (row) {
-          return row.index_key === grantingBackfill.CURSOR_KEY;
-        })[0];
-        return { done: mark,
-                 cursor: at ? grantingBackfill.cursorOf(at.key) : null };
-      });
-    },
-    readPage: function (cursor, limit) {
-      log.debug("Entering grantingOps.readPage().");
-      log.debug("Leaving grantingOps.readPage().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'SELECT realm, dn_key, CASE WHEN attr_names ?| $3::text[] THEN ' +
-        'attrs END AS attrs, CASE WHEN attr_names ?| $3::text[] THEN ' +
-        'value_keys END AS value_keys FROM sts_ldap_entries WHERE ' +
-        '(realm, dn_key) > ($1, $2) ORDER BY realm, dn_key LIMIT $4',
-        [cursor ? cursor.realm : '', cursor ? cursor.dnKey : '',
-         require('./directory_codec').BACKFILL_ATTRIBUTES.slice(), limit]
-      ).then(function (r) {
-        return (r && r.rows) || [];
-      });
-    },
-    writeKeys: function (items) {
-      log.debug("Entering grantingOps.writeKeys(). " + items.length);
-      log.debug("Leaving grantingOps.writeKeys().");
-      return maintenanceQuery('the grantinggroup key backfill',
-        'UPDATE sts_ldap_entries AS e SET value_keys = u.v::jsonb FROM ' +
-        'unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS ' +
-        'u(r, d, a, v) WHERE e.realm = u.r AND e.dn_key = u.d AND ' +
-        'e.attrs = u.a::jsonb',
-        [items.map(function (one) { return one.realm; }),
-         items.map(function (one) { return one.dnKey; }),
-         items.map(function (one) { return JSON.stringify(one.attrs); }),
-         items.map(function (one) { return JSON.stringify(one.valueKeys); })]
-      ).then(function (u) {
-        return Number(u && u.rowCount) || 0;
-      });
-    },
-    saveCursor: function (realmId, dnKey) {
-      log.debug("Entering grantingOps.saveCursor().");
-      log.debug("Leaving grantingOps.saveCursor().");
-      return maintenanceTransaction('the grantinggroup key backfill',
-                                    function (client) {
-        return client.query(
-          'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = \'\' ' +
-          'AND index_key = $2',
-          [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY]
-        ).then(function () {
+      },
+      readPage: function (cursor, limit) {
+        log.debug("Entering grantingOps.readPage().");
+        log.debug("Leaving grantingOps.readPage().");
+        return maintenanceQuery(step,
+          'SELECT realm, dn_key, CASE WHEN attr_names ?| $3::text[] THEN ' +
+          'attrs END AS attrs, CASE WHEN attr_names ?| $3::text[] THEN ' +
+          'value_keys END AS value_keys FROM sts_ldap_entries WHERE ' +
+          '(realm, dn_key) > ($1, $2) ORDER BY realm, dn_key LIMIT $4',
+          [cursor ? cursor.realm : '', cursor ? cursor.dnKey : '',
+           walker.ATTRIBUTES.slice(), limit]
+        ).then(function (r) {
+          return (r && r.rows) || [];
+        });
+      },
+      writeKeys: function (items) {
+        log.debug("Entering grantingOps.writeKeys(). " + items.length);
+        log.debug("Leaving grantingOps.writeKeys().");
+        return maintenanceQuery(step,
+          'UPDATE sts_ldap_entries AS e SET value_keys = u.v::jsonb FROM ' +
+          'unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS ' +
+          'u(r, d, a, v) WHERE e.realm = u.r AND e.dn_key = u.d AND ' +
+          'e.attrs = u.a::jsonb',
+          [items.map(function (one) { return one.realm; }),
+           items.map(function (one) { return one.dnKey; }),
+           items.map(function (one) { return JSON.stringify(one.attrs); }),
+           items.map(function (one) { return JSON.stringify(one.valueKeys); })]
+        ).then(function (u) {
+          return Number(u && u.rowCount) || 0;
+        });
+      },
+      saveCursor: function (realmId, dnKey) {
+        log.debug("Entering grantingOps.saveCursor().");
+        log.debug("Leaving grantingOps.saveCursor().");
+        return maintenanceTransaction(step,
+                                      function (client) {
+          return client.query(
+            'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = \'\' ' +
+            'AND index_key = $2',
+            [walker.HANDLE, walker.CURSOR_KEY]
+          ).then(function () {
+            return client.query(
+              'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
+              'VALUES ($1, \'\', $2, $3) ON CONFLICT DO NOTHING',
+              [walker.HANDLE, walker.CURSOR_KEY,
+               grantingBackfill.cursorValue(realmId, dnKey)]);
+          });
+        });
+      },
+      saveDone: function () {
+        log.debug("Entering grantingOps.saveDone().");
+        log.debug("Leaving grantingOps.saveDone().");
+        return maintenanceTransaction(step,
+                                      function (client) {
           return client.query(
             'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
-            'VALUES ($1, \'\', $2, $3) ON CONFLICT DO NOTHING',
-            [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY,
-             grantingBackfill.cursorValue(realmId, dnKey)]);
+            'VALUES ($1, \'\', $2, $2) ON CONFLICT DO NOTHING',
+            [walker.HANDLE, walker.MARK_KEY]
+          ).then(function () {
+            return client.query(
+              'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = ' +
+              '\'\' AND index_key = $2',
+              [walker.HANDLE, walker.CURSOR_KEY]);
+          });
         });
-      });
-    },
-    saveDone: function () {
-      log.debug("Entering grantingOps.saveDone().");
-      log.debug("Leaving grantingOps.saveDone().");
-      return maintenanceTransaction('the grantinggroup key backfill',
-                                    function (client) {
-        return client.query(
-          'INSERT INTO sts_minted_index (handle, realm, index_key, key) ' +
-          'VALUES ($1, \'\', $2, $2) ON CONFLICT DO NOTHING',
-          [grantingBackfill.HANDLE, grantingBackfill.MARK_KEY]
-        ).then(function () {
-          return client.query(
-            'DELETE FROM sts_minted_index WHERE handle = $1 AND realm = ' +
-            '\'\' AND index_key = $2',
-            [grantingBackfill.HANDLE, grantingBackfill.CURSOR_KEY]);
-        });
-      });
-    },
-    open: function (row) {
-      log.debug("Entering grantingOps.open().");
-      log.debug("Leaving grantingOps.open().");
-      return entryCodec.openAttributes(row.dn_key, row.attrs);
-    }
-  };
+      },
+      open: function (row) {
+        log.debug("Entering grantingOps.open().");
+        log.debug("Leaving grantingOps.open().");
+        return entryCodec.openAttributes(row.dn_key, row.attrs);
+      }
+    };
+  }
+  const grantingOps = backfillOps(grantingBackfill);
+  const foldOps = backfillOps(foldBackfill);
 
   // ---------------------------------------------------------------------------
   // WHAT THE DIRECTORY HOLDS UNDER EACH DATA KEY, READ (#623): the counters
@@ -5651,6 +5665,108 @@ function create(options) {
     });
   }
 
+  // THE REALM ROWS OF A FLUSH, ON A CLIENT ALREADY IN A TRANSACTION: what
+  // `saveRealms()` runs in its own, and `saveTogether()` in the flush's
+  // one (#1590 P4a).
+  // A realm save's upserts: the delta's, or every row whole without one.
+  function realmUpserts(rows, delta) {
+    log.debug('Entering realmUpserts().');
+    log.debug('Leaving realmUpserts().');
+    return delta && Array.isArray(delta.upserts) ? delta.upserts
+      : (rows || []).map(function (row) {
+        return { row: row, name: true, description: true,
+                 set: row.overrides || {}, cleared: [], whole: true };
+      });
+  }
+
+  function realmsOn(client, upserts, removed) {
+    log.debug('Entering realmsOn(). ' + upserts.length + ' upsert(s).');
+    log.debug('Leaving realmsOn().');
+    // IN ID ORDER (#1590 P4a review): these rows stay locked for the whole
+    // directory write now, so two nodes taking them in opposite orders
+    // could deadlock.
+    let chain = Promise.resolve();
+    removed.slice().sort().forEach(function (id) {
+      chain = chain.then(function () {
+        return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
+      });
+    });
+    upserts.slice().sort(function (a, b) {
+      const x = String((a.row && a.row.id) || '');
+      const y = String((b.row && b.row.id) || '');
+      return x < y ? -1 : (x > y ? 1 : 0);
+    }).forEach(function (one) {
+      const row = one.row;
+      chain = chain.then(function () {
+        return client.query(
+          'INSERT INTO sts_realms (id, name, description, created_at, ' +
+          'overrides, domain, retiring_at) VALUES ($1, $2, $3, $4, ' +
+          '$5::jsonb, $11, $12) ' +
+          'ON CONFLICT (id) DO UPDATE SET ' +
+          // ONE-WAY (#262): a mark once written stays until the row goes.
+          '  retiring_at = COALESCE(sts_realms.retiring_at, ' +
+          '                         EXCLUDED.retiring_at), ' +
+          // FIXED AT CREATION, so the first value written stays.
+          '  domain = COALESCE(sts_realms.domain, EXCLUDED.domain), ' +
+          '  name = CASE WHEN $6 THEN EXCLUDED.name ' +
+          '              ELSE sts_realms.name END, ' +
+          '  description = CASE WHEN $7 THEN EXCLUDED.description ' +
+          '                     ELSE sts_realms.description END, ' +
+          '  created_at = COALESCE(sts_realms.created_at, ' +
+          '                        EXCLUDED.created_at), ' +
+          '  overrides = CASE WHEN $10 THEN EXCLUDED.overrides ELSE ' +
+          '    (COALESCE(sts_realms.overrides, \'{}\'::jsonb) - ' +
+          '     $8::text[]) || $9::jsonb END',
+          [row.id, row.name, row.description, row.createdAt,
+           JSON.stringify(row.overrides || {}), !!one.name,
+           !!one.description, (one.cleared || []).map(String),
+           JSON.stringify(one.set || {}), !!one.whole,
+           row.domain || null,
+           Number(row.retiringSince) > 0 ? Number(row.retiringSince)
+                                         : null]);
+      });
+    });
+    return chain.then(function () {
+      if (!upserts.length && !removed.length) {
+        return null;
+      }
+      // ONE LOG ROW FOR THE REGISTRY, as before: the applier re-reads the
+      // whole table (a handful of rows) and merges what it finds.
+      return recordChanges(client, [{ kind: 'realms' }]);
+    });
+  }
+
+  // THE SETTINGS ROWS OF A FLUSH, ON A CLIENT ALREADY IN A TRANSACTION,
+  // for `realmsOn()`'s reason.
+  function overridesOn(client, set, cleared) {
+    log.debug('Entering overridesOn(). ' + cleared.length + ' cleared.');
+    log.debug('Leaving overridesOn().');
+    let chain = Promise.resolve();
+    if (cleared.length) {
+      chain = chain.then(function () {
+        return client.query(
+          'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
+          [cleared.map(String).sort()]);
+      });
+    }
+    // In key order, for `realmsOn()`'s reason.
+    Object.keys(set).sort().forEach(function (key) {
+      chain = chain.then(function () {
+        return client.query(
+          'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
+          '$2::jsonb) ON CONFLICT (key) DO UPDATE SET value = ' +
+          'EXCLUDED.value',
+          [key, JSON.stringify({ raw: set[key] })]);
+      });
+    });
+    return chain.then(function () {
+      if (!cleared.length && !Object.keys(set).length) {
+        return null;
+      }
+      return recordChanges(client, [{ kind: 'appconfig' }]);
+    });
+  }
+
   const api = {
     name: 'postgres',
 
@@ -6547,7 +6663,12 @@ function create(options) {
             pendingLost: pendingLost
           });
         }
-        let chain = Promise.resolve();
+        // WHAT THE FLUSH WRITES BESIDE THE DIRECTORY, IN THIS TRANSACTION
+        // (#1590 P4a): `saveTogether()`'s realm and settings rows, first, in
+        // the order the step-by-step flush commits them. A retry of the body
+        // runs them again with it.
+        let chain = Promise.resolve(how && typeof how.before === 'function'
+          ? how.before(client) : null);
         const moved = [];
         const stored = new Map();
         // Merged rows of a removed realm, written by nobody (#2597).
@@ -6840,11 +6961,7 @@ function create(options) {
     // -----------------------------------------------------------------------
     saveRealms: function (rows, delta) {
       log.debug('Entering the postgres driver saveRealms().');
-      const upserts = delta && Array.isArray(delta.upserts) ? delta.upserts
-        : (rows || []).map(function (row) {
-          return { row: row, name: true, description: true,
-                   set: row.overrides || {}, cleared: [], whole: true };
-        });
+      const upserts = realmUpserts(rows, delta);
       const removed = delta && Array.isArray(delta.removed) ? delta.removed
         : [];
       if (small) {
@@ -6853,51 +6970,7 @@ function create(options) {
       }
       log.debug("Leaving saveRealms().");
       return withTransaction(function (client) {
-        let chain = Promise.resolve();
-        removed.forEach(function (id) {
-          chain = chain.then(function () {
-            return client.query('DELETE FROM sts_realms WHERE id = $1', [id]);
-          });
-        });
-        upserts.forEach(function (one) {
-          const row = one.row;
-          chain = chain.then(function () {
-            return client.query(
-              'INSERT INTO sts_realms (id, name, description, created_at, ' +
-              'overrides, domain, retiring_at) VALUES ($1, $2, $3, $4, ' +
-              '$5::jsonb, $11, $12) ' +
-              'ON CONFLICT (id) DO UPDATE SET ' +
-              // ONE-WAY (#262): a mark once written stays until the row goes.
-              '  retiring_at = COALESCE(sts_realms.retiring_at, ' +
-              '                         EXCLUDED.retiring_at), ' +
-              // FIXED AT CREATION, so the first value written stays.
-              '  domain = COALESCE(sts_realms.domain, EXCLUDED.domain), ' +
-              '  name = CASE WHEN $6 THEN EXCLUDED.name ' +
-              '              ELSE sts_realms.name END, ' +
-              '  description = CASE WHEN $7 THEN EXCLUDED.description ' +
-              '                     ELSE sts_realms.description END, ' +
-              '  created_at = COALESCE(sts_realms.created_at, ' +
-              '                        EXCLUDED.created_at), ' +
-              '  overrides = CASE WHEN $10 THEN EXCLUDED.overrides ELSE ' +
-              '    (COALESCE(sts_realms.overrides, \'{}\'::jsonb) - ' +
-              '     $8::text[]) || $9::jsonb END',
-              [row.id, row.name, row.description, row.createdAt,
-               JSON.stringify(row.overrides || {}), !!one.name,
-               !!one.description, (one.cleared || []).map(String),
-               JSON.stringify(one.set || {}), !!one.whole,
-               row.domain || null,
-               Number(row.retiringSince) > 0 ? Number(row.retiringSince)
-                                             : null]);
-          });
-        });
-        return chain.then(function () {
-          if (!upserts.length && !removed.length) {
-            return null;
-          }
-          // ONE LOG ROW FOR THE REGISTRY, as before: the applier re-reads the
-          // whole table (a handful of rows) and merges what it finds.
-          return recordChanges(client, [{ kind: 'realms' }]);
-        });
+        return realmsOn(client, upserts, removed);
       }).then(function () {
         log.debug('Leaving the postgres driver saveRealms(). ' +
                   upserts.length + ' realm(s) written, ' + removed.length +
@@ -6925,33 +6998,62 @@ function create(options) {
       }
       log.debug("Leaving saveOverrides().");
       return withTransaction(function (client) {
-        let chain = Promise.resolve();
-        if (cleared.length) {
-          chain = chain.then(function () {
-            return client.query(
-              'DELETE FROM sts_appconfig WHERE key = ANY($1::text[])',
-              [cleared.map(String)]);
-          });
-        }
-        Object.keys(set).forEach(function (key) {
-          chain = chain.then(function () {
-            return client.query(
-              'INSERT INTO sts_appconfig (key, value) VALUES ($1, ' +
-              '$2::jsonb) ON CONFLICT (key) DO UPDATE SET value = ' +
-              'EXCLUDED.value',
-              [key, JSON.stringify({ raw: set[key] })]);
-          });
-        });
-        return chain.then(function () {
-          if (!cleared.length && !Object.keys(set).length) {
-            return null;
-          }
-          return recordChanges(client, [{ kind: 'appconfig' }]);
-        });
+        return overridesOn(client, set, cleared);
       }).then(function () {
         log.debug('Leaving the postgres driver saveOverrides(). ' +
                   Object.keys(set).length + ' set, ' + cleared.length +
                   ' cleared.');
+      });
+    },
+
+    // -----------------------------------------------------------------------
+    // ONE TRANSACTION FOR WHAT A FLUSH WRITES (ASVS 5.0.0 2.3.3, #1590 P4a,
+    // rcbj's choice (a) of 2026-12-14). The realm rows, the settings rows
+    // and the directory rows of one flush commit together, so a unit whose
+    // writes span them is never in the store half-written, and a failure
+    // between them leaves nothing for the retry to finish. They are written
+    // in the order the step-by-step flush commits them: realms before the
+    // directory (persistence.js argues why). The minted rows and the key
+    // rows are still transactions of their own; that is choice (b).
+    //
+    // `plan` is `{ realms: { rows, delta }, overrides: { map, delta },
+    // directory: change }`, any of them null. Answers what `saveDirectory()`
+    // answers, or `{ outcomes: [] }` with no directory rows. Offered only on
+    // PostgreSQL's own statements: the portable ones (MariaDB) keep the
+    // step-by-step flush until #1590 P4b.
+    // -----------------------------------------------------------------------
+    saveTogether: (small || directoryStore) ? undefined : function (plan) {
+      log.debug('Entering the postgres driver saveTogether().');
+      const p = plan || {};
+      const realmsPart = p.realms
+        ? { upserts: realmUpserts(p.realms.rows, p.realms.delta),
+            removed: p.realms.delta && Array.isArray(p.realms.delta.removed)
+              ? p.realms.delta.removed : [] } : null;
+      const overridesPart = p.overrides
+        ? { set: p.overrides.delta && p.overrides.delta.set
+              ? p.overrides.delta.set : (p.overrides.map || {}),
+            cleared: p.overrides.delta &&
+              Array.isArray(p.overrides.delta.cleared)
+              ? p.overrides.delta.cleared : [] } : null;
+      const before = function (client) {
+        log.debug('Entering before().');
+        log.debug('Leaving before().');
+        return Promise.resolve(realmsPart
+          ? realmsOn(client, realmsPart.upserts, realmsPart.removed) : null)
+          .then(function () {
+            return overridesPart
+              ? overridesOn(client, overridesPart.set, overridesPart.cleared)
+              : null;
+          });
+      };
+      if (p.directory) {
+        log.debug('Leaving the postgres driver saveTogether(). With the ' +
+                  'directory.');
+        return api.saveDirectory(p.directory, { before: before });
+      }
+      log.debug('Leaving the postgres driver saveTogether().');
+      return withTransaction(before).then(function () {
+        return { outcomes: [] };
       });
     },
 
@@ -11333,6 +11435,27 @@ function create(options) {
       log.debug("Entering grantingKeysComplete().");
       const ops = directoryStore ? directoryStore.grantingOps : grantingOps;
       log.debug("Leaving grantingKeysComplete().");
+      return ops.readState().then(function (state) {
+        return !!(state && state.done);
+      });
+    },
+
+    // THE `usernamefold` AND `registrationpending` KEYS OF ENTRIES WRITTEN
+    // BEFORE #1395: the same walk under its own handle, mark and candidates
+    // (`fold_index_backfill.js`).
+    indexFoldKeys: function (options) {
+      log.debug("Entering indexFoldKeys().");
+      log.debug("Leaving indexFoldKeys().");
+      return grantingBackfill.walk(directoryStore
+        ? directoryStore.foldOps : foldOps,
+        Object.assign({ what: 'this database' }, options || {}));
+    },
+
+    // Whether that walk's done mark is written in this database.
+    foldKeysComplete: function () {
+      log.debug("Entering foldKeysComplete().");
+      const ops = directoryStore ? directoryStore.foldOps : foldOps;
+      log.debug("Leaving foldKeysComplete().");
       return ops.readState().then(function (state) {
         return !!(state && state.done);
       });

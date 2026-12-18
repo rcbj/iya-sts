@@ -279,6 +279,9 @@ async function run(t) {
     t.log.info('=== timed ===');
     config.setOverride('keys.plaintextRetention', 'timed');
     config.setOverride('keys.plaintextTtlS', '1');
+    // A next-key mint replaces the generation and drops held plaintext.
+    // Finish it before the idle clock starts (#1392).
+    await helpers.ensureNextGenerations('');
     keystore.purgeAll();
     void helpers.STS.privateKey;
     t.equal(keystore.report().plaintextHeld.length, 1, 'decrypted on use');

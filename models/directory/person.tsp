@@ -281,6 +281,17 @@ model Person {
   stsDefaultDelegationSemantics?: string;
   @attr(#{kind: "single"})
   stsMailVerified?: string;
+  // Self-registration (#1395). Absent status means the person may
+  // authenticate. Written only by setRegistrationFacts. An LDAP modify is
+  // refused the way stsProvisionedBy is.
+  @attr(#{kind: "single", what: "Whether a self-registered person may authenticate: pending, pending-verification, pending-approval, inactive, active or rejected (#1395). Absent means they may. Written by setRegistrationFacts only."})
+  stsRegistrationStatus?: string;
+  @attr(#{kind: "single", what: "When an administrator approved a self-registration before mail was verified, or activated an inactive one (#1395). Generalized time. Written by setRegistrationFacts only."})
+  stsRegistrationApprovedAt?: DirectoryTime;
+  @attr(#{kind: "multi", what: "Terms, privacy and marketing lines a self-registration recorded, one versioned line each, the same shape as oauthConsent (#1395). A withdrawal appends; it does not delete the earlier line. Written by setRegistrationFacts only."})
+  stsRegistrationConsent?: (string)[];
+  @attr(#{kind: "single", what: "When the person asked for their account to be deleted (#1395). Generalized time. The HTTP request does not delete the entry. Written by setRegistrationFacts only."})
+  stsDeletionRequestedAt?: DirectoryTime;
   @attr(#{kind: "single"})
   stsMailVerifyToken?: string;
   @attr(#{kind: "single"})

@@ -187,10 +187,37 @@ ARG STS_NPM_TESTS_RUNNER=runner-npm
 ARG STS_NPM_TESTS_PKCS11JS=pkcs11js-npm
 ARG STS_NPM_TESTS_VC_SUITES=vc-suites-npm
 ARG STS_NPM_TESTS_BISCUIT_SAMPLES=biscuit-samples-npm
+# ---------------------------------------------------------------------------
+# AND EVERY OTHER DOWNLOAD, THE SAME WAY AGAIN (#2854, phase 2, 2026-12-17).
+# Each stage below that fetches something that is neither an apt package
+# nor an npm one — a tarball held to its sha256 and built (OpenSSL, libest,
+# sscep, Samba, Heimdal and its curl, the two wallets), a Go module through
+# the Go proxy (lego, scepclient, scim2/test-suite), node's release tarball,
+# Chrome for Testing, the hash-pinned pip venvs and tlsfuzzer — is called
+# `<name>-fetch`, and what needs its result takes it from the stage one of
+# these ARGs selects: the `-fetch` stage itself by default (in-line, every
+# fetch retried four times a minute apart), or
+# ghcr.io/rcbj/iya-sts/mirror/fetch/tests-<name>:<hash> when a launcher has
+# seen it, under the `fetch-tests-<name>` context. .github/fetch-images.txt
+# lists them; the hash covers each stage's text (its versions, URLs and
+# checksums), the files it copies, and its base: a mirrored image's digest,
+# or the tag of the apt image it is built on. tests/fetch_images.js holds
+# that no fetch in this file is outside a `-fetch`, `-apt` or `-npm` stage.
+# ---------------------------------------------------------------------------
+ARG STS_FETCH_TESTS_ENROLL_GO=enroll-go-fetch
+ARG STS_FETCH_TESTS_EUDI_WALLET=eudi-wallet-fetch
+ARG STS_FETCH_TESTS_OID4VC_WALLET=oid4vc-wallet-fetch
+ARG STS_FETCH_TESTS_ENROLL_C=enroll-c-fetch
+ARG STS_FETCH_TESTS_SCIM2_TEST_SUITE=scim2-test-suite-fetch
+ARG STS_FETCH_TESTS_SAMBA_KRB5=samba-krb5-fetch
+ARG STS_FETCH_TESTS_HEIMDAL=heimdal-fetch
+ARG STS_FETCH_TESTS_NODE=node-fetch
+ARG STS_FETCH_TESTS_CHROME=chrome-fetch
+ARG STS_FETCH_TESTS_PYTHON=python-fetch
 ARG STS_CORPORA_IMAGE=ghcr.io/rcbj/iya-sts-test-corpora@sha256:36f60adcffd341180f7a9185712b90e6cc2ac3eb9321e68ca79278db9a8f7d36
 FROM ${STS_CORPORA_IMAGE} AS corpora
 
-FROM golang:1.26.8-bookworm AS enroll-go
+FROM golang:1.26.8-bookworm AS enroll-go-fetch
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
 # RETRIED, AND WITH `direct` BEHIND THE PROXY (2026-11-14). Two of ten CI
 # builds sampled died here on a stream error from proxy.golang.org or
@@ -215,6 +242,7 @@ RUN for try in 1 2 3 4 5; do \
  && cp /go/pkg/mod/github.com/micromdm/scep/v2@v2.3.0/LICENSE \
        /out/licenses/micromdm-scep.LICENSE \
  && /out/lego --version
+FROM ${STS_FETCH_TESTS_ENROLL_GO} AS enroll-go
 
 # THE EUDI-DEV WALLET (#668): a real OpenID4VCI and OpenID4VP wallet with a
 # web UI, which tests/protocol/sts_eudi_wallet_portal.js runs as a child
@@ -223,20 +251,33 @@ RUN for try in 1 2 3 4 5; do \
 # source; nothing is ever sent upstream), as its own Dockerfile builds it:
 # the archive by sha256, a static binary, the version stamped in. A bump is
 # the commit, its archive's sha256 and nothing else.
-FROM golang:1.26.8-bookworm AS eudi-wallet
+#
+# The download is retried, four times a minute apart (#2854): the archive,
+# and its modules through the Go proxy (`go mod download`, held to go.sum
+# and sum.golang.org), which curl's own retries do not cover. The build
+# then runs once, with GOPROXY=off.
+FROM golang:1.26.8-bookworm AS eudi-wallet-fetch
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
 ENV EUDI_DEV_COMMIT=c48269ec315bd21aa0b8d3d121934b2d0d268f3e
 ENV EUDI_DEV_SHA256=08008ea9a1e5083a0adc90c41e989bbedd2e9fe566695ed38da20463ebc97f93
-RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/eudi-dev.tgz \
+RUN for i in 1 2 3 4; do \
+      rm -rf /tmp/eudi-dev.tgz /usr/src/eudi-dev-${EUDI_DEV_COMMIT}; \
+      curl -fsSL --retry 5 --retry-all-errors -o /tmp/eudi-dev.tgz \
         https://github.com/rcbj/eudi-dev/archive/${EUDI_DEV_COMMIT}.tar.gz \
- && echo "${EUDI_DEV_SHA256}  /tmp/eudi-dev.tgz" | sha256sum -c - \
- && mkdir -p /usr/src && tar xzf /tmp/eudi-dev.tgz -C /usr/src \
+      && echo "${EUDI_DEV_SHA256}  /tmp/eudi-dev.tgz" | sha256sum -c - \
+      && mkdir -p /usr/src && tar xzf /tmp/eudi-dev.tgz -C /usr/src \
+      && (cd /usr/src/eudi-dev-${EUDI_DEV_COMMIT} && go mod download) \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && cd /usr/src/eudi-dev-${EUDI_DEV_COMMIT} \
- && go build -ldflags "-s -w -X github.com/eudi-dev/eudi-dev/v3/cmd.Version=${EUDI_DEV_COMMIT}" \
+ && GOPROXY=off go build -ldflags "-s -w -X github.com/eudi-dev/eudi-dev/v3/cmd.Version=${EUDI_DEV_COMMIT}" \
       -o /out/eudi . \
  && mkdir -p /out/licenses && cp LICENSE /out/licenses/eudi-dev.LICENSE \
  && echo "${EUDI_DEV_COMMIT}" > /out/COMMIT \
  && /out/eudi wallet --help >/dev/null
+FROM ${STS_FETCH_TESTS_EUDI_WALLET} AS eudi-wallet
 
 # THE NATIVE OID4VC WALLET (#694): rcbj/oid4vc-wallet, a Linux desktop wallet
 # whose command line (`accept`, `present --approve|--refuse`, `self-issued`,
@@ -268,22 +309,43 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
-FROM ${STS_APT_TESTS_OID4VC_WALLET} AS oid4vc-wallet
+# Its fetch stage is built on that apt stage's image (`apt:` in its row of
+# .github/fetch-images.txt). The downloads are retried, four times a minute
+# apart: the archive, then the locked crates from crates.io (`cargo fetch
+# --locked`). The build runs once, `--offline`. The crates and the build
+# tree are removed once the binary is out, so the published image is the
+# apt image and /out.
+FROM ${STS_APT_TESTS_OID4VC_WALLET} AS oid4vc-wallet-fetch
 ENV OID4VC_WALLET_COMMIT=616d059cb0a6bb19b9a5e9cd64ccc9354286664d
 ENV OID4VC_WALLET_SHA256=f34c36434f1510534a40c09242a345a57e4635b516d69a8a18b6f2c3fbb7bab8
-RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/oid4vc-wallet.tgz \
+RUN for i in 1 2 3 4; do \
+      rm -rf /tmp/oid4vc-wallet.tgz \
+        /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT}; \
+      curl -fsSL --retry 5 --retry-all-errors -o /tmp/oid4vc-wallet.tgz \
         https://github.com/rcbj/oid4vc-wallet/archive/${OID4VC_WALLET_COMMIT}.tar.gz \
- && echo "${OID4VC_WALLET_SHA256}  /tmp/oid4vc-wallet.tgz" | sha256sum -c - \
- && mkdir -p /usr/src && tar xzf /tmp/oid4vc-wallet.tgz -C /usr/src \
+      && echo "${OID4VC_WALLET_SHA256}  /tmp/oid4vc-wallet.tgz" \
+         | sha256sum -c - \
+      && mkdir -p /usr/src && tar xzf /tmp/oid4vc-wallet.tgz -C /usr/src \
+      && rm -f /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT}/rust-toolchain.toml \
+      && (cd /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} \
+          && cargo fetch --locked) \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && cd /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} \
- && rm -f rust-toolchain.toml \
  && GIT_COMMIT=${OID4VC_WALLET_COMMIT} BUILD_NUMBER=${OID4VC_WALLET_COMMIT} \
-      cargo build --release --locked --bin oid4vc-wallet \
+      cargo build --release --locked --offline --bin oid4vc-wallet \
  && mkdir -p /out/licenses \
  && cp target/release/oid4vc-wallet /out/ \
  && cp LICENSE /out/licenses/oid4vc-wallet.LICENSE \
  && echo "${OID4VC_WALLET_COMMIT}" > /out/COMMIT \
- && /out/oid4vc-wallet --version
+ && /out/oid4vc-wallet --version \
+ && cd / \
+ && rm -rf /tmp/oid4vc-wallet.tgz \
+      /usr/src/oid4vc-wallet-${OID4VC_WALLET_COMMIT} \
+      /usr/local/cargo/registry
+FROM ${STS_FETCH_TESTS_OID4VC_WALLET} AS oid4vc-wallet
 
 FROM ubuntu:latest AS enroll-c-apt
 RUN for i in 1 2 3 4; do \
@@ -298,22 +360,36 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
-FROM ${STS_APT_TESTS_ENROLL_C} AS enroll-c
+# The three C clients' fetch stage, on their apt stage's image; each
+# download retried whole, four times a minute apart, from a clean tree.
+FROM ${STS_APT_TESTS_ENROLL_C} AS enroll-c-fetch
 WORKDIR /build
 ENV OPENSSL_SHA256=cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8
 ENV LIBEST_COMMIT=a464ba8a66717419ba71d289ef82c7b2315b2006
 ENV LIBEST_SHA256=2e5c46610f6a3c12c1916c8a84de77421a88c9722e776e862a716f4a48220f2a
 ENV SSCEP_COMMIT=cb3e539818fdab46bf3812f44730d0999d3cc9b3
 ENV SSCEP_SHA256=98eeb34e1bba453f6457d1f716a8694f15e1b4bd353bbd54ad6e0a3125099026
-RUN curl -fsSL --retry 5 --retry-all-errors -o openssl.tgz \
+RUN for i in 1 2 3 4; do \
+      rm -rf /build/openssl.tgz /build/openssl-1.1.1w; \
+      curl -fsSL --retry 5 --retry-all-errors -o openssl.tgz \
         https://www.openssl.org/source/openssl-1.1.1w.tar.gz \
- && echo "${OPENSSL_SHA256}  openssl.tgz" | sha256sum -c - \
+      && echo "${OPENSSL_SHA256}  openssl.tgz" | sha256sum -c - \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && tar xzf openssl.tgz && cd openssl-1.1.1w \
  && ./config --prefix=/opt/openssl11 no-shared no-tests \
  && make -j"$(nproc)" >/dev/null && make install_sw >/dev/null
-RUN curl -fsSL --retry 5 --retry-all-errors -o libest.tgz \
+RUN for i in 1 2 3 4; do \
+      rm -rf /build/libest.tgz; \
+      curl -fsSL --retry 5 --retry-all-errors -o libest.tgz \
         https://github.com/cisco/libest/archive/${LIBEST_COMMIT}.tar.gz \
- && echo "${LIBEST_SHA256}  libest.tgz" | sha256sum -c - \
+      && echo "${LIBEST_SHA256}  libest.tgz" | sha256sum -c - \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && tar xzf libest.tgz && cd libest-${LIBEST_COMMIT} \
  && ./configure --prefix=/opt/libest --with-ssl-dir=/opt/openssl11 \
       --disable-safec --with-uriparser-dir=/usr --enable-static \
@@ -322,14 +398,21 @@ RUN curl -fsSL --retry 5 --retry-all-errors -o libest.tgz \
  && make -j"$(nproc)" >/dev/null && make install >/dev/null \
  && mkdir -p /out/licenses && cp /opt/libest/bin/estclient /out/ \
  && cp LICENSE /out/licenses/libest.LICENSE
-RUN curl -fsSL --retry 5 --retry-all-errors -o sscep.tgz \
+RUN for i in 1 2 3 4; do \
+      rm -rf /build/sscep.tgz; \
+      curl -fsSL --retry 5 --retry-all-errors -o sscep.tgz \
         https://github.com/certnanny/sscep/archive/${SSCEP_COMMIT}.tar.gz \
- && echo "${SSCEP_SHA256}  sscep.tgz" | sha256sum -c - \
+      && echo "${SSCEP_SHA256}  sscep.tgz" | sha256sum -c - \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && tar xzf sscep.tgz && cd sscep-${SSCEP_COMMIT} \
  && (./bootstrap.sh || autoreconf -fi) >/dev/null \
  && ./configure --prefix=/opt/sscep >/dev/null \
  && make -j"$(nproc)" >/dev/null && cp sscep /out/ \
  && cp COPYING /out/licenses/sscep.COPYING
+FROM ${STS_FETCH_TESTS_ENROLL_C} AS enroll-c
 
 # THE DEPS IMAGE OR NOTHING (#2264): STS_MAVEN_DEPS above. The empty stage
 # is what a build gets when the deps image for these poms is not published
@@ -422,9 +505,12 @@ RUN for i in 1 2 3 4; do \
     done
 FROM ${STS_NPM_TESTS_BISCUIT_SAMPLES} AS biscuit-samples
 
-FROM golang:1.26 AS scim2-test-suite
+# Its fetch stage (#2854): the script retries the archive and `go mod
+# download`, four times a minute apart, and compiles once, offline.
+FROM golang:1.26 AS scim2-test-suite-fetch
 COPY tests/scim-conformance/build-test-suite.sh /usr/src/build-test-suite.sh
 RUN /usr/src/build-test-suite.sh /opt/scim2-test-suite
+FROM ${STS_FETCH_TESTS_SCIM2_TEST_SUITE} AS scim2-test-suite
 
 # THE KERBEROS INTEROPERABILITY HARNESSES (#204, #205), each built from a
 # pinned upstream source in a stage of its own, on the runner's own base so
@@ -467,9 +553,13 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
-FROM ${STS_APT_TESTS_SAMBA_KRB5} AS samba-krb5
+# The two builds are `-fetch` stages (#2854) on their apt stages' images.
+# Each script retries its downloads, four times a minute apart, and builds
+# once: a compile error fails in minutes, not after four builds.
+FROM ${STS_APT_TESTS_SAMBA_KRB5} AS samba-krb5-fetch
 COPY tests/kerberos-interop/build-samba.sh /usr/src/build-samba.sh
 RUN /usr/src/build-samba.sh /opt/samba
+FROM ${STS_FETCH_TESTS_SAMBA_KRB5} AS samba-krb5
 
 FROM ubuntu:latest AS heimdal-apt
 RUN for i in 1 2 3 4; do \
@@ -486,9 +576,10 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
-FROM ${STS_APT_TESTS_HEIMDAL} AS heimdal
+FROM ${STS_APT_TESTS_HEIMDAL} AS heimdal-fetch
 COPY tests/kerberos-interop/build-heimdal.sh /usr/src/build-heimdal.sh
 RUN /usr/src/build-heimdal.sh /opt/heimdal
+FROM ${STS_FETCH_TESTS_HEIMDAL} AS heimdal
 
 # ---------------------------------------------------------------------------
 # THE PKCS#11 BINDING (#1955 P8), for `tests/pkcs11_kek.js` and
@@ -586,7 +677,8 @@ FROM ${STS_NPM_TESTS_RUNNER} AS runner-modules
 # ---------------------------------------------------------------------------
 FROM ubuntu:latest AS runner-apt
 
-# replace shell with bash so we can source files (the nvm install below needs it)
+# Replace the shell with bash, as it always was: the nvm install that needed
+# it is gone (#2854), and the RUNs of the final stage are bash's still.
 RUN rm /bin/sh && ln -s /bin/bash /bin/sh
 
 # apt-get update and apt-get install are ONE RUN on purpose, and splitting them
@@ -600,8 +692,9 @@ RUN rm /bin/sh && ln -s /bin/bash /bin/sh
 #
 # WHAT EACH GROUP IS FOR:
 #
-#   curl, wget, unzip   fetching nvm and Chrome below, and the readiness probe
-#                       in run-tests-in-container.sh.
+#   curl, wget, unzip   fetched nvm and Chrome until #2854 (both come from
+#                       `-fetch` stages now); kept, since a job may shell out
+#                       to them and removing one is a change of its own.
 #   ca-certificates     TLS to the download hosts; ubuntu:latest has it, and
 #                       naming it means a slimmer base later cannot silently
 #                       take it away.
@@ -761,28 +854,137 @@ RUN for i in 1 2 3 4; do \
     done \
  && rm -rf /var/lib/apt/lists/*
 
+# ---------------------------------------------------------------------------
+# THE RUNNER'S NODE, FROM NODE'S OWN RELEASE TARBALL (#2854, 2026-12-17).
+#
+# Until this day the final stage ran nvm's install script, fetched live from
+# raw.githubusercontent.com, and `nvm install`, which downloads this same
+# tarball and checks it against nodejs.org's SHASUMS256.txt. That is all nvm
+# contributed: nothing in the repository sources nvm.sh or reads NVM_DIR's
+# aliases. So the tarball is fetched here, held to the sha256 that
+# SHASUMS256.txt publishes for it, and unpacked where nvm put it, every file
+# as nvm left it (tests/CLAUDE.md, *THE fetch STAGES*, records the
+# comparison); the runner loses nvm.sh, its alias directory and the two
+# lines nvm wrote into /root/.bashrc. On the node image because it has curl
+# and xz. A bump is NODE_VERSION, the sha256, and the final stage's
+# NODE_VERSION, which the final stage checks against the binary.
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm AS node-fetch
+ENV NODE_VERSION=24.22.1
+ENV NODE_SHA256=6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6
+RUN for i in 1 2 3 4; do \
+      rm -rf /tmp/node.txz /usr/local/nvm; \
+      curl -fsSL --retry 5 --retry-all-errors -o /tmp/node.txz \
+        https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz \
+      && echo "${NODE_SHA256}  /tmp/node.txz" | sha256sum -c - \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && mkdir -p /usr/local/nvm/versions/node/v${NODE_VERSION} \
+ && tar -xJf /tmp/node.txz --strip-components 1 --no-same-owner \
+      -C /usr/local/nvm/versions/node/v${NODE_VERSION} \
+ && rm /tmp/node.txz \
+ && /usr/local/nvm/versions/node/v${NODE_VERSION}/bin/node -v
+FROM ${STS_FETCH_TESTS_NODE} AS node
+
+# ---------------------------------------------------------------------------
+# CHROME FOR TESTING AND ITS CHROMEDRIVER (#2854): the two archives, each
+# held to a sha256 pinned here (Google publishes none beside them; each was
+# checked against the MD5 the bucket reports for it when it was pinned),
+# unpacked on the node image, which has curl and unzip. The final stage
+# copies them in and argues the version.
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm AS chrome-fetch
+ENV CHROME_VERSION=152.0.7977.64
+ENV CHROME_SHA256=8b592f066af71f054aab2cc80fc26f73c775c6d44ebb99d16ade924b24756c2e
+ENV CHROMEDRIVER_SHA256=2457e3d1e204ca712d650e1f13c2b524270682471e371b4750fdbe4f15c1f2dc
+WORKDIR /build
+RUN for i in 1 2 3 4; do \
+      rm -f chrome-linux64.zip chromedriver-linux64.zip; \
+      curl -fsSL --retry 5 --retry-all-errors -o chrome-linux64.zip \
+        https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip \
+      && curl -fsSL --retry 5 --retry-all-errors -o chromedriver-linux64.zip \
+        https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chromedriver-linux64.zip \
+      && echo "${CHROME_SHA256}  chrome-linux64.zip" | sha256sum -c - \
+      && echo "${CHROMEDRIVER_SHA256}  chromedriver-linux64.zip" \
+         | sha256sum -c - \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && unzip -q chrome-linux64.zip \
+ && mv chrome-linux64 /opt/chrome \
+ && mkdir -p /opt/chromedriver \
+ && unzip -q -j -d /opt/chromedriver chromedriver-linux64.zip \
+      chromedriver-linux64/chromedriver \
+ && rm chrome-linux64.zip chromedriver-linux64.zip
+FROM ${STS_FETCH_TESTS_CHROME} AS chrome
+
+# ---------------------------------------------------------------------------
+# THE PYTHON HARNESSES' VENVS (#2854): certbot (#207), scim2-tester (#206),
+# schemathesis (#1299) and tlsfuzzer with tlslite-ng (#212), each
+# hash-pinned (--require-hashes) as before, built ON THE RUNNER'S OWN apt
+# IMAGE — a venv points at the interpreter that made it (/usr/bin/python3,
+# and its version in pyvenv.cfg), so it must be the runner's — and copied
+# into the final stage at the same paths. Each install retried, four times
+# a minute apart, from an empty venv (tlsfuzzer's script retries its own
+# downloads and install). The final stage argues each.
+# ---------------------------------------------------------------------------
+FROM ${STS_APT_TESTS_RUNNER} AS python-fetch
+COPY tests/tools/certbot-requirements.txt /usr/src/certbot/requirements.txt
+COPY tests/scim-conformance/requirements.txt /usr/src/scim2-tester/requirements.txt
+COPY tests/schemathesis/requirements.txt /usr/src/schemathesis/requirements.txt
+COPY tests/tlsfuzzer/build-tlsfuzzer.sh tests/tlsfuzzer/requirements.txt \
+     /usr/src/tlsfuzzer-build/
+RUN for i in 1 2 3 4; do \
+      rm -rf /opt/certbot; \
+      python3 -m venv /opt/certbot \
+      && /opt/certbot/bin/pip install --no-cache-dir --require-hashes \
+           --no-deps -r /usr/src/certbot/requirements.txt \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+RUN for i in 1 2 3 4; do \
+      rm -rf /opt/scim2-tester; \
+      python3 -m venv /opt/scim2-tester \
+      && /opt/scim2-tester/bin/pip install --no-cache-dir --require-hashes \
+           -r /usr/src/scim2-tester/requirements.txt \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+RUN for i in 1 2 3 4; do \
+      rm -rf /opt/schemathesis; \
+      python3 -m venv /opt/schemathesis \
+      && /opt/schemathesis/bin/pip install --no-cache-dir --require-hashes \
+           -r /usr/src/schemathesis/requirements.txt \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+RUN /usr/src/tlsfuzzer-build/build-tlsfuzzer.sh /opt/tlsfuzzer \
+      /usr/src/tlsfuzzer-build/requirements.txt
+FROM ${STS_FETCH_TESTS_PYTHON} AS python
+
 FROM ${STS_APT_TESTS_RUNNER}
 
 # The same WORKDIR as the service image, so a path read out of a log here means
 # the same thing as one read out of the `sts` container's log.
 WORKDIR /usr/src/sts
 
-# Install NVM, and the SAME node the service image installs. That is the point
-# of naming a version rather than taking a node: base image — a suite that runs
-# on a different node from the service it drives can pass on a syntax the
-# service cannot parse.
+# The SAME node the service image installs, from `node-fetch` above. That is
+# the point of naming a version rather than taking a node: base image — a
+# suite that runs on a different node from the service it drives can pass on
+# a syntax the service cannot parse. NVM_DIR keeps the path nvm gave it, and
+# NODE_PATH the value it always had.
 ENV NVM_DIR /usr/local/nvm
 ENV NODE_VERSION=24.22.1
-RUN mkdir -p ${NVM_DIR}
-RUN set -o pipefail && curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.5/install.sh | bash
-RUN . $NVM_DIR/nvm.sh && nvm version && echo -e ". $NVM_DIR/nvm.sh\nexport PATH=\$NVM_DIR/versions/node/\$(nvm version)/bin:\$PATH" >> ~/.bashrc
-RUN source $NVM_DIR/nvm.sh \
-    && nvm install $NODE_VERSION \
-    && nvm alias default $NODE_VERSION \
-    && nvm use default
+COPY --from=node /usr/local/nvm/versions/node/ /usr/local/nvm/versions/node/
 ENV NODE_PATH $NVM_DIR/v$NODE_VERSION/lib/node_modules
 ENV PATH $NVM_DIR/versions/node/v$NODE_VERSION/bin:$PATH
-RUN node -v && npm -v
+RUN test "$(node -v)" = "v${NODE_VERSION}" && npm -v
 
 # ---------------------------------------------------------------------------
 # CHROME AND CHROMEDRIVER, PINNED, AND INSTALLED ABOVE THE SOURCE COPY.
@@ -804,19 +1006,17 @@ RUN node -v && npm -v
 # major is the commonest way a browser job "suddenly" stops working.
 #
 # The download host is Google's own Chrome-for-Testing bucket. The parent uses
-# edgedl.me.gvt1.com, which redirects here.
+# edgedl.me.gvt1.com, which redirects here. The version is `chrome-fetch`'s
+# CHROME_VERSION (#2854), and the line below checks the browser and the
+# driver are that version.
 ENV CHROME_VERSION=152.0.7977.64
-RUN wget -q -O chrome-linux64.zip https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip && \
-    unzip -q chrome-linux64.zip && \
-    rm chrome-linux64.zip && \
-    mv chrome-linux64 /opt/chrome/ && \
-    ln -s /opt/chrome/chrome /usr/local/bin/chrome && \
-    ln -s /opt/chrome/chrome /usr/local/bin/google-chrome && \
-    wget -q -O chromedriver-linux64.zip https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chromedriver-linux64.zip && \
-    unzip -q -j chromedriver-linux64.zip chromedriver-linux64/chromedriver && \
-    rm chromedriver-linux64.zip && \
-    mv chromedriver /usr/local/bin/ && \
-    chrome --version && chromedriver --version
+COPY --from=chrome /opt/chrome /opt/chrome
+COPY --from=chrome /opt/chromedriver/chromedriver /usr/local/bin/chromedriver
+RUN ln -s /opt/chrome/chrome /usr/local/bin/chrome \
+ && ln -s /opt/chrome/chrome /usr/local/bin/google-chrome \
+ && chrome --version | grep -q -F " ${CHROME_VERSION}" \
+ && chromedriver --version | grep -q -F " ${CHROME_VERSION} " \
+ && chrome --version && chromedriver --version
 
 # ---------------------------------------------------------------------------
 # THE TWO node_modules TREES, AND THEY ARE TWO FOR THE REASON tests/package.json
@@ -852,11 +1052,10 @@ ENV STS_EUDI_WALLET_BIN=/opt/eudi-wallet/eudi
 # the two shared libraries it links beyond libc are in `runner-apt`.
 COPY --from=oid4vc-wallet /out/ /opt/oid4vc-wallet/
 ENV STS_OID4VC_WALLET_BIN=/opt/oid4vc-wallet/oid4vc-wallet
+# The venv is `python-fetch`'s (#2854).
 COPY tests/tools/certbot-requirements.txt /opt/enroll-clients/certbot-requirements.txt
-RUN python3 -m venv /opt/certbot \
- && /opt/certbot/bin/pip install --no-cache-dir --require-hashes --no-deps \
-      -r /opt/enroll-clients/certbot-requirements.txt \
- && ln -s /opt/certbot/bin/certbot /usr/local/bin/certbot \
+COPY --from=python /opt/certbot /opt/certbot
+RUN ln -s /opt/certbot/bin/certbot /usr/local/bin/certbot \
  && for b in lego scepclient estclient sscep; do \
       ln -s /opt/enroll-clients/$b /usr/local/bin/$b; done \
  && certbot --version && lego --version && (sscep 2>&1 | head -2) \
@@ -881,10 +1080,9 @@ ENV STS_XML_SCHEMA_DIR=/opt/xml-schemas
 # re-pin). And the second, compiled in the stage at the top of this file.
 # tests/protocol/sts_scim_conformance.js runs both. Above the source copy,
 # for the schemas' reason. python3 and python3-venv are in `runner-apt`.
+# The venv is `python-fetch`'s (#2854).
 COPY tests/scim-conformance/requirements.txt /usr/src/scim2-tester/requirements.txt
-RUN python3 -m venv /opt/scim2-tester \
-    && /opt/scim2-tester/bin/pip install --no-cache-dir --require-hashes \
-        -r /usr/src/scim2-tester/requirements.txt
+COPY --from=python /opt/scim2-tester /opt/scim2-tester
 ENV STS_SCIM2_TESTER_PYTHON=/opt/scim2-tester/bin/python
 COPY --from=scim2-test-suite /opt/scim2-test-suite /opt/scim2-test-suite
 ENV STS_SCIM2_TEST_SUITE=/opt/scim2-test-suite/scim-compliance
@@ -894,10 +1092,9 @@ ENV STS_SCIM2_TEST_SUITE=/opt/scim2-test-suite/scim-compliance
 # (REUSE.toml records it). python3 and python3-venv are already installed
 # (`runner-apt`). The requirements were resolved on this base's Python — re-pin in the
 # new image if it moves (tests/schemathesis/requirements.txt says how).
+# The venv is `python-fetch`'s (#2854).
 COPY tests/schemathesis/requirements.txt /usr/src/schemathesis/requirements.txt
-RUN python3 -m venv /opt/schemathesis \
-    && /opt/schemathesis/bin/pip install --no-cache-dir --require-hashes \
-        -r /usr/src/schemathesis/requirements.txt
+COPY --from=python /opt/schemathesis /opt/schemathesis
 ENV STS_SCHEMATHESIS_DIR=/opt/schemathesis
 # THE KERBEROS INTEROPERABILITY HARNESSES (#204, #205), from the two stages
 # at the top of this file. The shared libraries they link, and the three
@@ -918,10 +1115,10 @@ ENV STS_HEIMDAL_DIR=/opt/heimdal
 # tests/protocol/sts_tlsfuzzer.js and tests/tlsfuzzer_debugger.js drive it
 # through tests/tlsfuzzer/sts_adapter.py. Above the source copy, for the
 # schemas' reason: only the two files the fetch reads are copied first.
+# Built in `python-fetch` (#2854); the two files stay where they were.
 COPY tests/tlsfuzzer/build-tlsfuzzer.sh tests/tlsfuzzer/requirements.txt \
      /usr/src/tlsfuzzer-build/
-RUN /usr/src/tlsfuzzer-build/build-tlsfuzzer.sh /opt/tlsfuzzer \
-      /usr/src/tlsfuzzer-build/requirements.txt
+COPY --from=python /opt/tlsfuzzer /opt/tlsfuzzer
 ENV STS_TLSFUZZER_DIR=/opt/tlsfuzzer
 COPY --from=runner-modules /usr/src/sts/ ./
 

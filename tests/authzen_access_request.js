@@ -846,6 +846,46 @@ async function childBody() {
   };
 
   // -------------------------------------------------------------------------
+  // U. TWO PEOPLE'S REQUESTS THROUGH ONE PEP WRITE NO KEY IN COMMON (#1590),
+  // so one that fails neither holds nor rolls back the other.
+  // -------------------------------------------------------------------------
+  const writeScope = require(ROOT + '/persistence/write_scope');
+  const begin = writeScope.begin;
+  const asOf = async function (name) {
+    log.debug("Entering asOf().");
+    const subject = { type: 'user', id: name };
+    const ids = new Set();
+    const units = [];
+    writeScope.begin = function (what, parent) {
+      const unit = begin(what, parent);
+      units.push(unit);
+      return unit;
+    };
+    const denied = await request(port, 'POST', EVAL, pepCred,
+                                 evaluation({ subject: subject }));
+    const got = await request(port, 'POST', SUBMIT, pepCred,
+      submission(denied.json, { subject: subject }));
+    writeScope.begin = begin;
+    units.forEach(function (unit) {
+      unit.ids.forEach(function (_at, id) {
+        ids.add(id);
+      });
+    });
+    log.debug("Leaving asOf().");
+    return { status: got.status, ids: ids, text: brief(got) };
+  };
+  await asOf('azalice');
+  const mine = await asOf('azalice');
+  const theirs = await asOf('azerin');
+  const both = Array.from(mine.ids).filter(function (id) {
+    return theirs.ids.has(id);
+  });
+  t.check(mine.status < HttpStatus.MULTIPLE_CHOICES &&
+          theirs.status < HttpStatus.MULTIPLE_CHOICES && mine.ids.size &&
+          !both.length, 'U1. two people\'s requests for access write no key ' +
+          'in common', JSON.stringify([mine.text, theirs.text, both]));
+
+  // -------------------------------------------------------------------------
   // H. THE DENIAL BY REFERENCE, AND THE HASHED BINDING (#1204)
   // -------------------------------------------------------------------------
   const ref = await fresh();

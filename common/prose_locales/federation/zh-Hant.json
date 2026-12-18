@@ -371,6 +371,10 @@
     "en": "bfd1076470982a0d",
     "text": "「動態佈建」：此夥伴第一次讓某人登入時建立目錄項目。在開發模式下建立關係時寫入 TRUE，在產品模式下寫入 FALSE（mode.defaultsFederatedAutocreate()）；兩者皆未儲存的關係以相同方式解讀。「關閉」表示該人必須「已經」在此處有項目——事先以 SCIM 或手動佈建——而為沒有項目的人進行的登入會被拒絕，因為工作階段需要一個項目作為其主體。（在 2026-09-14 之前，「關閉」會產生工作階段而沒有項目；穩定的主體讓這種狀態不再可能。）"
   },
+  "fed.schema.attributes.fedSelfRegistration.what": {
+    "en": "4f5eda5fc7a89b15",
+    "text": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged."
+  },
   "fed.schema.attributes.fedUpdateUserAttributes.what": {
     "en": "4d516236bce43ce4",
     "text": "在「每次」登入時，依最新的斷言或權杖更新人員的目錄屬性。預設為「開啟」，這也是本服務一直以來的做法。「關閉」只在此次登入「建立」了項目時寫入夥伴的屬性，因此預先佈建的人員——或之後被人編輯過的人員——會保留目錄中的內容。無論如何，都會記錄該人是透過哪個關係與簽發者而來。"

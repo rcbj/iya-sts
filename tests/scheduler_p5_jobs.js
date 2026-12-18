@@ -254,7 +254,7 @@ function childMain() {
     const bbsNext = await helpers.ensureNextGenerations(REALM,
       { units: ['bbs:BBS'] });
     const gens1 = await helpers.bbsGenerations();
-    note(bbsNext.minted.indexOf('bbs:BBS') >= 0 && gens1.length === 2 &&
+    note(bbsNext.ok && gens1.length === 2 &&
          gens1[0].kid === bbsKid0 && gens1[1].role === 'next',
          'E2. it gets a next key like any unit, listed by bbsGenerations()',
          JSON.stringify(gens1.map(function (g) { return [g.kid, g.role]; })));

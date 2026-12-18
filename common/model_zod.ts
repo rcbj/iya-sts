@@ -491,6 +491,9 @@ class ModelZod {
       out = ModelZod.numberOf(schema, context);
     } else if (schema.type === 'boolean') {
       ModelZod.onlyKnown(schema, ['type']);
+      // A JSON boolean reaches this schema as a boolean. `flatten` keeps
+      // one on a boolean field rather than stringifying it; `z.coerce
+      // .boolean()` would read the string `"false"` as true.
       out = z.boolean();
     } else if (schema.type === 'array') {
       out = ModelZod.arrayOf(schema, context);

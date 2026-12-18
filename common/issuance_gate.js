@@ -1721,6 +1721,31 @@ function disabledSubject(name) {
     log.debug("Caught in disabledSubject(): " + ((e && e.message) || e));
     disabled = false;
   }
+  // A REGISTRATION STATUS (#1395), beside isDisabled. The return value of
+  // isDisabled is unchanged. A pending person is refused here, and the
+  // audit row carries STS-SREG-0014.
+  if (!disabled) {
+    try {
+      if (require('./registration_gate').blocks(name)) {
+        require('./audit').audit({
+          action: 'authentication.refused',
+          actor: String(name || ''),
+          errorCode: 'STS-SREG-0014',
+          protocol: 'issuance', channel: 'internal',
+          target: String(name || ''),
+          summary: 'issuance for ' + name + ' was refused: the ' +
+                   'registration status blocks authentication',
+          detail: { door: 'issuance' }
+        });
+        disabled = true;
+      }
+    } catch (e) {
+      // The disability question fails open when it cannot be asked. This
+      // one does the same: a missing module is not a block.
+      log.debug("Caught in disabledSubject(): " +
+                ((e && e.message) || e));
+    }
+  }
   log.debug("Leaving disabledSubject(). " + disabled);
   return disabled;
 }
