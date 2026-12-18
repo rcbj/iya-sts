@@ -954,6 +954,21 @@ class SsfTransmitters {
       // a later stamp, so EVERY field is written fresh in this one save,
       // under a stamp later than any the row holds, and a new epoch: the
       // new relationship inherits nothing.
+      //
+      // BUT ONLY OVER THE MARKER THAT WAS READ (#2890): `anew` read
+      // nothing, so `save()` writes it whole and cannot tell it is stale.
+      // A relationship deleted again while the keys were fetched has a
+      // marker of another epoch now, and writing over it would leave a
+      // deleted relationship holding a configuration that the next one
+      // under this fedId inherits.
+      const held: Json = streams.get(String(record.fedId)) || {};
+      if (String(held.epoch || '') !== String(state.epoch || '')) {
+        log.debug("Leaving SsfTransmitters.discover(). Forgotten again " +
+                  "meanwhile.");
+        return this.refusal('STS-SSF-0113', 'The relationship ' +
+          record.fedId + ' was removed while its configuration was being ' +
+          'discovered, so nothing was kept here. Discover it again.');
+      }
       const anew = this.clearedState(record.fedId);
       const found = state;
       ['config', 'discoveryUrl', 'discoveredAt', 'state']
@@ -964,7 +979,18 @@ class SsfTransmitters {
       state = anew;
     }
     state.lastError = '';
-    this.save(state);
+    if (!this.save(state)) {
+      // FORGOTTEN WHILE THE KEYS WERE FETCHED (#2890): the state was read
+      // before a `forget()` at this node, so `save()` kept the marker and
+      // wrote nothing. Answering ok, and auditing a discovery, would say a
+      // configuration is held that is not; the stream acts refuse the
+      // same case the same way. Discovering again makes the relationship
+      // anew from the marker.
+      log.debug("Leaving SsfTransmitters.discover(). Forgotten meanwhile.");
+      return this.refusal('STS-SSF-0113', 'The relationship ' +
+        record.fedId + ' was removed while its configuration was being ' +
+        'discovered, so nothing was kept here. Discover it again.');
+    }
     this.audited('ssf.signals.discover', ctx, record, 'discovered from ' +
                  discovery);
     log.debug("Leaving SsfTransmitters.discover().");
