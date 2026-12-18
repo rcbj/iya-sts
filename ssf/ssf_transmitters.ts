@@ -932,7 +932,18 @@ class SsfTransmitters {
       state = anew;
     }
     state.lastError = '';
-    this.save(state);
+    if (!this.save(state)) {
+      // FORGOTTEN WHILE THE KEYS WERE FETCHED (#2890): the state was read
+      // before a `forget()` at this node, so `save()` kept the marker and
+      // wrote nothing. Answering ok, and auditing a discovery, would say a
+      // configuration is held that is not; the stream acts refuse the
+      // same case the same way. Discovering again makes the relationship
+      // anew from the marker.
+      log.debug("Leaving SsfTransmitters.discover(). Forgotten meanwhile.");
+      return this.refusal('STS-SSF-0113', 'The relationship ' +
+        record.fedId + ' was removed while its configuration was being ' +
+        'discovered, so nothing was kept here. Discover it again.');
+    }
     this.audited('ssf.signals.discover', ctx, record, 'discovered from ' +
                  discovery);
     log.debug("Leaving SsfTransmitters.discover().");

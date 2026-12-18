@@ -2909,7 +2909,9 @@ of this directory needs:
   nothing** (its epoch is not the row's) and answers false, so a poll in
   flight across the forget is dropped, and a `createStream()` or stream act
   whose partner answered meanwhile is refused (STS-SSF-0113), the stream at
-  the partner left for an administrator to delete there. Discovery makes
+  the partner left for an administrator to delete there. **A discovery
+  whose state was read before the forget is refused the same way**
+  (#2890), unaudited, rather than answered as having worked. Discovery makes
   the relationship anew and ends the marker, writing EVERY field fresh
   under a new epoch in that one save, because a node that had not heard of
   the forget may have merged a stream, a delivery or a push secret into the
