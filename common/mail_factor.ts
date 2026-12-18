@@ -51,6 +51,7 @@ import audit = require('./audit');
 import authnPolicy = require('./authn_policy');
 import InstanceSlot = require('./instance_slot');
 import Classes = require('./domain_classes');
+import DomainMap = require('./domain_map');
 import writeScope = require('../persistence/write_scope');
 
 const { log } = helpers;
@@ -238,7 +239,9 @@ class MailFactor {
     const opted = Classes.AuthenticationPolicy.fromEntry(attrs);
     const failures = opted.stsMailFactorFailures;
     const out = {
-      uuid: String((attrs.entryuuid || [])[0] || '').trim().toLowerCase(),
+      // Through its concept, never by name (#1579, `model_entry_reads`).
+      uuid: String(DomainMap.fieldOf('DirectoryEntry', 'entryUuid', attrs) ||
+                   '').trim().toLowerCase(),
       mail: String(user.email || '').trim(),
       verified: String(record.mailVerified || '').trim(),
       factor: String(opted.stsMailFactor || '').trim().toLowerCase(),
