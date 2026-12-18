@@ -99,14 +99,18 @@ so must `admin-ui/admin.ts`.
    **The resource doors count there too since #2935** (rcbj, 2026-12-18):
    `presentedAccessToken()` (`dpop.ts`) is synchronous and has some eighty
    callers, so `noteMiss()` still ANSWERS from this process's bucket, and
-   `websecurity.attemptAndShare()` counts the same miss in the shared
-   window beside it, raising the local bucket to the cluster's count once
-   that is past the limit. The bound is the limit plus, at each node, the
-   misses it answers in the one round trip before its first shared count
-   returns, where it was K times the limit over K nodes. Exactness is not
-   bought with an await at eighty call sites because a miss is answered
-   401 either way and the handle is 256 bits: the limit is defence in
-   depth.
+   `websecurity.attemptAndShare()` counts the same miss in the shared window
+   beside it, raising the local bucket to the cluster's count once that is
+   past the limit. The bound is per PROCESS (each request worker has its own
+   gap until the replicated bucket reaches it), K of them: about the limit N
+   plus K against a guesser one attempt at a time, and N plus K times min(N,
+   the attempts each process answers before its first count past the limit
+   comes back) against a burst, which sent to every process at once can
+   still get K times N. What it asks of the store is bounded
+   (`common/CLAUDE.md`, *The limiter counts in the store every node
+   shares*). Exactness is not bought with an await at eighty call sites
+   because a miss is answered 401 either way and the handle is 256 bits: the
+   limit is defence in depth.
 
    **There is no new scheduler job.** Expiry is `expiresAt` on the row (so
    `persistence.minted-expiry-purge` takes it), a delete when the row is

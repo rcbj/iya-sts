@@ -260,6 +260,12 @@ const MAX_BUCKETS = CommonProperties.MAX_BUCKETS;
 // The scope the shared windows are counted under — see the block above
 // `WebSecurity.bucketChecks()`.
 const SHARED_SCOPE = 'security.rate-limit';
+// `attemptAndShare()`'s counts in flight, by bucket, and how many it
+// skipped for want of room: this process's, bounded at the insert by
+// SHARED_COUNTS_IN_FLIGHT (#2935).
+const sharedInFlight: Map<string, { owed: boolean }> = new Map();
+const SHARED_COUNTS_IN_FLIGHT = CommonProperties.SHARED_COUNTS_IN_FLIGHT;
+let sharedCountsSkipped = 0;
 
 /**
  * The two controls every browser-facing form needs: a CSRF token derived
@@ -1185,13 +1191,34 @@ class WebSecurity {
    * wait: `presentedAccessToken()` is synchronous and has some eighty
    * callers. The answer is this process's bucket, as before. The shared
    * count runs beside it, and when it comes back past the limit it RAISES
-   * this process's bucket to the cluster's count until the shared window
-   * ends, so the next attempt here is refused. A caller spread over K
-   * nodes gets the limit, plus at each node what it answers in the one
-   * round trip before its first shared count returns, where it had K
-   * times the limit. With no shared store it is `attempt()`; a store that
-   * cannot be asked leaves the local count, logged `STS-CLUSTER-0023` as
-   * `attemptShared()` logs it.
+   * this process's bucket to the cluster's count, until the later of the
+   * two windows' ends, so the next attempt here is refused.
+   *
+   * **THE BOUND, PER PROCESS AND NOT PER NODE**: each request worker has
+   * its own gap until the replicated bucket reaches it, so K is the number
+   * of processes. Against a guesser one attempt at a time it is about the
+   * limit N plus K. Against a burst it is N plus K times min(N, the
+   * attempts each process answers before its first count past the limit
+   * comes back): a burst sent to every process at once can still get K
+   * times N, which is where it was before. Exactness would need an await
+   * at every call site.
+   *
+   * **WHAT IT ASKS OF THE STORE IS BOUNDED**, because the shared count goes
+   * through the few connections every other cluster-wide limit uses, and an
+   * unauthenticated flood of cheap attempts must not starve them:
+   *
+   *   * an attempt this process already refuses is not counted there (the
+   *     bucket is past the limit, raised or not);
+   *   * at most ONE count per bucket is in flight; the attempts made
+   *     meanwhile are counted here, and at most one further count is sent
+   *     for all of them when it returns under the limit (so a burst is
+   *     under-counted there, never over-counted);
+   *   * at most `SHARED_COUNTS_IN_FLIGHT` buckets are in flight at once;
+   *     past it an attempt is counted here only.
+   *
+   * With no shared store it is `attempt()`; a store that cannot be asked
+   * leaves the local count, logged `STS-CLUSTER-0023` as `attemptShared()`
+   * logs it.
    *
    * @param what - the door being limited
    * @param req - the express request, for the address
@@ -1201,22 +1228,54 @@ class WebSecurity {
    */
   attemptAndShare(what: string, req: any, identity?: unknown,
                   limit?: NamedLimit): LimitAnswer {
-    const { log, clusterCounters, errorCodes, buckets } = this.deps;
+    const { log, clusterCounters } = this.deps;
     log.debug('Entering WebSecurity.attemptAndShare(). what=' + what);
     const answer = this.attempt(what, req, identity, limit);
     if (!clusterCounters.sharesWindows()) {
       log.debug('Leaving WebSecurity.attemptAndShare(). No shared store.');
       return answer;
     }
-    const checks = this.bucketChecks(what, req, identity, limit);
+    if (answer && answer.ok === false) {
+      log.debug('Leaving WebSecurity.attemptAndShare(). Refused here; not ' +
+                'counted in the store.');
+      return answer;
+    }
     const span = this.windowMs(limit);
-    Promise.all(checks.map(function (check) {
-      return clusterCounters.countInWindow({ scope: SHARED_SCOPE,
-                                             key: check.key, realm: '',
-                                             windowMs: span });
-    })).then(function (answers: any[]) {
-      checks.forEach(function (check, i) {
-        const counted = answers[i];
+    this.bucketChecks(what, req, identity, limit).forEach((check) => {
+      this.shareCount(what, check, span);
+    });
+    log.debug('Leaving WebSecurity.attemptAndShare(). Counted here.');
+    return answer;
+  }
+
+  /**
+   * One bucket's shared count for `attemptAndShare()`: sent when none is in
+   * flight for it and there is room, otherwise noted as owed.
+   *
+   * @param what - the door, for the log
+   * @param check - the bucket
+   * @param span - the window, in ms
+   */
+  private shareCount(what: string, check: BucketCheck, span: number): void {
+    const { log, clusterCounters, errorCodes, buckets } = this.deps;
+    log.debug('Entering WebSecurity.shareCount().');
+    const held = sharedInFlight.get(check.key);
+    if (held) {
+      held.owed = true;
+      log.debug('Leaving WebSecurity.shareCount(). One in flight.');
+      return;
+    }
+    if (sharedInFlight.size >= SHARED_COUNTS_IN_FLIGHT) {
+      sharedCountsSkipped += 1;
+      log.debug('Leaving WebSecurity.shareCount(). Too many in flight.');
+      return;
+    }
+    const slot = { owed: false };
+    sharedInFlight.set(check.key, slot);
+    clusterCounters.countInWindow({ scope: SHARED_SCOPE, key: check.key,
+                                    realm: '', windowMs: span })
+      .then((counted: any) => {
+        sharedInFlight.delete(check.key);
         if (!counted || !counted.ok) {
           log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the ' +
                    '"' + what + '" attempt could not be counted in the ' +
@@ -1224,28 +1283,45 @@ class WebSecurity {
                    'buckets, so for now the budget is per node.');
           return;
         }
-        if (counted.count <= check.limit) {
+        if (Number(counted.count) > check.limit) {
+          // RAISED, NEVER LOWERED, AND NEVER SHORTENED: a local count or
+          // window already larger stays.
+          const now = Date.now();
+          const row = buckets.get(check.key);
+          const live = !!row && row.until > now;
+          const count = live ? Number(row.count) || 0 : 0;
+          const until = now + Math.max(1000, Number(counted.remainingMs) || 0);
+          if (Number(counted.count) > count) {
+            buckets.set(check.key, {
+              count: Number(counted.count),
+              until: live ? Math.max(row.until, until) : until });
+          }
           return;
         }
-        // RAISED, NEVER LOWERED: a local count already higher stays.
-        const now = Date.now();
-        const row = buckets.get(check.key);
-        const held = row && row.until > now ? Number(row.count) || 0 : 0;
-        if (Number(counted.count) > held) {
-          buckets.set(check.key, {
-            count: Number(counted.count),
-            until: now + Math.max(1000, Number(counted.remainingMs) || 0) });
+        if (slot.owed) {
+          this.shareCount(what, check, span);
         }
+      }, (e: any) => {
+        sharedInFlight.delete(check.key);
+        log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the "' +
+                 what + '" attempt could not be counted in the shared ' +
+                 'store (' + ((e && e.message) || e) + '); the budget is ' +
+                 'per node for now.');
       });
-    }, function (e) {
-      log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the "' +
-               what + '" attempt could not be counted in the shared ' +
-               'store (' + ((e && e.message) || e) + '); the budget is ' +
-               'per node for now.');
-    });
-    log.debug('Leaving WebSecurity.attemptAndShare(). Counted here; ' +
-              'counting in the store.');
-    return answer;
+    log.debug('Leaving WebSecurity.shareCount(). Sent.');
+  }
+
+  /**
+   * FOR TESTS: how many shared counts `attemptAndShare()` has in flight,
+   * and how many it skipped for want of room (#2935).
+   *
+   * @returns `{ inFlight, skipped }`
+   */
+  sharedCountsHeld(): { inFlight: number; skipped: number } {
+    const { log } = this.deps;
+    log.debug('Entering WebSecurity.sharedCountsHeld().');
+    log.debug('Leaving WebSecurity.sharedCountsHeld().');
+    return { inFlight: sharedInFlight.size, skipped: sharedCountsSkipped };
   }
 
   /**
@@ -1668,6 +1744,7 @@ class WebSecurity {
     const { log, buckets } = this.deps;
     log.debug("Entering WebSecurity.reset().");
     buckets.clear();
+    sharedInFlight.clear();
     log.debug("Leaving WebSecurity.reset().");
   }
 }
@@ -1727,6 +1804,7 @@ export = {
   succeeded: slot.forward('succeeded'),
   attemptShared: slot.forward('attemptShared'),
   attemptAndShare: slot.forward('attemptAndShare'),
+  sharedCountsHeld: slot.forward('sharedCountsHeld'),
   blockedShared: slot.forward('blockedShared'),
   succeededShared: slot.forward('succeededShared'),
   failedShared: slot.forward('failedShared'),

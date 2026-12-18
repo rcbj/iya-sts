@@ -15458,6 +15458,20 @@ provided by `websecurity.ts` at require time. What a maintainer needs:
   (`cert_enrollment.ts`'s `throttledShared()`), GNAP's user code, `POST
   /xacml/pip` and the LDAP bind. Same buckets, window, limits, refusals and
   codes as the synchronous three, which stay for the tests that drive them.
+* **`attemptAndShare()` is the fourth form, for a door that cannot wait
+  (#2935)**: the resource doors' unknown opaque access tokens
+  (`opaque_access_token.ts`'s `noteMiss()`, under the synchronous
+  `presentedAccessToken()`). It answers from this process's bucket and
+  sends the same miss to `countInWindow()` beside it; a count back past the
+  limit raises the local bucket (never lowered, its window never
+  shortened). Its bound is per PROCESS (each request worker has its own gap until the replicated bucket reaches it), K of them: about the limit N plus K against a guesser one attempt at a time, and N plus K times min(N, the attempts each process answers before its first count past the limit comes back) against a burst, which sent to every process at once can still get K times N.
+  **What it asks of the store is bounded**, because the counts share the
+  few connections every other cluster-wide limit uses: no count for an
+  attempt already refused here, at most one in flight per bucket (the
+  misses meanwhile owe at most one more, so a burst is under-counted
+  there), and at most `SHARED_COUNTS_IN_FLIGHT` buckets at once
+  (`common/properties.ts`), past which a miss is counted here only.
+  `tests/counters_monitors_nodes.js` D4 and D5.
 * **`subjectActShared()` is a SIGNED-IN subject's budget (#2167)**, not a
   guess limiter: `/account-api`'s writes and `/report-api`'s four expensive
   acts, keyed by realm and token `sub`, the address bucket out of reach
