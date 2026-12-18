@@ -254,8 +254,6 @@ On a service of several nodes, an account holder who opted out of RISC events on
 
 **Finish upgrading every node first.** While some nodes run the older version, an opt move made at one of them is still decided by when it was written, as before. **After upgrading a service of several nodes**, check the accounts whose holders opted out: compare the audit log's `portal.risc.*` moves with each account's opt state under **Signals → RISC accounts** (`GET /admin-api/risc/accounts`), and ask a holder whose opt-out is missing to opt out again.
 
-Images now carry a tag for each release line: `:1.1` (on `ghcr.io/rcbj/iya-sts`, `docker.io/iyasec/iya-sts` and the `-xacml-pep` images) names the newest published 1.1 release, so pulling `:1.1` gets 1.1's fixes without moving to 1.2. `latest` is not moved by 1.1.1 while it names a 1.2.0 image.
-
 #### Clearing the RISC register no longer removes an opt-out another node recorded ([#2861](https://github.com/rcbj/iya-sts/pull/2861))
 
 On several nodes over one store, clearing the RISC account register at one node, or the register's cap evicting a row, deleted the register's row in the store whatever another node had just written there. An account holder's opt-out recorded at the other node a moment earlier was lost with it, and the account was sent the events it had opted out of.
@@ -309,8 +307,6 @@ the nonce the partner sends back by digest in constant time, and no longer
 quotes either nonce in a refusal. The PKCE code verifier is still kept, as
 RFC 7636 requires it to be sent to the token endpoint. Sign-ins already in
 flight when the service is upgraded are still checked.
-
-Images now carry a tag for each release line: `:1.1` (on `ghcr.io/rcbj/iya-sts`, `docker.io/iyasec/iya-sts` and the `-xacml-pep` images) names the newest published 1.1 release, so pulling `:1.1` gets 1.1's fixes without moving to 1.2. `latest` is not moved by 1.1.1 while it names a 1.2.0 image.
 
 #### A merged GNAP grant keeps what its approval was given for ([#2914](https://github.com/rcbj/iya-sts/pull/2914))
 
@@ -380,6 +376,12 @@ cell reads, so a restore served by a cell that does not hold the grant is
 refused too. A restore of a whole set (`restore-set`) that holds such a
 token is refused and restores nothing. A token of a grant that is still
 live is restored as before.
+
+### Changes
+
+#### Images carry a tag for each release line ([#2859](https://github.com/rcbj/iya-sts/pull/2859))
+
+Images now carry a tag for each release line: `:1.1` (on `ghcr.io/rcbj/iya-sts`, `docker.io/iyasec/iya-sts` and the `-xacml-pep` images) names the newest published 1.1 release, so pulling `:1.1` gets 1.1's fixes without moving to 1.2. `latest` is not moved by 1.1.1 while it names a 1.2.0 image.
 
 ### Fixes
 

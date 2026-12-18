@@ -497,6 +497,233 @@ function headingsOf(text) {
   });
 }
 
+// A MAINTENANCE RELEASE'S SECTION IN rcbj's FORMAT (2026-12-18): `###`
+// groups in this order, each entry a `####` heading ending with its pull
+// request, `([#N](…/pull/N))`, and no "Security:" or "Fixed:" label (the
+// group says it). gather() reads a section in that form and adds to it in
+// that form; docs/CLAUDE.md, *Release notes*, is the format.
+const SECTION_GROUPS = ['Security', 'Behaviour changes', 'New features',
+  'Changes', 'Fixes', 'Dependencies'];
+
+// The group of a develop note's `kind`.
+const KIND_GROUP = {
+  security: 'Security',
+  'behaviour-change': 'Behaviour changes',
+  added: 'New features',
+  changed: 'Changes',
+  fixed: 'Fixes',
+  dependency: 'Dependencies'
+};
+
+// The pull request a heading ends with, and the label a port's heading may
+// still begin with (the form before 2026-12-18).
+const HEADING_PR = /\s*\(\[#([1-9][0-9]*)\]\([^)]*\/pull\/([1-9][0-9]*)\)\)\s*$/;
+const HEADING_LABEL = /^(security|fixed)\s*:\s*/i;
+
+// Where a pull request is, when its JSON carries no `url`.
+const SECTION_PULL_URL = 'https://github.com/rcbj/iya-sts/pull/';
+
+// A dependency's note is titled with the package and its version, as
+// "node-forge 1.4.4" or "protobufjs 7.6.6".
+const PACKAGE_VERSION = /^@?[a-z0-9][a-z0-9._/-]*\s+v?[0-9]+(\.[0-9]+)+\S*$/;
+
+/**
+ * A heading's text with no `#`, no pull request link and no label, in
+ * lower case: what two spellings of one entry have in common.
+ * @param {string} h - a heading line, or its text
+ * @returns {string}
+ */
+function plainHeading(h) {
+  log.debug('Entering plainHeading().');
+  const text = String(h).replace(/^#+\s*/, '').replace(HEADING_PR, '')
+    .replace(HEADING_LABEL, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  log.debug('Leaving plainHeading().');
+  return text;
+}
+
+/**
+ * The pull requests a section's entries end with.
+ * @param {string} section - the section's text
+ * @returns {Set<number>}
+ */
+function linkedPrs(section) {
+  log.debug('Entering linkedPrs().');
+  /** @type {Set<number>} */
+  const out = new Set();
+  String(section).split('\n').forEach(function (l) {
+    const m = /^#{3,5} /.test(l) ? HEADING_PR.exec(l) : null;
+    if (m && m[1] === m[2]) {
+      out.add(Number(m[1]));
+    }
+  });
+  log.debug('Leaving linkedPrs().');
+  return out;
+}
+
+/**
+ * The group a port's note heading belongs in, from its label or its title;
+ * null when neither says (the person preparing the release chooses).
+ * @param {string} heading - a `### ` heading line
+ * @returns {string | null}
+ */
+function groupOfHeading(heading) {
+  log.debug('Entering groupOfHeading().');
+  const text = String(heading).replace(/^#+\s*/, '').replace(HEADING_PR, '')
+    .trim();
+  const label = HEADING_LABEL.exec(text);
+  let group = null;
+  if (label) {
+    group = label[1].toLowerCase() === 'security' ? 'Security' : 'Fixes';
+  } else if (PACKAGE_VERSION.test(text)) {
+    group = 'Dependencies';
+  }
+  log.debug('Leaving groupOfHeading().');
+  return group;
+}
+
+/**
+ * One entry as the section shows it: `#### TITLE ([#N](URL))`, its body
+ * below, the body's own `####` headings made `#####`.
+ * @param {string} title - the title, label and link already gone
+ * @param {string} body - the body
+ * @param {number} pr - its pull request
+ * @param {string} url - its pull request's address
+ * @returns {string} markdown
+ */
+function sectionEntry(title, body, pr, url) {
+  log.debug('Entering sectionEntry().');
+  let t = title.trim();
+  if (!PACKAGE_VERSION.test(t)) {
+    t = t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  const text = '#### ' + t + ' ([#' + pr + '](' + url + '))\n\n' +
+    String(body).trim().replace(/^#### /gm, '##### ') + '\n';
+  log.debug('Leaving sectionEntry().');
+  return text;
+}
+
+/**
+ * A port's note as entries of the section, each in its group; a note
+ * whose text is not all under `###` headings, or a heading whose group
+ * nothing says, is refused by name (never guessed).
+ * @param {string} note - the note, as bodyNote() gives it
+ * @param {number} pr - the pull request
+ * @param {string} url - its address
+ * @returns {{ entries: { group: string, text: string }[],
+ *   problem: string | null }}
+ */
+function noteEntries(note, pr, url) {
+  log.debug('Entering noteEntries().');
+  /** @type {{ group: string, text: string }[]} */
+  const entries = [];
+  const lines = String(note).split('\n');
+  let k = 0;
+  while (k < lines.length && !/^### \S/.test(lines[k])) {
+    if (lines[k].trim()) {
+      log.debug('Leaving noteEntries(). Text outside an entry.');
+      return { entries: [], problem: 'its note has text that is under no ' +
+        '`###` heading, so no entry and no group can be made of it: give ' +
+        'it a `### Security: …`, `### Fixed: …` or `### <package> ' +
+        '<version>` heading, or write it into the section by hand' };
+    }
+    k++;
+  }
+  while (k < lines.length) {
+    const head = lines[k];
+    const body = [];
+    k++;
+    while (k < lines.length && !/^### \S/.test(lines[k])) {
+      body.push(lines[k]);
+      k++;
+    }
+    const group = groupOfHeading(head);
+    if (!group) {
+      log.debug('Leaving noteEntries(). No group.');
+      return { entries: [], problem: 'nothing says which group `' + head +
+        '` belongs in: begin it `### Security:` or `### Fixed:` (or title ' +
+        'it `<package> <version>`), or write it into the section by hand' };
+    }
+    const title = head.replace(/^#+\s*/, '').replace(HEADING_PR, '')
+      .replace(HEADING_LABEL, '');
+    entries.push({ group: group, text: sectionEntry(title, body.join('\n'),
+      pr, url) });
+  }
+  log.debug('Leaving noteEntries().');
+  return { entries: entries, problem: null };
+}
+
+/**
+ * A section's lines with entries added, each at the end of its group, a
+ * group that is not there yet made in SECTION_GROUPS' order. A section
+ * holding a `###` heading that is not a group is in the form before
+ * 2026-12-18 and is refused.
+ * @param {string[]} kept - the section's lines (no `## ` heading)
+ * @param {{ group: string, text: string }[]} entries - to add
+ * @returns {{ lines: string[], problem: string | null }}
+ */
+function intoGroups(kept, entries) {
+  log.debug('Entering intoGroups().');
+  /** @type {string[]} */
+  const preface = [];
+  /** @type {Record<string, string[]>} */
+  const groups = {};
+  /** @type {string | null} */
+  let current = null;
+  for (let k = 0; k < kept.length; k++) {
+    const m = /^### (.+?)\s*$/.exec(kept[k]);
+    if (m) {
+      if (SECTION_GROUPS.indexOf(m[1]) < 0) {
+        log.debug('Leaving intoGroups(). Not grouped.');
+        return { lines: kept, problem: 'the section has `' + kept[k] +
+          '`, which is not one of its groups (' + SECTION_GROUPS.join(', ') +
+          '): put its entries into groups by hand (docs/CLAUDE.md, ' +
+          '*Release notes*), then prepare again' };
+      }
+      current = m[1];
+      groups[current] = groups[current] || [];
+      continue;
+    }
+    if (current === null) {
+      preface.push(kept[k]);
+    } else {
+      groups[current].push(kept[k]);
+    }
+  }
+  entries.forEach(function (e) {
+    const g = groups[e.group] = groups[e.group] || [];
+    while (g.length && !g[g.length - 1].trim()) {
+      g.pop();
+    }
+    g.push('');
+    e.text.replace(/\n+$/, '').split('\n').forEach(function (l) {
+      g.push(l);
+    });
+  });
+  /** @type {string[]} */
+  let out = preface.slice();
+  while (out.length && !out[out.length - 1].trim()) {
+    out.pop();
+  }
+  SECTION_GROUPS.forEach(function (name) {
+    const g = groups[name];
+    if (!g) {
+      return;
+    }
+    while (g.length && !g[0].trim()) {
+      g.shift();
+    }
+    while (g.length && !g[g.length - 1].trim()) {
+      g.pop();
+    }
+    if (out.length) {
+      out.push('');
+    }
+    out = out.concat(['### ' + name, ''], g);
+  });
+  log.debug('Leaving intoGroups().');
+  return { lines: out, problem: null };
+}
+
 /**
  * A maintenance release's notes gathered into its section.
  * @param {{ pageText: string, pagePath: string, release: string,
@@ -511,7 +738,8 @@ function headingsOf(text) {
  *   the pull requests merged into the line BEFORE the last release tag
  *   (a port among them was released already: not owed, not added)
  * @returns {{ ok: boolean, text: string, report: string, owed: string[],
- *   misnoted: string[], added: number, problem?: string }}
+ *   misnoted: string[], unplaced: string[], added: number,
+ *   problem?: string }}
  */
 function gather(input) {
   log.debug('Entering gather().');
@@ -530,9 +758,17 @@ function gather(input) {
     s = sectionOf(lines, release);
   }
   const section = lines.slice(s.at + 1, s.end).join('\n');
-  const have = new Set(headingsOf(section));
-  /** @type {string[]} */
+  // What the section holds already, in rcbj's format of 2026-12-18 or the
+  // form before it: each entry's plain heading, and the pull request each
+  // entry ends with (a port's note is answered by either).
+  const have = new Set(section.split('\n').filter(function (l) {
+    return /^#{3,5} \S/.test(l);
+  }).map(plainHeading));
+  const linked = linkedPrs(section);
+  /** @type {{ group: string, text: string }[]} */
   const add = [];
+  /** @type {string[]} */
+  const unplaced = [];
   /** @type {string[]} */
   const report = [];
   /** @type {Record<string, boolean>} */
@@ -565,16 +801,26 @@ function gather(input) {
       return;
     }
     const hs = headingsOf(note);
-    if (hs.length && hs.every(function (h) {
-      return have.has(h);
-    })) {
+    if (linked.has(pr.number) || (hs.length && hs.every(function (h) {
+      return have.has(plainHeading(h));
+    }))) {
       report.push('* ' + ref + ': its note is in the page already');
       return;
     }
-    add.push(note + '\n');
-    hs.forEach(function (h) {
-      have.add(h);
+    const got = noteEntries(note, pr.number,
+      pr.url || SECTION_PULL_URL + pr.number);
+    if (got.problem) {
+      unplaced.push(ref + ': ' + got.problem);
+      report.push('* ' + ref + ': REFUSED, ' + got.problem);
+      return;
+    }
+    got.entries.forEach(function (e) {
+      add.push(e);
     });
+    hs.forEach(function (h) {
+      have.add(plainHeading(h));
+    });
+    linked.add(pr.number);
     report.push('* ' + ref + ': note added' +
       (hs.length ? ' (' + hs.join('; ').replace(/### /g, '') + ')' : ''));
   });
@@ -630,13 +876,24 @@ function gather(input) {
         }).join(', ') + ', whose own note stands');
       return;
     }
-    const h = '### ' + headingOf(f.fields);
-    if (have.has(h)) {
+    const plain = plainHeading(f.fields.title || headingOf(f.fields));
+    if (have.has(plain) || by.some(function (pr) {
+      return linked.has(pr.number);
+    })) {
       report.push('* develop ' + what + ': in the page already');
       return;
     }
-    add.push(render(f));
-    have.add(h);
+    const group = KIND_GROUP[f.fields.kind];
+    if (!group) {
+      unplaced.push('develop ' + what + ': its kind `' + f.fields.kind +
+        '` names no group of the section');
+      report.push('* develop ' + what + ': REFUSED, its kind names no group');
+      return;
+    }
+    add.push({ group: group, text: sectionEntry(f.fields.title ||
+      headingOf(f.fields), f.body, by[0].number,
+      by[0].url || SECTION_PULL_URL + by[0].number) });
+    have.add(plain);
     report.push('* develop ' + what + ': ported in ' + by.map(
       function (pr) {
         return '#' + pr.number;
@@ -667,11 +924,12 @@ function gather(input) {
     kept.pop();
   }
   let merged = kept.slice();
-  if (add.length) {
-    if (merged.length) {
-      merged.push('');
-    }
-    merged = merged.concat(add.join('\n').replace(/\n+$/, '').split('\n'));
+  /** @type {string | null} */
+  let grouping = null;
+  if (add.length && !unplaced.length) {
+    const into = intoGroups(kept, add);
+    grouping = into.problem;
+    merged = into.lines.slice();
   }
   merged.push('');
   while (merged.length && !merged[0].trim()) {
@@ -686,7 +944,20 @@ function gather(input) {
       return /\S/.test(l);
     });
   let problem;
-  if (misnoted.length) {
+  if (unplaced.length) {
+    report.push('');
+    report.push('REFUSED: a note this cannot place in a group of the ' +
+      'section:');
+    unplaced.forEach(function (o) {
+      report.push('* ' + o);
+    });
+  }
+  if (grouping) {
+    problem = grouping;
+  } else if (unplaced.length) {
+    problem = unplaced.length + ' note(s) could not be placed in a group ' +
+      '(listed); give each a group, or write it in by hand';
+  } else if (misnoted.length) {
     problem = misnoted.length + ' merged pull request(s) carry a note for ' +
       'another patch of ' + input.line + ' (listed: ' + misnoted.map(
       function (m) {
@@ -701,7 +972,8 @@ function gather(input) {
   }
   log.debug('Leaving gather().');
   return { ok: !problem, text: text, report: report.join('\n'),
-    owed: owed, misnoted: misnoted, added: add.length, problem: problem };
+    owed: owed, misnoted: misnoted, unplaced: unplaced, added: add.length,
+    problem: problem };
 }
 
 /**
@@ -1016,7 +1288,7 @@ function main(args) {
     if (!got.ok) {
       log.info(got.problem);
       log.debug('Leaving main(). Refused.');
-      return got.owed.length && !/empty/.test(String(got.problem)) ? 3 : 1;
+      return /backport\(s\) owed/.test(String(got.problem)) ? 3 : 1;
     }
     fs.writeFileSync(page, got.text);
     log.debug('Leaving main(). Gathered.');
@@ -1027,8 +1299,10 @@ function main(args) {
   return 2;
 }
 
-module.exports = { KINDS, PRERELEASE_MARKER, parseFragment, headingOf,
-  grouped, fragmentsIn, render, sectionOf, fold, bodyNote, otherPatchNotes, gather,
+module.exports = { KINDS, SECTION_GROUPS, PRERELEASE_MARKER, parseFragment,
+  headingOf, plainHeading, linkedPrs, groupOfHeading, noteEntries,
+  intoGroups, grouped, fragmentsIn, render, sectionOf, fold, bodyNote,
+  otherPatchNotes, gather,
   prerelease, stale, backportsTo, section, allFragments, pageOf, lineOf,
   main };
 

@@ -205,12 +205,19 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   `BUNDLE_GEMFILE=/Gemfile`, since its entrypoint needs a GitHub token for
   the metadata plugin), removed afterwards.
 
-**A maintenance release's `## M.N.O` section takes the same shape by
-hand** (rcbj, 2026-12-18; 1.1.1 was the first): `### Security`,
-`### Fixes`, `### Dependencies`, each entry a `####` sentence with no label,
-ending with its pull request. Its notes come from the ports' pull request
-bodies, which carry no kind, so `gather` still appends `###` entries and
-the prepare pull request is where they are put in their groups.
+**A maintenance release's `## M.N.O` section takes the same shape**
+(rcbj, 2026-12-18; 1.1.1 was the first): `### Security`, `### Fixes`,
+`### Dependencies` (and any other of the six groups, in their order, when
+a patch changes something that is neither), each entry a `####` sentence
+with no label, ending with its pull request. **`prepare-release.sh` reads
+and writes that form** (`release-prepare-notes.js` `gather`): a port's
+note is in the section already when an entry ends with its pull request
+or has its heading without the label, and a note it adds goes into its
+group as a `####` entry with its pull request — `### Security:` and
+`### Fixed:` in a port's `## M.N.x release note` say which group, a title
+`<package> <version>` is Dependencies, a develop note a port carried goes
+by its `kind`, and a note nothing places is refused by name, so the person
+preparing it writes it into the section by hand.
 
 **The change log on a GitHub release is `## What's changed in M.N.O`**,
 GitHub's generated list rewritten by `tests/tools/release-changelog.js`
