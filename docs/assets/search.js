@@ -202,12 +202,13 @@
     var shown = [];
     var timer = 0;
 
-    if (asked && /^v[0-9.]+$/.test(asked)) {
+    // A version folder: v1.0.0, or a release line's v1.2.x (2026-12-17).
+    if (asked && /^v[0-9][0-9.x]*$/.test(asked)) {
       if (hidden) {
         hidden.value = asked;
       }
       indexUrl = indexUrl.replace(
-        /\/v[0-9.]+\/search-index\.json$/,
+        /\/v[0-9][0-9.x]*\/search-index\.json$/,
         '/' + asked + '/search-index.json');
       label = asked.replace(/^v/, '');
     }

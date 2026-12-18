@@ -30,7 +30,7 @@ ldap/                the embedded directory
 models/              the abstract model in TypeSpec: directory objects,
                      database tables and every API's bodies; the image
                      build generates what the service reads from it.
-                     See docs/v1.2.0/data-model.md
+                     See docs/v1.2.x/data-model.md
 persistence/         the only place this service writes anything down:
                      memory | ldif (RFC 2849) | postgres | mariadb
 cluster/             several containers against one store, and the

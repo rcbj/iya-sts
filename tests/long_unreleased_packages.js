@@ -16,7 +16,7 @@
 // narrowed the DAILY review to security advisories (#2219), so the answer
 // here is a RECORD rather than a second daily check: every package the
 // images install that has had no release for more than three years is
-// listed in docs/v1.2.0/risky-components.md, *Packages with no release in
+// listed in docs/v1.2.x/risky-components.md, *Packages with no release in
 // three years*, with its last release, why it is kept and what would replace
 // it — and so is the fork, with the commit its pin names.
 //
@@ -54,7 +54,7 @@ const log = bunyan.createLogger({ name: 'long_unreleased_packages',
   level: process.env.STS_LOG_LEVEL || 'info' });
 
 const ROOT = path.join(__dirname, '..');
-const PAGE = path.join(ROOT, 'docs', 'v1.2.0', 'risky-components.md');
+const PAGE = path.join(ROOT, 'docs', 'v1.2.x', 'risky-components.md');
 const HEADING = '## Packages with no release in three years';
 const DAY_MS = 86400000;
 // Three years, counting the leap day one of them has.

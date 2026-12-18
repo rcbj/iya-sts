@@ -11,7 +11,7 @@
 //
 // `tls.groups` puts the three ML-KEM hybrids first, so a client that offers
 // one gets one. Until #2220 nothing said whether clients DID: the plan of
-// `docs/v1.2.0/post-quantum-migration.md` turns on `tls.pqcOnly` once
+// `docs/v1.2.x/post-quantum-migration.md` turns on `tls.pqcOnly` once
 // "every client offers an ML-KEM group", and there was no way to tell. So
 // each completed handshake on a listener of this process is recorded here
 // by the group it negotiated, and counted per listener and group.

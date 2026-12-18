@@ -42,7 +42,7 @@
 //   G. EVERY BINDING METHOD (#2081): issuer-serial, certificate-sha256,
 //      issuer-ski, spki-sha256, and with lowAffinity email, issuer-subject
 //      and subject, one per profile, each value worked out by openssl as
-//      docs/v1.2.0/configure-tls.md says: bound to nobody it signs nobody
+//      docs/v1.2.x/configure-tls.md says: bound to nobody it signs nobody
 //      in, bound to alice it signs her in, and with her account disabled it
 //      signs nobody in.
 //   H. RENEWAL (#2081): the Issuing CA certifying alice's key again, then a
@@ -405,7 +405,7 @@ async function test() {
 
 // ---------------------------------------------------------------------------
 // THE VALUES AN ADMINISTRATOR RECORDS, WORKED OUT THE WAY THE DOCUMENTATION
-// SAYS (#2081): `docs/v1.2.0/configure-tls.md`, *Working out the values*, by
+// SAYS (#2081): `docs/v1.2.x/configure-tls.md`, *Working out the values*, by
 // openssl, never by this service's own parser. A value the service then
 // fails to match is a gap between the page and the code.
 // ---------------------------------------------------------------------------

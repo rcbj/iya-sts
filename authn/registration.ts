@@ -2023,7 +2023,7 @@ class Registration {
    * index and answers null; there the exact name is still found by
    * existingUserEntry() and two folds created at once are kept apart by
    * claimAll()'s folded claim, but a fold of a person created earlier is
-   * not refused. docs/v1.2.0/self-registration.md says so.
+   * not refused. docs/v1.2.x/self-registration.md says so.
    *
    * @param dir - the directory
    * @param username - the submitted name

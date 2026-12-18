@@ -18,7 +18,7 @@ this change only each API's two probes redeemed an identifier.
     sign-out;
   - GNAP's interaction: user code and approval.
 
-  `docs/v1.2.0/transactions.md`, *What is marked*, lists them. The
+  `docs/v1.2.x/transactions.md`, *What is marked*, lists them. The
   portal, the console, the reports application, the sign-in screens, the
   sign-out page and the GNAP pages obtain and send an identifier for every
   marked call.

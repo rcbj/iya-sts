@@ -49,7 +49,7 @@
 //     to develop, or `{ "pr": null, "why": "…" }` when prepare-release.sh
 //     could not find it (#2908). A fragment naming LINE whose develop pull
 //     request NO merged pull request names, or whose develop pull request
-//     is not known, is a backport OWED (docs/v1.2.0/branching.md, *Security
+//     is not known, is a backport OWED (docs/v1.2.x/branching.md, *Security
 //     fixes and older releases*: matched before a patch is tagged), and
 //     refuses (exit 3) unless --allow-owed. Until #2908 it was matched by
 //     the ISSUE, and #1590 has more than twenty ports: any one of them

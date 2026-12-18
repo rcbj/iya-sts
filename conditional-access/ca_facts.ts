@@ -44,7 +44,7 @@
 //
 // What no door supplies stays MISSING, and a condition on it is
 // indeterminate: an application's classification and sensitivity, a
-// resource, an audience, the identity attributes. `docs/v1.2.0/
+// resource, an audience, the identity attributes. `docs/v1.2.x/
 // conditional-access.md` lists every signal and the doors that supply it.
 //
 // A LIBRARY: no route, no store. Its reads are lazy, because the gate is a

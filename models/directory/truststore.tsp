@@ -17,7 +17,7 @@ namespace IyaSts.Directory;
   container: "ou=truststores",
   ownContainer: true,
   authored: true,
-  section: "docs/v1.2.0/ldap-schema.md Trust anchors",
+  section: "docs/v1.2.x/ldap-schema.md Trust anchors",
   note: "One entry per named truststore; its certificates are stsSignerTrustAnchor entries beneath it.",
   objectClasses: #[
     #{
@@ -76,7 +76,7 @@ model Truststore {
   container: "ou=truststores",
   ownContainer: false,
   authored: true,
-  section: "docs/v1.2.0/ldap-schema.md Trust anchors",
+  section: "docs/v1.2.x/ldap-schema.md Trust anchors",
   note: "One entry, cn=assignments: the truststores each use case of this realm trusts.",
   objectClasses: #[
     #{

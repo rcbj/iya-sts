@@ -48,10 +48,10 @@ function row(text, folder) {
 function run(t) {
   log.debug("Entering run().");
   const versions = read('_data/versions.yml');
-  const current = row(versions, 'v1.2.0');
+  const current = row(versions, 'v1.2.x');
   t.check(/status:\s*"Prerelease"/.test(current),
-          'the 1.2.0 row carries status Prerelease', current);
-  t.check(!/status:/.test(row(versions, 'v1.1.0')) &&
+          'the 1.2.x row carries status Prerelease', current);
+  t.check(!/status:/.test(row(versions, 'v1.1.x')) &&
           !/status:/.test(row(versions, 'v1.0.0')),
           'a shipped version has no status');
   const header = read('_includes/header.html');
@@ -66,14 +66,14 @@ function run(t) {
           'an older version\'s page names the latest with its status');
   const landing = read('index.md');
   t.check(landing.indexOf('**Prerelease.**') >= 0 &&
-          landing.indexOf('[1.2.0](v1.2.0/index.md)') >= 0,
-          'the landing page marks 1.2.0 Prerelease');
+          landing.indexOf('[1.2.x](v1.2.x/index.md)') >= 0,
+          'the landing page marks 1.2.x Prerelease');
   log.debug("Leaving run().");
 }
 
 module.exports = {
   name: 'doc_version_status',
-  describe: 'the 1.2.0 documentation tab shows Prerelease, from the ' +
+  describe: 'the 1.2.x documentation tab shows Prerelease, from the ' +
             'version row\'s status',
   run: run
 };

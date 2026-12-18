@@ -678,7 +678,7 @@ What the plan cannot do yet, and what would close each one.
 | No post-quantum DKIM | [Mail](mail.md), `common/config.js` (`mail.dkimAlgorithm`) | An RFC registering a post-quantum algorithm in RFC 6376's IANA DKIM Key Type registry, as RFC 8463 did for Ed25519, and receivers that verify it |
 | An mdoc's post-quantum Mobile Security Object (`oid4vci.mdocSigningAlgorithm`, off by default) is listed by no ISO/IEC 18013-5 table, so a stock wallet does not verify it | [OpenID4VCI](oid4vci.md#post-quantum-support) | An amendment of ISO/IEC 18013-5 listing an ML-DSA COSE algorithm (RFC 9964) for the Mobile Security Object, and wallets that verify it |
 | `ssh-mldsa-65` is this service's own wire name; stock OpenSSH cannot verify it | [PKI](pki.md) | An RFC from the IETF sshm working group defining ML-DSA public keys and signatures for SSH (RFC 4253) and its certificates, and an OpenSSH release that implements it; OpenSSH 10 has post-quantum key exchange (`mlkem768x25519-sha256`), and OpenSSH 10.6 enabled a hybrid signature of its own, `ssh-mldsa44-ed25519`, which is not ML-DSA-65 and is not yet an RFC |
-| Credential-signing keys have no scheduled rotation, so a move to a new algorithm does not retire the old key on a schedule | `docs/v1.2.0/verifiable-credentials.md:958` | A rotation job for credential-signing keys |
+| Credential-signing keys have no scheduled rotation, so a move to a new algorithm does not retire the old key on a schedule | `docs/v1.2.x/verifiable-credentials.md:958` | A rotation job for credential-signing keys |
 
 ## Related
 

@@ -9,7 +9,7 @@
 // RELEASE NOTES ARE ONE FILE PER CHANGE (#2218, rcbj 2026-11-25).
 //
 // Almost every pull request that dropped out of the develop merge queue on
-// 2026-11-24/25 dropped on a conflict in docs/v1.2.0/release-notes.md,
+// 2026-11-24/25 dropped on a conflict in docs/v1.2.x/release-notes.md,
 // because every change appended at the same spot. So the release being
 // written keeps each entry in a file of its own,
 // docs/_release_notes/v1.2.0/<issue>-<slug>.md, and the page gathers them
@@ -53,7 +53,7 @@ const log = require('bunyan').createLogger({ name: 'release_notes',
 const ROOT = path.join(__dirname, '..');
 // The release being written: its pages and its fragments. A released
 // version's page is static text and is never checked (docs/CLAUDE.md).
-const DOCS = path.join(ROOT, 'docs', 'v1.2.0');
+const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
 const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.2.0');
 const PAGE = path.join(DOCS, 'release-notes.md');
 const CONFIG = path.join(ROOT, 'docs', '_config.yml');
@@ -195,7 +195,7 @@ function checkFragments(t) {
       }
       if (!fs.existsSync(path.join(DOCS, target))) {
         bad.push(file + ': a link to ' + target + ', which is not a page ' +
-                 'of docs/v1.2.0/ (links are relative to that folder)');
+                 'of docs/v1.2.x/ (links are relative to that folder)');
       }
     }
     const h = headingOf(f);

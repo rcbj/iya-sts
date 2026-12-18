@@ -37,7 +37,7 @@
 // `mdoc-iaca-pq`). Not under the P-256 IACA: a chain is as strong as its
 // weakest signature, and a post-quantum MSO under an ECDSA certificate is
 // forged by forging the certificate. Not a composite IACA: a composite CA is
-// not something the PKI issues (`docs/v1.2.0/pki.md`), so a composite
+// not something the PKI issues (`docs/v1.2.x/pki.md`), so a composite
 // document signer is a composite leaf under the ML-DSA-87 IACA, which is the
 // strongest of the three sets and certifies every other. The classical pair
 // is untouched and still what ES256 and ESP256 sign with, so a realm that

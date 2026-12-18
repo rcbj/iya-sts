@@ -720,7 +720,7 @@ function run(t) {
   outsideCheck(t, found);
   const page = fs.readFileSync(inventory.DOC_FILE, 'utf8');
   t.check(inventory.pageWith(page) === page,
-          'docs/v1.2.0/crypto-inventory.md is what the inventory writes ' +
+          'docs/v1.2.x/crypto-inventory.md is what the inventory writes ' +
           '(node common/crypto_impl/crypto_inventory.js --docs)', '');
   namesCheck(t);
   log.debug("Leaving run().");

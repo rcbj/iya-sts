@@ -51,7 +51,7 @@
 // (systemd-coredump, apport) is asked by the kernel whatever RLIMIT_CORE
 // says for a pipe; a secret KeyObject (an AES key, an HMAC key) is node's
 // allocation, not OpenSSL's secure heap; and the key-encryption key stays
-// resident unless it is in a KMS or an HSM. `docs/v1.2.0/key-management.md`
+// resident unless it is in a KMS or an HSM. `docs/v1.2.x/key-management.md`
 // says each of these to an operator.
 //
 // A static utility class. It requires `fs`, `bunyan`, `config` and the

@@ -10,7 +10,7 @@
 //
 // tests/long_unreleased_packages.js fails when a package the images install
 // has had no release for more than three years and
-// docs/v1.2.0/risky-components.md does not list it with the reason it is
+// docs/v1.2.x/risky-components.md does not list it with the reason it is
 // kept. That test runs in process with no network, so the dates it reads are
 // in a committed file, tests/package_release_dates.json, which this script
 // writes: for every registry package in the two lockfiles the images install
