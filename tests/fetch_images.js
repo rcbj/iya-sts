@@ -44,15 +44,17 @@
 //     no other, and a piped one, or one to standard output, cannot be
 //     checked and fails; pip runs with --require-hashes, cargo with
 //     --locked, and nothing turns the Go checksum database off;
-//  4. NO FETCH IN A GUARDED DOCKERFILE IS OUTSIDE A STAGE A MANIFEST
-//     LISTS — tests/Dockerfile, and every Dockerfile the manifest names —
-//     a fetch being a command that downloads in a RUN, or a script the
-//     stage copies from the context and a RUN runs that does. A stage is
-//     exempt by being a row of some kind, never by being NAMED like one
-//     (an unlisted `extra-fetch` was, until #2898's review); the three
-//     Maven driver stages are the one named exception (their own image,
-//     #2264). checkMutations holds 1 to 4 against the changes that once
-//     passed them;
+//  4. NO FETCH IN ANY DOCKERFILE OF THE TREE IS OUTSIDE A STAGE A
+//     MANIFEST LISTS (#2854, phase 3: it was tests/Dockerfile and the ones
+//     the manifest names) — a fetch being a command that downloads in a
+//     RUN, or a script the stage copies from the context and a RUN runs
+//     that does. A stage is exempt by being a row of some kind, never by
+//     being NAMED like one (an unlisted `extra-fetch` was, until #2898's
+//     review); the exemptions are named below with their reasons (the
+//     prebuilt images themselves, the cloud deployment images, the Maven
+//     driver stages, #2264, and the schema-validation image's offline
+//     install), and one with nothing left to exempt fails. checkMutations
+//     holds 1 to 4 against the changes that once passed them;
 //  5. the compose file carries each `fetch-<name>` context under the
 //     mirror prefix at its tag variable, and passes each arg with its
 //     stage as the default;
@@ -67,7 +69,10 @@
 //     does not name makes the script refuse;
 //  8. the script has the kind, and the workflow watches every input and
 //     publishes it, never on a pull request (apt_images.js holds the
-//     launchers, which ask for `all`).
+//     launchers, which ask for `all`), and only from a reviewed ref: the
+//     publish job's first step, before the checkout, is the refusal its
+//     header argues, and its script, RUN here over each kind of run,
+//     refuses every ref but develop, main and M.N.x (checkReviewGate).
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is about
 // FILES in this repository and one shell script run over them, with the
@@ -75,37 +80,86 @@
 // on its helpers.
 // ===========================================================================
 
+const childProcess = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const bunyan = require('bunyan');
 const apt = require('./apt_images.js').helpers;
+const npm = require('./npm_images.js').helpers;
 
 const log = bunyan.createLogger({ name: 'fetch_images',
   level: process.env.STS_LOG_LEVEL || 'info' });
 
 const MANIFEST = '.github/fetch-images.txt';
-// Guarded whatever the manifest names: the file phase 2 emptied of fetches.
-const GUARDED = ['tests/Dockerfile'];
+// EVERY DOCKERFILE OF THE TREE IS GUARDED (#2854, phase 3; it was
+// tests/Dockerfile and the ones the manifest names), but the ones below,
+// each with its reason — apt_images.js's arrangement, and its walk of the
+// tree. An exemption with nothing left to exempt fails, so this list cannot
+// stay wider than what still fetches.
+const EXEMPT_FILES = {
+  // The prebuilt images themselves: each fetches by design, is published
+  // to ghcr.io by a workflow of its own, and is what a build takes instead.
+  'tests/tools/maven-deps/Dockerfile': 'the maven-deps image (#2264, ' +
+    'maven-deps.yml), which is the Maven drivers\' prebuilt dependencies',
+  'tests/corpora/Dockerfile': 'the test corpora image (#253), published ' +
+    'by digest, which tests/Dockerfile copies the corpora out of',
+  // The cloud DEPLOYMENT images (apt_images.js's EXEMPT says why): built
+  // by the AWS workflows or by an operator's terraform-local.sh, FROM
+  // registries the mirror does not hold, and not test-stack builds.
+  'deploy/aws/Dockerfile': 'the AWS Terraform image (aws-cluster.yml, ' +
+    'testidp-deploy.yml)',
+  'deploy/aws/runner/Dockerfile': 'the AWS suite runner (deploy/aws/' +
+    'run-suite.sh)',
+  'deploy/aws/cert-init/Dockerfile': 'an AWS init container',
+  'deploy/azure/Dockerfile': 'the Azure Terraform image, built by hand',
+  'deploy/azure/node-init/Dockerfile': 'an Azure init container, built ' +
+    'by hand',
+  'deploy/azure/schema-init/Dockerfile': 'an Azure init container, ' +
+    'built by hand',
+  'deploy/gcp/Dockerfile': 'the GCP Terraform image, built by hand',
+  'deploy/gcp/node-init/Dockerfile': 'a GCP init container, built by hand',
+  'deploy/multicloud/Dockerfile': 'the multicloud Terraform image, ' +
+    'built by hand'
+};
+// The build context of a Dockerfile no manifest row names, where it is not
+// the Dockerfile's own directory.
+const CONTEXTS = {
+  'tests/tools/maven-deps/Dockerfile': '.'
+};
 // Stages that fetch and are none of the three kinds, each with its reason.
 const EXEMPT = {
   // Maven, resolved offline from the maven-deps image when it is there and
   // online with backoff when not (#2264, tests/maven_deps_image.js).
-  'tests/Dockerfile': ['enroll-java', 'uma-java', 'wss4j-java']
+  'tests/Dockerfile': ['enroll-java', 'uma-java', 'wss4j-java'],
+  // FROM the tests image built from this tree, so it cannot be an image of
+  // its own: it installs with `--no-download` from what its `stores-apt`
+  // stage fetched, and goes to the mirror, retried, only when that refuses
+  // (apt_images.js's INLINE_ALLOWED, the Dockerfile's own argument).
+  'tests/schema-validation/Dockerfile': ['schema-validation']
 };
 // A command that downloads. A curl or wget in command position with an
 // argument other than --version (the runner checks Heimdal's curl that
-// way), a clone, the Go and cargo commands that fetch modules or crates,
-// pip, nvm, npm, apt and Maven, and an ADD of a URL.
+// way), a clone or a fetch by git, the Go commands that fetch modules,
+// cargo's (a build only when it may reach the network: `--offline` and
+// `--frozen` cannot), pip, nvm, npm, yarn and pnpm, apt, dnf and its
+// kin, apk, composer, gem, Maven, and an ADD of a URL.
 const FETCH = new RegExp([
   '(^|[\\s;&|(])(curl|wget)\\s+(?!--version\\b)',
   '\\bgit\\s+clone\\b',
-  '\\bgo\\s+(install|get|build|test|mod\\s+download)\\b',
-  '\\bcargo\\s+(build|install|fetch|vendor)\\b',
-  '\\bpip3?\\s+install\\b',
+  '\\bgit\\b[^;&|\\n]*\\s(fetch|pull)\\b',
+  '\\bgo\\s+(install|get|build|test|run|mod\\s+download)\\b',
+  '\\bcargo\\s+(install|fetch|vendor|update)\\b',
+  '\\bcargo\\s+build\\b(?![^;&|\\n]*--(offline|frozen)\\b)',
+  '\\bpip3?\\s+(install|download)\\b',
   '\\bnvm\\s+install\\b',
   '\\bnpm\\s+(ci|install|i)\\b',
+  '\\b(yarn|pnpm)\\s+(install|add)\\b',
   '\\bapt-get\\b[^;&|]*\\binstall\\b',
+  '\\b(dnf|yum|microdnf)\\b[^;&|]*\\binstall\\b',
+  '\\bapk\\s+add\\b',
+  '\\bcomposer\\s+(install|require|update|create-project)\\b',
+  '\\bgem\\s+install\\b',
   '\\bmvn\\b',
   '^ADD\\s+(--\\S+\\s+)*https?://'
 ].join('|'));
@@ -325,6 +379,12 @@ function words(text) {
 // (run once, offline), or neither. A `curl --version` is neither (the
 // runner checks Heimdal's curl that way). `go install` builds as well as
 // downloads, and is a download: enroll-go-fetch's loop retries it whole.
+//
+// git's global options (`-C DIR`, `-c KEY=VALUE`, `--git-dir=…`) come off
+// before its subcommand, so `git -C jcardsim fetch …` is a fetch; a fetch
+// or a pull downloads (the merger's review of #2905: `git fetch` was
+// nothing to this, so one by branch name, or outside the loop, passed).
+// Maven downloads unless it is told `-o`/`--offline`, which is a build.
 function kindOf(cmd) {
   log.debug("Entering kindOf().");
   let argv = cmd.words.argv;
@@ -334,6 +394,14 @@ function kindOf(cmd) {
     argv = argv.slice(2);
   }
   const prog = argv.length ? path.basename(argv[0]) : '';
+  if (prog === 'git') {
+    let i = 1;
+    while (i < argv.length && /^-/.test(argv[i])) {
+      i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(argv[i]) ?
+        2 : 1;
+    }
+    argv = [argv[0]].concat(argv.slice(i));
+  }
   const sub = argv[1] || '';
   if ((prog === 'curl' || prog === 'wget') &&
       argv.indexOf('--version') < 0) {
@@ -345,8 +413,11 @@ function kindOf(cmd) {
     kind = 'download';
   } else if (/^pip3?$/.test(prog) && sub === 'install') {
     kind = 'download';
-  } else if (prog === 'git' && sub === 'clone') {
+  } else if (prog === 'git' && /^(clone|fetch|pull)$/.test(sub)) {
     kind = 'download';
+  } else if (/^mvnw?$/.test(prog)) {
+    kind = argv.indexOf('-o') >= 0 || argv.indexOf('--offline') >= 0 ?
+      'build' : 'download';
   } else if (prog === 'make' || prog === 'configure' ||
              prog === 'autogen.sh' ||
              (prog === 'go' && /^(build|test)$/.test(sub)) ||
@@ -454,8 +525,9 @@ function placed(cmds) {
 // a curl or wget is a `sha256sum -c` naming the file IT wrote: one checked
 // download covers no other, and a download with no file of its own (piped,
 // or to standard output) cannot be checked at all.
-function textProblems(where, text) {
+function textProblems(where, text, args) {
   log.debug("Entering textProblems(). " + where);
+  const pinned = args || {};
   const cmds = placed(commands(text));
   const checked = checkedFiles(cmds);
   const unretried = [];
@@ -467,7 +539,9 @@ function textProblems(where, text) {
     });
     const say = where + ': ' + what.argv.slice(0, 3).join(' ');
     if (what.kind === 'download' && !inRetry) {
-      unretried.push(say + ' is not inside a retry loop');
+      unretried.push(say + (/^mvnw?$/.test(what.prog) ?
+        ' is online (no -o) outside a retry loop' :
+        ' is not inside a retry loop'));
     }
     if (what.kind === 'build' && c.loops.some(function (l) {
       return l.retry;
@@ -495,7 +569,14 @@ function textProblems(where, text) {
       unpinned.push(say + ' without --locked');
     }
     if (what.prog === 'git' && what.kind === 'download') {
-      unpinned.push(say + ': a clone is held to no checksum');
+      const problem = gitFetchProblem(what, text, pinned);
+      if (problem) {
+        unpinned.push(say + ': ' + problem);
+      }
+    }
+    const sig = signatureProblem(c, what);
+    if (sig) {
+      unpinned.push(where + ': ' + sig);
     }
     // A build runs once, so it may download nothing: the downloads were
     // the loop's.
@@ -510,6 +591,180 @@ function textProblems(where, text) {
   });
   log.debug("Leaving textProblems().");
   return { unretried: unretried, unpinned: unpinned };
+}
+
+// A git download is pinned only as a fetch of COMMITS: each refspec 40 hex
+// digits, written so or as an ARG whose value is (`"${JCARDSIM_COMMIT}"`),
+// and that name never assigned again in the same text. A clone and a pull
+// follow a branch and are held to nothing.
+function gitFetchProblem(what, text, pinned) {
+  log.debug("Entering gitFetchProblem().");
+  let out = '';
+  if (what.sub !== 'fetch') {
+    out = 'a ' + what.sub + ' follows a branch and is held to nothing';
+  } else {
+    const positional = [];
+    const a = what.argv.slice(2);
+    for (let i = 0; i < a.length; i++) {
+      if (/^--(depth|deepen|shallow-since|shallow-exclude|upload-pack|jobs|refmap|server-option|negotiation-tip|filter)$/
+        .test(a[i]) || /^-j$/.test(a[i])) {
+        i++;
+      } else if (!/^-/.test(a[i])) {
+        positional.push(a[i]);
+      }
+    }
+    const refs = positional.slice(1);
+    if (refs.length === 0) {
+      out = 'a fetch naming no commit';
+    }
+    refs.forEach(function (r) {
+      const v = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(r);
+      if (/^[0-9a-f]{40}$/.test(r)) {
+        return;
+      }
+      if (v && /^[0-9a-f]{40}$/.test(pinned[v[1]] || '') &&
+          !new RegExp('(^|[\\s;&|(])' + v[1] + '=').test(text)) {
+        return;
+      }
+      out = out || 'fetches ' + r + ', which is not a pinned 40-hex ' +
+        'commit (a literal, or an ARG whose value is one)';
+    });
+  }
+  log.debug("Leaving gitFetchProblem(). " + out);
+  return out;
+}
+
+// dnf's and rpm's signature checks stay on: no `--nogpgcheck`,
+// `--nosignature` or `--nodigest`, no `gpgcheck=0` (or false, no, off) by
+// --setopt, and no command but the package manager itself that names
+// gpgcheck at all — a sed, an echo, a heredoc line that edits it (the
+// merger's review of #2905: each of those stayed green). And TLS stays
+// on: no sslverify off.
+function signatureProblem(c, what) {
+  log.debug("Entering signatureProblem().");
+  let out = '';
+  const all = c.words.env.concat(what.argv);
+  if (all.some(function (w) {
+    return /^--(nogpgcheck|nosignature|nodigest|no-gpg-checks)$/.test(w);
+  })) {
+    out = (what.prog || 'a command') + ' turns signature checking off';
+  } else if (all.some(function (w) {
+    return /(^|[.=-])(gpgcheck|repo_gpgcheck|localpkg_gpgcheck)=(0|false|no|off)$/i
+      .test(w) || /(^|[.=-])sslverify=(0|false|no|off)$/i.test(w);
+  })) {
+    out = (what.prog || 'a command') + ' sets a check off: ' +
+      c.text.slice(0, 80);
+  } else if (/gpgcheck|sslverify/.test(c.text) &&
+             !/^(dnf|yum|microdnf|rpm)$/.test(what.prog)) {
+    out = (what.prog || 'a line') + ' edits gpgcheck or sslverify: ' +
+      c.text.slice(0, 80);
+  }
+  log.debug("Leaving signatureProblem(). " + out);
+  return out;
+}
+
+// A repository file a fetch stage copies (a `.repo`, or anything copied
+// into /etc/yum.repos.d or /etc/dnf): every repository in it checks
+// signatures (gpgcheck=1, and never another value), and every baseurl,
+// mirrorlist and metalink is https, every gpgkey https or a file:/// the
+// image holds. The merger's review of #2905: gpgcheck=0 and http URLs in
+// shibboleth.repo stayed green.
+function repoFileProblems(rel, text) {
+  log.debug("Entering repoFileProblems(). " + rel);
+  const out = [];
+  let section = '';
+  const checks = {};
+  text.split('\n').forEach(function (raw) {
+    const line = raw.replace(/^\s+|\s+$/g, '');
+    if (!line || /^[#;]/.test(line)) {
+      return;
+    }
+    const sec = /^\[(.+)\]$/.exec(line);
+    if (sec) {
+      section = sec[1];
+      if (section !== 'main') {
+        checks[section] = checks[section] || false;
+      }
+      return;
+    }
+    const kv = /^([A-Za-z_]+)\s*=\s*(.*)$/.exec(line);
+    if (!kv) {
+      return;
+    }
+    const key = kv[1].toLowerCase();
+    const value = kv[2];
+    if (key === 'gpgcheck') {
+      if (value === '1') {
+        checks[section] = true;
+      } else {
+        out.push(rel + ' [' + section + '] gpgcheck=' + value);
+      }
+    }
+    if (/^(repo_gpgcheck|localpkg_gpgcheck)$/.test(key) && value !== '1') {
+      out.push(rel + ' [' + section + '] ' + key + '=' + value +
+               ' (leave it unset, or 1)');
+    }
+    if (key === 'sslverify' && !/^(1|true|yes)$/i.test(value)) {
+      out.push(rel + ' [' + section + '] sslverify=' + value);
+    }
+    if (/^(baseurl|mirrorlist|metalink|gpgkey)$/.test(key)) {
+      value.split(/[\s,]+/).filter(Boolean).forEach(function (u) {
+        const ok = /^https:\/\//.test(u) ||
+          (key === 'gpgkey' && /^file:\/\/\//.test(u));
+        if (!ok) {
+          out.push(rel + ' [' + section + '] ' + key + ' ' + u +
+                   ' is not https' + (key === 'gpgkey' ?
+                     ' or a file:/// in the image' : ''));
+        }
+      });
+    }
+  });
+  Object.keys(checks).forEach(function (sname) {
+    if (!checks[sname]) {
+      out.push(rel + ' [' + sname + '] has no gpgcheck=1');
+    }
+  });
+  log.debug("Leaving repoFileProblems(). " + out.length);
+  return out;
+}
+
+// The context files a stage copies that dnf reads as configuration.
+function repoFiles(stage, context) {
+  log.debug("Entering repoFiles().");
+  const out = [];
+  apt.instructions(stage).forEach(function (i) {
+    if (!/^(COPY|ADD)\s/i.test(i) || /--from=/.test(i)) {
+      return;
+    }
+    const w = i.split(/\s+/).slice(1).filter(function (x) {
+      return !/^--/.test(x);
+    });
+    const dest = w[w.length - 1] || '';
+    w.slice(0, -1).forEach(function (src) {
+      const p = src.replace(/^\.\//, '').replace(/\/$/, '');
+      if (/\.repo$/.test(p) ||
+          /^\/etc\/(yum\.repos\.d|dnf|yum)(\/|\.conf|$)/.test(dest)) {
+        out.push(context === '.' ? p : context + '/' + p);
+      }
+    });
+  });
+  log.debug("Leaving repoFiles(). " + out.length);
+  return out;
+}
+
+// The ARGs a stage sees, with their defaults: the Dockerfile's head and
+// the stage's own.
+function stageArgs(head, stage) {
+  log.debug("Entering stageArgs().");
+  const out = {};
+  head.concat(apt.instructions(stage)).forEach(function (line) {
+    const m = /^ARG\s+([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s*$/.exec(line.trim());
+    if (m) {
+      out[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
+    }
+  });
+  log.debug("Leaving stageArgs().");
+  return out;
 }
 
 // The stages a manifest of any kind names, by Dockerfile: the only stages
@@ -536,6 +791,33 @@ function exempt(listed, rel, name) {
   return out;
 }
 
+// The guarded Dockerfiles: every one of the tree but EXEMPT_FILES.
+function guardedFiles() {
+  log.debug("Entering guardedFiles().");
+  const out = apt.allDockerfiles().filter(function (rel) {
+    return !EXEMPT_FILES[rel];
+  });
+  log.debug("Leaving guardedFiles(). " + out.length);
+  return out;
+}
+
+// A Dockerfile's build context: the one a manifest row gives it, the one
+// CONTEXTS names, or its own directory (a Dockerfile no row names is
+// built from there).
+function contextOf(rel) {
+  log.debug("Entering contextOf().");
+  let out = CONTEXTS[rel] || path.dirname(rel);
+  apt.KINDS.forEach(function (kind) {
+    apt.manifest('.github/' + kind + '-images.txt').forEach(function (e) {
+      if (e.dockerfile === rel) {
+        out = e.context;
+      }
+    });
+  });
+  log.debug("Leaving contextOf(). " + out);
+  return out;
+}
+
 // Every problem with the listed stages, and with the -fetch stages of the
 // guarded Dockerfiles that are not listed, as lists of strings.
 function stageProblems(entries, list, read) {
@@ -551,9 +833,7 @@ function stageProblems(entries, list, read) {
   };
   // 1. every -fetch stage of a guarded Dockerfile is a row: a row deleted,
   // or a stage added without one, is caught here by name.
-  Array.from(new Set(GUARDED.concat(entries.map(function (e) {
-    return e.dockerfile;
-  })))).forEach(function (rel) {
+  guardedFiles().forEach(function (rel) {
     parse(rel).list.forEach(function (s) {
       if (/-fetch$/.test(s.name) && !entries.some(function (e) {
         return e.dockerfile === rel && e.stage === s.name;
@@ -593,8 +873,9 @@ function stageProblems(entries, list, read) {
     })) {
       p.unretried.push(e.name + ': downloads nothing');
     }
+    const args = stageArgs(df.head, stage);
     texts.forEach(function (x) {
-      const found = textProblems(x.where, x.text);
+      const found = textProblems(x.where, x.text, args);
       found.unretried.forEach(function (s) {
         p.unretried.push(e.name + ': ' + s);
       });
@@ -606,6 +887,32 @@ function stageProblems(entries, list, read) {
       .test(apt.stageText(stage))) {
       p.unpinned.push(e.name + ': the Go checksum database turned off');
     }
+    repoFiles(stage, e.context).forEach(function (rel) {
+      repoFileProblems(rel, read(rel)).forEach(function (s) {
+        p.unpinned.push(e.name + ': ' + s);
+      });
+    });
+    // A RUN may hand a script a pinned ARG only as itself: a commit ARG
+    // passed on as anything else (`JCARDSIM_COMMIT=master bash …`) is a
+    // fetch by something else.
+    texts.forEach(function (x) {
+      Object.keys(args).forEach(function (name) {
+        if (!/^[0-9a-f]{40}$/.test(args[name])) {
+          return;
+        }
+        const re = new RegExp('(^|[\\s;&|(])' + name +
+                              '=("[^"]*"|\'[^\']*\'|\\S*)', 'g');
+        let m;
+        while ((m = re.exec(x.text)) !== null) {
+          const v = m[2].replace(/^["']|["']$/g, '');
+          if (v !== '${' + name + '}' && v !== '$' + name &&
+              !/^[0-9a-f]{40}$/.test(v)) {
+            p.unpinned.push(e.name + ': ' + x.where + ' sets ' + name +
+                            '=' + v + ', not the pinned commit');
+          }
+        }
+      });
+    });
     const listed = e.deps.filter(function (d) {
       return d.kind === 'file' || d.kind === 'dir';
     }).map(function (d) {
@@ -637,6 +944,8 @@ function scratchTree() {
       e.deps.forEach(function (d) {
         if (d.kind === 'file') {
           files.push(d.value);
+        } else if (d.kind === 'dir') {
+          Array.prototype.push.apply(files, npm.dirFiles(d.value));
         }
       });
     });
@@ -677,17 +986,9 @@ function checkStages(t, entries, list) {
 
 // The stages of the guarded Dockerfiles that fetch and are no listed
 // dependency stage and no named exception.
-function coverageProblems(entries, read) {
+function coverageProblems(_entries, read) {
   log.debug("Entering coverageProblems().");
-  const guarded = Array.from(new Set(GUARDED.concat(entries.map(function (e) {
-    return e.dockerfile;
-  }))));
-  const contexts = {};
-  apt.KINDS.forEach(function (kind) {
-    apt.manifest('.github/' + kind + '-images.txt').forEach(function (e) {
-      contexts[e.dockerfile] = e.context;
-    });
-  });
+  const guarded = guardedFiles();
   const listed = listedStages();
   const out = { guarded: guarded, outside: [], seen: 0 };
   guarded.forEach(function (rel) {
@@ -696,7 +997,7 @@ function coverageProblems(entries, read) {
         return;
       }
       out.seen++;
-      if (fetches(s, contexts[rel] || '.', read)) {
+      if (fetches(s, contextOf(rel), read)) {
         out.outside.push(rel + ' ' + s.name);
       }
     });
@@ -727,16 +1028,48 @@ function checkCoverage(t, entries, compose) {
   };
   const caught = ['curl -fsSL -o a.tgz https://example.org/a.tgz',
     'wget -q https://example.org/a.zip', 'go install example.org/x@v1',
-    'cargo install cargo-audit', 'python3 -m pip install x',
-    'git clone https://example.org/x', 'npm ci'].every(synthetic) &&
+    'cargo install cargo-audit', 'cargo build --release --locked',
+    'cargo fetch --locked', 'python3 -m pip install x',
+    'git clone https://example.org/x', 'git -C x fetch -q origin abc',
+    'npm ci', 'dnf -y install httpd', 'composer install --no-dev',
+    'apk add curl'].every(synthetic) &&
     !synthetic('/opt/heimdal/bin/curl --version | grep -q SPNEGO') &&
-    !synthetic('ldd /opt/enroll-clients/estclient');
-  t.check(found.guarded.length >= 1 && found.seen > 10 && sees && caught &&
+    !synthetic('ldd /opt/enroll-clients/estclient') &&
+    !synthetic('cargo build --release --locked --offline -p x') &&
+    !synthetic('git -C pivapplet apply /build/a.patch');
+  t.check(found.guarded.length >= 10 && found.seen > 40 && sees && caught &&
           found.outside.length === 0,
-          'no download in ' + found.guarded.join(', ') + ' is outside a ' +
-          'stage a manifest lists (the Maven drivers aside, #2264)',
+          'no download in any of the ' + found.guarded.length + ' guarded ' +
+          'Dockerfiles is outside a stage a manifest lists (the ' +
+          'exemptions aside, each with its reason)',
           found.seen + ' stage(s) looked at; outside: ' +
           found.outside.join(', '));
+  // Each exemption still exempts something: the file is there and fetches,
+  // the stage is there and fetches.
+  const every = apt.allDockerfiles();
+  const stale = [];
+  Object.keys(EXEMPT_FILES).forEach(function (rel) {
+    if (every.indexOf(rel) < 0 ||
+        !apt.stages(apt.read(rel)).list.some(function (s) {
+          return fetches(s, contextOf(rel), reader());
+        })) {
+      stale.push(rel);
+    }
+  });
+  Object.keys(EXEMPT).forEach(function (rel) {
+    EXEMPT[rel].forEach(function (name) {
+      const s = every.indexOf(rel) < 0 ? null :
+        apt.stages(apt.read(rel)).list.filter(function (x) {
+          return x.name === name;
+        })[0];
+      if (!s || !fetches(s, contextOf(rel), reader())) {
+        stale.push(rel + ' ' + name);
+      }
+    });
+  });
+  t.check(stale.length === 0,
+          'every exempted Dockerfile and stage is there and still fetches',
+          'nothing left to exempt: ' + stale.join(', '));
 
   const built = apt.composeDockerfiles(compose);
   const missing = [];
@@ -777,6 +1110,14 @@ function checkHashes(t, entries) {
     [{ kind: 'stage', value: e.stage }].concat(e.deps).forEach(function (d) {
       if (d.kind === 'file') {
         expected.push(apt.sha256(apt.read(d.value)) + '  ' + d.value);
+        return;
+      }
+      if (d.kind === 'dir') {
+        expected.push('--- dir ' + d.value);
+        npm.dirFiles(d.value).forEach(function (f) {
+          expected.push(apt.sha256(fs.readFileSync(path.join(apt.ROOT, f))) +
+                        '  ' + f);
+        });
         return;
       }
       if (apt.KINDS.indexOf(d.kind) >= 0) {
@@ -983,6 +1324,269 @@ function checkMutations(t, entries, list) {
   log.debug("Leaving checkMutations().");
 }
 
+// THE REVIEWED-REF GATE (the merger's review of #2905): the publish job's
+// first step, and its script's answer for each kind of run, as problems.
+const GATE_STEP = '      - name: Refuse a ref that did not change through review\n';
+const GATE_CASES = [
+  // event, github.ref, matrix.ref, allowed
+  ['push', 'refs/heads/develop', 'develop', true],
+  ['push', 'refs/heads/main', 'main', true],
+  ['workflow_dispatch', 'refs/heads/develop', 'develop', true],
+  ['workflow_dispatch', 'refs/heads/1.1.x', '1.1.x', true],
+  ['schedule', 'refs/heads/main', 'develop', true],
+  ['workflow_run', 'refs/heads/main', 'main', true],
+  ['workflow_dispatch', 'refs/heads/feature/x', 'feature/x', false],
+  ['workflow_dispatch', 'refs/heads/ci/2854-peers', 'ci/2854-peers', false],
+  ['workflow_dispatch', 'refs/heads/develop-x', 'develop-x', false],
+  ['workflow_dispatch', 'refs/heads/x/develop', 'x/develop', false],
+  ['workflow_dispatch', 'refs/heads/1.1.x.evil', '1.1.x.evil', false],
+  ['workflow_dispatch', 'refs/tags/v1.2.0', 'v1.2.0', false],
+  ['workflow_dispatch', 'refs/heads/develop', 'feature/x', false],
+  ['pull_request', 'refs/pull/1/merge', '1/merge', false],
+  ['', '', '', false]
+];
+
+function reviewGateProblems(wf) {
+  log.debug("Entering reviewGateProblems().");
+  const out = [];
+  const job = wf.indexOf('\n  publish:\n');
+  const steps = wf.indexOf('\n    steps:\n', job);
+  const at = wf.indexOf(GATE_STEP, steps);
+  if (job < 0 || steps < 0 || at < 0) {
+    out.push('the publish job has no step "Refuse a ref that did not ' +
+             'change through review"');
+    log.debug("Leaving reviewGateProblems().");
+    return out;
+  }
+  // First: nothing but comments between `steps:` and it.
+  const before = wf.slice(steps + '\n    steps:\n'.length, at);
+  if (before.split('\n').some(function (l) {
+    return l.trim() && !/^\s*#/.test(l);
+  })) {
+    out.push('the refusal is not the publish job\'s first step');
+  }
+  const next = wf.indexOf('\n      - ', at + GATE_STEP.length);
+  const step = wf.slice(at, next < 0 ? wf.length : next + 1);
+  ['EVENT: ${{ github.event_name }}', 'REF: ${{ github.ref }}',
+   'TARGET: ${{ matrix.ref }}'].forEach(function (e) {
+    if (step.indexOf('\n          ' + e + '\n') < 0) {
+      out.push('the refusal\'s env lacks ' + e);
+    }
+  });
+  if (/\n        (if|continue-on-error):/.test(step)) {
+    out.push('the refusal has an if or continue-on-error');
+  }
+  const run = /\n        run: \|\n((?: {10}.*\n|\n)+)/.exec(step);
+  if (!run) {
+    out.push('the refusal has no run block');
+    log.debug("Leaving reviewGateProblems().");
+    return out;
+  }
+  const script = run[1].replace(/^ {10}/gm, '');
+  GATE_CASES.forEach(function (c) {
+    const r = childProcess.spawnSync('bash', ['-c', script], {
+      env: { PATH: process.env.PATH, EVENT: c[0], REF: c[1], TARGET: c[2] },
+      encoding: 'utf8'
+    });
+    if ((r.status === 0) !== c[3]) {
+      out.push(c.slice(0, 3).join(' ') + ': ' +
+               (r.status === 0 ? 'allowed' : 'refused') + ', should be ' +
+               (c[3] ? 'allowed' : 'refused'));
+    }
+  });
+  log.debug("Leaving reviewGateProblems(). " + out.length);
+  return out;
+}
+
+function checkReviewGate(t) {
+  log.debug("Entering checkReviewGate().");
+  const wf = apt.read(apt.WORKFLOW);
+  const found = reviewGateProblems(wf);
+  t.check(found.length === 0,
+          'dependency-images.yml publishes only from a reviewed ref: its ' +
+          'first step refuses every ref but develop, main and M.N.x, for ' +
+          GATE_CASES.length + ' kinds of run', found.join('; '));
+  const step = wf.slice(wf.indexOf(GATE_STEP),
+                        wf.indexOf('\n      - ', wf.indexOf(GATE_STEP) + 1) +
+                        1);
+  const afterCheckout = '      - name: Free disk\n';
+  const mutants = [
+    ['the step removed', wf.replace(step, '')],
+    ['the step after the checkout', wf.replace(step, '')
+      .replace(afterCheckout, step + afterCheckout)],
+    ['any branch allowed', wf.replace(
+      '^(develop|main|[0-9]+\\.[0-9]+\\.x)$', '^.+$')],
+    ['an unanchored pattern', wf.replace(
+      '^(develop|main|[0-9]+\\.[0-9]+\\.x)$',
+      '(develop|main|[0-9]+\\.[0-9]+\\.x)')],
+    ['the matrix branch not checked', wf.replace(
+      'if ! reviewed "${TARGET}"; then', 'if false; then')],
+    ['continue-on-error', wf.replace(GATE_STEP, GATE_STEP +
+      '        continue-on-error: true\n')]
+  ];
+  mutants.forEach(function (m) {
+    const f = m[1] === wf ? [] : reviewGateProblems(m[1]);
+    t.check(f.length > 0, 'reported: the reviewed-ref gate with ' + m[0],
+            f.join('; '));
+  });
+  log.debug("Leaving checkReviewGate().");
+}
+
+// THE SAML PEERS BUILD ON BOTH ARCHITECTURES (the merger's review of
+// #2905): an image a developer builds on arm64 installs the same pins. Each
+// line of their pip requirements names, in a trailing comment, the wheel
+// file of each of its hashes: one pure (`-none-any.whl`) wheel, or a
+// manylinux x86_64 wheel and its aarch64 twin (the same name with the
+// architecture changed). The x86_64 hash alone made an arm64 build fail
+// where develop's unpinned install worked.
+const MULTI_ARCH_REQUIREMENTS = ['tests/saml-peers/pysaml2/requirements.txt'];
+
+function wheelProblems(rel, text) {
+  log.debug("Entering wheelProblems(). " + rel);
+  const out = [];
+  text.split('\n').forEach(function (line) {
+    if (!line.trim() || /^\s*#/.test(line)) {
+      return;
+    }
+    const m = /^([A-Za-z0-9._-]+)==(\S+)((?: --hash=sha256:[0-9a-f]{64})+)\s+#\s+(.+)$/
+      .exec(line);
+    if (!m) {
+      out.push(rel + ': ' + line.slice(0, 60) + ' is not one pin, its ' +
+               'hashes and its wheels');
+      return;
+    }
+    const hashes = m[3].trim().split(/\s+/);
+    const wheels = m[4].trim().split(/\s+/);
+    const pure = wheels.length === 1 && /-none-any\.whl$/.test(wheels[0]);
+    const twins = wheels.length === 2 &&
+      /manylinux[^-]*_x86_64\.whl$/.test(wheels[0]) &&
+      // the same name, version, Python and ABI tags; only the platform
+      // tag differs
+      wheels[0].split('-').slice(0, 4).join('-') ===
+        wheels[1].split('-').slice(0, 4).join('-') &&
+      /manylinux[^-]*_aarch64\.whl$/.test(wheels[1]);
+    if (wheels.length !== hashes.length || !(pure || twins)) {
+      out.push(rel + ': ' + m[1] + ' ' + m[2] + ' has ' + hashes.length +
+               ' hash(es) for ' + wheels.join(' ') + ', not one pure ' +
+               'wheel or an x86_64 and an aarch64 manylinux wheel');
+    }
+  });
+  log.debug("Leaving wheelProblems(). " + out.length);
+  return out;
+}
+
+function checkWheels(t) {
+  log.debug("Entering checkWheels().");
+  const found = [];
+  MULTI_ARCH_REQUIREMENTS.forEach(function (rel) {
+    Array.prototype.push.apply(found, wheelProblems(rel, apt.read(rel)));
+  });
+  t.check(found.length === 0, 'every binary wheel the SAML peers pin has ' +
+          'an x86_64 and an aarch64 hash, and every other is pure',
+          found.join('; '));
+  const rel = MULTI_ARCH_REQUIREMENTS[0];
+  const text = apt.read(rel);
+  const line = text.split('\n').filter(function (l) {
+    return /^cffi==/.test(l);
+  })[0] || '';
+  const x86Only = line.replace(/ --hash=sha256:[0-9a-f]{64}(\s+#)/, '$1')
+    .replace(/ \S+aarch64\.whl$/, '');
+  [['cffi with its x86_64 hash alone', x86Only],
+   ['cffi with one hash and an aarch64 wheel named', line
+     .replace(/ --hash=sha256:[0-9a-f]{64}(\s+#)/, '$1')],
+   ['a binary wheel called pure but given two hashes', line
+     .replace(/#.*$/, '# cffi-2.1.1-py3-none-any.whl')]
+  ].forEach(function (m) {
+    // A mutant equal to the line (its anchor moved) is a failure here.
+    const f = line && m[1] !== line ?
+      wheelProblems(rel, text.replace(line, m[1])) : [];
+    t.check(f.length > 0, 'reported: ' + m[0], f.join('; '));
+  });
+  log.debug("Leaving checkWheels().");
+}
+
+// THE MERGER'S REVIEW OF #2905: each of these passed the guard before it
+// (gpgcheck and http in a repo file, dnf told not to check, a sed or an
+// echo that edits gpgcheck, a git fetch by branch or outside the loop, an
+// online mvn after it, a commit ARG handed on as something else). Each is
+// made in memory, one at a time, and must be reported.
+const SHIB = 'tests/saml-peers/shibboleth/';
+const CARDS = 'tests/client-lab/';
+const REVIEW_MUTANTS = [
+  ['gpgcheck=0 in shibboleth.repo', SHIB + 'shibboleth.repo',
+    '\ngpgcheck=1\n', '\ngpgcheck=0\n', /gpgcheck=0/],
+  ['no gpgcheck in shibboleth.repo', SHIB + 'shibboleth.repo',
+    '\ngpgcheck=1\n', '\n', /has no gpgcheck=1/],
+  ['an http mirrorlist', SHIB + 'shibboleth.repo',
+    'mirrorlist=https://', 'mirrorlist=http://', /mirrorlist http:/],
+  ['an http gpgkey', SHIB + 'shibboleth.repo',
+    'gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-shibboleth',
+    'gpgkey=http://shibboleth.net/cantor.repomd.xml.key', /gpgkey http:/],
+  ['an http baseurl beside it', SHIB + 'shibboleth.repo',
+    '\ngpgcheck=1\n', '\ngpgcheck=1\nbaseurl=http://mirror.example/\n',
+    /baseurl http:/],
+  ['sslverify=0', SHIB + 'shibboleth.repo', '\ngpgcheck=1\n',
+    '\ngpgcheck=1\nsslverify=0\n', /sslverify=0/],
+  ['dnf --nogpgcheck', SHIB + 'Dockerfile',
+    'dnf -y --setopt=retries=5 install',
+    'dnf -y --nogpgcheck --setopt=retries=5 install', /signature checking off/],
+  ['dnf --setopt=gpgcheck=0', SHIB + 'Dockerfile',
+    'dnf -y --setopt=retries=5 install',
+    'dnf -y --setopt=gpgcheck=0 --setopt=retries=5 install',
+    /sets a check off/],
+  ['a sed that turns gpgcheck off', SHIB + 'Dockerfile',
+    'RUN for i in 1 2 3 4; do \\\n      dnf',
+    'RUN sed -i s/gpgcheck=1/gpgcheck=0/ /etc/yum.repos.d/shibboleth.repo ' +
+    '&& for i in 1 2 3 4; do \\\n      dnf', /edits gpgcheck/],
+  ['an echo into dnf.conf', SHIB + 'Dockerfile',
+    'RUN for i in 1 2 3 4; do \\\n      dnf',
+    'RUN echo "gpgcheck=0" >> /etc/dnf/dnf.conf ' +
+    '&& for i in 1 2 3 4; do \\\n      dnf', /gpgcheck/],
+  ['jcardsim fetched by master', CARDS + 'build-cards.sh',
+    'https://github.com/licel/jcardsim.git "${JCARDSIM_COMMIT}"',
+    'https://github.com/licel/jcardsim.git master', /fetches master/],
+  ['jcardsim fetched by a variable that is not an ARG', CARDS +
+    'build-cards.sh',
+    'https://github.com/licel/jcardsim.git "${JCARDSIM_COMMIT}"',
+    'https://github.com/licel/jcardsim.git "${JCARDSIM_REF}"',
+    /fetches \$\{JCARDSIM_REF\}/],
+  ['a git fetch outside the loop', CARDS + 'build-cards.sh',
+    '\n: > "${OUT}/PINS"\n', '\ngit -C smartpgp fetch -q --depth 1 ' +
+    'https://github.com/ANSSI-FR/SmartPGP.git "${SMARTPGP_COMMIT}"\n' +
+    ': > "${OUT}/PINS"\n', /fetch .*not inside a retry loop/],
+  ['the pinned commit reassigned in the script', CARDS + 'build-cards.sh',
+    '\nfor try in 1 2 3 4; do\n',
+    '\nJCARDSIM_COMMIT=master\nfor try in 1 2 3 4; do\n',
+    /fetches \$\{JCARDSIM_COMMIT\}/],
+  ['an online mvn after the loop', CARDS + 'build-cards.sh',
+    'mvn -B -q -o \\', 'mvn -B -q \\', /mvn .*online \(no -o\)/],
+  ['the commit ARG handed on as master', CARDS + 'Dockerfile',
+    'RUN JCARDSIM_COMMIT="${JCARDSIM_COMMIT}"',
+    'RUN JCARDSIM_COMMIT=master', /sets JCARDSIM_COMMIT=master/],
+  ['the commit ARG a branch', CARDS + 'Dockerfile',
+    'ARG JCARDSIM_COMMIT=7cd4b51db322e9b7f8bb883e3832197892504b99',
+    'ARG JCARDSIM_COMMIT=master', /fetches "?\$\{JCARDSIM_COMMIT\}/]
+];
+
+function checkReviewMutants(t, entries, list) {
+  log.debug("Entering checkReviewMutants().");
+  REVIEW_MUTANTS.forEach(function (m) {
+    const text = replaced(apt.read(m[1]), m[2], m[3]);
+    let found = [];
+    if (text) {
+      const overlay = {};
+      overlay[m[1]] = text;
+      const p = stageProblems(entries, list, reader(overlay));
+      found = p.unpinned.concat(p.unretried);
+    }
+    t.check(!!text && found.some(function (x) {
+      return m[4].test(x);
+    }), 'reported (the merger\'s review of #2905): ' + m[0],
+    text ? found.join('; ') : 'the anchor moved');
+  });
+  log.debug("Leaving checkReviewMutants().");
+}
+
 function checkWiring(t, entries) {
   log.debug("Entering checkWiring().");
   const scriptBody = apt.read(apt.SCRIPT);
@@ -1021,9 +1625,12 @@ function run(t) {
   checkStages(t, entries, apt.mirrored());
   checkCoverage(t, entries, compose);
   checkMutations(t, entries, apt.mirrored());
+  checkReviewMutants(t, entries, apt.mirrored());
   checkHashes(t, entries);
   checkScratch(t);
   checkWiring(t, entries);
+  checkReviewGate(t);
+  checkWheels(t);
   log.debug("Leaving run().");
 }
 

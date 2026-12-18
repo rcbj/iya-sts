@@ -22,6 +22,13 @@
 #                                       image of that Dockerfile that is
 #                                       there (an arg and a named context
 #                                       each), nothing for one that is not
+#   dependency-images.sh KIND action-inputs DOCKERFILE
+#                                       the same as a GitHub Actions step's
+#                                       outputs `build-args` and
+#                                       `build-contexts`, one a line, for
+#                                       docker/build-push-action (#2854:
+#                                       build-container.yml's and
+#                                       dependency-windows.yml's PEP builds)
 #   dependency-images.sh KIND compose-env
 #                                       the same as NAME=value lines for
 #                                       docker-compose-run-tests.yml, every
@@ -34,7 +41,8 @@
 #                                       there already
 #
 # KIND is `apt`, `npm` or `fetch`, or `all` (every kind, in that order) for
-# `build-flags` and `compose-env`, which is what a launcher asks. `fetch`
+# `build-flags`, `action-inputs` and `compose-env`, which is what a
+# launcher asks. `fetch`
 # is the GENERIC kind: any download a build makes that is neither an apt
 # install nor an npm one — a tarball held to its sha256, a Go or cargo
 # build from a pinned commit, a hash-pinned pip venv, a pinned browser.
@@ -430,6 +438,28 @@ buildFlags()
   echo "${flags[*]:-}"
 }
 
+# `build-flags`' answer as the two multi-line outputs a workflow step
+# appends to $GITHUB_OUTPUT: an arg a line and a named context a line, or
+# neither, which build-push-action reads as nothing to add.
+actionInputs()
+{
+  local words i args="" contexts=""
+  read -r -a words <<< "$1"
+  for ((i = 0; i + 1 < ${#words[@]}; i += 2));
+  do
+    case "${words[i]}" in
+      --build-arg)
+        args="${args}${words[i + 1]}"$'\n'
+        ;;
+      --build-context)
+        contexts="${contexts}${words[i + 1]}"$'\n'
+        ;;
+    esac
+  done
+  printf 'build-args<<STS_EOF\n%sSTS_EOF\n' "${args}"
+  printf 'build-contexts<<STS_EOF\n%sSTS_EOF\n' "${contexts}"
+}
+
 composeEnv()
 {
   local line name stage arg h ok=1
@@ -570,8 +600,9 @@ publish()
 
 usage()
 {
-  echo "usage: $0 apt|npm|fetch list|inputs NAME|hash NAME|ref NAME|present NAME|build-flags DOCKERFILE|compose-env|build NAME [--load|--push]|publish [NAME...]" >&2
+  echo "usage: $0 apt|npm|fetch list|inputs NAME|hash NAME|ref NAME|present NAME|build-flags DOCKERFILE|action-inputs DOCKERFILE|compose-env|build NAME [--load|--push]|publish [NAME...]" >&2
   echo "       $0 all build-flags DOCKERFILE|compose-env" >&2
+  echo "       $0 all action-inputs DOCKERFILE" >&2
   exit 2
 }
 
@@ -595,8 +626,8 @@ case "${KIND}" in
         continue
       fi
       case "${COMMAND}" in
-        build-flags)
-          out="${out} $(buildFlags "${3:?build-flags DOCKERFILE}")"
+        build-flags|action-inputs)
+          out="${out} $(buildFlags "${3:?${COMMAND} DOCKERFILE}")"
           ;;
         compose-env)
           composeEnv
@@ -611,6 +642,9 @@ case "${KIND}" in
       # Word-split on purpose: the flags, one space apart.
       # shellcheck disable=SC2086
       echo ${out}
+    elif [ "${COMMAND}" = "action-inputs" ];
+    then
+      actionInputs "${out}"
     fi
     exit 0
     ;;
@@ -637,6 +671,9 @@ case "${COMMAND}" in
     ;;
   build-flags)
     buildFlags "${3:?build-flags DOCKERFILE}"
+    ;;
+  action-inputs)
+    actionInputs "$(buildFlags "${3:?action-inputs DOCKERFILE}")"
     ;;
   compose-env)
     composeEnv
