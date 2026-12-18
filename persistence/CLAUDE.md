@@ -1025,8 +1025,9 @@ acquiring one (STS-STORE-0002) and its requests were answered 503. The
 driver now runs at most `pool size - 2` key-row transactions at once in a
 process, never fewer than one (`withKeyWriteSlot()`); the rest wait in
 memory holding no connection, so two are always left for the flushes and
-the change-log pull. Whether a request's writes should share one
-transaction instead is #1590. `tests/postgres_key_write_slots.js`.
+the change-log pull. **Replaced on 2026-12-18 by one queue** (#1590 P4a
+part 2 (b), below): the cap had nothing left to cap once key rows stopped
+being a transaction each. `tests/key_rows_one_transaction.js`.
 
 **And a key-row write reads only the data-key rows first (2026-11-11).**
 `keystore.refreshDekRows()`, which runs before every key-set and hierarchy
@@ -2220,9 +2221,9 @@ again with it.
   offer it.** The cells driver deletes the copy it would forward to the
   cell, which would put global rows into the cell database. Cross-tier
   atomicity is rcbj's Q5, a compensating rollback.
-* **Choice (b) is not done yet.** The minted rows and the key rows are still
-  transactions of their own. The minted flush's argument below still holds
-  until (b) is measured against the P0 numbers.
+* **Choice (b) is done since 2026-12-18** (next section but one): the key
+  rows waiting in the process and the minted batch ride the same
+  transaction.
 * `persistence.togetherStats()` counts the flushes committed together and
   those that fell back. `tests/flush_one_transaction.js` covers one
   BEGIN/COMMIT, the single part, a failed COMMIT, the fallback, the driver
@@ -2286,6 +2287,84 @@ queue behind it. That is the price of the one transaction.
 
 `tests/flush_one_transaction_mariadb.js` holds it over
 `tests/tools/mariadb_double.js`, which holds rows, locks and rollbacks.
+
+
+### THE KEY ROWS AND THE MINTED ROWS RIDE IT TOO (#1590 P4a part 2 (b), 2026-12-18)
+
+**rcbj's choice (b) of 2026-12-14, measured against P0 first as he asked.**
+Until this, a key row (`sts_keys`, through `mergeKeys()`) was a transaction of
+its own, about ten round trips (BEGIN, the fence, the locking read, the write,
+the change row, COMMIT) holding a pooled connection while the row lock was
+waited for, and the minted batch was a statement of its own after the
+flush's COMMIT. The pool running dry under a certificate-authority rebuild
+storm, which is what opened #1590, was these key rows.
+
+* **ONE QUEUE OF KEY ROWS PER PROCESS, ONE TRANSACTION AT A TIME**
+  (`persistence_postgres.js`, `queueKeyRow()`). A merge is queued and
+  answered after the COMMIT that carried it. What waits when the queue's
+  transaction starts goes in it, in realm order (the same order on every
+  node), and what arrives meanwhile waits for the next. Key rows never hold
+  more than one connection beside the flush's, so `withKeyWriteSlot()` (the
+  cap of 2026-11-10) is gone. Both engines: `store_portable.js`'s
+  `mergeKeysOn()` is the portable body.
+* **ONE ROW CANNOT FAIL THE OTHERS.** A merge that throws, or a row inserted
+  and removed under the merge twice (STS-STORE-0050), is that row's answer,
+  and the rest commit. A STATEMENT that fails aborts a PostgreSQL
+  transaction, so a group that fails is sent again one row per transaction,
+  which is what it was before.
+* **A FLUSH TAKES WHAT IS WAITING** into its own transaction, after the
+  realms and the settings and before the directory: the order of every
+  transaction that holds more than one of them is realms, settings, keys,
+  directory, minted. The waiting key rows count as a part, so a flush with
+  only a directory write and key rows waiting goes as one transaction. A
+  flush that fails gives its key rows back to the queue, whose own
+  transaction writes them.
+* **THE MINTED BATCH JOINS WHEN IT CAN BE HANDED STRAIGHT OVER**
+  (`minted.joinable()`, `minted.flush({ via })`): nothing else of it is in
+  flight or waiting in an open batch, so the take neither waits for a slot
+  nor joins a batch, and a flush never waits for another minted save. The
+  minted module sends nothing itself then; it is answered with the
+  transaction's answer or its failure, which it handles as the driver's: a
+  permanent data error isolates its poison rows in transactions of their
+  own, anything else journals the batch again. A batch that cannot join, and
+  a minted write with nothing else to send, go as they always went, the one
+  statement. `persistence.togetherStats().mintedJoined` counts the joins.
+* **What the old argument for a separate minted write said, and why it no
+  longer decides**: "a failed session write rolling back a directory change
+  that succeeded" is a unit's rows committing together, which is #1590's
+  point; and "the audit log inside the transaction" is not so, since the
+  audit log has its own store (#1616).
+* **The cost is the one the design named**: a realm's `sts_keys` row is held
+  for the whole flush transaction when the flush carries it. Measured, it
+  did not show (below).
+
+**THE MEASUREMENT** (`tests/tools/store_cost_bench.js`, which is P0's
+method as a tool): one product-mode service with every request in the front
+process, PostgreSQL 18 over TLS, a fresh database for each run, develop's
+four persistence files swapped in for the run before. Counts are
+`status().flush`'s, over the operation.
+
+| Operation | Key rows: transactions / round trips / hold ms (before → after) | Pool wait of everything else (before → after) |
+|---|---|---|
+| realm create ×3 | 67 / 670 / 2880 → 38 / 386 / 2790 | 448 → 319 ms |
+| pki/build, 3 realms at once | 23 / 230 / 724 → 18 / 192 / 413 | 276 → 10 ms |
+| storm: 10 rounds of 3 rebuilds + 20 tokens | 243 / 2430 / 8469 → 108 / 1224 / 4160 | 50.9 → 48.0 s |
+
+Deadlock retries 0 in both; no 503, no STS-STORE-0002 in either. The
+rebuild's latency was unchanged within noise (p50 895 → 915 ms, p95 1012 →
+994 ms), and so was a token's (p50 348 → 331 ms). **What still waits for the
+pool is not key rows**: the `other` statements (claims, counters, reads,
+the change-log pull) are most of the storm's pool wait, before and after,
+and are a sizing question of their own (#1590's item 5, `poolMax()`).
+
+`tests/key_rows_one_transaction.js` reproduces the storm in process (twelve
+key rows on a held lock, a pool of two, a short wait: the old arrangement
+fails with knex's own "Timeout acquiring a connection", this one lends the
+flush its connection) and holds the realm order, the per-row answers, the
+row-by-row resend, and the flush carrying key rows and minted rows.
+`tests/flush_carries_minted.js` holds `persistence.js`'s half: one BEGIN and
+COMMIT for an entry and a minted row, a minted row alone as before, a failed
+COMMIT journalling it again, and `persistence.atomicUnits` off.
 
 ### WHAT AN OPERATION SENDS LEAVES ONCE IT COMMITS, AND A ROLLBACK IS RECORDED (#1590 P6)
 

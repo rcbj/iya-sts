@@ -3661,46 +3661,250 @@ function create(options) {
   });
 
   // -------------------------------------------------------------------------
-  // KEY-ROW WRITES NEVER HOLD THE WHOLE POOL (2026-11-10, #1590).
+  // THE KEY ROWS WAITING IN THIS PROCESS GO TO THE STORE IN ONE TRANSACTION
+  // (#1590 P4a part 2 (b), 2026-12-18).
   //
-  // `mergeKeys()` is a transaction that holds its `sts_keys` row FOR UPDATE
-  // while the caller's merge runs, and a certificate-authority rebuild saves
-  // several rows that every thread then adopts. In the fuzz run on 39c8248c8
-  // several such writes queued on one hot row's lock, each keeping its pooled
-  // connection while it waited, until a flush could not get one within the
-  // pool's 5 s (STS-STORE-0002) and its requests were answered 503
-  // (STS-STORE-0066). So at most `pool size - 2` key-row transactions run at
-  // once in a process (never fewer than one): the rest wait HERE, holding no
-  // connection, and at least two are always left for the flushes and the
-  // change-log pull. The wait is in memory and bounded by the transactions
-  // ahead of it; nothing is dropped. Whether a request's writes should share
-  // one transaction instead is #1590.
+  // `mergeKeys()` was a transaction per `sts_keys` row, about ten round
+  // trips each (BEGIN, the fence, the locking read, the write, the change
+  // row, COMMIT), holding a pooled connection for all of them while the row
+  // lock was waited for. In the fuzz run on 39c8248c8 several of them queued
+  // on one hot row until a flush could not get a connection within 5 s
+  // (STS-STORE-0002) and its requests were answered 503 (STS-STORE-0066).
+  // From 2026-11-10 to this change a cap (`withKeyWriteSlot()`, `pool size -
+  // 2` at once) kept two connections free for everything else.
+  //
+  // **NOW THERE IS ONE QUEUE, AND AT MOST ONE KEY TRANSACTION AT A TIME.**
+  // A merge is queued and answered after the COMMIT that carried it. What is
+  // waiting when the queue's transaction starts goes in it, in realm order
+  // (the same order on every node, so two nodes' groups cannot deadlock on
+  // each other), and what arrives while it runs waits for the next one: a
+  // CA rebuild's dozen rows, which used to be a dozen transactions, is one
+  // or two. **A flush takes what is waiting into its own transaction**
+  // (`saveTogether()`, after the realms and the settings and before the
+  // directory), so a flush that has key rows to carry costs no second
+  // transaction for them. Key rows therefore never hold more than one
+  // connection beside the flush's, and the cap had nothing left to do.
+  //
+  // **ONE ROW CANNOT FAIL THE OTHERS.** A merge that throws, or a row
+  // inserted and removed under us twice (STS-STORE-0050), is that row's
+  // answer, and the rest commit. A statement that fails aborts the whole
+  // transaction on PostgreSQL, so a group that fails is sent again ONE ROW
+  // PER TRANSACTION, which is what it was before: a poison row then fails
+  // alone. A merge must be pure, because a retry of the transaction (a
+  // deadlock, a data key read again) calls it again (`keystore.js` makes
+  // it so, P3).
   // -------------------------------------------------------------------------
-  const poolSize = Number(options.poolMax) > 0 ? Number(options.poolMax)
-    : POOL_FLOOR;
-  const keyWriteSlots = Math.max(1, poolSize - 2);
-  let keyWritesRunning = 0;
-  const keyWritesWaiting = [];
-  // A key-row transaction holds a slot from its start to its end. Hot path
-  // under a rebuild: no Entering/Leaving pair, which would add two lines
-  // for every key row every thread writes.
-  function withKeyWriteSlot(work) {
-    return new Promise(function (resolve) {
-      if (keyWritesRunning < keyWriteSlots) {
-        keyWritesRunning += 1;
-        resolve(null);
-      } else {
-        keyWritesWaiting.push(resolve);
+  const keyQueue = [];
+  let keyDrain = null;
+  let keyDrainAsked = false;
+  const keyGroupStats = { groups: 0, rows: 0, inFlush: 0, alone: 0 };
+
+  // One row's merge on a transaction the caller holds: the native
+  // statements, or the portable ones (`store_portable.js`).
+  function mergeKeyRowOn(client, id, merge) {
+    log.debug("Entering mergeKeyRowOn(). realm=" + id);
+    if (small) {
+      log.debug("Leaving mergeKeyRowOn(). Portable.");
+      return small.mergeKeysOn(client, id, merge);
+    }
+    function lockAndMerge() {
+      log.debug("Entering lockAndMerge().");
+      log.debug("Leaving lockAndMerge().");
+      return client.query(
+        'SELECT material FROM sts_keys WHERE realm = $1 FOR UPDATE', [id]
+      ).then(function (r) {
+        const row = (r.rows || [])[0] || null;
+        const current = row ? row.material : null;
+        const next = merge(current);
+        if (!next || next === current) {
+          return { written: false, inserted: false, material: current };
+        }
+        if (row) {
+          return client.query(
+            'UPDATE sts_keys SET material = $2, written_at = now() ' +
+            'WHERE realm = $1', [id, next]
+          ).then(function () {
+            return recordChanges(client, [{ kind: 'keys', realm: id }]);
+          }).then(function () {
+            return { written: true, inserted: false, material: next };
+          });
+        }
+        // NO ROW TO LOCK. The INSERT is the arbiter here: of two
+        // transactions reaching this line for one realm, the second waits
+        // on the first's uncommitted row and then inserts nothing — and is
+        // sent round again, where the row now exists and is locked.
+        return client.query(
+          'INSERT INTO sts_keys (realm, material, written_at) VALUES ' +
+          '($1, $2, now()) ON CONFLICT (realm) DO NOTHING', [id, next]
+        ).then(function (inserted) {
+          if (!inserted.rowCount) {
+            return null;
+          }
+          return recordChanges(client, [{ kind: 'keys', realm: id }])
+            .then(function () {
+              return { written: true, inserted: true, material: next };
+            });
+        });
+      });
+    }
+    log.debug("Leaving mergeKeyRowOn().");
+    return lockAndMerge().then(function (first) {
+      return first || lockAndMerge();
+    }).then(function (second) {
+      if (!second) {
+        throw new Error(errorCodes.tag('STS-STORE-0050') + 'the "' + id +
+                        '" row of sts_keys was inserted and removed by ' +
+                        'other writers while this one waited, twice; ' +
+                        'nothing was written.');
       }
+      return second;
+    });
+  }
+
+  // What is waiting, taken in realm order. The sort is stable, so two
+  // merges of one row keep the order they were asked in, and the second
+  // reads what the first wrote in the same transaction.
+  function takeKeyRows() {
+    log.debug("Entering takeKeyRows().");
+    const taken = keyQueue.splice(0, keyQueue.length);
+    taken.sort(function (x, y) {
+      return x.id < y.id ? -1 : (x.id > y.id ? 1 : 0);
+    });
+    log.debug("Leaving takeKeyRows(). " + taken.length);
+    return taken;
+  }
+
+  // The taken rows' merges on the caller's transaction. Each row's answer
+  // is recorded on it; a merge that throws is that row's answer and writes
+  // nothing. Run again from the start by a retry of the transaction, so
+  // what an attempt that rolled back recorded is forgotten here.
+  function keyRowsOn(client, taken) {
+    log.debug("Entering keyRowsOn(). " + taken.length);
+    let chain = Promise.resolve();
+    taken.forEach(function (one) {
+      one.answer = null;
+      one.failure = null;
+      chain = chain.then(function () {
+        // A MERGE THAT THROWS is a JavaScript error, not a statement's: the
+        // transaction is still good, so it is that row's answer, nothing is
+        // written for it, and the others go on.
+        let threw = null;
+        return mergeKeyRowOn(client, one.id, function (current) {
+          try {
+            return one.merge(current);
+          } catch (e) {
+            log.debug("Caught in keyRowsOn(): " + ((e && e.message) || e));
+            threw = e;
+            return null;
+          }
+        }).then(function (answer) {
+          if (threw) {
+            one.failure = threw;
+          } else {
+            one.answer = answer;
+          }
+        }, function (e) {
+          if (!e || errorCodes.codeOf(e) !== 'STS-STORE-0050') {
+            // A statement failed: on PostgreSQL the transaction is aborted
+            // and nothing after it can run, so the whole group fails.
+            throw e;
+          }
+          log.debug("Caught in keyRowsOn(): " + ((e && e.message) || e));
+          one.failure = e;
+        });
+      });
+    });
+    log.debug("Leaving keyRowsOn().");
+    return chain;
+  }
+
+  // After the COMMIT that carried them: each caller gets its row's answer.
+  function settleKeyRows(taken) {
+    log.debug("Entering settleKeyRows(). " + taken.length);
+    taken.forEach(function (one) {
+      if (one.failure) {
+        one.reject(one.failure);
+      } else {
+        one.resolve(one.answer);
+      }
+    });
+    log.debug("Leaving settleKeyRows().");
+  }
+
+  // A group that could not commit: one row alone fails with the error; a
+  // group is sent again one row per transaction, so a row that fails does
+  // not take the others with it.
+  function keyRowsAlone(taken, err) {
+    log.debug("Entering keyRowsAlone(). " + taken.length);
+    if (taken.length === 1) {
+      taken[0].reject(err);
+      log.debug("Leaving keyRowsAlone(). One row; it fails.");
+      return Promise.resolve();
+    }
+    let chain = Promise.resolve();
+    taken.forEach(function (one) {
+      chain = chain.then(function () {
+        keyGroupStats.alone += 1;
+        return withTransaction(function (client) {
+          return keyRowsOn(client, [one]);
+        }).then(function () {
+          settleKeyRows([one]);
+        }, function (e) {
+          log.debug("Caught in keyRowsAlone(): " + ((e && e.message) || e));
+          one.reject(e);
+        });
+      });
+    });
+    log.debug("Leaving keyRowsAlone().");
+    return chain;
+  }
+
+  // The queue's own transaction, when no flush took the rows first. One at
+  // a time; what arrives meanwhile waits for the next.
+  function drainKeyRows() {
+    log.debug("Entering drainKeyRows().");
+    keyDrainAsked = false;
+    if (keyDrain || !keyQueue.length) {
+      log.debug("Leaving drainKeyRows(). " +
+                (keyDrain ? 'One is running.' : 'Nothing waits.'));
+      return;
+    }
+    const taken = takeKeyRows();
+    keyGroupStats.groups += 1;
+    keyGroupStats.rows += taken.length;
+    keyDrain = withTransaction(function (client) {
+      return keyRowsOn(client, taken);
     }).then(function () {
-      return Promise.resolve().then(work);
+      settleKeyRows(taken);
+    }, function (err) {
+      log.debug("Caught in drainKeyRows(): " + ((err && err.message) || err));
+      return keyRowsAlone(taken, err);
     }).finally(function () {
-      const next = keyWritesWaiting.shift();
-      if (next) {
-        next(null);
-      } else {
-        keyWritesRunning -= 1;
-      }
+      keyDrain = null;
+      askKeyDrain();
+    });
+    log.debug("Leaving drainKeyRows(). " + taken.length + " row(s).");
+  }
+
+  // A drain on the next microtask, so merges asked in one turn share one
+  // transaction. Not a timer: nothing repeats (no_periodic_timers).
+  function askKeyDrain() {
+    log.debug("Entering askKeyDrain().");
+    if (!keyDrainAsked && keyQueue.length) {
+      keyDrainAsked = true;
+      Promise.resolve().then(drainKeyRows);
+    }
+    log.debug("Leaving askKeyDrain().");
+  }
+
+  // A merge, queued: answered after the COMMIT that carries it.
+  function queueKeyRow(id, merge) {
+    log.debug("Entering queueKeyRow(). realm=" + id);
+    log.debug("Leaving queueKeyRow().");
+    return new Promise(function (resolve, reject) {
+      keyQueue.push({ id: id, merge: merge, resolve: resolve,
+                      reject: reject, answer: null, failure: null });
+      askKeyDrain();
     });
   }
 
@@ -5569,6 +5773,54 @@ function create(options) {
   // Rows whose journal key is not one a lost fence dropped. The stored
   // key can differ from the journal key; the fence is registered on the
   // journal key, which is what allocate() undoes.
+  // A minted batch on a transaction the caller holds (#1590 P4a part 2
+  // (b), `saveTogether()`): what `saveMinted()` does under the claim fence,
+  // with `state` recording the plan, the fences lost and the answer for
+  // after the COMMIT. Run again from the start by a retry of the
+  // transaction.
+  function mintedOn(client, state) {
+    log.debug("Entering mintedOn().");
+    state.plan = null;
+    state.answer = null;
+    state.lostIds = [];
+    const send = function (ups, dels) {
+      if (!ups.length && !dels.length) {
+        state.answer = { refused: [], merged: [] };
+        return null;
+      }
+      const plan = planMintedFlush(ups, dels);
+      state.plan = plan;
+      return flushMintedOn(client, plan).then(function (settled) {
+        state.answer = { refused: settled.refused, merged: settled.merged,
+                         remember: settled };
+      });
+    };
+    const view = claimFences ? claimFences() : null;
+    const names = view && view.names && view.names.length
+      ? view.names : null;
+    if (!names) {
+      log.debug("Leaving mintedOn().");
+      return send(state.upserts, state.deletes);
+    }
+    state.view = view;
+    log.debug("Leaving mintedOn(). Under the claim fence.");
+    return shareClaimFences(client, names).then(function (held) {
+      const have = {};
+      held.forEach(function (name) {
+        have[name] = true;
+      });
+      state.lostIds = view.lose(names.filter(function (name) {
+        return !have[name];
+      }));
+      const drop = {};
+      state.lostIds.forEach(function (id) {
+        drop[id] = true;
+      });
+      return send(withoutLostFences(state.upserts, drop),
+                  withoutLostFences(state.deletes, drop));
+    });
+  }
+
   function withoutLostFences(rows, drop) {
     log.debug("Entering withoutLostFences().");
     const kept = (rows || []).filter(function (row) {
@@ -6869,7 +7121,18 @@ function create(options) {
           outcomes.length = 0;
           pendingLost.length = 0;
           try {
-            await transact(transactionBody);
+            await transact(function (client) {
+              // AND WHAT IT WRITES AFTER THE DIRECTORY (#1590 P4a part 2
+              // (b)): `saveTogether()`'s minted rows, last, on the same
+              // transaction. A retry of the body runs them again with it.
+              return Promise.resolve(transactionBody(client))
+                .then(function (value) {
+                  return how && typeof how.after === 'function'
+                    ? Promise.resolve(how.after(client)).then(function () {
+                      return value;
+                    }) : value;
+                });
+            });
             const merged = await mergeLostRows(pendingLost);
             log.debug("Leaving attempt().");
             return merged;
@@ -7288,6 +7551,22 @@ function create(options) {
             cleared: p.overrides.delta &&
               Array.isArray(p.overrides.delta.cleared)
               ? p.overrides.delta.cleared : [] } : null;
+      // THE KEY ROWS WAITING IN THIS PROCESS AND THE MINTED BATCH JOIN IT
+      // (#1590 P4a part 2 (b)): the key rows after the realms and the
+      // settings, in realm order (`takeKeyRows()`), and the minted rows after
+      // the directory, so every transaction that holds more than one of
+      // these takes them in one order: realms, settings, keys, directory,
+      // minted. `plan.keys === false` leaves the key rows to the queue.
+      const keyRows = p.keys === false ? [] : takeKeyRows();
+      if (keyRows.length) {
+        keyGroupStats.groups += 1;
+        keyGroupStats.rows += keyRows.length;
+        keyGroupStats.inFlush += keyRows.length;
+      }
+      const minted = p.minted && ((p.minted.upserts || []).length ||
+                                  (p.minted.deletes || []).length)
+        ? { upserts: p.minted.upserts || [], deletes: p.minted.deletes || [],
+            plan: null, view: null, lostIds: [], answer: null } : null;
       const before = function (client) {
         log.debug('Entering before().');
         log.debug('Leaving before().');
@@ -7297,17 +7576,71 @@ function create(options) {
             return overridesPart
               ? overridesOn(client, overridesPart.set, overridesPart.cleared)
               : null;
+          }).then(function () {
+            return keyRows.length ? keyRowsOn(client, keyRows) : null;
           });
+      };
+      const after = function (client) {
+        log.debug('Entering after().');
+        log.debug('Leaving after().');
+        return minted ? mintedOn(client, minted) : null;
+      };
+      // After the one COMMIT: the key rows' callers are answered, and the
+      // minted rows' bodies remembered as `saveMinted()` remembers them.
+      const committed = function (result) {
+        log.debug('Entering committed().');
+        settleKeyRows(keyRows);
+        const out = result || { outcomes: [] };
+        if (minted) {
+          const answer = minted.answer || { refused: [], merged: [] };
+          if (minted.plan && answer.remember) {
+            rememberFlush(minted.plan, answer.remember.resolved,
+                          answer.refused);
+          }
+          if (minted.view) {
+            minted.view.commitLost(minted.lostIds);
+          }
+          out.minted = { refused: answer.refused, merged: answer.merged };
+        }
+        log.debug('Leaving committed().');
+        return out;
+      };
+      // Nothing committed. The key rows go back to the queue, whose own
+      // transaction writes them (a group that fails there is sent row by
+      // row), so a flush that failed for any reason keeps no key row
+      // waiting for its retry; the minted rows are the caller's to send
+      // again, and what the store holds for them is asked again then.
+      const failed = function (err) {
+        log.debug('Entering failed().');
+        if (keyRows.length) {
+          for (const one of keyRows) {
+            keyQueue.push(one);
+          }
+          askKeyDrain();
+        }
+        if (minted && minted.plan) {
+          minted.plan.touched.forEach(function (row) {
+            mintedBodies.delete(mintedIdOf(row));
+          });
+        }
+        log.debug('Leaving failed().');
+        throw err;
       };
       if (p.directory) {
         log.debug('Leaving the postgres driver saveTogether(). With the ' +
                   'directory.');
-        return api.saveDirectory(p.directory, { before: before });
+        return api.saveDirectory(p.directory, { before: before,
+                                                after: after })
+          .then(committed, failed);
       }
       log.debug('Leaving the postgres driver saveTogether().');
-      return withTransaction(before).then(function () {
-        return { outcomes: [] };
-      });
+      return withTransaction(function (client) {
+        return before(client).then(function () {
+          return after(client);
+        });
+      }).then(function () {
+        return committed({ outcomes: [] });
+      }, failed);
     },
 
     // -----------------------------------------------------------------------
@@ -11510,71 +11843,29 @@ function create(options) {
       });
     },
 
-    mergeKeys: function (realmId, ciphertext, merge) {
+    // How many key rows wait for a transaction, for `persistence.js`'s
+    // flush: one that has any sends them in its own (#1590 P4a part 2 (b)).
+    pendingKeyRows: function () {
+      log.debug("Entering pendingKeyRows().");
+      log.debug("Leaving pendingKeyRows().");
+      return keyQueue.length;
+    },
+
+    // What the key-row queue has done since this process started.
+    keyRowGroups: function () {
+      log.debug("Entering keyRowGroups().");
+      log.debug("Leaving keyRowGroups().");
+      return Object.assign({}, keyGroupStats);
+    },
+
+    mergeKeys: function (realmId, _ciphertext, merge) {
       log.debug("Entering mergeKeys(). realm=" + realmId);
-      if (small) {
-        log.debug("Leaving mergeKeys(). Portable.");
-        return small.mergeKeys(realmId, merge);
-      }
-      const id = String(realmId);
       log.debug("Leaving mergeKeys().");
-      // IN A KEY-WRITE SLOT (withKeyWriteSlot()), so this process's key-row
-      // transactions never hold every pooled connection (#1590).
-      return withKeyWriteSlot(function () {
-      return withTransaction(function (client) {
-        function lockAndMerge() {
-          log.debug("Entering lockAndMerge().");
-          log.debug("Leaving lockAndMerge().");
-          return client.query(
-            'SELECT material FROM sts_keys WHERE realm = $1 FOR UPDATE', [id]
-          ).then(function (r) {
-            const row = (r.rows || [])[0] || null;
-            const current = row ? row.material : null;
-            const next = merge(current);
-            if (!next || next === current) {
-              return { written: false, inserted: false, material: current };
-            }
-            if (row) {
-              return client.query(
-                'UPDATE sts_keys SET material = $2, written_at = now() ' +
-                'WHERE realm = $1', [id, next]
-              ).then(function () {
-                return recordChanges(client, [{ kind: 'keys', realm: id }]);
-              }).then(function () {
-                return { written: true, inserted: false, material: next };
-              });
-            }
-            // NO ROW TO LOCK. The INSERT is the arbiter here: of two
-            // transactions reaching this line for one realm, the second waits
-            // on the first's uncommitted row and then inserts nothing — and
-            // is sent round again, where the row now exists and is locked.
-            return client.query(
-              'INSERT INTO sts_keys (realm, material, written_at) VALUES ' +
-              '($1, $2, now()) ON CONFLICT (realm) DO NOTHING', [id, next]
-            ).then(function (inserted) {
-              if (!inserted.rowCount) {
-                return null;
-              }
-              return recordChanges(client, [{ kind: 'keys', realm: id }])
-                .then(function () {
-                  return { written: true, inserted: true, material: next };
-                });
-            });
-          });
-        }
-        return lockAndMerge().then(function (first) {
-          return first || lockAndMerge();
-        }).then(function (second) {
-          if (!second) {
-            throw new Error(errorCodes.tag('STS-STORE-0050') + 'the "' + id +
-                            '" row of sts_keys was inserted and removed by ' +
-                            'other writers while this one waited, twice; ' +
-                            'nothing was written.');
-          }
-          return second;
-        });
-      });
-      });
+      // QUEUED (#1590 P4a part 2 (b)): written in one transaction with every
+      // other key row waiting in this process, or in a flush's. See
+      // `queueKeyRow()`. Both engines: `mergeKeyRowOn()` uses the portable
+      // statements where those are in use.
+      return queueKeyRow(String(realmId), merge);
     },
 
     // =====================================================================

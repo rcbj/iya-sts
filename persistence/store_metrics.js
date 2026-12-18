@@ -39,8 +39,10 @@
 //   * `mintedFlush` — one minted write sent to the driver (`saveMinted()`),
 //     whether a flush or one of `flushMinted()`'s other callers sent it;
 //   * `keyRow` — one write of a `sts_keys` row (`saveKeys()`, `mergeKeys()`,
-//     `deleteKeys()`), which today is a transaction of its own beside the
-//     flush (`withKeyWriteSlot()`);
+//     `deleteKeys()`). Since #1590 P4a part 2 (b) a merge is queued and the
+//     rows waiting share one transaction, or ride a flush's; the statements
+//     of a shared transaction are counted against the merge that started
+//     it, so `transactions` and `roundTrips` per `count` is the saving;
 //   * `other` — everything asked outside those: reads, claims, the change-log
 //     pull, the scheduler. Its `count` is the connections lent.
 //
