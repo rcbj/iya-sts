@@ -2915,7 +2915,11 @@ of this directory needs:
   the relationship anew and ends the marker, writing EVERY field fresh
   under a new epoch in that one save, because a node that had not heard of
   the forget may have merged a stream, a delivery or a push secret into the
-  marker under a later stamp, and a deleted relationship passes nothing on; a view shows a marker as
+  marker under a later stamp, and a deleted relationship passes nothing on.
+  That write reads nothing, so `save()` cannot tell it is stale: discovery
+  checks itself that the row still holds the marker's epoch it read, and a
+  relationship forgotten AGAIN while the keys were fetched is refused
+  STS-SSF-0113 too, its second marker left as it was (#2890). A view shows a marker as
   `new`. The `ssf.foreign-poll` job deletes markers a day old
   (`SsfProperties.STREAM_MARKER_KEEP_MS`); the store has no cap for them to
   count against. **Limits**: two nodes changing the SAME field at once keep
