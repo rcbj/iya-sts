@@ -4299,7 +4299,7 @@ function startThread(file, socket, options) {
  * @param slot - the worker's position in its pool
  * @returns the environment
  */
-function threadEnvironment(which, slot) {
+function threadEnvironment(which, slot, run) {
   log.debug('Entering threadEnvironment(). ' + which);
   // THE MARKER THAT STOPS A WORKER PROXYING TO ITSELF. See the constant at
   // the top of this file for what happens without it. A thread's
@@ -4317,7 +4317,9 @@ function threadEnvironment(which, slot) {
   // process, where no `/proc/<pid>/environ` shows them.
   const out = Object.assign({}, process.env,
     require('./delivered_secrets').workerEnvironment(),
-    require('../cluster/cluster').startEnvironment(), {
+    require('../cluster/cluster').startEnvironment(),
+    // ITS OWN RUN (#2825), which reap() reports when the thread is gone.
+    require('../cluster/cluster').threadRunEnvironment(run), {
       STS_REQUEST_WORKER: '1',
       STS_REQUEST_WORKER_POOL: which,
       STS_REQUEST_WORKER_SLOT: typeof slot === 'number'
@@ -4347,9 +4349,12 @@ function fork(pool, slot) {
   // startThread() gives it the shape the child had — send(), on(), kill(),
   // connected, exitCode — so everything below that speaks to `entry.child`
   // is unchanged.
+  // ITS OWN RUN (#2825): a start outlives a thread, so an act a thread was
+  // running is known to have stopped only by the thread's own id.
+  const threadRun = stsCrypto.randomUuid();
   const child = startThread(workerModule, socket, {
-    // Its environment, this start of the node included (#1590).
-    env: threadEnvironment(which, slot),
+    // Its environment, this start of the node and its run included (#1590).
+    env: threadEnvironment(which, slot, threadRun),
     // -------------------------------------------------------------------
     // ITS HEAP LIMIT (#341, #364): every isolate has an old space of its
     // own, so a thread is given the same share of the node's budget a
@@ -4367,7 +4372,7 @@ function fork(pool, slot) {
             undefined }
   });
   const entry = { child: child, pid: child.pid, pool: which, socket: socket,
-                  ready: false,
+                  ready: false, threadRun: threadRun,
                   // Its position in the pool, which a replacement takes over
                   // — and with it the persistence origin (see fork()'s
                   // header and replacementFor()).
@@ -4855,6 +4860,18 @@ function reap(entry, code, reason) {
   // back itself, and a name it held would otherwise wait out the claim's
   // lifetime.
   createArbiter().workerExited(entry);
+  // AN ADMINISTRATOR ACT IT WAS RUNNING IS KNOWN TO HAVE STOPPED (#2825):
+  // its start lives on in this process, so without this the dual-control
+  // job read it as running for up to a day. Reached lazily: the module is
+  // built by the composition root long before any worker can exit.
+  if (entry.threadRun) {
+    try {
+      require('../admin-core/dual_control').noteThreadGone(entry.threadRun);
+    } catch (e) {
+      log.debug('Caught in reap(): ' + ((e && e.message) || e));
+      // The act is still ended at the job's time limit, as before.
+    }
+  }
   // ITS AGENT GOES WITH IT. The agent holds sockets to a socket PATH that has
   // just stopped being served, and a worker replaced often enough — a crash
   // loop is the case — would otherwise leave one agent per dead worker for

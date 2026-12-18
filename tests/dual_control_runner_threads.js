@@ -22,6 +22,11 @@
 //      reads gone
 //   C  the job leaves an approved act a worker recorded, past fifteen
 //      minutes
+//   D  the runner names the worker thread's own run, the one the pool
+//      handed it (#2825)
+//   E  an act whose worker thread its front reaped is ended as stopped once
+//      the abandon delay has passed, not at the day's limit; another
+//      thread's going changes nothing (#2825)
 // ===========================================================================
 
 const path = require('path');
@@ -32,6 +37,9 @@ const log = require('bunyan').createLogger({
 });
 
 const ROOT = path.join(__dirname, '..');
+
+// The run the pool would draw for the thread (#2825).
+const THREAD_RUN = 'thread-run-2825';
 
 // What a worker thread started by the pool answers.
 function askWorker() {
@@ -47,7 +55,7 @@ function askWorker() {
   log.debug("Leaving askWorker().");
   return new Promise(function (resolve, reject) {
     const worker = new Worker(code, { eval: true,
-      env: pool.threadEnvironment('protocol', 0) });
+      env: pool.threadEnvironment('protocol', 0, THREAD_RUN) });
     worker.once('message', function (answer) {
       worker.terminate().then(function () {
         resolve(answer);
@@ -73,6 +81,7 @@ async function run(t) {
           JSON.stringify(answer.runner));
   const rows = new Map();
   const deps = Object.assign(DualControl.defaultDeps(), { requests: rows,
+    goneThreads: new Map(),
     now: function () { return Date.now() + 3600 * 1000; },
     audit: { audit: function () {} } });
   const dc = new DualControl(deps);
@@ -86,6 +95,24 @@ async function run(t) {
   t.equal(rows.get('dc_runner').status, 'approved',
           'C. the job leaves an act a worker of this start is running, an ' +
           'hour after it was approved');
+  t.check(answer.runner.thread === THREAD_RUN &&
+          cluster.threadRun() === '',
+          'D. the runner names the worker thread\'s own run; a front ' +
+          'process has none', JSON.stringify(answer.runner));
+  // Another thread of this start gone: the act is still left.
+  dc.noteThreadGone('another-thread-run');
+  await dc.sweep();
+  const left = rows.get('dc_runner').status;
+  // Its own thread gone: ended as stopped, an hour in, not at a day.
+  dc.noteThreadGone(THREAD_RUN);
+  await dc.sweep();
+  const ended = rows.get('dc_runner');
+  t.check(left === 'approved' && ended.status === 'failed' &&
+          /service stopped/.test(JSON.stringify(ended)) &&
+          !!deps.goneThreads.get(THREAD_RUN),
+          'E. an act whose worker thread was reaped is ended as stopped ' +
+          'once the abandon delay has passed; another thread\'s going ' +
+          'leaves it', JSON.stringify([left, ended.status]));
   log.debug("Leaving run().");
 }
 

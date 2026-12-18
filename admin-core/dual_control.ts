@@ -161,6 +161,24 @@ const requests = realms.map({
   }
 });
 
+// ---------------------------------------------------------------------------
+// THE WORKER THREADS THAT HAVE GONE (#2825), by the run id the pool drew for
+// each (`cluster.js`'s `threadRun()`), written by the front process that
+// reaped one, in the DEFAULT realm, and read by the job wherever it runs. An
+// approved act records the thread running it; a start outlives its threads,
+// so without this an act whose thread died read as running for up to
+// RUNNING_MAX_S. A row is kept that long and an hour more: past it no act
+// can still be waiting on the answer. Global tier, as the requests are.
+// ---------------------------------------------------------------------------
+// A hot path (every row a flush writes): no Entering/Leaving pair.
+const goneThreads = realms.map({
+  persist: 'dualControl.goneThreads',
+  expiresAt: function (row: Json): number | null {
+    const at = row && typeof row === 'object' ? Number(row.at) : 0;
+    return at > 0 ? (at + RUNNING_MAX_S + 3600) * 1000 : null;
+  }
+});
+
 // The parts of a `realms.map()` store this module uses.
 interface Store {
   get(key: string): any;
@@ -365,6 +383,8 @@ interface DualControlDeps {
   errorCodes: any;
   realms: any;
   requests: Store;
+  // The worker threads that have gone, in the default realm (#2825).
+  goneThreads: Store;
   now: () => number;
   // Loaded when used, never at load: each is far up a chain this library
   // must not load early.
@@ -420,6 +440,7 @@ class DualControl {
       errorCodes: require('../common/error_codes'),
       realms: realms,
       requests: requests,
+      goneThreads: goneThreads,
       // A hot path (every read asks the clock): no Entering/Leaving pair.
       now: function (): number {
         return Date.now();
@@ -436,7 +457,9 @@ class DualControl {
       },
       runner: function (): Json {
         const cluster = require('../cluster/cluster');
-        return { node: cluster.nodeId() || '', start: cluster.startId() };
+        // The thread too (#2825): '' in a front process.
+        return { node: cluster.nodeId() || '', start: cluster.startId(),
+                 thread: cluster.threadRun() };
       }
     };
   }
@@ -1583,7 +1606,10 @@ class DualControl {
           // LEFT while the node running it is alive, up to RUNNING_MAX_S: a
           // slow act is still running, and a record saying it stopped would
           // invite running it twice.
-          const alive = self.deps.runnerAlive(row.runner);
+          // A thread its front reaped has stopped whatever its start says
+          // (#2825).
+          const alive = self.threadGone(row.runner) ? false
+            : self.deps.runnerAlive(row.runner);
           const overdue = Number(row.decidedAt) + RUNNING_MAX_S <= now;
           if (alive === true && !overdue) {
             continue;
@@ -1611,6 +1637,41 @@ class DualControl {
         '.' : '';
     log.debug("Leaving DualControl.sweep(). " + (summary || 'Nothing.'));
     return { summary: summary };
+  }
+
+  /**
+   * Records that a request worker thread has gone (#2825): the front
+   * process's pool calls it when it reaps one, so an act the thread was
+   * running is ended as stopped by the next sweep past the abandon delay
+   * rather than at RUNNING_MAX_S.
+   *
+   * @param run - the thread's run id (`cluster.js`'s `threadRun()`)
+   */
+  noteThreadGone(run: string): void {
+    const { log, realms, goneThreads } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.noteThreadGone().");
+    if (!run) {
+      log.debug("Leaving DualControl.noteThreadGone(). No run.");
+      return;
+    }
+    realms.run(realms.get(realms.DEFAULT_ID), function () {
+      goneThreads.set(String(run), { at: self.nowS() });
+    });
+    log.debug("Leaving DualControl.noteThreadGone().");
+  }
+
+  // Whether the thread a runner names is one a front reported gone.
+  private threadGone(runner: Json): boolean {
+    const { log, realms, goneThreads } = this.deps;
+    log.debug("Entering DualControl.threadGone().");
+    const run = runner && runner.thread ? String(runner.thread) : '';
+    const out = !!run && !!realms.run(realms.get(realms.DEFAULT_ID),
+      function () {
+        return goneThreads.get(run);
+      });
+    log.debug("Leaving DualControl.threadGone(). " + out);
+    return out;
   }
 
   // Ends one request at its deadline, under its claim: one somebody is
@@ -1773,6 +1834,7 @@ export = {
   refuse: slot.forward('refuse'),
   withdraw: slot.forward('withdraw'),
   sweep: slot.forward('sweep'),
+  noteThreadGone: slot.forward('noteThreadGone'),
   registerJobs: slot.forward('registerJobs'),
   resetForTests: slot.forward('resetForTests')
 };
