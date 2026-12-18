@@ -245,6 +245,21 @@ function childMain() {
     if (MODE === 'proc') {
       // ------------------------------------------------------------- F
       const id = fs.readFileSync(DIR + '/first', 'utf8');
+      // F is about two processes sealing AT ONCE, so neither starts until
+      // both have loaded the stack. Without this barrier the first to
+      // finish loading could spend the whole bound before the second
+      // sealed once, and F1 failed "0 and 630" on a CI runner with nothing
+      // wrong in the key store.
+      fs.writeFileSync(DIR + '/ready-' + process.pid, '');
+      for (let w = 0; w < 1200; w++) {
+        const ready = fs.readdirSync(DIR).filter(function (name) {
+          return name.indexOf('ready-') === 0;
+        });
+        if (ready.length >= 2) {
+          break;
+        }
+        await sleep(50);
+      }
       let made = 0;
       let refusedAt = -1;
       for (let i = 0; i < 1200 && refusedAt < 0; i++) {
