@@ -442,6 +442,34 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # THE PEP'S CRATES FROM THEIR PREBUILT fetch IMAGE (#2854), ON A PUSH
+      # TO develop ONLY, and from crates.io in-line on every other run. A
+      # run that can PUBLISH (main, a maintenance release, a candidate)
+      # never takes it (the merger's review of #2905): cargo trusts a crate
+      # already in its registry cache without checking it at use, the
+      # prebuilt cargo-cyclonedx writes the shipped SBOM, and a mirror tag
+      # is first-come and never overwritten, so whoever publishes it first
+      # decides what a release compiles. The condition is an allow-list,
+      # so it fails closed: a push, to develop, that the step above worked
+      # out publishes nothing (`kind` none, *Decide what to publish*). A
+      # skipped step has no outputs, and the build below then names no
+      # fetch image and runs the stages in-line. tests/release_gate.js
+      # holds this `if` exactly, and refuses a fetch image named in the
+      # build's args or contexts any other way. The image, where it is
+      # used, is a cache of exactly the crates the lock file pins, built
+      # by dependency-images.yml as the in-line stage would be; the fetch
+      # kind only: the runtime's apt stage stays in-line, so an image
+      # carries what Debian serves today (icap-clamav/CLAUDE.md's reason).
+      - name: The PEP's crates, from their prebuilt image
+        id: pep-fetch
+        if: >-
+          ${{ github.event_name == 'push' &&
+          github.ref == 'refs/heads/develop' &&
+          steps.release.outputs.kind == 'none' }}
+        run: >-
+          tests/tools/dependency-images.sh fetch action-inputs
+          xacml-pep/Dockerfile >> "$GITHUB_OUTPUT"
+
       # THE REMOTE XACML PEP (2026-10-02), with the same commit and the same
       # VERSION, so the two images published from one run carry one release
       # and name one commit.
@@ -457,9 +485,11 @@ jobs:
           build-args: |
             GIT_COMMIT=${{ github.sha }}
             STS_RELEASE=false
+            ${{ steps.pep-fetch.outputs.build-args }}
           build-contexts: |
             rust:1.97-bookworm=docker-image://ghcr.io/rcbj/iya-sts/mirror/rust:1.97-bookworm
             debian:bookworm-slim=docker-image://ghcr.io/rcbj/iya-sts/mirror/debian:bookworm-slim
+            ${{ steps.pep-fetch.outputs.build-contexts }}
           cache-from: type=gha,scope=xacml-pep
           cache-to: type=gha,mode=max,scope=xacml-pep
 
@@ -521,14 +551,20 @@ jobs:
       # The two tools below are the test suite's own, run on the runner rather
       # than in the image (the service image has no tests directory). They
       # need one package the service's install would otherwise provide —
-      # bunyan, pinned to the version package-lock.json resolves — and a full
-      # `npm ci` here would build the whole service a second time for it.
-      # NODE_PATH is how node finds it from tests/, which has no node_modules
-      # of its own on a fresh checkout.
-      - name: Install the smoke-test tools' one dependency
+      # bunyan — and a full `npm ci` here would build the whole service a
+      # second time for it. It is COPIED OUT OF THE CONTAINER started above
+      # (#2854): the image holds the version package-lock.json resolves, put
+      # there by the build's own `npm ci`, so the runner asks the npm
+      # registry nothing (this was an `npm install bunyan@1.8.15`, the one
+      # npm download of the job). bunyan requires nothing it does not
+      # wrap in a try. NODE_PATH is how node finds it from tests/, which has
+      # no node_modules of its own on a fresh checkout.
+      - name: Take the smoke-test tools' one dependency from the image
         run: |
-          npm install --prefix "$RUNNER_TEMP/smoke" --no-audit --no-fund \
-            bunyan@1.8.15
+          mkdir -p "$RUNNER_TEMP/smoke/node_modules"
+          docker cp sts-ci:/usr/src/sts/node_modules/bunyan \
+            "$RUNNER_TEMP/smoke/node_modules/bunyan"
+          test -f "$RUNNER_TEMP/smoke/node_modules/bunyan/package.json"
           echo "NODE_PATH=$RUNNER_TEMP/smoke/node_modules" >> "$GITHUB_ENV"
 
       # THE CONTAINER'S CHAIN, VERIFIED, FOR THE TWO STEPS BELOW (#1954's

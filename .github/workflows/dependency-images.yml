@@ -12,8 +12,8 @@ name: Dependency Images
 # install` of a Dockerfile the test stack builds is now in a `-apt` stage of
 # its own (.github/apt-images.txt lists them), every `npm ci` and
 # `npm install` in a `-npm` stage (.github/npm-images.txt), every other
-# download — tarballs, the Go proxy, crates.io, PyPI, node, Chrome — in a
-# `-fetch` stage (.github/fetch-images.txt), and this workflow publishes
+# download — tarballs, the Go proxy, crates.io, PyPI, dnf, node, Chrome —
+# in a `-fetch` stage (.github/fetch-images.txt), and this workflow publishes
 # each stage's result as ghcr.io/rcbj/iya-sts/mirror/<kind>/<name>:<hash>.
 # A build that finds the image for its tree's hash takes it as the stage
 # and asks no outside service anything. THIS IS THE ONLY PLACE IN THE
@@ -53,6 +53,25 @@ name: Dependency Images
 # retried. Until this has finished for a new tree, builds of that tree run
 # in-line too; nothing waits for it.
 #
+# ONLY A REVIEWED REF PUBLISHES (#2854, the merger's review of #2905): the
+# job's first step refuses, before anything is checked out or built, any
+# run whose ref and whose matrix branch are not develop, main or an M.N.x
+# maintenance branch — the refs that change only through review. A tag is
+# first-come and never overwritten, and every build that finds it takes it
+# as a stage, so a dispatch from an unreviewed branch could otherwise
+# publish an image under a tag a reviewed tree computes, before that tree's
+# own run did. tests/fetch_images.js runs the step's script over each kind
+# of run, and holds it first.
+#
+# THE STEP IS IN THE DISPATCHED REF'S COPY OF THIS FILE, and a dispatch
+# runs that copy: a branch that edits the step out of its own copy is not
+# stopped by it. The step stops a dispatch from a branch that did not
+# change it; what stops one that did is a rule outside the tree (an
+# environment whose deployment branches are the reviewed refs, or a
+# ruleset on who may dispatch). That is a repository setting, not a file,
+# and it is OWED: until it is set, the step is a guard against a mistaken
+# dispatch, not against a hostile one.
+#
 # THE PACKAGES ARE PRIVATE, as every mirror package is (mirror-images.yml);
 # the last step fails if one is not. A package this workflow creates is
 # PUBLIC on its first push (it takes the repository's visibility), so a new
@@ -75,6 +94,7 @@ on:
       - tests/client-lab/Dockerfile
       - tests/saml-peers/pysaml2/Dockerfile
       - tests/saml-peers/simplesamlphp/Dockerfile
+      - tests/saml-peers/shibboleth/Dockerfile
       - tests/peer/Dockerfile
       - tests/schema-validation/Dockerfile
       - icap-clamav/Dockerfile
@@ -101,6 +121,17 @@ on:
       - tests/schemathesis/requirements.txt
       - tests/tlsfuzzer/build-tlsfuzzer.sh
       - tests/tlsfuzzer/requirements.txt
+      - rust/Cargo.toml
+      - rust/Cargo.lock
+      - rust/crates/sts-core/Cargo.toml
+      - rust/crates/sts-xacml/Cargo.toml
+      - rust/crates/sts-model-pep/Cargo.toml
+      - rust/bins/xacml-pep/Cargo.toml
+      - tests/client-lab/build-cards.sh
+      - tests/client-lab/patches/**
+      - tests/saml-peers/shibboleth/shibboleth.repo
+      - tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key
+      - tests/saml-peers/pysaml2/requirements.txt
       - .github/workflows/dependency-images.yml
   workflow_run:
     workflows: [Mirror Images]
@@ -135,6 +166,40 @@ jobs:
     env:
       IMAGE_MIRROR: ghcr.io/rcbj/iya-sts/mirror
     steps:
+      # First, before any checkout: see *ONLY A REVIEWED REF PUBLISHES*
+      # in the header. Fails closed: an event or a ref it does not know is
+      # refused.
+      - name: Refuse a ref that did not change through review
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TARGET: ${{ matrix.ref }}
+        run: |
+          set -euo pipefail
+          reviewed() {
+            [[ "$1" =~ ^(develop|main|[0-9]+\.[0-9]+\.x)$ ]]
+          }
+          case "${EVENT}" in
+            push|workflow_dispatch|schedule|workflow_run) ;;
+            *)
+              echo "::error::${EVENT} does not publish mirror images."
+              exit 1
+              ;;
+          esac
+          if [[ "${REF}" != refs/heads/* ]] ||
+             ! reviewed "${REF#refs/heads/}"; then
+            echo "::error::${REF} is not develop, main or an M.N.x" \
+                 "branch. Mirror images are published only from a ref" \
+                 "that changes through review; merge first, then run" \
+                 "this from develop."
+            exit 1
+          fi
+          if ! reviewed "${TARGET}"; then
+            echo "::error::The branch to publish for, ${TARGET}, is not" \
+                 "develop, main or an M.N.x branch."
+            exit 1
+          fi
+          echo "${EVENT} on ${REF}, publishing for ${TARGET}."
       # With node-ldapjs: two npm stages copy the submodule, and its files
       # are in their tags.
       - name: Checkout Repository

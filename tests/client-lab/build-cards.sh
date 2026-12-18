@@ -25,36 +25,83 @@
 #   pivapplet-stock/    PivApplet's class files as published, but for its
 #                       attestation serial's DER (#2265, below)
 #   PINS                what was built, from which commit
+#
+# EVERY DOWNLOAD FIRST, RETRIED; THEN THE BUILD, ONCE (#2854, #2898's
+# review). The loop below fetches the three repositories, the API jar and
+# jcardsim's Maven dependencies, four attempts a minute apart from clean
+# directories (what Maven fetched stays in ~/.m2 between attempts); the
+# patches, `mvn -o package`, javac and ant run once after it, so a compile
+# error costs one build rather than four.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 OUT="$1"
 mkdir -p "${OUT}"
 
-# One repository at one commit, into a directory of its own.
-fetch() {
-  local repo="$1" commit="$2" dir="$3"
-  git init -q "${dir}"
-  git -C "${dir}" remote add origin "https://github.com/${repo}.git"
-  git -C "${dir}" fetch -q --depth 1 origin "${commit}"
-  git -C "${dir}" checkout -q FETCH_HEAD
-  echo "${repo} ${commit}" >> "${OUT}/PINS"
-}
+# MAVEN CENTRAL ANSWERS 429 WHEN SEVERAL BUILDS ASK AT ONCE (run 49974688016,
+# 2026-12-17: maven-install-plugin's pom, and the whole build failed). So, as
+# tests/tools/maven-resolve.sh does for the drivers, the resolver retries a
+# 429 or 503 itself, inside the loop's attempts. jcardsim's pom installs the
+# API jar from ${JC_CLASSIC_HOME}/lib/api_classic.jar in the `initialize`
+# phase, which its dependencies are resolved against (its own README runs
+# `mvn initialize` first for that reason), so the resolution is a second
+# invocation after it: in one, Maven resolves the project's dependencies
+# before the API jar is there. `dependency:go-offline` does not fetch what
+# a plugin loads only when it runs (maven-resources-plugin's
+# maven-filtering: `mvn -o package` failed without it), so a third pass
+# runs `package` with nothing compiled, tested or documented — every
+# plugin of the build loaded, no source read — and its target/ is removed
+# before the build.
+MVN_RETRY="-Daether.connector.http.retryHandler.count=5"
+MVN_RETRY="${MVN_RETRY} -Daether.connector.http.retryHandler.interval=10000"
+MVN_RETRY="${MVN_RETRY} -Daether.connector.http.retryHandler.serviceUnavailable=429,503"
+
+# Oracle's Java Card classic API, jcardsim, SmartPGP, PivApplet, and
+# jcardsim's Maven dependencies and plugins. Each repository at one commit,
+# into a directory of its own: a fetch by commit, so what arrives is that
+# commit or nothing. Written out in the loop rather than through a helper,
+# so tests/fetch_images.js can see that each `git fetch` names its pinned
+# commit (an ARG of 40 hex digits) and is retried.
+for try in 1 2 3 4; do
+  rm -rf jcsdk jcardsim smartpgp pivapplet
+  mkdir -p jcsdk/lib &&
+    curl -fsSL -o jcsdk/lib/api_classic.jar \
+      "https://github.com/martinpaljak/oracle_javacard_sdks/raw/${JCSDK_COMMIT}/jc305u3_kit/lib/api_classic.jar" &&
+    echo "${JCSDK_API_SHA256}  jcsdk/lib/api_classic.jar" | sha256sum -c - &&
+    git init -q jcardsim &&
+    git -C jcardsim fetch -q --depth 1 \
+      https://github.com/licel/jcardsim.git "${JCARDSIM_COMMIT}" &&
+    git -C jcardsim checkout -q FETCH_HEAD &&
+    git init -q smartpgp &&
+    git -C smartpgp fetch -q --depth 1 \
+      https://github.com/ANSSI-FR/SmartPGP.git "${SMARTPGP_COMMIT}" &&
+    git -C smartpgp checkout -q FETCH_HEAD &&
+    git init -q pivapplet &&
+    git -C pivapplet fetch -q --depth 1 \
+      https://github.com/arekinath/PivApplet.git "${PIVAPPLET_COMMIT}" &&
+    git -C pivapplet checkout -q FETCH_HEAD &&
+    # shellcheck disable=SC2086
+    (cd jcardsim && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q ${MVN_RETRY} \
+       initialize) &&
+    # shellcheck disable=SC2086
+    (cd jcardsim && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q ${MVN_RETRY} \
+       dependency:go-offline) &&
+    # shellcheck disable=SC2086
+    (cd jcardsim && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q ${MVN_RETRY} \
+       -Dmaven.main.skip=true -Dmaven.test.skip=true \
+       -Dmaven.javadoc.skip=true package) &&
+    break
+  [ "${try}" -lt 4 ] || exit 1
+  echo "build-cards: a download failed (attempt ${try}); retrying." >&2
+  sleep 60
+done
 
 : > "${OUT}/PINS"
-
-# Oracle's Java Card classic API, which jcardsim's pom installs from
-# ${JC_CLASSIC_HOME}/lib/api_classic.jar.
-mkdir -p jcsdk/lib
-curl -fsSL -o jcsdk/lib/api_classic.jar \
-  "https://github.com/martinpaljak/oracle_javacard_sdks/raw/${JCSDK_COMMIT}/jc305u3_kit/lib/api_classic.jar"
-echo "${JCSDK_API_SHA256}  jcsdk/lib/api_classic.jar" | sha256sum -c -
 {
   echo "martinpaljak/oracle_javacard_sdks ${JCSDK_COMMIT}"
   echo "  jc305u3_kit/lib/api_classic.jar sha256:${JCSDK_API_SHA256}"
+  echo "licel/jcardsim ${JCARDSIM_COMMIT}"
 } >> "${OUT}/PINS"
-
-fetch licel/jcardsim "${JCARDSIM_COMMIT}" jcardsim
 # ONE CHANGE TO jcardsim: SEED ITS KEY-GENERATION RANDOMNESS. Its
 # SecureRandomNullProvider (key pairs, signature nonces) is a SHA-1
 # DigestRandomGenerator that is never seeded, so every factory-fresh card
@@ -90,49 +137,21 @@ sed -i "s|${was}|${now}|" "${asym}"
 grep -q 'algorithm == ALG_RSA_NOPAD ? Math.max' "${asym}"
 echo "  patched: AsymmetricCipherImpl's ALG_RSA_NOPAD buffer a full block" \
   >> "${OUT}/PINS"
-# MAVEN CENTRAL ANSWERS 429 WHEN SEVERAL BUILDS ASK AT ONCE (run 49974688016,
-# 2026-12-17: maven-install-plugin's pom, and the whole build failed). So, as
-# tests/tools/maven-resolve.sh does for the drivers, the resolver retries a
-# 429 or 503 itself, and a failed run is retried whole, with backoff and
-# jitter, up to MAVEN_ATTEMPTS times. What Maven already fetched is kept in
-# ~/.m2 between attempts.
-MAVEN_ATTEMPTS="${MAVEN_ATTEMPTS:-5}"
-mvnRetry() {
-  local n=1 wait=30
-  while :; do
-    if JC_CLASSIC_HOME=/build/jcsdk mvn -B -q \
-         -Daether.connector.http.retryHandler.count=5 \
-         -Daether.connector.http.retryHandler.interval=10000 \
-         -Daether.connector.http.retryHandler.serviceUnavailable=429,503 \
-         "$@"; then
-      return 0
-    fi
-    if [ "${n}" -ge "${MAVEN_ATTEMPTS}" ]; then
-      echo "build-cards: mvn $* failed ${n} times; giving up." >&2
-      return 1
-    fi
-    echo "build-cards: mvn $* failed (attempt ${n}); retrying." >&2
-    sleep $((wait + RANDOM % 10))
-    n=$((n + 1))
-    wait=$((wait * 2))
-  done
-}
-# Its pom installs the API jar in the `initialize` phase, which one `mvn
-# package` resolves dependencies before; jcardsim's own README runs
-# `mvn initialize` first for that reason.
-(cd jcardsim && mvnRetry initialize \
-   && mvnRetry -DskipTests -Dmaven.javadoc.skip=true package)
+# The build, offline: everything it needs is in ~/.m2 since the loop.
+rm -rf jcardsim/target
+(cd jcardsim && JC_CLASSIC_HOME=/build/jcsdk mvn -B -q -o \
+   -DskipTests -Dmaven.javadoc.skip=true package)
 cp "$(ls jcardsim/target/jcardsim-*.jar \
       | grep -v -e sources -e javadoc -e android -e original \
       | head -1)" "${OUT}/jcardsim.jar"
 
-fetch ANSSI-FR/SmartPGP "${SMARTPGP_COMMIT}" smartpgp
+echo "ANSSI-FR/SmartPGP ${SMARTPGP_COMMIT}" >> "${OUT}/PINS"
 mkdir -p "${OUT}/smartpgp"
 # shellcheck disable=SC2046
 javac -nowarn --release 11 -cp "${OUT}/jcardsim.jar" -d "${OUT}/smartpgp" \
   $(find smartpgp/src -name '*.java')
 
-fetch arekinath/PivApplet "${PIVAPPLET_COMMIT}" pivapplet
+echo "arekinath/PivApplet ${PIVAPPLET_COMMIT}" >> "${OUT}/PINS"
 # ONE CHANGE TO BOTH PIVAPPLET BUILDS (#2265): ITS ATTESTATION'S SERIAL IN
 # DER'S SHORTEST FORM. PivApplet draws a 16-byte certificate serial and
 # clears only its top bit, so in one attestation in 512 the INTEGER starts

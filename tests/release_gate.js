@@ -114,6 +114,16 @@
 //      than only making the job one that could publish (rule 2), because
 //      either one hands every secret of the repository to whatever the
 //      job runs, the candidate's Docker Hub token included.
+//  10. THE RELEASED PEP COMPILES FROM CRATES FETCHED IN THE RUN (#2854, the
+//      merger's review of #2905). build-container.yml's PEP build may name
+//      the prebuilt fetch image (mirror/fetch/xacml-pep-cargo) only through
+//      the outputs of a step whose `if` is exactly PEP_PREBUILT_IF — a push
+//      to develop that publishes nothing — and through nothing else: every
+//      `${{ }}` in its build-args and build-contexts is PEP_EXPRESSIONS' or
+//      such a step's output, and no literal line names a fetch stage, its
+//      context or the mirror's fetch images. A mirror tag is first-come, and
+//      cargo trusts what is in its cache, so a run that can publish takes
+//      the crates from crates.io, each held to Cargo.lock's checksum.
 //
 // The shell is read by tests/tools/shell-commands.js (quoting,
 // continuations, substitutions, heredocs, case branches; comments are not
@@ -127,10 +137,18 @@
 delete process.env.CONFIG_FILE;
 
 const crypto = require('crypto');
+
 const fs = require('fs');
 const path = require('path');
 const YAML = require('yaml');
 const shell = require('./tools/shell-commands.js');
+
+// Rule 10: the one condition under which the PEP's build may take the
+// prebuilt crates, and the other expressions its args may carry.
+const PEP_PREBUILT_IF = "${{ github.event_name == 'push' && " +
+  "github.ref == 'refs/heads/develop' && " +
+  "steps.release.outputs.kind == 'none' }}";
+const PEP_EXPRESSIONS = new Set(['${{ github.sha }}']);
 
 const log = require('bunyan').createLogger({ name: 'release_gate',
   level: process.env.LOG_LEVEL || 'info' });
@@ -1935,6 +1953,111 @@ function scriptFindings(text, entries) {
   return out;
 }
 
+/**
+ * Rule 10: what is wrong with build-container.yml's PEP build, as strings.
+ */
+function pepCacheProblems(text) {
+  log.debug("Entering pepCacheProblems().");
+  const out = [];
+  let steps = [];
+  try {
+    steps = ((((YAML.parse(text) || {}).jobs || {}).build || {}).steps) || [];
+  } catch (e) {
+    log.debug("Caught in pepCacheProblems(): " + ((e && e.message) || e));
+    out.push('build-container.yml does not parse');
+  }
+  const builds = steps.filter(function (st) {
+    return st && st.with && st.with.file === 'xacml-pep/Dockerfile';
+  });
+  if (builds.length !== 1) {
+    out.push(builds.length + ' PEP build step(s), not one');
+  }
+  const ids = {};
+  steps.forEach(function (st) {
+    if (st && st.id) {
+      ids[st.id] = (ids[st.id] || []).concat([st]);
+    }
+  });
+  builds.forEach(function (b) {
+    ['build-args', 'build-contexts'].forEach(function (key) {
+      String(b.with[key] || '').split('\n').forEach(function (line) {
+        const exprs = line.match(/\$\{\{[\s\S]*?\}\}/g) || [];
+        exprs.forEach(function (x) {
+          const m = /^\$\{\{ steps\.([A-Za-z0-9_-]+)\.outputs\.(build-args|build-contexts) \}\}$/
+            .exec(norm(x));
+          if (PEP_EXPRESSIONS.has(norm(x))) {
+            return;
+          }
+          if (!m) {
+            out.push(key + ' carries ' + norm(x) + ', which is not listed');
+            return;
+          }
+          const producers = ids[m[1]] || [];
+          if (producers.length !== 1 ||
+              norm(producers[0].if) !== PEP_PREBUILT_IF) {
+            out.push(key + ' takes step ' + m[1] + '\'s output, and that ' +
+                     'step runs where a run can publish (its if: ' +
+                     norm(producers.length ? producers[0].if : '') + ')');
+          }
+        });
+        const literal = line.replace(/\$\{\{[\s\S]*?\}\}/g, '');
+        if (/STS_FETCH_|(^|[\s=])fetch-|mirror\/fetch\//.test(literal)) {
+          out.push(key + ' names a fetch image itself: ' + norm(line));
+        }
+      });
+    });
+  });
+  log.debug("Leaving pepCacheProblems(). " + out.length);
+  return out;
+}
+
+function checkPepCache(t, texts) {
+  log.debug("Entering checkPepCache().");
+  const B = 'build-container.yml';
+  const b = texts[B];
+  const found = pepCacheProblems(b);
+  t.check(found.length === 0,
+          'the PEP build takes the prebuilt crates only on a push to ' +
+          'develop that publishes nothing (rule 10)', found.join('; '));
+  const ifLines = "        if: >-\n          ${{ github.event_name == " +
+    "'push' &&\n          github.ref == 'refs/heads/develop' &&\n" +
+    "          steps.release.outputs.kind == 'none' }}\n";
+  const anchor = "          ${{ steps.pep-fetch.outputs.build-contexts }}\n";
+  const argsAnchor = "          ${{ steps.pep-fetch.outputs.build-args }}\n";
+  [
+    ['the prebuilt step without its if',
+      replaceOnce(b, ifLines, '')],
+    ['the prebuilt step on every run but main\'s',
+      replaceOnce(b, ifLines, "        if: ${{ github.ref != " +
+        "'refs/heads/main' }}\n")],
+    ['the prebuilt step on every push',
+      replaceOnce(b, ifLines, "        if: ${{ github.event_name == " +
+        "'push' }}\n")],
+    ['the cargo image named in the contexts by hand',
+      replaceOnce(b, anchor, anchor + '            fetch-xacml-pep-cargo=' +
+        'docker-image://ghcr.io/rcbj/iya-sts/mirror/fetch/' +
+        'xacml-pep-cargo:abc\n')],
+    ['its arg named in the args by hand',
+      replaceOnce(b, argsAnchor, argsAnchor +
+        '            STS_FETCH_XACML_PEP_CARGO=fetch-xacml-pep-cargo\n')],
+    ['the args taking a repository variable',
+      replaceOnce(b, argsAnchor, argsAnchor +
+        '            ${{ vars.PEP_FETCH }}\n')],
+    ['a second step\'s outputs, with no if',
+      replaceOnce(replaceOnce(b, '      - name: The PEP\'s crates, from ' +
+        'their prebuilt image\n', '      - name: Again\n        id: again\n' +
+        '        run: tests/tools/dependency-images.sh fetch action-inputs ' +
+        'xacml-pep/Dockerfile >> "$GITHUB_OUTPUT"\n' +
+        '      - name: The PEP\'s crates, from their prebuilt image\n'),
+        anchor, anchor + '            ${{ steps.again.outputs.' +
+        'build-contexts }}\n')]
+  ].forEach(function (m) {
+    t.check(pepCacheProblems(m[1]).length > 0,
+            'reported (rule 10): ' + m[0], pepCacheProblems(m[1]).join('; '));
+  });
+  log.debug("Leaving checkPepCache().");
+}
+
 // -------------------------------------------------------------------------
 // The mutants (rule 6): each a change to the real files that must be
 // reported.
@@ -2496,6 +2619,9 @@ function run(t) {
           'no job outside `release` publishes beyond its allow-list, no job ' +
           'that could publish runs what cannot be judged, and the release ' +
           'path is exactly as set', found.join('\n'));
+
+  t.log.info('=== rule 10: the PEP\'s crates on a publishing run ===');
+  checkPepCache(t, texts);
 
   t.log.info('=== ' + PUBLISH_SCRIPT + ' ===');
   const collect = { entries: new Set() };

@@ -194,7 +194,11 @@ async function run(t) {
   // The inventory and the OpenSSL built in (#2220): an OS scan cannot see a
   // crate, so the image carries cargo-cyclonedx's SBOM, and the version of
   // OpenSSL the page publishes is the one Cargo.lock's openssl-src builds.
-  t.check(/cargo install cargo-cyclonedx --version \d+\.\d+\.\d+ --locked/
+  // Built from its crate, pinned by version and sha256, `--locked` and
+  // offline (#2854: only the download is retried).
+  t.check(/^ARG CYCLONEDX_VERSION=\d+\.\d+\.\d+$/m.test(dockerfile) &&
+          /^ARG CYCLONEDX_SHA256=[0-9a-f]{64}$/m.test(dockerfile) &&
+          /\/cargo-cyclonedx-\$\{CYCLONEDX_VERSION\}\.crate/
             .test(dockerfile) &&
           /cargo cyclonedx --manifest-path bins\/xacml-pep\/Cargo\.toml/
             .test(dockerfile) &&
@@ -220,14 +224,23 @@ async function run(t) {
   'is there for the daily `cargo audit`');
   // The audit is daily (dependency-windows.yml), never in the merge-gating
   // `rust` job: an advisory published today must fail the check that
-  // watches for it, not every merge.
+  // watches for it, not every merge. The tool is the Dockerfile's `audit`
+  // stage since #2854 (from its prebuilt image when that is there), and
+  // the advisory database stays what `cargo audit` fetches when it runs.
   const daily = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
                                           'dependency-windows.yml'), 'utf8');
-  t.check(/cargo install cargo-audit --version \d+\.\d+\.\d+ --locked/
-            .test(daily) && /&& cargo audit"/.test(daily) &&
-          /-w \/src\/rust/.test(daily),
+  t.check(/^ARG CARGO_AUDIT_VERSION=\d+\.\d+\.\d+$/m.test(dockerfile) &&
+          /^ARG CARGO_AUDIT_SHA256=[0-9a-f]{64}$/m.test(dockerfile) &&
+          /\/cargo-audit-\$\{CARGO_AUDIT_VERSION\}\.crate/
+            .test(dockerfile) &&
+          /^FROM \$\{STS_FETCH_XACML_PEP_AUDIT\} AS audit$/m
+            .test(dockerfile) &&
+          /file: xacml-pep\/Dockerfile\n\s+target: audit\n\s+tags: iya-sts-cargo-audit:scan\n/
+            .test(daily) &&
+          /-w \/src\/rust\n.*\n\s+iya-sts-cargo-audit:scan cargo audit$/m
+            .test(daily),
           'the daily workflow audits rust/Cargo.lock with a pinned ' +
-          'cargo-audit');
+          'cargo-audit, the Dockerfile\'s audit stage');
   t.check(!/cargo audit/.test(fs.readFileSync(
     path.join(ROOT, '.github', 'workflows', 'tests.yml'), 'utf8')),
   'and no job of tests.yml, which gates the merge queue, runs it');
