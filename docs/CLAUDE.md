@@ -172,6 +172,17 @@ lists the release and its groups, not the entries, which is what rcbj
 asked for. Security is a refusal, revocation, disclosure, stall or
 privacy fault; Fixes is anything else broken; Dependencies is a library
 bump. Upgrade or recovery steps an operator needs stay in their entry.
+A section may also hold `### Changes` (or any of 1.2.0's six groups, in
+their order) when a patch release changes something that is neither.
+
+**`prepare-release.sh` reads and writes that form**
+(`release-prepare-notes.js` `gather`): a port's note is in the section
+already when an entry ends with its pull request or has its heading
+without the label, and a note it adds goes into its group as a `####`
+entry with its pull request — `### Security:` and `### Fixed:` in a port's
+`## M.N.x release note` say which group, a title `<package> <version>`
+is Dependencies, and a note nothing places is refused by name, so the
+person preparing it writes it into the section by hand.
 
 **The change log on the GitHub release is `## What's changed in M.N.O`**,
 GitHub's generated list rewritten by `tests/tools/release-changelog.js`
