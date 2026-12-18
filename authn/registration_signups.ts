@@ -123,6 +123,8 @@ import cacheRegistry = require('../common/cache_registry');
 import cellLocator = require('../common/cell_locator');
 import CommonProperties = require('../common/properties');
 import clusterSecrets = require('../cluster/cluster_secrets');
+// An attempt's count survives its operation's rollback (#1590 P8).
+import writeScope = require('../persistence/write_scope');
 
 const { log } = helpers;
 
@@ -787,11 +789,20 @@ class RegistrationSignups {
     const row = this.live(digest);
     if (row) {
       const attempts = Number(row.attempts || 0) + 1;
-      if (attempts >= MAX_ATTEMPTS) {
-        drop(digest);
-      } else {
-        signups.set(digest, Object.assign({}, row, { attempts: attempts }));
-      }
+      // A FAILED ATTEMPT IS SPENT, WHATEVER BECOMES OF ITS OPERATION
+      // (#1590 P2's rule, the review of #2933). A registration refused after
+      // its entry was written is rolled back whole by its unit
+      // (`Registration.compensate()`), and this count, written after the
+      // undo in the same request, went with it: a link could be tried for
+      // ever. So it is written as writer 0, which a rollback leaves (and
+      // which pins the row against the unit's restore).
+      writeScope.independent(function () {
+        if (attempts >= MAX_ATTEMPTS) {
+          drop(digest);
+        } else {
+          signups.set(digest, Object.assign({}, row, { attempts: attempts }));
+        }
+      });
     }
     await this.release(opened.hold);
     log.debug("Leaving RegistrationSignups.failed().");

@@ -341,7 +341,79 @@ function childMain() {
          'E2. the person is gone, undone by the request\'s unit, with no ' +
          'hand delete', JSON.stringify({ still: dnOf(E),
            deletes: personDeletes - deletesE, undone: undone() - beforeE }));
+    // --- F. a SCIM Bulk: one refused create undoes only itself ------------
+    // RFC 7644 section 3.7 answers each operation on its own; the review of
+    // #2933 found a Bulk of a, b, c with b refused after its write answered
+    // a and c 201 and then lost both, the whole Bulk being one unit.
+    const F = ['urc-bulk-a-' + stamp, 'urc-bulk-b-' + stamp,
+               'urc-bulk-c-' + stamp];
+    scimMap.fromScimUser = function (data) {
+      const out = realFrom.apply(scimMap, arguments);
+      if (data && data.userName === F[1]) {
+        out.errors = out.errors.concat(['refused by the test']);
+      }
+      return out;
+    };
+    let bulk = null;
+    try {
+      bulk = await call(port, 'POST', '/scim/v2/Bulk', {
+        authorization: 'Basic ' +
+          Buffer.from('urc-scim-caller:anything').toString('base64') },
+        { schemas: ['urn:ietf:params:scim:api:messages:2.0:BulkRequest'],
+          Operations: F.map(function (name, i) {
+            return { method: 'POST', path: '/Users', bulkId: 'op' + i,
+                     data: { schemas: [
+                       'urn:ietf:params:scim:schemas:core:2.0:User'],
+                             userName: name } };
+          }) });
+    } finally {
+      scimMap.fromScimUser = realFrom;
+    }
+    await settle();
+    let statuses = [];
+    try {
+      statuses = (JSON.parse(bulk.raw).Operations || []).map(function (op) {
+        return String(op.status);
+      });
+    } catch (e) {
+      statuses = ['unreadable: ' + ((e && e.message) || e)];
+    }
+    note(bulk && bulk.status === 200 &&
+         statuses.join(',') === '201,400,201',
+         'F1. a Bulk of three creates, the second refused after its write, ' +
+         'answers 201, 400, 201', JSON.stringify({ status: bulk.status,
+           statuses: statuses, raw: String(bulk.raw).slice(0, 400) }));
+    note(!!dnOf(F[0]) && !dnOf(F[1]) && !!dnOf(F[2]),
+         'F2. AND THE TWO IT ANSWERED 201 STAND: only the refused one is ' +
+         'undone', JSON.stringify(F.map(dnOf)));
     server.close();
+
+    // --- G. an attempt's count stands when its operation is undone ---------
+    // The review of #2933: a registration refused after its write is undone
+    // by its unit, and the failed attempt it counted afterwards went with it.
+    const signupsMod = require(ROOT_DIR + '/authn/registration_signups');
+    const signups = new signupsMod.RegistrationSignups(
+      signupsMod.RegistrationSignups.defaultDeps());
+    const minted = signups.mint('urc-g-' + stamp + '@example.test');
+    const G = 'urc-g-' + stamp;
+    let attempts = null;
+    await writeScope.unit('urc G', async function () {
+      ldap.createUser(G, { invent: false });
+      writeScope.undoOperation('the test refused it', [['d', dnOf(G)]]);
+      const opened = await signups.open(minted.token);
+      await signups.failed(opened);
+    });
+    await settle();
+    const rows = signupsMod.testOnlyRows ? signupsMod.testOnlyRows() : null;
+    const row = (rows || []).filter(function (one) {
+      return one.key === minted.digest;
+    }).map(function (one) {
+      return one.row;
+    })[0];
+    attempts = row ? row.attempts : null;
+    note(!dnOf(G) && attempts === 1,
+         'G1. the entry is undone and the failed attempt still counts ' +
+         '(1)', JSON.stringify({ still: dnOf(G), attempts: attempts }));
 
     fs.writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);

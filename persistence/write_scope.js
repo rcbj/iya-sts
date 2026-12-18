@@ -2227,6 +2227,37 @@ function compensate(fn, tag) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Marks the open unit as one that carries several operations, each answered
+ * on its own (a SCIM Bulk), so that `undoOperation()` never dooms it: each
+ * operation inside runs as a savepoint, and only a savepoint is undone
+ * (#1590 P8, the review of #2933).
+ * @param why - what the operations are, for the log
+ * @returns true when a unit was marked
+ */
+function carriesSeveral(why) {
+  log.debug("Entering carriesSeveral(). " + why);
+  const u = current();
+  if (!u) {
+    log.debug("Leaving carriesSeveral(). No unit.");
+    return false;
+  }
+  u.several = String(why || 'several operations');
+  log.debug("Leaving carriesSeveral().");
+  return true;
+}
+
+/**
+ * Whether the open unit carries several operations (`carriesSeveral()`).
+ * @returns true when it does
+ */
+function carriesSeveralNow() {
+  log.debug("Entering carriesSeveralNow().");
+  const u = current();
+  log.debug("Leaving carriesSeveralNow().");
+  return !!(u && u.several);
+}
+
+/**
  * Rolls back the operation the caller runs in, in place of the caller's own
  * undo, when the rollback will put back everything named (#1590 P8).
  * @param why - why the operation is undone, for its rollback row
@@ -2240,6 +2271,17 @@ function undoOperation(why, keys, tags) {
   const u = current();
   if (!u || !atomicUnits() || !u.deps || u.degraded || u.doom) {
     log.debug("Leaving undoOperation(). No unit that can undo it.");
+    return false;
+  }
+  if (u.several) {
+    // A UNIT THAT CARRIES SEVERAL OPERATIONS (the review of #2933): a SCIM
+    // Bulk is one request and many operations, each answered on its own
+    // (RFC 7644 section 3.7). Dooming it undid the creates it had answered
+    // 201 beside the one refused. Each operation runs as a savepoint of it
+    // (`scim.ts`'s `claimingIngress()`), which is what `current()` is then;
+    // a caller that reaches here without one undoes by hand.
+    log.debug("Leaving undoOperation(). The unit carries several " +
+              "operations: " + u.several);
     return false;
   }
   const imaged = (keys || []).every(function (pair) {
@@ -2730,6 +2772,8 @@ module.exports = {
   writtenByOpen: writtenByOpen,
   compensate: compensate,
   undoOperation: undoOperation,
+  carriesSeveral: carriesSeveral,
+  carriesSeveralNow: carriesSeveralNow,
   setCommitter: setCommitter,
   answered: answered,
   outside: outside,

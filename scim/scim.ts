@@ -2271,9 +2271,26 @@ class Scim {
     // Q1). An exception half-way through a create is not that: answered
     // 500, its unit of work is rolled back.
     const claimed = this.claimedIngress(type, handler);
+    // EACH WRITE OF A BULK IS A SAVEPOINT OF THE REQUEST'S UNIT (#1590 P8,
+    // the review of #2933). A Bulk's operations are answered one by one
+    // (RFC 7644 section 3.7), so one refused after it wrote must take back
+    // only its own writes: `undoCreate()`'s `undoOperation()` dooms
+    // `current()`, which is this savepoint. A single write is the request's
+    // own unit, as before: as a savepoint, an observer's write made while
+    // the savepoint restored an entry outlived the request's rollback
+    // (`unit_atomicity.js` B, `account_review.activity`). Outside a Bulk,
+    // a unit, or with units off, it runs as it always did.
+    const inSavepoint = (resource, data, ctx) => {
+      if (!writeScope.carriesSeveralNow()) {
+        return claimed(resource, data, ctx);
+      }
+      return writeScope.unit('a SCIM ' + type + ' write', () => {
+        return claimed(resource, data, ctx);
+      });
+    };
     return async (resource, data, ctx) => {
       try {
-        return await claimed(resource, data, ctx);
+        return await inSavepoint(resource, data, ctx);
       } catch (e) {
         log.debug("Caught in the SCIM " + type + " ingress: " +
                   ((e && e.message) || e));
@@ -4131,6 +4148,11 @@ class Scim {
         // read and ended for the batch together, not one person at a time.
         const bulk = new SCIMMY.Messages.BulkRequest(body,
                                                      this.bulkMaxOperations());
+        // SEVERAL OPERATIONS IN ONE UNIT (#1590 P8): never doomed whole by
+        // one operation's undo; each write is a savepoint of it.
+        writeScope.carriesSeveral('a SCIM Bulk of ' +
+          (Array.isArray(body && body.Operations) ? body.Operations.length
+            : 0) + ' operation(s)');
         const result = await directory.inPersonBatch(() => {
           return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group],
                             { req: req });

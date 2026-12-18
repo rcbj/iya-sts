@@ -1492,9 +1492,10 @@ it was answered 200**, partly applied by design. #1590's smaller option
 made one request's rows in a save stand or fall together. **That was the
 first step, and it is no longer the whole of it** (#1590 P8, 2026-12-18):
 the record below is a UNIT since P1, its rows are held out of the store
-until it ends (P4a) and go in one transaction with the rest of the flush
-(P4a part 2, P4b), and a failed operation is rolled back whole, store
-included (*ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, below). What this
+until it ends (P4a), its realm, setting and directory rows go in one
+transaction with the rest of the flush (P4a part 2, #2904 and P4b, #2912;
+key rows and the minted batch join it only when they can, #2928), and a
+failed operation is rolled back whole, store included (*ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, below). What this
 section keeps is how a value the store can never hold is found and who it
 refuses; `write_scope.js` is the mechanism and its header the argument:
 
@@ -1692,14 +1693,22 @@ indexes), sending nothing queued for after the commit, and writing the
 ever put back the one thing it remembered. **Otherwise it answers false
 and changes nothing, and the hand undo below runs**: no unit, units off, a
 degraded unit, memory mode's directory (no image), a key a job has written
-since. The five that ask: SCIM's create (`undoCreate()`), a registration
+since, and a unit marked as carrying several operations
+(`writeScope.carriesSeveral()`: a SCIM Bulk, whose every write runs as a
+savepoint of it, so a refused create undoes itself and not the creates
+answered 201 beside it; the review of #2933). The five that ask: SCIM's
+create (`undoCreate()`), a registration
 that did not finish (`Registration.compensate()`, whose hand delete still
 tells observers), a service account that cannot be flagged, the LDIF
 import, and a product realm whose administrator got no password.
 `tests/unit_retires_compensations.js` runs each refusal inside a unit on
 the ldif store (with `undoOperation()` answering false, the five sections'
 second checks go red); the hand path's tests call the actions with no unit
-and still pass through it. **A new operation that refuses after writing
+and still pass through it. **What the operation writes AFTER asking is undone with it**, so a
+count that must stand is written as writer 0: a registration's failed
+attempt (`registration_signups.ts` `failed()`, `writeScope.independent()`),
+which otherwise went with the undo and let a link be tried for ever.
+**A new operation that refuses after writing
 asks the unit the same way**, and keeps a hand undo only for the cases the
 unit cannot cover.
 

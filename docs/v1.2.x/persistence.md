@@ -632,11 +632,12 @@ at all:
   `persistence.unit-rolled-back`, with the reason.
 * **Any other refusal (a `4xx`) keeps what the operation wrote**: a
   refusal the operation chose is a result, not a failure.
-* **On PostgreSQL and MariaDB the operation's rows go to the database in
-  one transaction**, with the realm, setting, key and session rows of the
-  same flush, and none of them before the operation has finished. A crash,
-  a killed container or a request worker's death part way through leaves
-  nothing of it stored.
+* **None of an operation's rows reaches the database before it has
+  finished**, and on PostgreSQL and MariaDB its realm, setting and directory
+  rows are written in one transaction. A crash, a killed container or a
+  request worker's death part way through leaves nothing of it stored.
+  Signing-key rows and session and token rows are written separately, and
+  join that transaction only when they are ready at the same moment.
 * **A value one operation spent stays spent** when it is rolled back: a
   DPoP proof, a nonce, an authorization code, a replay-cache entry, a
   rate-limit count, a revocation. Putting one back would give a replayed
@@ -676,8 +677,11 @@ at all:
 * **An operation that writes an unusually large number of values at once**
   is taken off the undo path (`STS-STORE-0187`, counted on the persistence
   status as `minted.scope.overflows`): a value of it that cannot be stored
-  still fails it, but nothing it wrote is put back. Bulk work runs as many
-  small operations so that it never reaches this.
+  still fails it, but nothing it wrote is put back. A scheduled job's bulk
+  work runs as many small items so that it never reaches this. **A SCIM
+  Bulk request is one operation holding a savepoint per operation inside
+  it**: each is answered and, when refused, undone on its own (RFC 7644
+  section 3.7), and a very large Bulk can reach this bound.
 * **Another node sees a committed operation a moment later**, through the
   change log, and can see part of it for that moment (#2931).
 * **`persistence.atomicUnits` off** (`STS_PERSISTENCE_ATOMIC_UNITS=false`)
