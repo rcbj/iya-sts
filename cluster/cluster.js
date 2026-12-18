@@ -82,6 +82,10 @@ const ENV_MODE = 'STS_CLUSTER_INTERNAL_MODE';
 // handed to its request workers, so a record of who is running something
 // can be told from a start that has gone. Only a request worker reads it.
 const ENV_START = 'STS_CLUSTER_INTERNAL_START_ID';
+// AND EACH WORKER THREAD'S OWN RUN (#2825): a start lives as long as its
+// front process, and a worker thread can die under a front that lives on.
+// The pool hands each thread a run id of its own under this name.
+const ENV_THREAD_RUN = 'STS_CLUSTER_INTERNAL_THREAD_RUN';
 
 // The one lease active-passive mode is about.
 /**
@@ -1661,6 +1665,35 @@ function startEnvironment() {
 }
 
 /**
+ * This worker thread's own run (#2825): the id the pool handed it, or ''
+ * in a front process, which is its start.
+ *
+ * @returns the run id, or ''
+ */
+function threadRun() {
+  log.debug("Entering threadRun().");
+  const out = process.env.STS_REQUEST_WORKER
+    ? String(process.env[ENV_THREAD_RUN] || '') : '';
+  log.debug("Leaving threadRun().");
+  return out;
+}
+
+/**
+ * The part of a request worker's environment that names its own run
+ * (`common/request_pool.js`'s `threadEnvironment()`, #2825).
+ *
+ * @param run - the run id the pool drew for the thread
+ * @returns `{ STS_CLUSTER_INTERNAL_THREAD_RUN }`
+ */
+function threadRunEnvironment(run) {
+  log.debug("Entering threadRunEnvironment().");
+  const env = {};
+  env[ENV_THREAD_RUN] = String(run || '');
+  log.debug("Leaving threadRunEnvironment().");
+  return env;
+}
+
+/**
  * Whether the node that recorded `runner` (`{ node, start }`) is still the
  * one running: the same start as this process's, or, clustered, a member
  * that has neither left nor lapsed.
@@ -1787,6 +1820,8 @@ module.exports = {
   nodeId: currentNodeId,
   startId: startId,
   startEnvironment: startEnvironment,
+  threadRun: threadRun,
+  threadRunEnvironment: threadRunEnvironment,
   runnerAlive: runnerAlive,
   // The node's stable name (`cluster.nodeName`, or the host name), which a
   // restarted process's persistence origin is derived from (2026-09-18).
