@@ -3343,6 +3343,22 @@ const CODES = [
       'that cell read it (#2503). The values at home stand, and the ' +
       'visiting cell is told.',
     spec: '' },
+  { code: 'STS-CELL-0216',
+    summary: 'A GNAP grant this cell took over from the cell that minted it ' +
+      'was not recorded here (the adoption did not commit, or the process ' +
+      'stopped first), so it was handed back to that cell, which serves it ' +
+      'again (#1590).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0217',
+    summary: 'Another cell handed back a GNAP grant this cell had not ' +
+      'handed to it, or no longer records handing to it; it was not taken ' +
+      '(#1590).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-CELL-0218',
+    summary: 'A pushed authorization request another cell handed over was ' +
+      'deleted here, because that cell did not finish the hand-over: the ' +
+      'flow that sent it did not restart here (#1590).',
+    spec: 'none — a warning in the log' },
   // ===== SCHED =============================================================
   { code: 'STS-SCHED-0001',
     summary: 'A scheduled job\'s run threw or rejected; the run is recorded ' +

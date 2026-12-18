@@ -2257,7 +2257,7 @@ shapes, and `write_scope.js` offers one call for each.
 |---|---|---|
 | `afterCommit(fn)` | the operation's own answer does not depend on the call | every queue above, the GNAP push finish, the AuthZEN callback, a forwarded CSP report, an `AUDIENCE` provider-command run, an XACML PEP nudge |
 | `outside(name, fn)` | the answer reports the call, and nothing has to be undone if what follows fails | an operator's SSF push, verification, status and subject calls, the console's test message, a secret pushed to a destination, the PEP sync |
-| `checkpoint()`, through `remote_intents.perform()` | the call MAKES, replaces or deletes something at a partner | federation registration, the three SSF stream acts |
+| `checkpoint()`, through `remote_intents.perform()` | the call MAKES, replaces or deletes something at a partner | federation registration, the three SSF stream acts, and at ANOTHER CELL (rcbj's Q5, 2026-12-17) GNAP's grant pull and PAR's hand-over |
 
 * **`outside()` commits what the unit has written, closes it, runs the call
   with no unit, and opens the SAME unit object again** under a fresh id, so
@@ -2274,8 +2274,9 @@ shapes, and `write_scope.js` offers one call for each.
   POST that stores nothing anybody must undo (a token request, a PAR, a PDP
   question) says so with `exchange: '<what it is>'`.
 * **`remote_intents.js` is the durable half.** It writes the intent, calls,
-  writes the handle that undoes it, settles in a second unit, then removes
-  the row. Its header argues the order, the claim, the lease and what no
+  writes the handle that undoes it, and settles in a second unit that also
+  deletes the row, so a row left always means a result NOT recorded here
+  (#2919's review). Its header argues the order, the claim, the lease and what no
   order can close. Recovery is the cluster job
   `persistence.remote-compensate`, and one that cannot succeed ends as
   STS-STORE-0213 with a `persistence.remote-compensation` audit row.
