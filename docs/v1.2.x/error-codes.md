@@ -369,6 +369,7 @@ Raised from: common/request_pool.js, common/request_worker.ts, common/service_st
 | `STS-WORKER-0056` | A request worker retired because its change-log pull was wedged (STS-WORKER-0055) did not finish draining within 8000 ms and was ended; its replacement follows as for any worker that exits. | — |
 | `STS-WORKER-0057` | A request worker was ended, or exited, with its own flush still out past ten times workers.readBarrierTimeoutMs after it began (5 minutes by default): the flush was given up on, and the writes in it may not have reached the store. A flush that settles before then is waited for. | Log line |
 | `STS-WORKER-0058` | The front process could not catch up on the realm and settings change logs before forwarding an answer that wrote a setting (the catch-up ran out or failed): the answer is forwarded, and a check the front makes before dispatch meets the new value at its next change-log pull (#2019). | Log line |
+| `STS-WORKER-0059` | The front process reaped a request worker and could not record its thread as gone for two-person approval (#2825). An approved held act that worker was running is no longer ended as "the service stopped" after the abandon delay; it stays approved, and nobody can ask for it again, until the one-day limit ends it. | Log line |
 
 ## STS-STORE
 

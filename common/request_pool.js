@@ -4868,8 +4868,13 @@ function reap(entry, code, reason) {
     try {
       require('../admin-core/dual_control').noteThreadGone(entry.threadRun);
     } catch (e) {
-      log.debug('Caught in reap(): ' + ((e && e.message) || e));
-      // The act is still ended at the job's time limit, as before.
+      // SAID OUT LOUD: nothing fails, but an act this worker was running
+      // falls back to the job's one-day limit, held approved and unaskable
+      // until then.
+      log.warn(errorCodes.tag('STS-WORKER-0059') + 'request_pool: worker ' +
+               entry.pid + ' was reaped but its thread could not be ' +
+               'recorded as gone, so a held act it was running is ended ' +
+               'only at the one-day limit: ' + ((e && e.message) || e));
     }
   }
   // ITS AGENT GOES WITH IT. The agent holds sockets to a socket PATH that has

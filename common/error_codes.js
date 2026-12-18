@@ -1842,6 +1842,13 @@ const CODES = [
       'and a check the front makes before dispatch meets the new value at ' +
       'its next change-log pull (#2019).',
     spec: 'Log line' },
+  { code: 'STS-WORKER-0059',
+    summary: 'The front process reaped a request worker and could not ' +
+      'record its thread as gone for two-person approval (#2825). An ' +
+      'approved held act that worker was running is no longer ended as ' +
+      '"the service stopped" after the abandon delay; it stays approved, ' +
+      'and nobody can ask for it again, until the one-day limit ends it.',
+    spec: 'Log line' },
   { code: 'STS-STORE-0001',
     summary: 'A scheduled persistence flush threw past its own handler.',
     spec: '' },
