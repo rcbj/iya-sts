@@ -95,18 +95,25 @@ function issuedBy(certificatePem, caPem) {
 }
 
 // Every recorded certificate of one use case whose chain does not start with
-// the Issuing CA the row holds now.
+// the Issuing CA the row holds now, as the certificate MAP KEY. A current
+// key and its next generation are two keys (`xml:RS256` and
+// `xml:RS256@<kid>`), and collapsing them to the slot would re-mint only
+// one (#1392).
 function staleSlots(realmId, useCaseId) {
   log.debug("Entering staleSlots().");
   const row = keystore.pkiFor(realmId);
   const now = row.issuing[useCaseId].certificatePem;
+  const certs = (row && row.certs) || {};
+  const prefix = useCaseId + ':';
   log.debug("Leaving staleSlots().");
-  return pki.certificatesFor(realmId, useCaseId).filter(function (one) {
+  return Object.keys(certs).filter(function (key) {
+    if (key.indexOf(prefix) !== 0) {
+      return false;
+    }
+    const one = certs[key];
     return (one.chainPem || [])[0] !== now ||
            !issuedBy(one.certificatePem, now);
-  }).map(function (one) {
-    return useCaseId + ':' + one.slot;
-  });
+  }).sort();
 }
 
 async function sectionBuildAction(t) {
@@ -228,23 +235,28 @@ async function sectionOrphaned(t) {
              'again from the live one ===');
   const built = await pki.ensureScope(REALM_ORPHAN);
   t.check(built.ok, 'the realm has a branch', JSON.stringify(built.errors));
+  await helpers.ensureNextGenerations(REALM_ORPHAN);
   const keys = helpers.stsKeysFor.of(REALM_ORPHAN);
   const first = await pki.certifyKeySet(REALM_ORPHAN, keys);
   t.check(first.ok, 'its keys are certified from the first branch',
           JSON.stringify(first.failed || []));
   const before = pki.certificateFor(REALM_ORPHAN, 'xml', 'RS256');
+  const nextXml = helpers.standbyOf(keys, 'xml:RS256').filter(function (one) {
+    return one.role === 'next';
+  })[0];
   // THE BRANCH ONLY — no re-mint — which is the row a merge leaves when the
   // slot was certified by a process whose copy the rebuild never saw.
   const rebuilt = await pki.buildChain(REALM_ORPHAN,
                                        { organisation: 'Rebuild Orphan' });
   t.check(rebuilt.ok, 'the branch is rebuilt',
           (rebuilt.errors || []).join(' '));
-  t.equal(staleSlots(REALM_ORPHAN, 'xml').join(', '), 'xml:RS256',
-          'the XML slot is left under the Issuing CA the rebuild replaced');
-  const again = await pki.recertifyOrphanedSlots(REALM_ORPHAN,
-                                                 ['xml:RS256']);
-  t.check(again.ok && again.recertified === 1,
-          'recertifyOrphanedSlots() answers one re-minted',
+  const stale = staleSlots(REALM_ORPHAN, 'xml');
+  t.check(stale.indexOf('xml:RS256') >= 0 && stale.length >= 2,
+          'the XML slot and its next generation are left under the Issuing ' +
+          'CA the rebuild replaced', stale.join(', '));
+  const again = await pki.recertifyOrphanedSlots(REALM_ORPHAN, stale);
+  t.check(again.ok && again.recertified === stale.length,
+          'recertifyOrphanedSlots() re-mints every stale XML certificate',
           JSON.stringify(again));
   t.equal(staleSlots(REALM_ORPHAN, 'xml').join(', '), '',
           'THE XML SLOT IS NOW SIGNED BY THE LIVE XML ISSUING CA');
@@ -264,8 +276,12 @@ async function sectionOrphaned(t) {
                    keystore.pkiFor(REALM_ORPHAN).issuing.xml.certificatePem),
           'and it is the certificate the XML key publishes — what the SAML ' +
           'metadata carries');
-  const quiet = await pki.recertifyOrphanedSlots(REALM_ORPHAN,
-                                                 ['xml:RS256']);
+  const liveXml = keystore.pkiFor(REALM_ORPHAN).issuing.xml.certificatePem;
+  const nextCert = nextXml && pki.certificateFor(REALM_ORPHAN, 'xml', 'RS256',
+                                                 nextXml.kid);
+  t.check(!!nextCert && issuedBy(nextCert.certificatePem, liveXml),
+          'the next generation\'s certificate is issued by the live XML CA');
+  const quiet = await pki.recertifyOrphanedSlots(REALM_ORPHAN, stale);
   t.equal(quiet.recertified, 0,
           'a slot already signed by the live CA is left alone — a second ' +
           'report of the same merge issues nothing');

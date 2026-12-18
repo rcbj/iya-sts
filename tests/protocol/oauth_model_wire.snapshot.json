@@ -2521,6 +2521,136 @@
      },
      {
       "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
       "n": "<n>",
       "e": "<e>",
       "kid": "<kid>",
@@ -10556,6 +10686,136 @@
      },
      {
       "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
       "n": "<n>",
       "e": "<e>",
       "kid": "<kid>",
@@ -17093,6 +17353,136 @@
      },
      {
       "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "RSA",
       "n": "<n>",
       "e": "<e>",
       "kid": "<kid>",
@@ -22668,6 +23058,136 @@
    },
    "body": {
     "keys": [
+     {
+      "kty": "RSA",
+      "use": "sig",
+      "kid": "<kid>",
+      "n": "<n>",
+      "e": "<e>",
+      "x5c": [
+       "<x5c>"
+      ]
+     },
+     {
+      "use": "sig",
+      "alg": "ES256",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-256",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES384",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-384",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES512",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "P-521",
+      "kid": "<kid>"
+     },
+     {
+      "use": "sig",
+      "alg": "ES256K",
+      "kty": "EC",
+      "x": "<x>",
+      "y": "<y>",
+      "crv": "secp256k1",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHA2-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "SLH-DSA-SHAKE-128s",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES256",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-ES384",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-44-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-65-Ed25519",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
+     {
+      "kty": "AKP",
+      "alg": "ML-DSA-87-Ed448",
+      "use": "sig",
+      "pub": "<pub>",
+      "kid": "<kid>"
+     },
      {
       "kty": "RSA",
       "use": "sig",

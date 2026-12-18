@@ -2660,6 +2660,49 @@ const CODES = [
       'transaction\'s COMMIT, so an error there is met after the rest ' +
       'committed, and the steps write the same rows again (#1590).',
     spec: 'none — logged, never sent' },
+  { code: 'STS-STORE-0206',
+    summary: 'A COMMIT\'s answer was lost (the connection failed or the ' +
+      'server went down while it ran), and whether it committed could not ' +
+      'be told by reading its change row back. The transaction is in ' +
+      'doubt: its writes stay in memory and are written again (#1590).',
+    spec: 'none — logged, never sent' },
+  { code: 'STS-STORE-0207',
+    summary: 'A COMMIT\'s answer was lost, and reading its change row back ' +
+      'showed that it committed: it was settled as committed (#1590).',
+    spec: 'none — logged, never sent' },
+  { code: 'STS-STORE-0210',
+    summary: 'What an operation had written could not be committed before ' +
+      'a call to another party, so the call was not made and the operation ' +
+      'was rolled back (#1590).',
+    spec: 'RFC 9110 section 15.6.4 (503 with Retry-After)' },
+  { code: 'STS-STORE-0211',
+    summary: 'A call to another party was asked for inside a savepoint, ' +
+      'which cannot be committed before it. The call was not made. A ' +
+      'defect in this service (#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0212',
+    summary: 'A request that changes something at another party was about ' +
+      'to be sent while the operation that asked for it was open, so a ' +
+      'rollback could not have taken it back. It was not sent. A defect in ' +
+      'this service; the line names the call and the operation (#1590).',
+    spec: 'none — an error in the log' },
+  { code: 'STS-STORE-0213',
+    summary: 'A change made at another party and never recorded here (a ' +
+      'process stopped, or a commit failed) could not be undone there, and ' +
+      'is given up. What it left — a registered client, a stream — is the ' +
+      'operator\'s to remove at the partner. On a ' +
+      'persistence.remote-compensation audit row naming it (#1590).',
+    spec: 'none — recorded on an audit row, never sent' },
+  { code: 'STS-STORE-0214',
+    summary: 'Undoing a change made at another party and never recorded ' +
+      'here failed, and the persistence.remote-compensate job tries it ' +
+      'again later (#1590).',
+    spec: 'none — a warning in the log' },
+  { code: 'STS-STORE-0215',
+    summary: 'Another party answered so late that this process\'s claim ' +
+      'on the change was about to end. The result was not recorded, and ' +
+      'the change is undone there (#1590).',
+    spec: 'none — carried on the refusal' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +
@@ -4847,6 +4890,31 @@ const CODES = [
       'is used.',
     spec: 'a signature refused as untrusted; an encryption not made; a ' +
       'decryption failing as the surface fails one' },
+  { code: 'STS-KEYS-0297',
+    summary: 'Revoking a realm\'s live signing certificate wrote the CRL, ' +
+      'and the rotation that should have replaced that key could not be ' +
+      'queued (signing.rotate-now). The revocation stands. The key goes on ' +
+      'signing until a rotation is asked for by hand (#1392).',
+    spec: 'none — the revocation stands; the answer does not name the code' },
+  { code: 'STS-KEYS-0298',
+    summary: 'The next signing key of a unit could not be minted when the ' +
+      'key set, or a lazily added unit, was made. The current key still ' +
+      'signs. The hourly rotation in product, or the next act that asks, ' +
+      'tries again (#1392).',
+    spec: 'none — the current key still signs' },
+  { code: 'STS-KEYS-0299',
+    summary: 'A revoked signing key was withdrawn, and the tokens it signed ' +
+      'could not all be revoked or the sessions holding them could not all ' +
+      'be ended. The key is withdrawn and its certificate stays revoked; ' +
+      'what was not ended is named in the log (#1392, rcbj\'s D4).',
+    spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0300',
+    summary: 'A signing key whose certificate was revoked for keyCompromise ' +
+      'could not be withdrawn at once: its grace could not be ended or the ' +
+      'rotation off it failed. The certificate stays revoked; the next ' +
+      'signing.retire run, or revoking it again, tries again (#1392, ' +
+      'rcbj\'s D4).',
+    spec: 'none — the revocation stands' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -19056,7 +19124,9 @@ const CODES = [
     spec: 'SCIM invalidSyntax (HTTP 400)' },
   { code: 'STS-SCIM-0004',
     summary: 'A SCIM filter, attributes, excludedAttributes, sortBy or ' +
-      'sortOrder parameter was longer than the limit.',
+      'sortOrder parameter was longer than the limit, or (#2916) a ' +
+      'SearchRequest body member, a resource id, a PATCH path or one ' +
+      'string of a PATCH remove\'s values was.',
     spec: 'SCIM invalidFilter (HTTP 400)' },
   { code: 'STS-SCIM-0005',
     summary: 'A SCIM startIndex or count was not an integer.',
@@ -19407,6 +19477,16 @@ const CODES = [
       'is its bootstrap administrator, while scim.protectAdministrators is ' +
       'on (the default). Inside a Bulk the operation is refused alone.',
     spec: 'HTTP 403 (SCIM Error)' },
+  // #2916 (1.1.x #2915): a text scimmy tokenises as a filter is bounded
+  // before it does.
+  { code: 'STS-SCIM-0092',
+    summary: 'A text the SCIM library parses as a filter expression (a ' +
+      'filter, attributes or excludedAttributes, on the query string or ' +
+      'in a SearchRequest body; a resource id; a PATCH path; the values of ' +
+      'a PATCH remove; any of them inside a Bulk) held more than eight ' +
+      'escape characters (backslashes and line feeds together), which ' +
+      'the library\'s filter tokeniser is slow on.',
+    spec: 'SCIM invalidFilter (HTTP 400)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -20153,6 +20233,11 @@ const CODES = [
       'public area lacks one of the object attributes an attestation key ' +
       'carries (sign, restricted, fixedTPM, fixedParent).',
     spec: 'gRPC INVALID_ARGUMENT' },
+  { code: 'STS-SPIFFE-0159',
+    summary: 'A SPIFFE gRPC call changed the store and the commit of that ' +
+      'change failed, so the call was answered UNAVAILABLE and what it ' +
+      'changed was rolled back, for the client to retry (#1590).',
+    spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -22471,6 +22556,17 @@ const CODES = [
       'the event is a hint, the policy change it follows has happened, and ' +
       'the PEP converges on its fallback poll.',
     spec: 'none (a log line)' },
+  { code: 'STS-SSF-0167',
+    summary: 'A change to a federation partner\'s Shared Signals stream ' +
+      'was not made, because another change to it is being made or undone, ' +
+      'or was made and could not be recorded here, and is undone at the ' +
+      'partner (#1590).',
+    spec: 'none (an administrator\'s act)' },
+  { code: 'STS-SSF-0168',
+    summary: 'A Security Event Token was not pushed, because what was ' +
+      'written before the push could not be committed first (#1590). It ' +
+      'was not signed badly; the store refused a write.',
+    spec: 'none (the transmit report says it was not delivered)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +

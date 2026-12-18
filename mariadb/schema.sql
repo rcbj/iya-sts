@@ -261,10 +261,17 @@ CREATE TABLE IF NOT EXISTS sts_changes (
   realm  LONGTEXT    NOT NULL DEFAULT '',
   `key`  LONGTEXT    NOT NULL DEFAULT '',
   at     DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  txn    BIGINT,
   PRIMARY KEY (seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin;
 
 CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at);
+
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). On a store
+-- an older build made, the table above already exists, so the column is
+-- added here. A role that may not ALTER cannot add it at open
+-- (STS-STORE-0029), and this script, run by the owner, does.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;
 
 CREATE TABLE IF NOT EXISTS sts_used_assertions (
   realm       VARCHAR(64)  NOT NULL,
@@ -816,7 +823,7 @@ CREATE OR REPLACE PROCEDURE sts_audit_retain(IN p_realm VARCHAR(64), IN p_keep B
 CREATE OR REPLACE PROCEDURE sts_audit_purge_realm(IN p_realm VARCHAR(64)) SQL SECURITY DEFINER COMMENT 'sts-audit-floor-ms=2592000000 sts-audit-clock=sysdate sts-audit-realm-gone' DELETE FROM sts_audit WHERE realm = p_realm AND p_realm NOT IN ('', 'default') AND NOT EXISTS (SELECT 1 FROM sts_realms r WHERE r.id = p_realm AND r.retiring_at IS NULL) AND EXISTS (SELECT 1 FROM sts_audit_realm_gone g WHERE g.realm = p_realm AND g.gone_at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000) AND at < UNIX_TIMESTAMP(SYSDATE()) * 1000 - 2592000000;
 
 -- The same number as PostgreSQL's, so there is one SCHEMA_VERSION.
-INSERT IGNORE INTO sts_schema (version) VALUES (34);
+INSERT IGNORE INTO sts_schema (version) VALUES (35);
 
 -- ---------------------------------------------------------------------------
 -- THE APPLICATION ACCOUNT: SELECT, INSERT, UPDATE AND DELETE ON THIS

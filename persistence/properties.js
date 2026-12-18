@@ -146,6 +146,18 @@ class PersistenceProperties {
   static SESSION_INDEX_BATCH = 500;
   // persistence/persistence_minted.js
   static SESSION_SKIP_LINES = 10;
+  // persistence/remote_intents.js (#1590)
+  static REMOTE_INTENT_LEASE_MS = 5 * 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_MARGIN_MS = 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_EVERY_MS = 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_ATTEMPTS = 8;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_BACKOFF_MS = 60 * 1000;
+  // persistence/remote_intents.js
+  static REMOTE_INTENT_BACKOFF_MAX_MS = 60 * 60 * 1000;
   // persistence/persistence_postgres.js
   static POOL_FLOOR = 4;
   // persistence/persistence_postgres.js and others
@@ -155,7 +167,21 @@ class PersistenceProperties {
   // persistence/persistence_postgres.js and others
   static CHANGE_ROWS_PER_STATEMENT = 5000;
   // persistence/persistence_postgres.js and others
-  static SCHEMA_VERSION = 34;
+  static SCHEMA_VERSION = 35;
+  // persistence/persistence_postgres.js: a COMMIT whose answer was lost is
+  // asked about this many times (#1590 P5), this far apart
+  static COMMIT_RESOLVE_TRIES = 5;
+  // persistence/persistence_postgres.js
+  static COMMIT_RESOLVE_PAUSE_MS = 200;
+  // persistence/persistence_postgres.js: a transaction number is a random
+  // epoch drawn at start (this many) times the epoch's size, plus a count
+  // (#1590 P5); the product stays below 2^53
+  static TXN_EPOCHS = 1048576;
+  // persistence/persistence_replication.js: the shortest change-log
+  // retention a trim honours, above the read-back of a COMMIT whose answer
+  // was lost (#1590 P5), which looks for that transaction's row in the log
+  static CHANGE_LOG_RETENTION_FLOOR_MS = 60000;
+  static TXN_EPOCH_SIZE = 4294967296;
   // persistence/persistence_postgres.js
   static SEALED_FLUSH_RETRIES = 5;
   // persistence/persistence_postgres.js

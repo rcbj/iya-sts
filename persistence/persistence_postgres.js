@@ -248,9 +248,9 @@ const CHANNEL = 'sts_ldap_change';
 // server's notify-queue lock through a WAL flush — fall from one per
 // transaction to forty a second at most.
 const NOTIFY_COALESCE_MS = 25;
-// How many change-log rows go in one INSERT. Four bind parameters a row, and
-// the protocol's limit is 65,535, so 5,000 leaves room and still makes a large
-// flush a handful of statements. See recordChanges().
+// How many change-log rows go in one INSERT. Five bind parameters a row since
+// `txn` (#1590 P5), and the protocol's limit is 65,535, so 5,000 leaves room
+// and still makes a large flush a handful of statements. See recordChanges().
 const CHANGE_ROWS_PER_STATEMENT =
   PersistenceProperties.CHANGE_ROWS_PER_STATEMENT;
 // 2 SINCE 2026-09-06, when `sts_keys` joined the three tables this driver has
@@ -371,6 +371,10 @@ const CHANGE_ROWS_PER_STATEMENT =
 // 31, looking for the newest name; `postgres/upgrade-1.1.0.sql` takes it on
 // a 1.1.x store and records 34 (#2662), since the application role never
 // does.
+// 35 SINCE 2026-12-14 (#1590 P5): `sts_changes.txn`, the writing
+// transaction's number, nullable, added through SCHEMA_COLUMNS (the model's
+// `added`) and by `postgres/upgrade-1.1.0.sql`. See THE COMMIT WHOSE ANSWER
+// WAS LOST, at `transactionOn()`.
 const SCHEMA_VERSION = PersistenceProperties.SCHEMA_VERSION;
 // How many times a directory flush re-reads the data-key rows and tries
 // again when a locked row is sealed under a key this process does not hold
@@ -378,6 +382,13 @@ const SCHEMA_VERSION = PersistenceProperties.SCHEMA_VERSION;
 const SEALED_FLUSH_RETRIES = PersistenceProperties.SEALED_FLUSH_RETRIES;
 const SEALED_FLUSH_RETRY_PAUSE_MS =
   PersistenceProperties.SEALED_FLUSH_RETRY_PAUSE_MS;
+// THE COMMIT WHOSE ANSWER WAS LOST (#1590 P5): how often it is asked about,
+// and how far apart, while the server process that ran it is still there.
+// A second in all: a COMMIT the server is finishing takes milliseconds,
+// and one still pending after that is in doubt.
+const COMMIT_RESOLVE_TRIES = PersistenceProperties.COMMIT_RESOLVE_TRIES;
+const COMMIT_RESOLVE_PAUSE_MS =
+  PersistenceProperties.COMMIT_RESOLVE_PAUSE_MS;
 
 // THE DATABASE'S CLOCK, in the milliseconds every cluster table stores. See the
 // cluster block in SCHEMA_OBJECTS for why no process's own clock is used.
@@ -4726,6 +4737,50 @@ function create(options) {
   const uncommittedKinds = new WeakMap();
 
   // -------------------------------------------------------------------------
+  // THE COMMIT WHOSE ANSWER WAS LOST (#1590 P5, ASVS 5.0.0 2.3.3).
+  //
+  // Every transaction is given a NUMBER, written as `txn` on each change row
+  // it records. It is origin-local: a counter that starts at this process's
+  // start time in microseconds and rises by one per transaction, so it does
+  // not repeat under one origin. An origin taken up again after a restart
+  // starts above anything it wrote before, unless the earlier process ran
+  // more than a thousand transactions a millisecond for its whole life.
+  //
+  // A COMMIT that fails without a SQLSTATE saying the transaction was
+  // rolled back — the connection was lost, the server shut down, the
+  // statement was cancelled — may have committed. Until P5 it was taken as
+  // rolled back, and the operation answered "failed" about writes that may
+  // be in the store. Now it is resolved BY READING, on another connection,
+  // for this transaction's change row (`commitOutcome()`):
+  //   * found: it committed, and is settled exactly as a commit is;
+  //   * not found, and the server process that held the connection is gone:
+  //     it rolled back, and the original error goes on as it always did;
+  //   * not found while that process is still there (its COMMIT may still be
+  //     finishing): asked again after a pause, COMMIT_RESOLVE_TRIES times;
+  //   * unreadable, still undecided, or a transaction that recorded no
+  //     change row to read: IN DOUBT (STS-STORE-0206). The error is marked
+  //     `inDoubt` and goes on as a failure, so the flush keeps its rows in
+  //     memory and writes them again (#351), which a flush's writes allow:
+  //     each is an upsert of the value now held.
+  // -------------------------------------------------------------------------
+  // A NUMBER NO EARLIER RUN UNDER THIS ORIGIN HAS IN THE LOG (#1590 P5
+  // review): a stable origin is taken back after a restart, and a counter
+  // from the clock could repeat a number still in the log on a host whose
+  // clock went back, and a lost COMMIT would then be settled as committed
+  // on the earlier run's row. So the high bits are a random epoch drawn at
+  // each start (`TXN_EPOCHS`) and the low 32 bits count from it: two runs
+  // whose rows are both in the log share a number once in a million starts
+  // of the origin, and a run would need four billion transactions to reach
+  // the next epoch. The total stays below 2^53.
+  let txnCounter = require('../common/crypto').randomInt(0,
+    PersistenceProperties.TXN_EPOCHS) * PersistenceProperties.TXN_EPOCH_SIZE;
+  // Each open transaction's `{ txn, origin, recorded }`, keyed by its client
+  // and removed on both endings, as `uncommittedRows` is.
+  const uncommittedTxn = new WeakMap();
+  const commitOutcomes = { asked: 0, committed: 0, rolledBack: 0,
+                           inDoubt: 0 };
+
+  // -------------------------------------------------------------------------
   // THE NUDGE, COALESCED (#630): at most one `pg_notify` per process per
   // NOTIFY_COALESCE_MS. The first commit after a quiet window is announced at
   // once (a lone write reaches the other processes as promptly as before);
@@ -4899,6 +4954,14 @@ function create(options) {
       }
     });
     const inTransaction = uncommittedRows.has(client);
+    // The transaction's number (#1590 P5), or null outside one. The origin
+    // it is read back under is the one written on its rows.
+    const open = uncommittedTxn.get(client) || null;
+    const txn = open ? open.txn : null;
+    if (open && txn !== null) {
+      open.recorded = true;
+      open.origin = processId;
+    }
     if (inTransaction) {
       classifyRows(uncommittedRows.get(client), rows);
       const held = uncommittedKinds.get(client) || [];
@@ -4931,18 +4994,20 @@ function create(options) {
         if (small) {
           // The same rows as one builder INSERT (#677): `key` is a reserved
           // word in MariaDB, and the builder quotes it.
-          return small.insertChanges(client, processId, chunk);
+          return small.insertChanges(client, processId, chunk, txn);
         }
         const values = [];
         const params = [];
         chunk.forEach(function (row, i) {
-          const base = i * 4;
+          const base = i * 5;
           values.push('($' + (base + 1) + ', $' + (base + 2) + ', $' +
-                      (base + 3) + ', $' + (base + 4) + ')');
-          params.push(processId, row.kind, row.realm || '', row.key || '');
+                      (base + 3) + ', $' + (base + 4) + ', $' +
+                      (base + 5) + ')');
+          params.push(processId, row.kind, row.realm || '', row.key || '',
+                      txn);
         });
         return client.query(
-          'INSERT INTO sts_changes (origin, kind, realm, key) VALUES ' +
+          'INSERT INTO sts_changes (origin, kind, realm, key, txn) VALUES ' +
           values.join(', '), params
         );
       });
@@ -5593,6 +5658,125 @@ function create(options) {
     return flushMintedLocked(client, plan);
   }
 
+  // Whether a COMMIT's failure leaves its outcome unknown (#1590 P5): no
+  // SQLSTATE from the server (the connection or the socket failed), a lost
+  // connection (class 08), a server shutting down (57P01–57P03), a cancel
+  // (57014), or MariaDB's `fatal`. Any other SQLSTATE is the server saying
+  // it rolled the transaction back: a serialization failure at commit, a
+  // deferred constraint.
+  function commitOutcomeUnknown(err) {
+    log.debug('Entering commitOutcomeUnknown().');
+    if (!err || err.fenced) {
+      log.debug('Leaving commitOutcomeUnknown(). Known.');
+      return false;
+    }
+    if (err.fatal === true) {
+      log.debug('Leaving commitOutcomeUnknown(). The connection is gone.');
+      return true;
+    }
+    // A server's error carries its SQLSTATE: node-pg's beside `severity`,
+    // MariaDB's as `sqlState`. A socket's `code` (EPIPE, ECONNRESET) is not
+    // one, however it is spelled.
+    const state = String(err.sqlState ||
+                         (err.severity ? err.code || '' : ''));
+    log.debug('Leaving commitOutcomeUnknown().');
+    return !/^[0-9A-Z]{5}$/.test(state) || /^08/.test(state) ||
+      /^57P0[1-3]$/.test(state) || state === '57014';
+  }
+
+  // The server's own number for the connection a client holds: node-pg's
+  // `processID`, the MariaDB connection's `threadId`; null when unknown.
+  function backendIdOf(client) {
+    log.debug('Entering backendIdOf().');
+    const held = (client && client.connection) || client || {};
+    const id = held.processID !== undefined && held.processID !== null
+      ? held.processID : held.threadId;
+    log.debug('Leaving backendIdOf().');
+    return id === undefined || id === null ? null : Number(id);
+  }
+
+  // Asks the store whether a transaction whose COMMIT's answer was lost
+  // committed: see THE COMMIT WHOSE ANSWER WAS LOST, above. On a connection
+  // of its own from `pool`; never throws.
+  async function commitOutcome(client, open, err) {
+    log.debug('Entering commitOutcome().');
+    commitOutcomes.asked += 1;
+    const backend = backendIdOf(client);
+    let problem = 'it recorded no change row to read back';
+    const tries = open && open.recorded ? COMMIT_RESOLVE_TRIES : 0;
+    // TWO STATEMENTS, THE SERVER PROCESS FIRST (#1590 P5 review). One
+    // statement reads the change log in a snapshot taken when it starts and
+    // the process list later, so a COMMIT that finished and whose process
+    // left in between read "not found, gone": rolled back, for a
+    // transaction that committed. Each is its own autocommit statement on
+    // the pool, so the change row is read in a snapshot taken AFTER the
+    // process was seen: once gone, its COMMIT has finished either way.
+    const askAlive = engine === 'mariadb'
+      ? 'SELECT EXISTS (SELECT 1 FROM information_schema.PROCESSLIST ' +
+        'WHERE ID = ?) AS alive'
+      : 'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1) ' +
+        'AS alive';
+    const askFound = engine === 'mariadb'
+      ? 'SELECT EXISTS (SELECT 1 FROM sts_changes WHERE origin = ? AND ' +
+        'txn = ?) AS found'
+      : 'SELECT EXISTS (SELECT 1 FROM sts_changes WHERE origin = $1 AND ' +
+        'txn = $2) AS found';
+    const yes = function (v) {
+      return v === true || Number(v) === 1;
+    };
+    for (let attempt = 0; attempt < tries; attempt++) {
+      if (attempt > 0) {
+        // A pause inside one operation, not periodic work.
+        await new Promise(function (resolve) {
+          setTimeout(resolve, COMMIT_RESOLVE_PAUSE_MS);
+        });
+      }
+      let alive = true;
+      let found = false;
+      try {
+        const life = await pool.query(askAlive,
+                                      [backend === null ? -1 : backend]);
+        alive = yes(((life && life.rows && life.rows[0]) || {}).alive);
+        const seen = await pool.query(askFound, [open.origin, open.txn]);
+        found = yes(((seen && seen.rows && seen.rows[0]) || {}).found);
+      } catch (readErr) {
+        log.debug("Caught in commitOutcome(): " +
+                  ((readErr && readErr.message) || readErr));
+        problem = 'the store could not be read (' +
+          ((readErr && readErr.message) || readErr) + ')';
+        continue;
+      }
+      if (found) {
+        commitOutcomes.committed += 1;
+        log.warn(errorCodes.tag('STS-STORE-0207') +
+                 'persistence: a COMMIT\'s answer was lost (' +
+                 ((err && err.message) || err) + '), and transaction ' +
+                 open.txn + ' of origin ' + open.origin + ' is in the ' +
+                 'store: it committed, and is settled as committed.');
+        log.debug('Leaving commitOutcome(). Committed.');
+        return 'committed';
+      }
+      if (!alive) {
+        commitOutcomes.rolledBack += 1;
+        log.debug('Leaving commitOutcome(). Rolled back.');
+        return 'rolled-back';
+      }
+      problem = 'the server process that ran it is still there';
+    }
+    commitOutcomes.inDoubt += 1;
+    if (err && typeof err === 'object') {
+      err.inDoubt = true;
+    }
+    log.warn(errorCodes.tag('STS-STORE-0206') +
+             'persistence: a COMMIT\'s answer was lost (' +
+             ((err && err.message) || err) + ') and whether transaction ' +
+             (open ? open.txn : '?') + ' committed cannot be told: ' +
+             problem + '. It is IN DOUBT; its writes stay in memory and ' +
+             'are written again, as after any failed flush.');
+    log.debug('Leaving commitOutcome(). In doubt.');
+    return 'in-doubt';
+  }
+
   function transactionOnce(fn) {
     log.debug('Entering transactionOnce().');
     log.debug("Leaving transactionOnce().");
@@ -5612,6 +5796,9 @@ function create(options) {
       // client the pool hands to the next transaction starts at nothing.
       uncommittedRows.set(client, freshUncommitted());
       uncommittedKinds.set(client, []);
+      txnCounter += 1;
+      uncommittedTxn.set(client, { txn: txnCounter, origin: processId,
+                                   recorded: false });
       return client.query('BEGIN').then(function () {
         // THE FENCE FIRST, before the transaction has written anything. See
         // `fence` above.
@@ -5619,26 +5806,49 @@ function create(options) {
       }).then(function () {
         return fn(client);
       }).then(function (result) {
-        return client.query('COMMIT').then(function () {
+        // `broken`: the error a COMMIT whose answer was lost failed with,
+        // when reading showed it committed; that client is not reused.
+        const settle = function (broken) {
+          log.debug('Entering settle().');
           const held = uncommittedRows.get(client);
           const rows = held ? held.rows : 0;
           const kinds = uncommittedKinds.get(client) || [];
           commitClassified(held);
           uncommittedRows.delete(client);
           uncommittedKinds.delete(client);
+          uncommittedTxn.delete(client);
           // THE NUDGE, NOW THAT THERE IS SOMETHING TO FETCH (#630).
           announce(kinds, rows);
           unguard();
-          client.release();
-          log.debug('Leaving transactionOn(). Committed.');
+          client.release(broken || undefined);
+          log.debug('Leaving settle(). Committed.');
           return result;
+        };
+        return client.query('COMMIT').then(function () {
+          return settle(null);
+        }, function (commitErr) {
+          // THE COMMIT WHOSE ANSWER WAS LOST (#1590 P5): read back.
+          if (!commitOutcomeUnknown(commitErr)) {
+            throw commitErr;
+          }
+          return commitOutcome(client, uncommittedTxn.get(client) || null,
+                               commitErr).then(function (outcome) {
+            if (outcome === 'committed') {
+              return settle(commitErr);
+            }
+            throw commitErr;
+          });
         });
       }).catch(function (err) {
         // NOTHING THIS TRANSACTION RECORDED WAS COMMITTED, so none of it is
         // counted — including a COMMIT that itself failed — and nothing is
-        // announced.
+        // announced. (A COMMIT whose answer was lost and that reading found
+        // committed went through settle() instead; one in doubt is here,
+        // marked `inDoubt`, and is counted nowhere until it is written
+        // again.)
         uncommittedRows.delete(client);
         uncommittedKinds.delete(client);
+        uncommittedTxn.delete(client);
         return client.query('ROLLBACK').catch(function (rollbackErr) {
           // The rollback itself failed, which means the connection is gone.
           // Logged and swallowed: the original error is the one worth
@@ -5768,6 +5978,13 @@ function create(options) {
   }
 
   const api = {
+    // THE COMMITS WHOSE ANSWER WAS LOST (#1590 P5): how many were asked
+    // about, and how each was resolved.
+    commitOutcomes: function () {
+      log.debug('Entering commitOutcomes().');
+      log.debug('Leaving commitOutcomes().');
+      return Object.assign({}, commitOutcomes);
+    },
     name: 'postgres',
 
     open: function () {

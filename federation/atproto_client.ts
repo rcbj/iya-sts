@@ -170,6 +170,7 @@ class AtprotoClient {
       log.debug("Entering send().");
       log.debug("Leaving send().");
       return dial(url, {
+        exchange: 'a pushed request or a token request with DPoP',
         method: 'POST', accept: 'application/json',
         contentType: 'application/x-www-form-urlencoded',
         body: new URLSearchParams(form).toString(),

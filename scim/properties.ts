@@ -21,6 +21,8 @@
 class ScimProperties {
   // scim/scim.ts
   static readonly SCIM_QUERY_MAX = 4096;
+  // scim/scim.ts
+  static readonly SCIM_FILTER_ESCAPES_MAX = 8;
   // scim/scim_auth.ts
   static readonly MAX_COUNTS_PER_NONCE = 1024;
   // scim/scim_client.ts

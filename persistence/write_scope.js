@@ -268,8 +268,15 @@ const DOOMS = {
                   'persistence.unitDependencyWaitMs' },
   aborted: { code: '', refuse: false, why: 'it aborted itself' },
   parent: { code: '', refuse: false,
-            why: 'the operation it is a savepoint of was rolled back' }
+            why: 'the operation it is a savepoint of was rolled back' },
+  // A CHECKPOINT WHOSE COMMIT FAILED (#1590): nothing was sent.
+  checkpoint: { code: 'STS-STORE-0210', refuse: true,
+                why: 'what it had written could not be committed before a ' +
+                     'remote call, and the call was not made' }
 };
+// How a unit's rows are made durable before a remote call: persistence.js's,
+// which this module may not require. `(unit) => Promise<{ failed, lost }>`.
+let committer = null;
 
 /**
  * A record of one operation's writes; a unit (`begin()`) carries the rest.
@@ -282,7 +289,8 @@ const DOOMS = {
  *   pinned?: number, spared?: Set<number>,
  *   depKinds?: Map<number, string>, handedOver?: boolean,
  *   merged?: number[], released?: Function[],
- *   openedAt?: number }} WriteRecord
+ *   openedAt?: number, outside?: number,
+ *   answered?: boolean }} WriteRecord
  */
 
 /**
@@ -2187,6 +2195,275 @@ function compensate(fn) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// A REMOTE CALL IS NEVER INSIDE A UNIT (#1590; rcbj, 2026-12-16: "Our local
+// database transaction shouldn't have a remote call wrapped up in it.").
+//
+// `outside(name, fn)` closes the unit the caller runs in — its writes are
+// committed, durably where the store is a database — runs `fn` with no unit
+// and no store transaction open, and opens the SAME unit object again with a
+// fresh id, so the request's record, the barrier's and the context every
+// continuation runs in still name one open unit. What was committed stands:
+// a later failure of the request cannot undo it.
+//
+// `checkpoint()` is `outside()` for a call whose outcome is recorded here:
+// the INTENT is committed first, the call is made, and its result is settled
+// in a second unit held open until the store has it. A second unit that
+// fails is undone at the other party (`compensate`). What finds an intent
+// whose process stopped is `persistence/remote_intents.js`.
+//
+// WHAT IS REFUSED, AND WHY. A savepoint, or a unit with one open: it cannot
+// commit alone, and committing the operation around it would break the
+// promise that operation made (STS-STORE-0211). A unit whose commit fails:
+// the call is not made (STS-STORE-0210). A DEGRADED unit is taken — it can
+// commit, and it is opened again as a whole one. With NO unit, units off, or
+// an answer already handed over, what is pending is committed and `fn` runs;
+// nothing is opened. In MEMORY mode there is nothing to wait for.
+// ---------------------------------------------------------------------------
+
+/**
+ * Registers how a unit's rows are made durable before a remote call.
+ * @param fn - takes the unit, answers a promise of `{ failed, lost }`
+ */
+function setCommitter(fn) {
+  log.debug("Entering setCommitter().");
+  committer = fn;
+  log.debug("Leaving setCommitter().");
+}
+
+// The error a refused checkpoint throws, `unit()`'s shape.
+function checkpointError(code, why) {
+  log.debug("Entering checkpointError(). " + code);
+  const err = new Error(why);
+  Object.assign(err, { code: code, errorCode: code,
+                       status: HttpStatus.SERVICE_UNAVAILABLE,
+                       retryAfter: 5, unitRefused: true });
+  log.debug("Leaving checkpointError().");
+  return err;
+}
+
+// Waits for the store to hold what `rec` wrote (everything pending, with no
+// record). Resolves with '' or why it does not hold it; never rejects.
+async function madeDurable(rec) {
+  log.debug("Entering madeDurable().");
+  let why = '';
+  if (committer) {
+    try {
+      const out = await scope.exit(function () {
+        return committer(rec || null);
+      });
+      why = (out.failed || []).concat(out.lost || []).join('; ');
+    } catch (e) {
+      log.debug("Caught in madeDurable(): " + ((e && e.message) || e));
+      why = String((e && e.message) || e) || 'the store did not answer';
+    }
+  }
+  log.debug("Leaving madeDurable(). " + (why || 'Held.'));
+  return why;
+}
+
+// Commits an open top-level unit through the store and ends it, or rolls it
+// back and throws.
+async function commitDurably(u) {
+  log.debug("Entering commitDurably(). " + u.name);
+  let doomed = await ready(u);
+  let why = '';
+  if (!doomed && isOpen(u)) {
+    handOver(u);
+    why = await madeDurable(u);
+    if (why) {
+      doom(u, 'checkpoint', why);
+    }
+    doomed = refusal(u);
+  }
+  if (doomed) {
+    end(u, 'abort', doomed.why);
+    log.debug("Leaving commitDurably(). Refused: " + (why || doomed.why));
+    throw checkpointError(doomed.code || DOOMS.checkpoint.code,
+      u.name + ' was rolled back: ' + doomed.why +
+      (why ? ' (' + why + ')' : '') + '.');
+  }
+  end(u, 'commit');
+  log.debug("Leaving commitDurably().");
+}
+
+// Opens an ended unit again as the same object under a fresh id, unless its
+// answer has gone.
+function reopen(u) {
+  log.debug("Entering reopen(). " + u.name);
+  if (u.answered || u.state !== 'committed') {
+    log.debug("Leaving reopen(). Its answer has gone, or it failed.");
+    return;
+  }
+  const fresh = begin(u.name, null);
+  Object.assign(u, fresh, { spared: undefined, depKinds: undefined });
+  live.set(u.id, u);
+  log.debug("Leaving reopen(). " + u.id);
+}
+
+/**
+ * Says that a unit's answer was handed over, or its connection closed: it is
+ * not opened again behind it. The barrier's to call.
+ * @param u - the unit, or null
+ */
+function answered(u) {
+  log.debug("Entering answered().");
+  if (u && u.deps) {
+    u.answered = true;
+  }
+  log.debug("Leaving answered().");
+}
+
+/**
+ * Runs `fn` — a remote call — with no unit and no store transaction open:
+ * the caller's unit is committed first, durably, and opened again after it.
+ * Rejects without calling `fn` when that commit fails or the caller is in a
+ * savepoint; otherwise settles as `fn` does.
+ * @param name - what the call is, for the log
+ * @param fn - the call
+ * @returns a promise of what `fn` returns
+ */
+async function outside(name, fn) {
+  log.debug("Entering outside(). " + name);
+  const rec = scope.getStore();
+  if (rec && rec.state === 'rolledBack' && rec.doom && rec.doom.refuse) {
+    log.debug("Leaving outside(). Its unit was rolled back.");
+    throw checkpointError(rec.doom.code, rec.name + ' was rolled back: ' +
+                          rec.doom.why + '.');
+  }
+  // A second call of the same operation while its unit is closed for the
+  // first (`Promise.all`): the last one out opens it again.
+  const shared = !!rec && Number(rec.outside) > 0;
+  const own = isOpen(rec) && !rec.answered;
+  if (own && (rec.parent || rec.children.size)) {
+    log.error(errorCodes.tag('STS-STORE-0211') + 'persistence: "' + name +
+              '" was asked for inside a savepoint of "' + topOf(rec).name +
+              '", which cannot be committed before a remote call. The call ' +
+              'was not made. This is a defect in the caller.');
+    log.debug("Leaving outside(). A savepoint.");
+    throw checkpointError('STS-STORE-0211', name + ' cannot be called ' +
+                          'inside a savepoint.');
+  }
+  if (own || shared) {
+    rec.outside = (Number(rec.outside) || 0) + 1;
+  }
+  try {
+    if (own) {
+      await commitDurably(rec);
+    } else {
+      const why = await madeDurable(rec && rec.deps ? null : rec);
+      if (why) {
+        throw checkpointError('STS-STORE-0210', name + ' was not called: ' +
+          'what was written before it could not be committed (' + why +
+          ').');
+      }
+    }
+    return await scope.exit(fn);
+  } finally {
+    if (own || shared) {
+      rec.outside -= 1;
+      if (!rec.outside) {
+        reopen(rec);
+      }
+    }
+    log.debug("Leaving outside(). " + name);
+  }
+}
+
+/**
+ * Runs `fn` as a top-level unit of its own that stays open until the store
+ * holds what it wrote, so a commit that fails is put back here too. Never
+ * part of the caller's unit.
+ * @param name - what it is, for the log
+ * @param fn - the work
+ * @returns a promise of what `fn` returns; rejects when it was rolled back
+ */
+function durably(name, fn) {
+  log.debug("Entering durably(). " + name);
+  log.debug("Leaving durably().");
+  return scope.exit(async function () {
+    if (!atomicUnits()) {
+      const value = await fn();
+      const why = await madeDurable(null);
+      if (why) {
+        throw checkpointError('STS-STORE-0210', name + ' could not be ' +
+                              'committed (' + why + ').');
+      }
+      return value;
+    }
+    const u = begin(name, null);
+    let out;
+    try {
+      out = await scope.run(u, fn);
+    } catch (e) {
+      log.debug("Caught in durably(): " + ((e && e.message) || e));
+      end(u, 'abort', (e && e.message) || String(e));
+      throw e;
+    }
+    await commitDurably(u);
+    return out;
+  });
+}
+
+/**
+ * A remote call whose outcome is recorded here, made between two units.
+ * `intend()` writes what is about to be done, in the caller's unit, and that
+ * unit is committed; `call()` runs with none; `settle(answer)` records the
+ * outcome in a unit of its own. When `settle` fails, `compensate(answer,
+ * error)` undoes the call at the other party and the failure is thrown on.
+ * @param name - what it is, for the log
+ * @param {{ intend?: Function, call: Function, settle: Function,
+ *   compensate: Function }} steps - the four steps
+ * @returns a promise of what `settle` returns
+ */
+async function checkpoint(name, steps) {
+  log.debug("Entering checkpoint(). " + name);
+  const rec = scope.getStore();
+  if (steps.intend) {
+    if (isOpen(rec) && !rec.answered) {
+      steps.intend();
+    } else {
+      await durably(name + ': intent', steps.intend);
+    }
+  }
+  const out = await outside(name, async function () {
+    const answer = await steps.call();
+    try {
+      return await durably(name + ': result', function () {
+        return steps.settle(answer);
+      });
+    } catch (e) {
+      log.debug("Caught in checkpoint(): " + ((e && e.message) || e));
+      await steps.compensate(answer, e);
+      throw e;
+    }
+  });
+  log.debug("Leaving checkpoint(). " + name);
+  return out;
+}
+
+/**
+ * The rule, at a funnel an outbound WRITE passes through: none is made while
+ * a unit is open (`outside()`, `checkpoint()` or `afterCommit()` is how).
+ * @param what - the call, for the log: never a URL's query or a credential
+ * @returns '' when it may go, or why it was refused, which is already logged
+ */
+function insideUnit(what) {
+  log.debug("Entering insideUnit().");
+  const u = current();
+  if (!u) {
+    log.debug("Leaving insideUnit(). No.");
+    return '';
+  }
+  log.error(errorCodes.tag('STS-STORE-0212') + 'persistence: ' + what +
+            ' was about to be sent while the operation "' + topOf(u).name +
+            '" was open, at ' + callSite() + '. It was not sent: a rollback ' +
+            'could not take it back. Send it from writeScope.outside(), ' +
+            'checkpoint() or afterCommit().');
+  log.debug("Leaving insideUnit(). Yes.");
+  return 'it was asked for inside an operation that has not committed';
+}
+
 /**
  * Runs `fn` as writer 0, outside every unit: a write that must survive the
  * operation's abort, such as the audit log's row of an attempt (#1590).
@@ -2381,6 +2658,12 @@ module.exports = {
   touch: touch,
   writtenByOpen: writtenByOpen,
   compensate: compensate,
+  setCommitter: setCommitter,
+  answered: answered,
+  outside: outside,
+  durably: durably,
+  checkpoint: checkpoint,
+  insideUnit: insideUnit,
   onRolledBack: onRolledBack,
   heldBack: heldBack,
   handOver: handOver,

@@ -316,6 +316,10 @@ const LDAP_DROP_HEADER = 'x-sts-ldap-drop';
 // successor the wait it always had.
 const RELEASE_WAIT_MS = CommonProperties.RELEASE_WAIT_MS;
 
+// How long a new key generation waits for the front process to decide it
+// (#1392's review) before it is refused and nothing changes.
+const KEY_PROPOSAL_WAIT_MS = CommonProperties.KEY_PROPOSAL_WAIT_MS;
+
 // The header the front process TELLS a hosted-surface worker on, at module
 // scope rather than beside the three in start() so that it can be exported and
 // compared with the pool's spelling, as LDAP_DROP_HEADER is.
@@ -610,6 +614,59 @@ class RequestWorker {
     res.setHeader(REVOKING_HEADER, '1');
     log.debug('Leaving RequestWorker.markRevokingAnswer(). Marked.');
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE FRONT PROCESS'S DECISION ON A KEY GENERATION THIS WORKER OFFERED
+  // (#1392's review). A decision for an offer still waiting settles it, and
+  // the keystore adopts the set it names (`proposeToFront()`). A decision
+  // that arrives AFTER the wait gave up is not dropped: the front process
+  // has already taken that set and told every other worker, and told this
+  // one only through this answer, so this worker adopts it here or goes on
+  // signing with a set no other process holds until the next publish.
+  // ---------------------------------------------------------------------------
+  /**
+   * Settles a key proposal with the front process's decision, or adopts the
+   * set it names when the proposal has already given up waiting.
+   *
+   * @param proposals - the offers waiting, by id
+   * @param decision - `{ id, realm, won, blob, why }` from the front process
+   * @param keys - the keystore (`adoptShared()`)
+   * @returns 'settled', 'adopted' (a late decision) or 'ignored'
+   */
+  static settleKeysDecision(proposals: Map<number, (answer: any) => void>,
+                            decision: any, keys: any): string {
+    log.debug('Entering RequestWorker.settleKeysDecision().');
+    const id = Number(decision && decision.id);
+    const settle = proposals.get(id);
+    if (settle) {
+      proposals.delete(id);
+      settle(decision);
+      log.debug('Leaving RequestWorker.settleKeysDecision(). Settled.');
+      return 'settled';
+    }
+    // Never behind what this worker holds now: a set it adopted since, from
+    // a broadcast or a publish of its own, is not rolled back.
+    const offered = decision && decision.blob;
+    const held = offered && decision.realm !== undefined &&
+                 decision.realm !== null
+      ? keys.sharedBlobFor(String(decision.realm)) : null;
+    const offeredGeneration = Number(offered && offered.generations &&
+                                     offered.generations.generation) || 0;
+    const heldGeneration = Number(held && held.generations &&
+                                  held.generations.generation) || 0;
+    if (offered && decision.realm !== undefined && decision.realm !== null &&
+        offeredGeneration > heldGeneration) {
+      log.warn('request_worker: the front process decided key proposal ' +
+               id + ' for the "' + String(decision.realm) + '" realm ' +
+               'after this worker had stopped waiting; adopting the set ' +
+               'it holds.');
+      keys.adoptShared(String(decision.realm), decision.blob);
+      log.debug('Leaving RequestWorker.settleKeysDecision(). Adopted late.');
+      return 'adopted';
+    }
+    log.debug('Leaving RequestWorker.settleKeysDecision(). Nothing to do.');
+    return 'ignored';
   }
 
   // ---------------------------------------------------------------------------
@@ -1902,6 +1959,41 @@ class RequestWorker {
                   ((e && e.message) || e));
       }
     });
+    // A NEW GENERATION IS ASKED OF THE FRONT PROCESS FIRST (#1392's review),
+    // where no store arbitrates: two workers minting one set's next key at
+    // once must not both publish it. The answer arrives on the listener
+    // below, as `keysDecision`, after any correction the front sent. A front
+    // that does not answer within the wait is a refusal (a per-request
+    // timeout, not periodic work).
+    const proposals = new Map<number, (answer: any) => void>();
+    let proposalSeq = 0;
+    keystore.setKeyProposer(function (realmId: string, blob: unknown) {
+      return new Promise(function (resolve: (answer: any) => void) {
+        proposalSeq += 1;
+        const id = proposalSeq;
+        const timer = setTimeout(function () {
+          if (proposals.delete(id)) {
+            resolve({ won: false, blob: null,
+                      why: 'the front process did not answer' });
+          }
+        }, KEY_PROPOSAL_WAIT_MS);
+        proposals.set(id, function (answer: any) {
+          clearTimeout(timer);
+          resolve(answer);
+        });
+        try {
+          WorkerChannel.send({ proposeKeys: { id: id, realm: realmId,
+                                              blob: blob } });
+        } catch (e) {
+          // The parent has gone: nothing can decide, so nothing changes.
+          log.debug("Caught in a callback in RequestWorker.begin(): " +
+                    ((e && e.message) || e));
+          proposals.delete(id);
+          clearTimeout(timer);
+          resolve({ won: false, blob: null, why: 'no front process' });
+        }
+      });
+    });
     keystore.setPkiPublisher(function (realmId: string, chain: unknown) {
       try {
         WorkerChannel.send({ publishPki: { realm: realmId,
@@ -1923,6 +2015,10 @@ class RequestWorker {
     WorkerChannel.on(function (later: any) {
       if (later && later.adoptKeys && later.adoptKeys.realm) {
         keystore.adoptShared(later.adoptKeys.realm, later.adoptKeys.blob);
+      }
+      if (later && later.keysDecision) {
+        RequestWorker.settleKeysDecision(proposals, later.keysDecision,
+                                         keystore);
       }
       // A hierarchy built, rebuilt or thrown away somewhere else. `chain` is
       // null for the last of those, and adoptPki() reads that as a removal —
@@ -2018,6 +2114,8 @@ export = {
   SETTINGS_HEADER: SETTINGS_HEADER,
   // The marker's one decision, for a test with a response of its own.
   markRevokingAnswer: RequestWorker.markRevokingAnswer,
+  // A key proposal's decision, early or late (#1392's review), for a test.
+  settleKeysDecision: RequestWorker.settleKeysDecision,
   // Installing the directory mirror, exported so that a test can put this
   // process in the state a worker is in without forking one.
   installDirectoryMirror:

@@ -700,13 +700,16 @@ function create(deps) {
    * @param chunk - `[{ kind, realm, key }]`
    * @returns the connection's answer
    */
-  function insertChanges(client, origin, chunk) {
+  // `txn` is the writing transaction's number (#1590 P5), or null.
+  function insertChanges(client, origin, chunk, txn) {
     log.debug("Entering insertChanges(). rows=" + chunk.length);
     log.debug("Leaving insertChanges().");
+    const number = txn === undefined ? null : txn;
     return run(client, 'recordChanges',
       kx('sts_changes').insert(chunk.map(function (row) {
         return { origin: String(origin), kind: String(row.kind),
-                 realm: String(row.realm || ''), key: String(row.key || '') };
+                 realm: String(row.realm || ''), key: String(row.key || ''),
+                 txn: number };
       })));
   }
 

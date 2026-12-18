@@ -723,6 +723,9 @@ function unitName(req) {
 // Ends a unit and counts a rollback. Never throws.
 function endUnit(u, outcome, why) {
   log.debug("Entering endUnit(). " + outcome);
+  // Every door's answer, the LDAP's and the KDC's too: a unit closed for a
+  // remote call it is not waiting for is not opened again behind it (#1590).
+  writeScope.answered(u);
   let ended = { state: '', doom: null };
   try {
     ended = writeScope.end(u, outcome, why);
@@ -770,6 +773,8 @@ function settleThen(res, end, go) {
   log.debug("Entering settleThen().");
   const u = res[UNIT];
   res[ANSWERED] = true;
+  // Closed for a remote call it is not waiting for: not opened again.
+  writeScope.answered(u);
   if (!u) {
     log.debug("Leaving settleThen(). No unit.");
     return go();
@@ -851,6 +856,7 @@ function endOnClose(res) {
   }
   res.once('close', function () {
     const u = res[UNIT];
+    writeScope.answered(u);
     if (u && !res[ANSWERED] && u.state === 'open') {
       unitCounts.closedUnanswered += 1;
       endUnit(u, 'commit');
@@ -1291,6 +1297,7 @@ function commitBeforeSending() {
  * Reads the store's write position for `commitAnswered()`, or null where
  * rule 2 does not hold or the persistence module has no positions.
  *
+ * @param name - what the work is, for the log; a KDC exchange by default
  * @returns the position, or null
  */
 //
@@ -1298,20 +1305,21 @@ function commitBeforeSending() {
 // rule 2 does not hold the answer carries only `{ writes, unheld: true }`,
 // and `commitAnswered()` ends the unit without a commit. `settleAnswered()`
 // decides it first, and `abandon()` rolls it back when the work threw.
-function writePosition() {
+function writePosition(name) {
   log.debug("Entering writePosition().");
+  const what = name || 'a KDC exchange';
   const units = writeScope.atomicUnits();
   const store = persistence();
   if (!holds() || typeof store.writeGeneration !== 'function' ||
       typeof store.commitThrough !== 'function') {
     log.debug("Leaving writePosition(). Rule 2 does not hold here.");
-    return units ? { writes: writeScope.begin('a KDC exchange', null),
+    return units ? { writes: writeScope.begin(what, null),
                      unheld: true } : null;
   }
   log.debug("Leaving writePosition().");
   // With the record the work's writes are noted in (`tracked()`).
   return Object.assign({}, store.writeGeneration(), {
-    writes: units ? writeScope.begin('a KDC exchange', null)
+    writes: units ? writeScope.begin(what, null)
       : writeScope.record()
   });
 }
@@ -1398,11 +1406,13 @@ function tracked(arrival, fn) {
  * reach another node.
  *
  * @param arrival - `writePosition()` when the work arrived, or null
+ * @param opts - `{ rollBackOnFailure }`: a transient failure rolls the unit
+ *   back too, for a caller whose retry is not idempotent (#1590)
  * @returns a promise of the commit's transient failures as texts, empty
  *   when nothing was written or it committed, carrying `lost`: what the
  *   store dropped of the work's own writes (#1590); it never rejects
  */
-function commitAnswered(arrival) {
+function commitAnswered(arrival, opts) {
   log.debug("Entering commitAnswered().");
   const unit = unitOf(arrival);
   if (!arrival || arrival.unheld) {
@@ -1433,9 +1443,16 @@ function commitAnswered(arrival) {
       stats.commitFailures += 1;
     }
     // A dropped value rolls the unit back (the flush put its keys back); a
-    // transient failure keeps it, as #351 does, until #1590 P4.
-    endUnit(unit, committed.lost.length ? 'abort' : 'commit',
-            'the store dropped a value it wrote');
+    // transient failure keeps it, as #351 does, unless the caller asked
+    // for the rollback: a caller whose client retries a call that is not
+    // idempotent (a join token spent, an entry made) must leave nothing
+    // behind an UNAVAILABLE (#1590, the review of #2911). The rollback
+    // puts memory back and the next flush brings the store to match.
+    const rollBack = committed.lost.length ||
+      (opts && opts.rollBackOnFailure && committed.failed.length);
+    endUnit(unit, rollBack ? 'abort' : 'commit',
+            committed.lost.length ? 'the store dropped a value it wrote'
+              : 'its commit failed, and its caller cannot retry it twice');
     // A value the store dropped (#1590's smaller option) is carried apart,
     // as `lost`, so the caller answers it as the PERMANENT failure it is;
     // the texts are the transient failures only.

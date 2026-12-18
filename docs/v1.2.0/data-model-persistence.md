@@ -19,7 +19,7 @@ The MariaDB script is the same schema version. The model emits
 it as `mariadb/schema.sql`, that file's own bytes. This page
 lists the PostgreSQL tables.
 
-Schema version **34**.
+Schema version **35**.
 
 A required column must be present. **Generated** is a column the
 database fills. A directory name on a column is one the schema
@@ -46,7 +46,7 @@ Extensions: `pg_stat_statements`, `pg_trgm`.
 | [sts_minted](#sts_minted) | `StsMinted` | 7 |
 | [sts_sessions](#sts_sessions) | `StsSessions` | 15 |
 | [sts_minted_index](#sts_minted_index) | `StsMintedIndex` | 5 |
-| [sts_changes](#sts_changes) | `StsChanges` | 6 |
+| [sts_changes](#sts_changes) | `StsChanges` | 7 |
 | [sts_used_assertions](#sts_used_assertions) | `StsUsedAssertions` | 14 |
 | [sts_transactions](#sts_transactions) | `StsTransactions` | 19 |
 | [sts_cluster_nodes](#sts_cluster_nodes) | `StsClusterNodes` | 10 |
@@ -242,6 +242,7 @@ TypeSpec model `StsChanges`.
 | `realm` | `text` | yes |  |
 | `key` | `text` | yes |  |
 | `at` | `timestamptz` | yes |  |
+| `txn` | `bigint` | no |  |
 
 ## sts_used_assertions
 

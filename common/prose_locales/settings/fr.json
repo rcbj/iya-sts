@@ -12968,8 +12968,8 @@
     "text": "Conservation du journal des modifications (s)"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "Durée minimale de conservation d’une ligne du journal des modifications (sts_changes), selon l’horloge de la base de données. Une ligne n’est supprimée que si elle est plus ancienne que cette durée ET en dessous de la position la plus basse signalée par chaque processus qui lit encore le journal — un processus qui ne s’est pas signalé depuis cette durée, ou dont le nœud de cluster n’est plus membre, est considéré comme disparu. Gardez cette valeur bien au-dessus de la plus longue pause à laquelle un processus actif pourrait survivre et au-dessus de dix minutes, durée pendant laquelle un lecteur attend une modification validée tardivement. 0 désactive l’élagage, et le journal grossit indéfiniment, comme avant le 2026-09-14."
+    "en": "d2543c02650fd314",
+    "text": "Durée minimale de conservation d’une ligne du journal des modifications (sts_changes), selon l’horloge de la base de données. Une ligne n’est supprimée que si elle est plus ancienne que cette durée ET en dessous de la position la plus basse signalée par chaque processus qui lit encore le journal — un processus qui ne s’est pas signalé depuis cette durée, ou dont le nœud de cluster n’est plus membre, est considéré comme disparu. Gardez cette valeur bien au-dessus de la plus longue pause à laquelle un processus actif pourrait survivre et au-dessus de dix minutes, durée pendant laquelle un lecteur attend une modification validée tardivement. Une valeur inférieure à 60 est prise comme 60, car une écriture dont la réponse au COMMIT a été perdue est vérifiée en retrouvant sa ligne dans le journal. 0 désactive l’élagage, et le journal grossit indéfiniment, comme avant le 2026-09-14."
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",
@@ -13278,6 +13278,14 @@
   "signing.retiredKeyGraceDays|description": {
     "en": "d6c12cde42825fbb",
     "text": "Combien de temps une clé qui vient d’être remplacée continue de VÉRIFIER ce qu’elle a signé — et, pour une clé RSA, de déchiffrer ce qui a été chiffré pour elle — avant que `signing.retire` ne la retire et ne révoque son certificat avec le motif superseded. 0, la valeur par défaut, signifie le minimum DÉRIVÉ : la plus longue durée de vie de tout ce que la clé a pu signer (jetons d’accès, ID Tokens, jetons d’actualisation, assertions SAML et WS-Federation). Une valeur inférieure à ce minimum est relevée à celui-ci, car un retrait qui laisserait en plan un jeton encore valide serait précisément la panne que la rotation existe pour éviter."
+  },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Ne plus faire confiance à une clé de signature révoquée après (heures)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "Lorsqu’un administrateur révoque le certificat d’une clé de signature active pour toute raison autre que keyCompromise, la clé cesse aussitôt de signer et continue de VÉRIFIER les jetons qu’elle a signés, afin que les sessions actives continuent de fonctionner pendant que leurs jetons sont renouvelés avec la clé suivante. C’est la durée maximale pendant laquelle elle le fait, quel que soit le délai de grâce d’une clé retirée : au-delà, la clé quitte le JWKS et les métadonnées, les jetons qu’elle a signés sont révoqués et les sessions qui les détiennent encore sont terminées lors de la prochaine exécution de `signing.retire`. 0 la retire immédiatement. Une révocation pour keyCompromise retire toujours la clé immédiatement. Les clés qui signent des attestations vérifiables ne sont pas concernées."
   },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",

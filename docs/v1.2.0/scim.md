@@ -317,6 +317,7 @@ certificate continues an authentication already recorded elsewhere.
 | send a Bulk request over `scim.bulkMaxOperations` | `413` |
 | send `If-Match` (other than `*`) on a PUT, PATCH or DELETE | `412` — there are no entity-tags, so no version can match; nothing is changed |
 | order a boolean in a filter (`active gt true`) | `400 invalidFilter` |
+| send a filter, `attributes`, `excludedAttributes`, resource id, PATCH path or PATCH `remove` value holding more than eight escape characters (backslashes and line feeds together), or one (other than a `remove` value list as a whole) over 4096 characters | `400 invalidFilter` (`STS-SCIM-0092`, `STS-SCIM-0004`), before the filter parser sees it; see below |
 | send an email of type `home` | `400 invalidValue` |
 | ask for a path under `/scim/v2` that is no endpoint | `404`, as a SCIM Error |
 
@@ -501,7 +502,7 @@ how a value is resolved.
   to `scim.maxResults` is both enforced and advertised at once, never enforced
   while the document still shows the old number.
 
-## The SCIM library, and two defects routed around
+## The SCIM library, and three defects routed around
 
 The schema, filter and PATCH-path handling come from `scimmy` (MIT, no runtime
 dependencies). It brings the three things that are hard about SCIM and boring
@@ -511,7 +512,7 @@ section 3.5.2 PATCH path grammar — where hand-rolled servers are usually subtl
 wrong: `emails[type eq "work"].value` is a *path*, and treating it as a property
 name makes a provisioning client's updates land somewhere else.
 
-Two things it does *not* do look as though they are handled:
+Three things it does *not* do look as though they are handled:
 
 * **Reading a resource does not apply the filter it parsed.** A handler that
   ignored the filter would return everybody for every query, which looks like a
@@ -525,6 +526,15 @@ Two things it does *not* do look as though they are handled:
   pads every multi-valued and complex member to at least an empty array or
   object before matching, and takes the padding off again before the resource
   goes on the wire.
+* **Its filter tokeniser can be made to backtrack for seconds per
+  request** by a crafted filter, path or id. Every text the library parses
+  as a filter — `filter`, `attributes` and `excludedAttributes` on the query
+  string or in a SearchRequest body, the resource id in the path, a PATCH
+  path, the values of a PATCH `remove`, and all of these inside a Bulk
+  request — may hold at most eight escape characters (backslashes and line
+  feeds together) and, but for a `remove`'s whole list of values, at most
+  4096 characters. A longer or busier one is `400 invalidFilter` before the
+  library sees it. A real filter holds no escape characters.
 
 ## In the running service
 

@@ -293,6 +293,11 @@ interface JobSpec {
   // held, 19 the most patient, 10 by default. See `holdForLoad()`. An
   // on-demand job is an operator's act and is 0 whatever it says.
   nice?: number;
+  // JOBS THAT MUST NOT RUN AT ONCE IN ONE REALM (#1392), or absent: the
+  // job's own id. Every job naming the same group shares the hold a run
+  // takes on its job in its realm (#1757), so a run of one waits while a
+  // run of another is going, on this node or any other.
+  exclusiveGroup?: string;
   // Runs the job. Resolves a small JSON summary, which the run row keeps.
   run: (ctx: RunContext) => Promise<Json> | Json;
 }
@@ -1131,6 +1136,12 @@ class Scheduler {
     if (s.onFront !== undefined && s.kind === 'per-process') {
       problems.push('no onFront: a per-process job always runs in the ' +
                     'process whose state it cleans');
+    }
+    if (s.exclusiveGroup !== undefined &&
+        (!JOB_ID.test(String(s.exclusiveGroup)) ||
+         s.kind === 'per-process')) {
+      problems.push('an exclusiveGroup of dot- or hyphen-separated ' +
+                    'lower-case words, on a cluster job');
     }
     if (s.nice !== undefined && !(Number.isInteger(s.nice) && s.nice >= 0 &&
                                   s.nice <= 19)) {
@@ -2689,7 +2700,7 @@ class Scheduler {
     // running; the claim decides between nodes. It lapses with the run's
     // own claim, so a crashed node's hold ends when its run can be taken
     // over.
-    const exclusiveKey = String(job.id) + '|' + String(realmId);
+    const exclusiveKey = this.exclusiveKeyOf(job, realmId);
     const holder = this.exclusiveHolders.get(exclusiveKey);
     if (holder && holder !== row.runId) {
       this.noteExclusiveWait(job, realmId, row, holder);
@@ -2767,6 +2778,23 @@ class Scheduler {
     log.debug("Leaving Scheduler.attempt().");
   }
 
+  // THE HOLD A RUN TAKES IN ITS REALM (#1757): its job's id, or the
+  // `exclusiveGroup` it shares with other jobs (#1392). For a job with no
+  // group the key is what it always was, so a node of an earlier build sees
+  // the hold. A grouped job's key is the group's, which an earlier build
+  // never takes or asks about: while a cluster runs both builds, a grouped
+  // job here and the same job on an older node do not exclude each other
+  // (the signing jobs' merges still decide every key set; `proposeKeySet()`
+  // keeps a next-key race to one winner).
+  private exclusiveKeyOf(job: JobSpec, realmId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Scheduler.exclusiveKeyOf().");
+    const group = job.exclusiveGroup ? 'group:' + job.exclusiveGroup
+      : String(job.id);
+    log.debug("Leaving Scheduler.exclusiveKeyOf().");
+    return group + '|' + String(realmId);
+  }
+
   // A RUN THAT WAITS FOR ANOTHER RUN OF ITS JOB IN ITS REALM (#1757),
   // recorded once per run: one info line with STS-SCHED-0024, and on a
   // manual run's queued row the code and the reason, which the page and the
@@ -2779,7 +2807,8 @@ class Scheduler {
     const { log, errorCodes, realms } = this.deps;
     log.debug("Entering Scheduler.noteExclusiveWait(). " + row.runId);
     this.waiting = true;
-    const why = 'Another run of ' + job.id +
+    const why = 'Another run of ' + (job.exclusiveGroup
+      ? 'the ' + job.exclusiveGroup + ' jobs' : job.id) +
       (realmId !== realms.DEFAULT_ID ? ' in "' + realmId + '"' : '') +
       (holder ? ' (' + holder + ')' : ' on another node') +
       ' was still running; this run waits until it ends.';
@@ -2807,7 +2836,7 @@ class Scheduler {
     log.debug("Entering Scheduler.runClaimed(). " + row.runId);
     // The run's hold on its job in its realm (#1757), given back however
     // the run ends, so the run that waited for it starts at the next tick.
-    const exclusiveKey = String(job.id) + '|' + String(realmId);
+    const exclusiveKey = this.exclusiveKeyOf(job, realmId);
     const giveBackExclusive = function (): void {
       if (self.exclusiveHolders.get(exclusiveKey) === row.runId) {
         self.exclusiveHolders.delete(exclusiveKey);

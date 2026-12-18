@@ -417,8 +417,8 @@ async function realGenerations(t, logger) {
 
     // AND THE DROP: past the grace, `retireExpiredGenerations()` takes the
     // private half and the history keeps the row.
-    const gone = helpers.retireExpiredGenerations(realmId,
-                                                  Date.now() + 60000);
+    const gone = await helpers.retireExpiredGenerations(realmId,
+      Date.now() + 60000);
     t.check(gone.ok && (gone.dropped || []).some(function (one) {
       return one.kid === firstKid;
     }), 'the retired key is dropped past its grace',

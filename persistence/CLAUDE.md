@@ -284,8 +284,10 @@ EXPLAIN, D `risk/risk_store`'s RiskStore over the driver with `engine:
 from `schema_mariadb.js` (the application role may not, and is refused
 STS-STORE-0029 naming `mariadb/schema.sql`; MariaDB 11.8 refuses such a role
 even `CREATE … IF NOT EXISTS` on an object that exists, so existence is
-asked first), there is no transaction (MariaDB commits DDL on its own) and
-nothing older to bring forward, the change log's density is
+asked first), there is no transaction (MariaDB commits DDL on its own), the
+one older shape brought forward is a column the model marks `added` (the
+first, #1590 P5's `sts_changes.txn`, refused to that role in the same way),
+the change log's density is
 `auto_increment_increment = 1` with `innodb_autoinc_lock_mode` 0 or 1
 (STS-STORE-0091), and the version row is recorded. `metrics()` sends
 `metrics_mariadb.js`'s probes under `max_statement_time`, the same groups
@@ -2057,11 +2059,84 @@ during its save or after it, ends at the value before both: the store kept
 ours over theirs, last writer wins, and nothing then says theirs had been
 there. A write that must not lose another node's is guarded. And a COMMIT
 whose reply is lost though the database kept it, with the unit rolled back
-in that window: the store can hold the rolled-back value while memory holds
-the old one, and the retry finds nothing to send.
+in that window, where reading it back does not decide it either (P5, in
+doubt): the store can hold the rolled-back value while memory holds the old
+one, and the retry finds nothing to send.
 
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
+
+### A COMMIT WHOSE ANSWER WAS LOST IS RESOLVED BY READING (#1590 P5)
+
+**A COMMIT can fail after the server has done it**: the connection drops,
+or the server shuts down, between the commit and its answer. Until P5 the
+driver took every failed COMMIT as rolled back. The operation then
+answered "failed" about writes that might be in the store, and #351's
+retry wrote them again. That is harmless for an upsert, but wrong for an
+operation that told its caller it had failed.
+
+* **Every transaction has a number**, written as `sts_changes.txn` (schema
+  version 35, nullable, on both engines) on each change row it records. It
+  is origin-local: a random epoch drawn at each start (`TXN_EPOCHS`, in
+  the high bits) and a count below it. A stable origin is taken back after
+  a restart, and a clock-based start could repeat a number still in the
+  log on a host whose clock went back, settling a lost COMMIT on the
+  earlier run's row (review of #2906). No engine transaction id is needed,
+  which is why MariaDB takes the same column. **A set
+  `persistence.changeLogRetentionS` is never under 60 s**
+  (`CHANGE_LOG_RETENTION_FLOOR_MS`), so the trim cannot remove the row
+  before it is read back.
+* **Only a failure with no rollback SQLSTATE is asked about**
+  (`commitOutcomeUnknown()`). That covers no SQLSTATE at all (the socket
+  failed), class 08, 57P01–57P03, 57014 and MariaDB's `fatal`. A serialization
+  failure or a deferred constraint at COMMIT is the server saying it rolled
+  back, and goes on as before.
+* **`commitOutcome()` reads it back** on the pool, in TWO autocommit
+  statements: first whether the server process that ran it
+  (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there,
+  then the transaction's change row. One statement read the log in a
+  snapshot from its start and the process list later, so a COMMIT that
+  finished and whose process left in between read "not found, gone":
+  rolled back, for a transaction that committed (review of #2906,
+  `tests/commit_outcome.js` B2). Read after the process is seen gone, the
+  row's absence is the answer:
+  * Found means it committed (STS-STORE-0207). It is settled exactly as a
+    commit: counted, announced, and the save resolves. The broken
+    connection is discarded.
+  * Not found with the process gone means it rolled back. The original
+    error goes on.
+  * Not found with the process still there is asked again, five times
+    200 ms apart, because a COMMIT the server is still finishing must not
+    be read as rolled back.
+  * Unreadable, still undecided, or a transaction that recorded no change
+    row is **in doubt** (STS-STORE-0206). The error is marked `inDoubt`
+    and the flush keeps its rows and writes them again (#351), which is
+    rcbj's Q2 answer for this case. **A unit is not rolled back over it**:
+    the unit committed in memory, and only a permanent data error drops a
+    unit's writes; an in-doubt error is never one (`commit_outcome.js` D).
+* **A connection pooler or proxy between this service and the database
+  (PgBouncer, RDS Proxy, MaxScale) is not supported for this**: the
+  server process the driver names is the pooler's, so "still there" means
+  nothing, and a rolled-back COMMIT could read as in doubt or worse.
+* **A store at version 34 is brought to 35 BEFORE the first 35 node
+  starts** when the application role may not ALTER (the least-privileged
+  arrangement): the owner runs `upgrade-1.1.0.sql` (or `schema.sql` again)
+  first. A role that may ALTER adds the column at open; older nodes ignore
+  it, and their rows carry no number.
+* **Not yet covered**: the minted flush's single statement outside a
+  transaction writes its change rows with `txn` NULL (choice (b) brings
+  it inside), and the applier does not group by `txn` yet (P6 part 2).
+* **MariaDB gained its first added column.** `schema_mariadb.SCHEMA_COLUMNS`
+  comes from the model's `added`, as PostgreSQL's does, and
+  `open_mariadb.addColumns()` adds it, so a store built from the 1.2.0
+  develop schema needs neither script. Both `upgrade-1.1.0.sql` files add
+  it and record version 35.
+* `driver.commitOutcomes()` counts the questions and their three answers.
+  `tests/commit_outcome.js` covers the number on every row, committed,
+  rolled back, a live process then in doubt, an unreadable store, a
+  rollback SQLSTATE not asked, twenty lost answers at once (each resolved
+  by its own number) and the schema. Against the old driver, seven of its
+  twelve checks fail.
 
 ### THE REALMS, THE SETTINGS AND THE DIRECTORY OF A FLUSH ARE ONE TRANSACTION (#1590 P4a, part 2)
 
@@ -2138,7 +2213,8 @@ were asked in** (no. 7), not in the one the unit happens to end in.
 * **SET pushes**: `SharedSignals.transmitNow()`. The answer says the SET is
   queued (`deferred: true`).
 
-**An operator's own SSF send pushes at once** (`now: true`). These are the
+**An operator's own SSF send pushes at once** (`now: true`), with its unit
+committed first and none open during the push (`outside()`, below). These are the
 verification event, a status change's `stream-updated`, the console's
 transmit, a CAEP or RISC event emitted by hand and an announcement. The send
 is the whole operation, and its answer reports whether it arrived. The last
@@ -2163,11 +2239,59 @@ stand, because an attempt is a fact. So `abortUnit()` tells
 operation and the reason, with the doom's code or STS-STORE-0201. A unit
 that wrote nothing writes no row.
 
-**Not yet here**: `checkpoint()` and its named sites, the replication
-applier's `txn` grouping (it needs P5's column), and the protocol job.
-Until then, an outside call a unit must make mid-operation (a federation
-token call, a provider command whose answer is reported) is made inside
-the unit. If a later step fails, the call's effect at the partner stands.
+**Not yet here**: the replication applier's `txn` grouping (it needs P5's
+column), and the protocol job.
+
+### NO UNIT IS OPEN AROUND A CALL THAT CHANGES SOMETHING ELSEWHERE (#1590)
+
+**rcbj, 2026-12-16: "Our local database transaction shouldn't have a remote
+call wrapped up in it."** A request's unit is in memory and holds no
+database transaction: the row locks and advisory locks are inside the
+drivers' own flush, claim and merge transactions, and a merge callback runs
+synchronously under its row lock, so it can await nothing. What a unit
+around a remote WRITE does cost is the rollback: the partner keeps what
+this service has forgotten. So a write at another party takes one of three
+shapes, and `write_scope.js` offers one call for each.
+
+| Shape | When | Sites |
+|---|---|---|
+| `afterCommit(fn)` | the operation's own answer does not depend on the call | every queue above, the GNAP push finish, the AuthZEN callback, a forwarded CSP report, an `AUDIENCE` provider-command run, an XACML PEP nudge |
+| `outside(name, fn)` | the answer reports the call, and nothing has to be undone if what follows fails | an operator's SSF push, verification, status and subject calls, the console's test message, a secret pushed to a destination, the PEP sync |
+| `checkpoint()`, through `remote_intents.perform()` | the call MAKES, replaces or deletes something at a partner | federation registration, the three SSF stream acts |
+
+* **`outside()` commits what the unit has written, closes it, runs the call
+  with no unit, and opens the SAME unit object again** under a fresh id, so
+  the door that holds it needs no change. A commit that fails dooms the
+  operation, and the call is not made (STS-STORE-0210). It is refused inside
+  a savepoint, which cannot be committed before its parent
+  (STS-STORE-0211). With no unit, with atomic units off and in memory mode
+  the call simply runs. A unit that was degraded stays degraded. A unit its
+  door has already answered (`answered()`, called by every door in
+  `cluster_barrier.js`) is not opened again behind the answer.
+* **`insideUnit(what)` is the guard every funnel asks** before it sends a
+  write: with a unit open it logs STS-STORE-0212 and the call is not sent.
+  `federation_http.ts` refuses every method but GET and HEAD that way. A
+  POST that stores nothing anybody must undo (a token request, a PAR, a PDP
+  question) says so with `exchange: '<what it is>'`.
+* **`remote_intents.js` is the durable half.** It writes the intent, calls,
+  writes the handle that undoes it, settles in a second unit, then removes
+  the row. Its header argues the order, the claim, the lease and what no
+  order can close. Recovery is the cluster job
+  `persistence.remote-compensate`, and one that cannot succeed ends as
+  STS-STORE-0213 with a `persistence.remote-compensation` audit row.
+
+**A new outbound call owes a row in `tests/outbound_calls.js`**, which
+scans the source for them and fails on one it does not list. A new call that
+makes something at a partner owes a `remoteIntents.define()` with a
+`recover()` that asks first whether the result stands here.
+`tests/unit_checkpoint.js` holds the primitive and the crash, and
+`tests/unit_remote_acts.js` the sites.
+
+**A secret pushed to a destination (#221) has no compensation.** The push
+goes before the commit because #2220 chose that order: the destination never
+lags a password that is in force here. If the commit after it fails, the
+destination holds a password this service did not keep, and the next
+rotation replaces it.
 
 
 ### ONE ITEM OF A MULTI-STEP JOB IS A UNIT OF ITS OWN (#1590 P7)
