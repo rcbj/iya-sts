@@ -113,8 +113,8 @@ function run(t) {
   const model = PostgresImport.read(ROOT);
   sameText(t, PostgresImport.emit(model), sql,
     'emit() is postgres/schema.sql byte for byte');
-  t.equal(model.version, 34, 'schema version 34');
-  t.equal(driver.SCHEMA_VERSION, 34, 'the driver reports 34');
+  t.equal(model.version, 35, 'schema version 35');
+  t.equal(driver.SCHEMA_VERSION, 35, 'the driver reports 35');
   const creates = PostgresImport.statements(sql).filter(
     function (statement) {
       return /^CREATE TABLE\b/i.test(statement);

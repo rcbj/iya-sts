@@ -218,7 +218,7 @@ model StsMintedIndex {
   sort_at?: int64;
 }
 
-@table(#{name: "sts_changes", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 6, text: "PRIMARY KEY (seq)"}], driver: #{order: 32}, indexes: #[#{name: "sts_changes_at", text: "CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at)", driver: #{order: 33}}]})
+@table(#{name: "sts_changes", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 7, text: "PRIMARY KEY (seq)"}], driver: #{order: 32}, indexes: #[#{name: "sts_changes_at", text: "CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at)", driver: #{order: 33}}]})
 model StsChanges {
   @column(#{sql: "BIGINT", clauses: "NOT NULL AUTO_INCREMENT", required: true, primaryKey: true})
   seq: int64;
@@ -232,6 +232,10 @@ model StsChanges {
   key: string;
   @column(#{sql: "DATETIME(6)", clauses: "NOT NULL DEFAULT CURRENT_TIMESTAMP(6)", required: true})
   at: unknown;
+  // #1590 P5, schema version 35: PostgreSQL's `txn`. The first column
+  // added to a MariaDB table after it shipped: `open_mariadb.js` adds it.
+  @column(#{sql: "BIGINT", added: true})
+  txn?: int64;
 }
 
 @table(#{name: "sts_used_assertions", engine: "mariadb", head: "CREATE TABLE IF NOT EXISTS", suffix: "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin", constraints: #[#{at: 14, text: "PRIMARY KEY (realm, `key`)"}], driver: #{order: 34}, indexes: #[#{name: "sts_used_assertions_expiry", text: "CREATE INDEX IF NOT EXISTS sts_used_assertions_expiry ON sts_used_assertions (realm, expires_at)", driver: #{order: 35}}]})
@@ -965,5 +969,5 @@ model StsSchema {
   applied_at: unknown;
 }
 
-@schema(#{engine: "mariadb", version: 34})
+@schema(#{engine: "mariadb", version: 35})
 model MariaDbSchema {}

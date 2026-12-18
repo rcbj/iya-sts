@@ -246,7 +246,7 @@ async function generate() {
     JSON.stringify(transactionMap(program), null, 2) + '\n');
   const mariadb = readPersistence(program, 'mariadb');
   fs.writeFileSync(path.join(out, 'persistence.mariadb.json'),
-    JSON.stringify({ objects: mariadb.objects }));
+    JSON.stringify({ objects: mariadb.objects, added: mariadb.added }));
   fs.writeFileSync(path.join(out, 'mariadb.schema.sql'), renderScript(
     fs.readFileSync(path.join(ROOT, 'models', 'persistence',
       'mariadb.template.sql'), 'utf8'), mariadb));

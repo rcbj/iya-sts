@@ -179,11 +179,15 @@ function checkTheScopeUpgrade(t) {
   const versions = (code.match(
     /INSERT IGNORE INTO sts_schema \(version\) VALUES \((\d+)\)/g) || [])
     .map(function (one) { return Number(/\((\d+)\)/.exec(one)[1]); });
-  t.check(!/\b(ALTER|DROP)\s/i.test(code) &&
-          versions.join(',') === '33,' + schema.SCHEMA_VERSION &&
-          /1\.2\.0 is 34\./.test(upgrade) && schema.SCHEMA_VERSION === 34,
-          'G1. upgrade-1.1.0.sql alters and drops nothing and records ' +
-          'schema versions 33 and the driver\'s, 34', versions.join(','));
+  // 35 (#1590 P5) added `sts_changes.txn`: the one ALTER the file makes.
+  const altered = code.replace(
+    /ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;/, '');
+  t.check(!/\b(ALTER|DROP)\s/i.test(altered) && altered !== code &&
+          versions.join(',') === '33,34,' + schema.SCHEMA_VERSION &&
+          /1\.2\.0 is 35\./.test(upgrade) && schema.SCHEMA_VERSION === 35,
+          'G1. upgrade-1.1.0.sql drops nothing, alters only to add ' +
+          'sts_changes.txn, and records schema versions 33, 34 and the ' +
+          'driver\'s, 35', versions.join(','));
   t.check(steps.length === 4 &&
           /@sts_upgrade_version > 0 AND @sts_upgrade_scope_tables = 3/
             .test(steps[0]) &&
