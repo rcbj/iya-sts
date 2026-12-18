@@ -174,6 +174,8 @@ const audit = require('./audit');
 // `errorCodes.mark()` on the RESULT OBJECT — so a caller can read it with
 // `errorCodes.codeOf(result)` and the JSON a client receives is unchanged.
 const errorCodes = require('./error_codes');
+// The unit an import refused after its create is rolled back by (#1590 P8).
+const writeScope = require('../persistence/write_scope');
 // A leaf over `config` (#704): the client-secret sweep's slices.
 const loopSlices = require('./loop_slices');
 const cacheRegistry = require('./cache_registry');
@@ -15916,11 +15918,24 @@ function importApplicationLdif(text, options) {
       // file would fail to authenticate against it, and a second import of
       // the file would be refused as a duplicate (STS-REG-0349). So the
       // entry goes again, and the refusal says nothing was imported.
-      const undone = deleteApplication(identifier, {
-        actor: opts.actor || '',
-        undo: 'its client secrets could not be written, so the import ' +
-              'that created it was undone',
-        undoes: 'application.import' });
+      //
+      // THE UNIT FIRST (#1590 P8): where it holds the entry's image, its
+      // rollback undoes the create, the policy made for it and anything
+      // else the import wrote, and writes the persistence.unit-rolled-back
+      // row; the delete below, with its compensation row, is for where it
+      // cannot.
+      const backingNow = store();
+      const appDn = backingNow && backingNow.applicationDnOf
+        ? String(backingNow.applicationDnOf(identifier) || '') : '';
+      const undone = appDn && writeScope.undoOperation(
+        'its client secrets could not be written, so the import that ' +
+        'created "' + identifier + '" was undone', [['d', appDn]])
+        ? { ok: true }
+        : deleteApplication(identifier, {
+          actor: opts.actor || '',
+          undo: 'its client secrets could not be written, so the import ' +
+                'that created it was undone',
+          undoes: 'application.import' });
       log.debug("Leaving importApplicationLdif(). Secrets not written; " +
                 (undone.ok ? "the create was undone." : "the undo failed."));
       return errorCodes.mark({ ok: false, errors: [undone.ok

@@ -260,6 +260,8 @@ import fedLinks = require('../federation/federation_links');
 // Every SCIM error this module sends carries an STS-SCIM-* code on the
 // response — see common/error_codes.js. A leaf.
 import errorCodes = require('../common/error_codes');
+// The unit a refused create is rolled back by (#1590 P8).
+import writeScope = require('../persistence/write_scope');
 // The mode (common/mode.js): which of the two warnings `GET /scim` draws is
 // true in this realm (#543 round 2).
 import mode = require('../common/mode');
@@ -2701,6 +2703,14 @@ class Scim {
         // through undoCreate(), which deletes what this request made.
         let createdHere = '';
         const undoCreate = (err: any): any => {
+          // THE UNIT FIRST (#1590 P8): where it holds the entry's image it
+          // undoes everything this request wrote, the entry with the rest;
+          // the delete below is for where it cannot (memory mode, units
+          // off).
+          if (createdHere && writeScope.undoOperation(
+            'a SCIM create that was refused', [['d', createdHere]])) {
+            createdHere = '';
+          }
           if (createdHere) {
             // `undo`: a person who never stood is told nothing, and no
             // observer hears of an account removed (#1590 P1, as a service

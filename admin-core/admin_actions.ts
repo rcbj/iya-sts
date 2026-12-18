@@ -6520,12 +6520,19 @@ class AdminActions {
         // credential is given to it, and the create is refused.
         const why = ((flagged as any).errors || []).join(' ');
         const ldap = require('../ldap/ldap_server');
-        // `undo`: nothing outside is told of a person who never stood —
-        // no RISC account-purged, no outbound SCIM delete, no audit row
-        // (the create's row and this refusal's call-log row are the pair).
-        const undone = ldap.deletePerson(result.dn, { undo: true,
-          door: ctx.via === 'api' ? 'POST /admin-api/users/create'
-                                  : 'the admin console' });
+        // THE UNIT FIRST (#1590 P8): where it holds the entry's image, its
+        // rollback undoes the create and everything after it, telling no
+        // observer. Otherwise `undo`: nothing outside is told of a person
+        // who never stood — no RISC account-purged, no outbound SCIM
+        // delete, no audit row (the create's row and this refusal's
+        // call-log row are the pair).
+        const undone = writeScope.undoOperation(
+          'the account could not be made a service account',
+          [['d', result.dn]])
+          ? { ok: true }
+          : ldap.deletePerson(result.dn, { undo: true,
+            door: ctx.via === 'api' ? 'POST /admin-api/users/create'
+                                    : 'the admin console' });
         log.error(this.deps.errorCodes.tag('STS-SVCACCT-0069') +
                   'admin: "' +
                   result.username + '" was created and could not be made ' +
@@ -12245,7 +12252,15 @@ class AdminActions {
       // an id that a second create would then refuse as taken. It is removed
       // again, with everything its creation seeded, and the create refused.
       if (seedFailure) {
-        const undone = realms.remove(result.realm.id);
+        // THE UNIT FIRST (#1590 P8): the realm's creation registered its
+        // own removal (`realms.create()`), and the rollback runs it after
+        // putting back everything the seeding wrote. By hand where there
+        // is no unit to roll back.
+        const undone = writeScope.undoOperation(
+          'the realm\'s bootstrap administrator could not be made',
+          [], [realms.createdTag(result.realm.id)])
+          ? { ok: true }
+          : realms.remove(result.realm.id);
         log.error(errorCodes.tag('STS-ADMIN-0998') + 'admin: the "' +
                   result.realm.id + '" realm was created and ' + seedFailure +
                   '; ' +

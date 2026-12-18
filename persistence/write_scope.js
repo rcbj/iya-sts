@@ -232,7 +232,8 @@ const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
                      effectsDropped: 0, afterCommitFailed: 0, independent: 0,
                      independentWrites: 0, compensated: 0,
-                     compensationsFailed: 0, handedOver: 0 };
+                     compensationsFailed: 0, handedOver: 0,
+                     undoneByUnit: 0 };
 // The stores and attributes whose writes survive an abort (#1590 P2):
 // minted handle -> why, and lower-cased attribute name -> why.
 const independentStores = new Map();
@@ -2183,15 +2184,85 @@ function whenReleased(fn) {
  * @param fn - the compensation; run outside every unit
  * @returns true when registered
  */
-function compensate(fn) {
+function compensate(fn, tag) {
   log.debug("Entering compensate().");
   const u = current();
   if (!u || typeof fn !== 'function') {
     log.debug("Leaving compensate(). No unit.");
     return false;
   }
-  u.compensations.push(AsyncResource.bind(fn));
+  const bound = AsyncResource.bind(fn);
+  if (tag) {
+    // WHAT IT UNDOES, for `undoOperation()` (#1590 P8): a caller that
+    // would otherwise undo the same step by hand asks for it by this name.
+    bound.undoes = String(tag);
+  }
+  u.compensations.push(bound);
   log.debug("Leaving compensate(). Registered.");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// AN OPERATION THAT REFUSES AFTER IT HAS WRITTEN IS ROLLED BACK BY ITS UNIT
+// (#1590 P8). Before the units, each such operation undid its own earlier
+// steps by hand: SCIM's create, a registration that did not finish, a
+// service account that could not be flagged, an LDIF import whose secrets
+// would not seal, a product realm whose administrator got no password.
+// Each put back the ONE thing it remembered making, and nothing else the
+// operation had written (a group membership, a minted row, a policy), and
+// the delete it used told the directory's observers about a person who
+// never stood unless it remembered `undo: true`.
+//
+// A refusal is a 4xx, and a 4xx COMMITS its unit (rcbj's Q1), so the unit
+// does not undo it unasked. This asks: when the rollback will put back
+// everything named, the unit is doomed as `abort()` dooms it, the answer
+// the caller gives stands (an abort is not a refusal), and at the unit's
+// end every write it made is undone together, with no observer told and
+// nothing queued for after the commit sent. When it would not — no unit,
+// `persistence.atomicUnits` off, a degraded unit, memory mode's directory
+// (which takes no image), a key a job has written since, a compensation
+// not held — NOTHING is done, and false says the caller's own undo is still
+// owed. So the hand undo stays as the fallback, and runs only where the
+// unit cannot.
+// ---------------------------------------------------------------------------
+
+/**
+ * Rolls back the operation the caller runs in, in place of the caller's own
+ * undo, when the rollback will put back everything named (#1590 P8).
+ * @param why - why the operation is undone, for its rollback row
+ * @param keys - `[kind, id]` pairs it created, each of which must hold a
+ *   before-image of this unit's and still be this unit's
+ * @param tags - compensations (`compensate(fn, tag)`) it must hold
+ * @returns true when the unit will undo it; false when the caller must
+ */
+function undoOperation(why, keys, tags) {
+  log.debug("Entering undoOperation(). " + why);
+  const u = current();
+  if (!u || !atomicUnits() || !u.deps || u.degraded || u.doom) {
+    log.debug("Leaving undoOperation(). No unit that can undo it.");
+    return false;
+  }
+  const imaged = (keys || []).every(function (pair) {
+    const stack = frames.get(pair[0] + '\u0000' + pair[1]);
+    return !!stack && stack.some(function (frame) {
+      return frame.recId === u.id;
+    }) && owner(pair[0], pair[1]) === u.id;
+  });
+  const held = (tags || []).every(function (tag) {
+    return u.compensations.some(function (fn) {
+      return fn.undoes === String(tag);
+    });
+  });
+  if (!imaged || !held) {
+    log.debug("Leaving undoOperation(). Not everything named is the " +
+              "unit's to put back.");
+    return false;
+  }
+  doom(u, 'aborted', why);
+  // The rollback row says WHY, not only that it aborted itself.
+  u.doom.why = 'it was refused: ' + String(why);
+  unitCounts.undoneByUnit += 1;
+  log.debug("Leaving undoOperation(). The unit will undo it.");
   return true;
 }
 
@@ -2658,6 +2729,7 @@ module.exports = {
   touch: touch,
   writtenByOpen: writtenByOpen,
   compensate: compensate,
+  undoOperation: undoOperation,
   setCommitter: setCommitter,
   answered: answered,
   outside: outside,
