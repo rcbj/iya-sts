@@ -1765,7 +1765,15 @@ node is the store's business, as before.
   the rest back (STS-STORE-0197, not 0188: the key was not in a save in
   flight, a job read the value).
 * **A WRITE AFTER ITS UNIT ENDED** is writer 0's and said once per call
-  site (STS-STORE-0193); it is what `afterCommit()` is for.
+  site (STS-STORE-0193); it is what `afterCommit()` is for. **Except after
+  a SAVEPOINT (#2934)**: a write's consequence runs in a promise job that
+  inherits the savepoint's context and often runs after it ended, so it is
+  given to the open unit around it (`writerRec()`, `lateHome()`) — kept or
+  undone with that unit when the savepoint committed, and undone in the
+  next turn (or at that unit's end, first) when the savepoint was rolled
+  back. Before it, an `account_review.activity` filing outlived a failed
+  SCIM request, which is why single SCIM writes were not savepoints until
+  then. A write after a TOP-LEVEL unit ended is still writer 0's.
 * **THE AUDIT ROW AND THE CALL METRICS ARE INDEPENDENT** (`audit.record()`,
   `app.js`'s call log): an attempt is a fact, and its sequence number and
   chain head would be reused by a rollback. **So are an accepted
