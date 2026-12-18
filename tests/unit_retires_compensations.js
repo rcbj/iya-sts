@@ -105,6 +105,7 @@ function childMain() {
     const actions = require(ROOT_DIR + '/admin-core/admin_actions');
     const audit = require(ROOT_DIR + '/common/audit');
     const scimMap = require(ROOT_DIR + '/scim/scim_map');
+    const HttpStatus = require(ROOT_DIR + '/common/http_status');
     await persistence.start();
     config.setOverride('adminApi.authRequired', false);
     const stamp = String(process.pid);
@@ -353,7 +354,7 @@ function childMain() {
       scimMap.fromScimUser = realFrom;
     }
     await settle();
-    note(scim && scim.status === 400,
+    note(scim && scim.status === HttpStatus.BAD_REQUEST,
          'E1. a SCIM create refused after the entry was written is a 400 ' +
          'as before', scim && (scim.status + ' ' + scim.raw.slice(0, 300)));
     note(!dnOf(E) && personDeletes === deletesE && undone() === beforeE + 1,
@@ -405,8 +406,9 @@ function childMain() {
     } catch (e) {
       statuses = ['unreadable: ' + ((e && e.message) || e)];
     }
-    note(bulk && bulk.status === 200 &&
-         statuses.join(',') === '201,400,201',
+    note(bulk && bulk.status === HttpStatus.OK &&
+         statuses.join(',') === [HttpStatus.CREATED, HttpStatus.BAD_REQUEST,
+                                 HttpStatus.CREATED].join(','),
          'F1. a Bulk of three creates, the second refused after its write, ' +
          'answers 201, 400, 201', JSON.stringify({ status: bulk.status,
            statuses: statuses, raw: String(bulk.raw).slice(0, 400) }));
