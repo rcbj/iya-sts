@@ -31,15 +31,19 @@
 //      applications and its overrides are A's. Every sighting at B of the
 //      realm with less than that is COUNTED AND LOGGED, not failed: rows of
 //      one page are still applied one at a time with a read between them, so
-//      until "a page is applied in one turn" lands (#1590, owed) a request
-//      can land between the realm's row and its entries. What IS failed is
-//      a realm at B that never becomes whole, or one holding a group or an
-//      application A does not.
+//      until "a page is applied in one turn" lands (#2931) a request
+//      can land between the realm's row and its entries. SO A IS A
+//      LIVENESS CHECK until then. What IS failed is a realm at B that never
+//      becomes whole, or one holding a group or an application A still
+//      does not hold when asked again.
 //   B. A REFUSED FIELD-GRID SAVE CHANGES NOTHING, AT EITHER NODE. A person's
 //      tab save that sets `title` and gives two values to an attribute
 //      that holds one is refused with nothing changed; A still answers the old
 //      title, and B — asked only after a LATER save has reached it, so it is
 //      past the refused one — never shows the refused title.
+//      And the entry was not WRITTEN: its modifyTimestamp is held across
+//      the refusal, which a by-hand put-back (#1555, before P7's
+//      savepoints) moves, though it leaves the same title.
 //
 // The third check rcbj named, a send queued by a refused operation never
 // reaching the other party, is step 3 of `sts_scim_client.js`, which already
@@ -243,9 +247,20 @@ async function sectionA() {
   while (Date.now() < until) {
     last = await realmAt(NODE_B);
     if (last) {
-      const extraGroups = missing(last.groups, whole.groups);
-      const extraApps = missing(last.applications || [],
-                                whole.applications);
+      let extraGroups = missing(last.groups, whole.groups);
+      let extraApps = missing(last.applications || [], whole.applications);
+      if (extraGroups.length || extraApps.length) {
+        // A's snapshot was taken once, right after the create; something
+        // seeded after it is A's too. Only what A STILL lacks fails.
+        const again = await realmAt(NODE_A);
+        extraGroups = missing(extraGroups, (again && again.groups) || []);
+        extraApps = missing(extraApps,
+                            (again && again.applications) || []);
+        if (again) {
+          whole.groups = again.groups;
+          whole.applications = again.applications || whole.applications;
+        }
+      }
       assert.ok(extraGroups.length === 0 && extraApps.length === 0,
                 "node B holds what node A does not: " +
                 JSON.stringify({ groups: extraGroups,
@@ -270,8 +285,10 @@ async function sectionA() {
     assert.ok(seenWhole, "after " + (WAIT_MS / 1000) + "s node B holds " +
               JSON.stringify(last).slice(0, 2000));
   });
+  // A LIVENESS CHECK UNTIL #2931: a partial sighting is counted, not
+  // failed, until a page of the change log is applied in one turn.
   log.info("  partial sightings at node B before it was whole: " + partial +
-           " (counted, not failed, until a page is applied in one turn)");
+           " (counted, not failed, until #2931 applies a page in one turn)");
   log.debug("Leaving sectionA().");
 }
 
@@ -294,6 +311,19 @@ async function attributeAt(node, name) {
   return { values: row ? row.values.map(String) : [], rows: rows };
 }
 
+// The person's modifyTimestamp at a node, as the console's directory view
+// draws it: '' while the node does not know the person.
+async function modifiedAt(node) {
+  log.debug("Entering modifiedAt().");
+  const r = await call("GET", api(node) + "/users?user=" +
+                       encodeURIComponent(PERSON));
+  const entry = r.body && r.body.ldap && r.body.ldap.entry;
+  const stamp = entry && entry.attributes &&
+    [].concat(entry.attributes.modifyTimestamp || [])[0];
+  log.debug("Leaving modifiedAt().");
+  return String(stamp || "");
+}
+
 async function waitAt(node, name, value, what) {
   log.debug("Entering waitAt(). " + name);
   const until = Date.now() + WAIT_MS;
@@ -313,6 +343,9 @@ async function waitAt(node, name, value, what) {
 
 async function sectionB() {
   log.debug("Entering sectionB().");
+  // IN CELLS MODE B RUNS AT CELL A ONLY (the header): the person is homed
+  // in the cell that made it, and "the other node" is the same cell.
+  const OTHER = CELLS ? NODE_A : NODE_B;
   log.info("=== B. a refused field-grid save changes nothing, at either " +
            "node ===");
   const before = "Before " + STAMP;
@@ -355,8 +388,17 @@ async function sectionB() {
       return one.name + ":" + one.editable;
     })));
   });
-  await waitAt(NODE_B, "title", before, "the person at node B");
+  await waitAt(OTHER, "title", before, "the person at node B");
 
+  // THE ENTRY'S modifyTimestamp IS HELD ACROSS THE REFUSAL (the review
+  // of #2930). Final states alone pass on a build without P7's savepoints,
+  // because #1555's put-back writes the old title back by hand before the
+  // 400: two writes, and the entry's modifyTimestamp moves. A savepoint
+  // puts the image back, timestamp included. The stamp has a resolution
+  // of one second, so the refused save is sent in a later second than the
+  // last write.
+  const stampBefore = await modifiedAt(NODE_A);
+  await sleep(1100);
   const fields = { title: refused };
   fields[single.name] = ["refused-1-" + STAMP, "refused-2-" + STAMP];
   const r = await call("POST", api(NODE_A) + "/users/update-fields",
@@ -371,6 +413,12 @@ async function sectionB() {
   check("B. node A still holds the old title", function () {
     assert.deepStrictEqual(atA.values, [before], JSON.stringify(atA.values));
   });
+  const stampAfter = await modifiedAt(NODE_A);
+  check("B. and the entry was not written at all: its modifyTimestamp " +
+        "is the one before the refused save", function () {
+    assert.ok(stampBefore && stampAfter === stampBefore,
+              JSON.stringify({ before: stampBefore, after: stampAfter }));
+  });
 
   // A LATER SAVE IS THE MARKER: once B holds it, B is past the refused one,
   // so the title B holds then is what the refused save left there.
@@ -379,8 +427,8 @@ async function sectionB() {
   await ok("POST", api(NODE_A) + "/users/update-fields",
            { user: PERSON, fields: later },
            "a later save of " + mark.name + " at node A");
-  await waitAt(NODE_B, mark.name, after, "the later save at node B");
-  const atB = await attributeAt(NODE_B, "title");
+  await waitAt(OTHER, mark.name, after, "the later save at node B");
+  const atB = await attributeAt(OTHER, "title");
   check("B. node B, past the refused save, holds the old title", function () {
     assert.deepStrictEqual(atB.values, [before], JSON.stringify(atB.values));
   });
