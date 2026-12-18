@@ -80,9 +80,17 @@
 //
 // SEVERAL NODES. The entry is a row of a minted store, so every node reads
 // what any node learned. Two nodes counting the same client within the
-// replication lag may each write the entry they read, and the later write
-// wins: a failure can be lost, which delays learning by one failure, and
-// nothing can be learned that was not observed.
+// replication lag each write the entry they read, so the store MERGES the
+// two (`PasskeyClients.mergeEntry()`, #2903): the failures are the union by
+// person, so none is lost. A success or a clear is not a delete but a
+// CLEARED ROW (`clearedAt`, no failures), because a delete is not merged:
+// a node still holding the old entry would write it back with its next
+// failure, and a client a person just made a passkey from would be learned
+// again. The merge drops every failure at or before `clearedAt`, a learning
+// older than it, and a learning the failures left no longer reach. A
+// cleared row is listed nowhere and counts for nothing; the sweep removes
+// it once the window has passed it, when every failure it could have
+// cleared has aged out anyway.
 //
 // THE STORE IS BOUNDED (`MAX_ENTRIES` per realm): a client name comes from a
 // header anybody sets. A new client at the bound displaces the entry not yet
@@ -149,7 +157,12 @@ const CLEAR_ALL = 'clear-passkey-clients';
 // ---------------------------------------------------------------------------
 // The handle is written out, not STORE_HANDLE: `tests/cell_tiers.js` reads
 // every `persist:` literal in the tree.
-const learned = realms.map({ persist: 'passkey_clients.learned' });
+const learned = realms.map({ persist: 'passkey_clients.learned',
+  // Two nodes' copies of one client's entry, merged (#2903).
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return PasskeyClients.mergeEntry(mine, theirs);
+  },
+  mergeOnApply: true });
 
 interface Store {
   get(key: string): Json;
@@ -435,11 +448,11 @@ class PasskeyClients {
       }
       if (e.outcome === 'success') {
         const held = store.get(client);
-        if (!held) {
+        if (!PasskeyClients.listed(held)) {
           log.debug("Leaving PasskeyClients.observe(). Nothing held.");
           return 'ignored';
         }
-        store.delete(client);
+        store.set(client, this.clearedRow());
         if (held.learnedAt) {
           // A STATE CHANGE, so a line: the client is offered ML-DSA again.
           log.info('passkey clients: a registration from ' + client +
@@ -488,16 +501,22 @@ class PasskeyClients {
       return 'ignored';
     }
     held = held || {};
+    const clearedAt = Number(held.clearedAt) || 0;
     const failures = (Array.isArray(held.failures) ? held.failures : [])
       .filter(function (one: Json): boolean {
         return one && Number(one.at) >= since && one.who !== who;
       }).concat([{ at: now, who: who }]).slice(-MAX_FAILURES);
+    // A cleared row starts again: its first failure is this one. Its
+    // `clearedAt` is kept, so a node still holding what was cleared cannot
+    // merge it back.
     const entry = {
       failures: failures,
-      firstAt: Number(held.firstAt) || now,
+      firstAt: PasskeyClients.listed(held)
+        ? Number(held.firstAt) || now : now,
       lastAt: now,
       learnedAt: Number(held.learnedAt) || 0,
-      learnedFailures: Number(held.learnedFailures) || 0
+      learnedFailures: Number(held.learnedFailures) || 0,
+      clearedAt: clearedAt
     };
     let out = 'counted';
     if (!entry.learnedAt && failures.length >= this.threshold()) {
@@ -525,6 +544,99 @@ class PasskeyClients {
                'registrations from it failed with NotSupportedError.');
     }
     log.debug("Leaving PasskeyClients.countFailure(). " + out);
+    return out;
+  }
+
+  // What a success or a clear leaves: no failures, and when.
+  private clearedRow(): Json {
+    const { log } = this.deps;
+    log.debug("Entering PasskeyClients.clearedRow().");
+    const now = this.deps.now();
+    log.debug("Leaving PasskeyClients.clearedRow().");
+    return { failures: [], firstAt: 0, lastAt: now, learnedAt: 0,
+             learnedFailures: 0, clearedAt: now };
+  }
+
+  /**
+   * Says whether a row is an entry the list shows: learned, or holding a
+   * failure. A cleared row is neither.
+   *
+   * @param value - the row
+   * @returns true for an entry
+   */
+  static listed(value: Json): boolean {
+    log.debug("Entering PasskeyClients.listed().");
+    const out = !!value && (!!value.learnedAt ||
+      (Array.isArray(value.failures) && value.failures.length > 0));
+    log.debug("Leaving PasskeyClients.listed(). " + out);
+    return out;
+  }
+
+  /**
+   * Two nodes' copies of one client's entry, merged (#2903): the store's
+   * `mergeRow`. The failures are the union, one per person (the later), and
+   * none at or before the later `clearedAt`; a learning stands unless a
+   * clear came after it. Pure, and the same whichever side is `mine`.
+   *
+   * @param mine - this node's copy, or null
+   * @param theirs - the stored copy, or null
+   * @returns the merged entry
+   */
+  static mergeEntry(mine: Json, theirs: Json): Json {
+    log.debug("Entering PasskeyClients.mergeEntry().");
+    if (!mine || !theirs) {
+      log.debug("Leaving PasskeyClients.mergeEntry(). One side.");
+      return mine || theirs;
+    }
+    const clearedAt = Math.max(Number(mine.clearedAt) || 0,
+                               Number(theirs.clearedAt) || 0);
+    const byWho = new Map<string, Json>();
+    [mine, theirs].forEach(function (row: Json): void {
+      (Array.isArray(row.failures) ? row.failures : [])
+        .forEach(function (one: Json): void {
+          if (!one || !(Number(one.at) > clearedAt)) {
+            return;
+          }
+          const was = byWho.get(String(one.who));
+          if (!was || Number(one.at) > Number(was.at)) {
+            byWho.set(String(one.who), { at: Number(one.at),
+                                         who: String(one.who) });
+          }
+        });
+    });
+    const failures = Array.from(byWho.values())
+      .sort(function (a: Json, b: Json): number {
+        return a.at - b.at || (a.who < b.who ? -1 : (a.who > b.who ? 1 : 0));
+      }).slice(-MAX_FAILURES);
+    // The earlier learning of the two that came after the clear and still
+    // stands on the failures left: a node that learned the client on a
+    // copy holding failures a clear at the other node removed learned it
+    // from failures that no longer count. When it was first learned is
+    // what the list shows.
+    const learnings = [mine, theirs].filter(function (row: Json): boolean {
+      return Number(row.learnedAt) > clearedAt &&
+        failures.length >= (Number(row.learnedFailures) || 0);
+    }).sort(function (a: Json, b: Json): number {
+      return Number(a.learnedAt) - Number(b.learnedAt) ||
+        Number(a.learnedFailures) - Number(b.learnedFailures);
+    });
+    const firsts = [mine, theirs].map(function (row: Json): number {
+      return Number(row.firstAt) || 0;
+    }).filter(function (at: number): boolean {
+      return at > clearedAt;
+    });
+    const out = {
+      failures: failures,
+      firstAt: firsts.length ? Math.min.apply(null, firsts)
+        : (failures.length ? failures[0].at : 0),
+      lastAt: Math.max(Number(mine.lastAt) || 0, Number(theirs.lastAt) || 0),
+      learnedAt: learnings.length ? Number(learnings[0].learnedAt) : 0,
+      learnedFailures: learnings.length
+        ? Number(learnings[0].learnedFailures) || 0 : 0,
+      clearedAt: clearedAt
+    };
+    log.debug("Leaving PasskeyClients.mergeEntry(). " + failures.length +
+              " failure(s).");
     return out;
   }
 
@@ -573,6 +685,9 @@ class PasskeyClients {
     const since = this.deps.now() - this.windowMs();
     const rows: Json[] = [];
     store.forEach(function (value: Json, key: string): void {
+      if (!PasskeyClients.listed(value)) {
+        return;
+      }
       const inWindow = (Array.isArray(value && value.failures)
         ? value.failures : []).filter(function (f: Json): boolean {
           return f && Number(f.at) >= since;
@@ -632,8 +747,18 @@ class PasskeyClients {
     log.debug("Entering PasskeyClients.act(). " + action);
     const b = body || {};
     if (action === CLEAR_ALL) {
-      const removed = store.size;
-      store.clear();
+      // A cleared row for each, not a delete (the header's SEVERAL NODES).
+      const listedKeys: string[] = [];
+      store.forEach(function (value: Json, key: string): void {
+        if (PasskeyClients.listed(value)) {
+          listedKeys.push(key);
+        }
+      });
+      const self = this;
+      listedKeys.forEach(function (key: string): void {
+        store.set(key, self.clearedRow());
+      });
+      const removed = listedKeys.length;
       log.info('passkey clients: every learned client of this realm was ' +
                'cleared (' + removed + ').');
       log.debug("Leaving PasskeyClients.act(). All cleared.");
@@ -642,7 +767,8 @@ class PasskeyClients {
                         'is offered the list as it stands.' };
     }
     const client = String(b.client || '').trim();
-    if (action !== CLEAR_ONE || !client || !store.has(client)) {
+    if (action !== CLEAR_ONE || !client ||
+        !PasskeyClients.listed(store.get(client))) {
       log.debug("Leaving PasskeyClients.act(). Not listed.");
       return errorCodes.mark({ ok: false, errors: [client
         ? '"' + client.slice(0, 80) + '" is not one of this realm\'s ' +
@@ -650,7 +776,7 @@ class PasskeyClients {
         : 'Name the learned client to clear (`client`).'] },
         'STS-AUTHN-0477');
     }
-    store.delete(client);
+    store.set(client, this.clearedRow());
     log.info('passkey clients: ' + client + ' was cleared, and is offered ' +
              'ML-DSA again where the list names it.');
     log.debug("Leaving PasskeyClients.act(). Cleared.");
@@ -674,16 +800,25 @@ class PasskeyClients {
     log.debug("Entering PasskeyClients.sweep().");
     const since = this.deps.now() - this.windowMs();
     const stale: string[] = [];
+    // A cleared row goes once the window has passed it too: every failure
+    // it could have cleared is out of the window by then.
     store.forEach(function (value: Json, key: string): void {
       if (!value || (!value.learnedAt &&
-                     !(Number(value.lastAt) >= since))) {
+                     !(Number(value.lastAt) >= since) &&
+                     !(Number(value.clearedAt) >= since))) {
         stale.push(key);
       }
     });
     stale.forEach(function (key: string): void {
       store.delete(key);
     });
-    const out = { removed: stale.length, kept: store.size };
+    let kept = 0;
+    store.forEach(function (value: Json): void {
+      if (PasskeyClients.listed(value)) {
+        kept += 1;
+      }
+    });
+    const out = { removed: stale.length, kept: kept };
     log.debug("Leaving PasskeyClients.sweep(). " + stale.length +
               " removed.");
     return out;

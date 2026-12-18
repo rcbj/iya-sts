@@ -92,6 +92,15 @@ so must `admin-ui/admin.ts`.
    opaque, and an outstanding handle keeps resolving after a flip back to
    `jwt`, because `lookup()` does not read the setting.
 
+   **The miss limit is counted where every node counts it at the doors that
+   can wait (#2903)**: introspection, revocation and the `/admin-api` gate
+   call `noteMissShared()`, which is `websecurity.attemptShared()`, so a
+   guesser spreading misses over N nodes no longer has N budgets there.
+   `presentedAccessToken()` (`dpop.ts`) is synchronous and has some eighty
+   callers, so a handle presented at a resource is still counted per node
+   by `resolve()`'s `noteMiss()`; the handle is 256 bits, and that half is
+   left as defence in depth.
+
    **There is no new scheduler job.** Expiry is `expiresAt` on the row (so
    `persistence.minted-expiry-purge` takes it), a delete when the row is
    read past `exp`, the cap at insert, and
@@ -5631,6 +5640,12 @@ rcbj's answers were every recommendation:
     resumed with Last-Event-ID up to `oauth2.commandStreamResumes`.
   * The register `oauth2.commandAccounts` records what each relying party
     SAID, keyed by the `sub` that client knows (pairwise aware).
+  * It and `oauth2.commandMetadata` are written whole by whichever node
+    recorded a delivery's answer, so both MERGE to the later recorded copy
+    (`ProviderCommands.laterRow()`, `updatedAt` and `learnedAt`, a tie on
+    the row's text; #2903): two answers committing out of order no longer
+    leave the older standing. Whether two deliveries for one account can
+    overlap at all was not shown; the merge holds either way.
   * An ephemeral-subject client (#149) is sent no account command.
 * **The issuer** comes from the request that started a command, and is
   remembered per realm. An automatic command uses a pinned `oauth2.issuer` or

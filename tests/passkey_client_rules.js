@@ -400,7 +400,9 @@ function sweeping(t) {
     now += 2 * 60 * 60 * 1000;
     const swept = clock.sweep();
     t.check(learnt === 'learned' && counted === 'counted' &&
-            swept.removed === 1 && !!rowFor('Firefox 144 on Linux') &&
+            // At least the one aged out: the rows F3's clear left (a
+            // cleared row is not a delete, #2903) go with it.
+            swept.removed >= 1 && !!rowFor('Firefox 144 on Linux') &&
             rowFor('Safari 18 on iOS 18') === null,
             'G2. the sweep removes an entry whose failures aged out and ' +
             'keeps a learned one', JSON.stringify(swept));

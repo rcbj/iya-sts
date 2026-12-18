@@ -1967,6 +1967,38 @@ class SpMetadata {
   // would otherwise be a stream of log lines. One audit row per entityID the
   // first time it is refused, carrying the code.
   // ---------------------------------------------------------------------------
+  /**
+   * Two nodes' copies of one entityID's refusal row, merged (#2903): the
+   * store's `mergeRow`. Pure, and the same whichever side is `mine`.
+   *
+   * @param mine - this node's copy, or null
+   * @param theirs - the stored copy, or null
+   * @returns the merged row
+   */
+  static mergeRefusal(mine, theirs) {
+    helpers.log.debug("Entering SpMetadata.mergeRefusal().");
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving SpMetadata.mergeRefusal(). One side.");
+      return mine || theirs;
+    }
+    const lastOf = function (row) {
+      return String(row.lastAt || '');
+    };
+    const later = lastOf(mine) > lastOf(theirs) ||
+      (lastOf(mine) === lastOf(theirs) &&
+       JSON.stringify(mine) >= JSON.stringify(theirs)) ? mine : theirs;
+    const firsts = [String(mine.firstAt || ''), String(theirs.firstAt || '')]
+      .filter(function (at) {
+        return !!at;
+      }).sort();
+    const out = Object.assign({}, later, {
+      firstAt: firsts.length ? firsts[0] : later.firstAt,
+      count: Math.max(Number(mine.count) || 0, Number(theirs.count) || 0)
+    });
+    helpers.log.debug("Leaving SpMetadata.mergeRefusal().");
+    return out;
+  }
+
   private recordMdqRefusal(entityId, code, why) {
     const { audit, realms } = this.deps;
     const { log } = this.deps.helpers;
@@ -2467,7 +2499,17 @@ const mdqLookups = new Map<string, any>();
 // refusing, and the hourly summary's count, stay per process: they decide
 // log lines, and each process logs its own.
 const MDQ_REFUSALS_MAX = SamlProperties.MDQ_REFUSALS_MAX;
-const mdqRefusals = realms.map({ persist: 'saml2.mdqRefusals' });
+// TWO NODES refusing one entityID each wrote the row they read plus one,
+// so a refusal could vanish from the count and an older `why` stand
+// (#2903). The rows merge: the larger count (a count each node advanced
+// from what it read, so the larger is the nearer, never a double count),
+// the earlier first and the later last refusal, and the code and reason of
+// the later. Display only; nothing decides on it.
+const mdqRefusals = realms.map({ persist: 'saml2.mdqRefusals',
+  mergeRow: function (mine, theirs) {
+    return SpMetadata.mergeRefusal(mine, theirs);
+  },
+  mergeOnApply: true });
 const refusingRealms = new Set<string>();
 const refusalSummary: { at: number, since: number } = { at: 0, since: 0 };
 

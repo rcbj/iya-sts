@@ -22226,7 +22226,8 @@ class OAuth2Server {
     if (presentedToken.indexOf('.') < 0 &&
         opaqueAccessToken.issuesOpaque() &&
         opaqueAccessToken.lookup(presentedToken).kind === 'unknown') {
-      const limited = opaqueAccessToken.noteMiss(req);
+      // Counted in the window every node shares (#2903).
+      const limited = await opaqueAccessToken.noteMissShared(req);
       if (limited) {
         res.set('Retry-After', String(limited.retryAfterS));
         log.debug("Leaving OAuth2Server.introspectRequest(). Too many " +
@@ -23242,7 +23243,8 @@ class OAuth2Server {
         opaqueHit = true;
       } else if (found.kind === 'unknown' &&
                  opaqueAccessToken.issuesOpaque()) {
-        const limited = opaqueAccessToken.noteMiss(req);
+        // Counted in the window every node shares (#2903).
+        const limited = await opaqueAccessToken.noteMissShared(req);
         if (limited) {
           res.set('Retry-After', String(limited.retryAfterS));
           log.debug("Leaving OAuth2Server.revokeRequest(). Too many " +

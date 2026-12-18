@@ -13466,28 +13466,42 @@ class AdminApi {
             const hereIssues = realms.currentId() === realms.DEFAULT_ID
               ? defIssues : opaqueAccessToken.issuesOpaque();
             if (defIssues || hereIssues) {
-              const limited = hereIssues
-                ? opaqueAccessToken.noteMiss(req)
+              // COUNTED IN THE WINDOW EVERY NODE SHARES (#2903), so this
+              // refusal is answered when the count is: either way it is a
+              // refusal, and nothing below it runs.
+              const counting = hereIssues
+                ? opaqueAccessToken.noteMissShared(req)
                 : realms.run(realms.get(realms.DEFAULT_ID), function () {
-                    return opaqueAccessToken.noteMiss(req);
+                    return opaqueAccessToken.noteMissShared(req);
                   });
-              if (limited) {
-                res.set('Retry-After', String(limited.retryAfterS));
+              return counting.then(function (limited) {
+                if (limited) {
+                  res.set('Retry-After', String(limited.retryAfterS));
+                  res.set('WWW-Authenticate',
+                          'Bearer error="invalid_token", scope="' +
+                          scopesWanted + '"');
+                  errorCodes.mark(res, 'STS-OAUTH-0983');
+                  return self.sendJson(res, 429, { error: 'invalid_token',
+                    errors: [
+                      'Too many attempts. Wait ' + limited.retryAfterS +
+                      ' seconds and try again.'] });
+                }
+                errorCodes.mark(res, 'STS-OAUTH-0980');
                 res.set('WWW-Authenticate',
                         'Bearer error="invalid_token", scope="' +
                         scopesWanted + '"');
-                errorCodes.mark(res, 'STS-OAUTH-0983');
-                return self.sendJson(res, 429, { error: 'invalid_token',
-                  errors: [
-                    'Too many attempts. Wait ' + limited.retryAfterS +
-                    ' seconds and try again.'] });
-              }
-              errorCodes.mark(res, 'STS-OAUTH-0980');
-              res.set('WWW-Authenticate',
-                      'Bearer error="invalid_token", scope="' +
-                      scopesWanted + '"');
-              return self.sendJson(res, 401, { error: 'invalid_token',
-                errors: ['That access token is not valid.'] });
+                return self.sendJson(res, 401, { error: 'invalid_token',
+                  errors: ['That access token is not valid.'] });
+              }, function (e) {
+                log.debug("Caught in AdminApi.registerGate(): " +
+                          ((e && e.message) || e));
+                errorCodes.mark(res, 'STS-OAUTH-0980');
+                res.set('WWW-Authenticate',
+                        'Bearer error="invalid_token", scope="' +
+                        scopesWanted + '"');
+                return self.sendJson(res, 401, { error: 'invalid_token',
+                  errors: ['That access token is not valid.'] });
+              });
             }
           }
         }

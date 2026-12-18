@@ -163,8 +163,23 @@ const ERROR_CODES = {
 const deliveries = realms.map({ persist: 'oauth2.commandDeliveries',
                                 tombstone: true,
                                 mergeRow: outbound.mergeRow });
-const accounts = realms.map({ persist: 'oauth2.commandAccounts' });
-const learned = realms.map({ persist: 'oauth2.commandMetadata' });
+// THE REGISTER AND WHAT A CLIENT SUPPORTS ARE WRITTEN WHOLE, by whichever
+// node recorded a delivery's answer, so two nodes' answers for one account
+// (or one client's two `metadata` answers) committing out of order left the
+// older one standing (#2903). Each row is the LATER RECORDED of the two
+// copies (`updatedAt`, `learnedAt`), which is the one a node already keeps
+// when both answers reach it; a tie is broken on the row's text, so every
+// node keeps the same one.
+const accounts = realms.map({ persist: 'oauth2.commandAccounts',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ProviderCommands.laterRow(mine, theirs, 'updatedAt');
+  },
+  mergeOnApply: true });
+const learned = realms.map({ persist: 'oauth2.commandMetadata',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ProviderCommands.laterRow(mine, theirs, 'learnedAt');
+  },
+  mergeOnApply: true });
 // The issuer the realm last used, in a store of its own. It was a row of
 // `learned` under a key beginning with a NUL — chosen so no client_id could
 // meet it — and PostgreSQL text cannot hold a NUL, so in single-node mode
@@ -388,6 +403,35 @@ class ProviderCommands {
     log.debug("Entering ProviderCommands.setting(). " + key);
     log.debug("Leaving ProviderCommands.setting().");
     return Number(config.value(key));
+  }
+
+  /**
+   * Of two copies of one row, the one recorded later by `field`; a tie is
+   * broken on the row's JSON text, so the answer is the same whichever
+   * side is `mine` (#2903). The `mergeRow` of the register and of what each
+   * client supports.
+   *
+   * @param mine - this node's copy, or null
+   * @param theirs - the stored copy, or null
+   * @param field - the time the row was recorded, in milliseconds
+   * @returns the later copy
+   */
+  static laterRow(mine: Json, theirs: Json, field: string): Json {
+    helpers.log.debug("Entering ProviderCommands.laterRow(). " + field);
+    if (!mine || !theirs) {
+      helpers.log.debug("Leaving ProviderCommands.laterRow(). One side.");
+      return mine || theirs;
+    }
+    const a = Number(mine[field]) || 0;
+    const b = Number(theirs[field]) || 0;
+    if (a !== b) {
+      helpers.log.debug("Leaving ProviderCommands.laterRow(). By time.");
+      return a > b ? mine : theirs;
+    }
+    const ta = JSON.stringify(mine);
+    const tb = JSON.stringify(theirs);
+    helpers.log.debug("Leaving ProviderCommands.laterRow(). By text.");
+    return ta >= tb ? mine : theirs;
   }
 
   /**

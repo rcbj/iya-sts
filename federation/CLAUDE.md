@@ -1191,6 +1191,10 @@ has passed. It is drawn under `fedAttributeMap` as *Sent and not written*, each
 row with a Map form holding `<name>=`, and returned as `unmappedAttributes` by
 `GET /admin-api/federation?id=`.
 
+Two nodes recording names for one relationship each wrote the list they
+read, so the store MERGES (`mergeUnmapped()`, #2903): the union of the
+names, each as seen last, the earlier `first`, the cap applied by `last`.
+
 ### A mapping may not target what this service keeps (#94)
 
 Until #94 a `fedAttributeMap` target was not looked at. `groups=memberOf`
