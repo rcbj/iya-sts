@@ -58,7 +58,9 @@ const PINS = {
   }
 };
 
-const JWKS_SHAPE = [
+// #1392 publishes a next key beside each current signer. The next signing
+// keys follow the current signing block and precede the encryption keys.
+const JWKS_SIGNING = [
   ['RSA', '', 'sig', ''],
   ['EC', 'ES256', 'sig', 'P-256'],
   ['EC', 'ES384', 'sig', 'P-384'],
@@ -75,10 +77,12 @@ const JWKS_SHAPE = [
   ['AKP', 'ML-DSA-87-ES384', 'sig', ''],
   ['AKP', 'ML-DSA-44-Ed25519', 'sig', ''],
   ['AKP', 'ML-DSA-65-Ed25519', 'sig', ''],
-  ['AKP', 'ML-DSA-87-Ed448', 'sig', ''],
+  ['AKP', 'ML-DSA-87-Ed448', 'sig', '']
+];
+const JWKS_SHAPE = JWKS_SIGNING.concat(JWKS_SIGNING, [
   ['RSA', '', 'enc', ''],
   ['EC', '', 'enc', 'P-256']
-];
+]);
 
 function childMain() {
   const ROOT_DIR = process.env.SPM_ROOT;

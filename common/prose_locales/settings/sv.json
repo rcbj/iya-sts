@@ -12968,8 +12968,8 @@
     "text": "Kvarhållning av ändringsloggen (s)"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "Hur länge en rad i ändringsloggen (sts_changes) behålls minst, enligt databasens klocka. En rad tas bort bara när den är äldre än så här OCH ligger under den lägsta position som varje process som fortfarande läser loggen har rapporterat — en process som inte har rapporterat på så här lång tid, eller vars klusternod inte längre är medlem, anses vara borta. Håll det väl över den längsta paus som en levande process kan överleva och över tio minuter, vilket är hur länge en läsare väntar på en ändring som checkades in sent. 0 stänger av trimningen, och loggen växer för evigt, vilket är vad den gjorde före 2026-09-14."
+    "en": "d2543c02650fd314",
+    "text": "Hur länge en rad i ändringsloggen (sts_changes) behålls minst, enligt databasens klocka. En rad tas bort bara när den är äldre än så här OCH ligger under den lägsta position som varje process som fortfarande läser loggen har rapporterat — en process som inte har rapporterat på så här lång tid, eller vars klusternod inte längre är medlem, anses vara borta. Håll det väl över den längsta paus som en levande process kan överleva och över tio minuter, vilket är hur länge en läsare väntar på en ändring som checkades in sent. Ett värde under 60 tas som 60, eftersom en skrivning vars svar på COMMIT gick förlorat kontrolleras genom att dess rad söks i loggen. 0 stänger av trimningen, och loggen växer för evigt, vilket är vad den gjorde före 2026-09-14."
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",
@@ -13278,6 +13278,14 @@
   "signing.retiredKeyGraceDays|description": {
     "en": "d6c12cde42825fbb",
     "text": "Hur länge en nyckel som just har ersatts fortsätter att VERIFIERA det den signerade — och, för en RSA-nyckel, dekryptera det som krypterades till den — innan `signing.retire` tar bort den och återkallar dess certifikat med orsaken superseded. 0, standardvärdet, betyder det HÄRLEDDA minimumet: den längsta livslängden för något som nyckeln kan ha signerat (åtkomsttoken, ID-token, uppdateringstoken, SAML- och WS-Federation-försäkringar). Ett värde under det minimumet höjs till det, eftersom en pensionering som strandsatte en levande token vore just det avbrott som rotation finns för att undvika."
+  },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Sluta lita på en återkallad signeringsnyckel efter (timmar)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "När en administratör återkallar certifikatet för en aktiv signeringsnyckel av något annat skäl än keyCompromise slutar nyckeln genast att signera och fortsätter att VERIFIERA de token den har signerat, så att aktiva sessioner fortsätter att fungera medan deras token förnyas med nästa nyckel. Detta är den längsta tid den gör det, oavsett respitiden för en pensionerad nyckel: därefter lämnar nyckeln JWKS och metadata, de token den signerat återkallas och de sessioner som fortfarande har dem avslutas vid nästa körning av `signing.retire`. 0 drar tillbaka den genast. En återkallelse av skälet keyCompromise drar alltid tillbaka nyckeln genast. Nycklar som signerar verifierbara intyg påverkas inte."
   },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",

@@ -6,7 +6,7 @@
 -- ---------------------------------------------------------------------------
 -- RELEASE 1.1.x TO RELEASE 1.2.0, ON A LIVE STORE.
 --
--- Release 1.1.x is schema version 32; 1.2.0 is 34. The steps, each
+-- Release 1.1.x is schema version 32; 1.2.0 is 35. The steps, each
 -- idempotent, are postgres/upgrade-1.1.0.sql's, argued there in full.
 -- Version 34's step there (#1328, #2662) rebuilds PostgreSQL's asked-names
 -- index, which MariaDB has no copy of: the key table's `attr` rows answer
@@ -30,6 +30,8 @@
 --   * THE OUTBOUND HOST LIST (#2474, #2481): the marker
 --     security.outboundEmptyMeansAny, so an empty list still means any
 --     host name, as it did in 1.1.x;
+--   * THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35): the
+--     nullable `sts_changes.txn`, the one ALTER here, and the version row;
 --   * ONE DATA STEP: 1.2.0
 -- makes oauth2.undeclaredClientScopes default to `openid` (#1589, ASVS
 -- 5.0.0 10.4.11), and every client a 1.1.x store holds that declares no
@@ -367,5 +369,11 @@ EXECUTE IMMEDIATE CONCAT('GRANT EXECUTE ON PROCEDURE ', @sts_app_database, '.`st
 
 INSERT IGNORE INTO sts_schema (version) VALUES (33);
 INSERT IGNORE INTO sts_schema (version) VALUES (34);
+
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35):
+-- PostgreSQL's step, the one ALTER in this file. Nullable; on MariaDB an
+-- added nullable column is instant and rewrites nothing.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn BIGINT;
+INSERT IGNORE INTO sts_schema (version) VALUES (35);
 
 SELECT CONCAT('upgrade-1.1.0: sts_audit is in place (schema version 34); ', @sts_app_account, ' holds a grant per table, and SELECT and INSERT alone on the audit log.') AS audit_log;

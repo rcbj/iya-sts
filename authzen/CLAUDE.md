@@ -1009,7 +1009,10 @@ header argues each. What a maintainer needs quickly:
   `authzen.accessRequestMaxPending` bounds — eligibility is computed at
   the read, so a per-approver list could not be exact. `save()` writes
   both; two processes can lose each other's id, and the sweep, which walks
-  every task already, puts it back within a minute.
+  every task already, puts it back within a minute. **The index is written
+  outside the request's unit (#1590)**, because every request writes its
+  rows, so a request that was rolled back can leave its id in one until the
+  row lapses. A reader looks the task up and skips an id that has none.
   The requester is mailed (`authzen-access-revoked`) when the channel can
   address their own entry; a failure to mail is `0138` and the revocation
   stands. An emergency approval, whose approver is the door rather than a

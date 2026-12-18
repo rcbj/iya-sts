@@ -12968,8 +12968,8 @@
     "text": "Retention ng change log (s)"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "Gaano katagal man lang pinapanatili ang isang row ng change log (sts_changes), ayon sa orasan ng database. Inaalis lang ang row kapag mas matanda ito rito AT mas mababa sa pinakamababang posisyong iniulat ng bawat process na nagbabasa pa ng log — ang process na hindi nag-ulat nang ganito katagal, o na ang cluster node ay hindi na member, ay itinuturing na wala na. Panatilihin itong mas mataas nang husto sa pinakamahabang paghintong maaaring malampasan ng isang live na process at higit sa sampung minuto, na siyang tagal ng paghihintay ng reader sa pagbabagong huling na-commit. Ino-off ng 0 ang trim, at lumalaki nang walang hanggan ang log, na siyang ginagawa nito bago ang 2026-09-14."
+    "en": "d2543c02650fd314",
+    "text": "Gaano katagal man lang pinapanatili ang isang row ng change log (sts_changes), ayon sa orasan ng database. Inaalis lang ang row kapag mas matanda ito rito AT mas mababa sa pinakamababang posisyong iniulat ng bawat process na nagbabasa pa ng log — ang process na hindi nag-ulat nang ganito katagal, o na ang cluster node ay hindi na member, ay itinuturing na wala na. Panatilihin itong mas mataas nang husto sa pinakamahabang paghintong maaaring malampasan ng isang live na process at higit sa sampung minuto, na siyang tagal ng paghihintay ng reader sa pagbabagong huling na-commit. Ang value na mas mababa sa 60 ay itinuturing na 60, dahil ang write na nawala ang sagot sa COMMIT ay sinusuri sa paghahanap ng row nito sa log. Ino-off ng 0 ang trim, at lumalaki nang walang hanggan ang log, na siyang ginagawa nito bago ang 2026-09-14."
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",
@@ -13278,6 +13278,14 @@
   "signing.retiredKeyGraceDays|description": {
     "en": "d6c12cde42825fbb",
     "text": "Gaano katagal patuloy na NAGVE-VERIFY ang key na kapapalit lang sa mga pinirmahan nito — at, para sa RSA key, nagde-decrypt sa mga na-encrypt para dito — bago ito alisin ng `signing.retire` at i-revoke ang certificate nito na may dahilang superseded. Ang 0, ang default, ay nangangahulugang ang HINANGONG minimum: ang pinakamahabang haba ng buhay ng anumang maaaring napirmahan ng key (mga access token, ID Token, refresh token, SAML at WS-Federation assertion). Ang value na mas mababa sa minimum na iyon ay itinataas dito, dahil ang retirement na nag-iwan ng live na token nang walang mapagve-verify-an ay ang mismong outage na iniiwasan ng rotation."
+  },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Huwag nang pagkatiwalaan ang binawing signing key pagkalipas ng (oras)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "Kapag binawi ng administrator ang certificate ng isang aktibong signing key sa anumang dahilan maliban sa keyCompromise, agad na titigil ang key sa pagpirma at patuloy nitong IBE-VERIFY ang mga token na pinirmahan nito, kaya patuloy na gumagana ang mga aktibong session habang nire-renew ang kanilang mga token gamit ang susunod na key. Ito ang pinakamatagal na gagawin nito iyon, anuman ang grace ng isang retiradong key: pagkatapos nito, aalis ang key sa JWKS at sa metadata, babawiin ang mga token na pinirmahan nito, at tatapusin ang mga session na may hawak pa ng mga ito sa susunod na pagtakbo ng `signing.retire`. Ang 0 ay agad itong binabawi. Ang pagbawi dahil sa keyCompromise ay laging agad na binabawi ang key. Hindi apektado ang mga key na pumipirma ng mga verifiable credential."
   },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",

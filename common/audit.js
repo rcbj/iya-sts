@@ -587,6 +587,11 @@ const ACTIONS = [
   { action: 'keys.rotate.emergency', category: 'service',
     label: 'A realm\'s signing keys were rotated in an EMERGENCY: ' +
            'certificates revoked for keyCompromise, sessions ended' },
+  // A next key whose certificate was revoked (#1392). It had signed nothing,
+  // so it is replaced rather than promoted.
+  { action: 'keys.next-replaced', category: 'service',
+    label: 'A realm\'s next signing key was replaced after its ' +
+           'certificate was revoked' },
   // CLIENT-SECRET EXPIRY (#49 P5): the daily sweep's two warnings.
   { action: 'application.secret-expiring', category: 'admin',
     label: 'An application\'s client secret expires soon' },

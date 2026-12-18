@@ -108,6 +108,7 @@ const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
 // The table active-active mode is held to. A LEAF.
 const capabilities = require('../cluster/cluster_capabilities');
+const PersistenceProperties = require('./properties');
 
 // ---------------------------------------------------------------------------
 // ONE INSTANCE PER CHANGE LOG (#98, 2026-09-28).
@@ -2212,7 +2213,13 @@ function createReplication(label) {
     log.debug("Entering retentionMs().");
     const seconds = Number(config.value('persistence.changeLogRetentionS'));
     log.debug("Leaving retentionMs().");
-    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+    // A set retention is never shorter than the floor (#1590 P5): a COMMIT
+    // whose answer was lost is resolved by finding its row in the log, and
+    // a trim that had already removed it would read "rolled back".
+    return Number.isFinite(seconds) && seconds > 0
+      ? Math.max(seconds * 1000,
+                 PersistenceProperties.CHANGE_LOG_RETENTION_FLOOR_MS)
+      : 0;
   }
 
   function readerTtlMs() {

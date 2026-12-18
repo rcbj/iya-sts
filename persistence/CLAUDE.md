@@ -284,8 +284,10 @@ EXPLAIN, D `risk/risk_store`'s RiskStore over the driver with `engine:
 from `schema_mariadb.js` (the application role may not, and is refused
 STS-STORE-0029 naming `mariadb/schema.sql`; MariaDB 11.8 refuses such a role
 even `CREATE … IF NOT EXISTS` on an object that exists, so existence is
-asked first), there is no transaction (MariaDB commits DDL on its own) and
-nothing older to bring forward, the change log's density is
+asked first), there is no transaction (MariaDB commits DDL on its own), the
+one older shape brought forward is a column the model marks `added` (the
+first, #1590 P5's `sts_changes.txn`, refused to that role in the same way),
+the change log's density is
 `auto_increment_increment = 1` with `innodb_autoinc_lock_mode` 0 or 1
 (STS-STORE-0091), and the version row is recorded. `metrics()` sends
 `metrics_mariadb.js`'s probes under `max_statement_time`, the same groups
@@ -2057,11 +2059,84 @@ during its save or after it, ends at the value before both: the store kept
 ours over theirs, last writer wins, and nothing then says theirs had been
 there. A write that must not lose another node's is guarded. And a COMMIT
 whose reply is lost though the database kept it, with the unit rolled back
-in that window: the store can hold the rolled-back value while memory holds
-the old one, and the retry finds nothing to send.
+in that window, where reading it back does not decide it either (P5, in
+doubt): the store can hold the rolled-back value while memory holds the old
+one, and the retry finds nothing to send.
 
 `tests/unit_held_directory.js` and `unit_held_rows.js` cover all of it, each
 part with a race.
+
+### A COMMIT WHOSE ANSWER WAS LOST IS RESOLVED BY READING (#1590 P5)
+
+**A COMMIT can fail after the server has done it**: the connection drops,
+or the server shuts down, between the commit and its answer. Until P5 the
+driver took every failed COMMIT as rolled back. The operation then
+answered "failed" about writes that might be in the store, and #351's
+retry wrote them again. That is harmless for an upsert, but wrong for an
+operation that told its caller it had failed.
+
+* **Every transaction has a number**, written as `sts_changes.txn` (schema
+  version 35, nullable, on both engines) on each change row it records. It
+  is origin-local: a random epoch drawn at each start (`TXN_EPOCHS`, in
+  the high bits) and a count below it. A stable origin is taken back after
+  a restart, and a clock-based start could repeat a number still in the
+  log on a host whose clock went back, settling a lost COMMIT on the
+  earlier run's row (review of #2906). No engine transaction id is needed,
+  which is why MariaDB takes the same column. **A set
+  `persistence.changeLogRetentionS` is never under 60 s**
+  (`CHANGE_LOG_RETENTION_FLOOR_MS`), so the trim cannot remove the row
+  before it is read back.
+* **Only a failure with no rollback SQLSTATE is asked about**
+  (`commitOutcomeUnknown()`). That covers no SQLSTATE at all (the socket
+  failed), class 08, 57P01–57P03, 57014 and MariaDB's `fatal`. A serialization
+  failure or a deferred constraint at COMMIT is the server saying it rolled
+  back, and goes on as before.
+* **`commitOutcome()` reads it back** on the pool, in TWO autocommit
+  statements: first whether the server process that ran it
+  (`pg_stat_activity`, `information_schema.PROCESSLIST`) is still there,
+  then the transaction's change row. One statement read the log in a
+  snapshot from its start and the process list later, so a COMMIT that
+  finished and whose process left in between read "not found, gone":
+  rolled back, for a transaction that committed (review of #2906,
+  `tests/commit_outcome.js` B2). Read after the process is seen gone, the
+  row's absence is the answer:
+  * Found means it committed (STS-STORE-0207). It is settled exactly as a
+    commit: counted, announced, and the save resolves. The broken
+    connection is discarded.
+  * Not found with the process gone means it rolled back. The original
+    error goes on.
+  * Not found with the process still there is asked again, five times
+    200 ms apart, because a COMMIT the server is still finishing must not
+    be read as rolled back.
+  * Unreadable, still undecided, or a transaction that recorded no change
+    row is **in doubt** (STS-STORE-0206). The error is marked `inDoubt`
+    and the flush keeps its rows and writes them again (#351), which is
+    rcbj's Q2 answer for this case. **A unit is not rolled back over it**:
+    the unit committed in memory, and only a permanent data error drops a
+    unit's writes; an in-doubt error is never one (`commit_outcome.js` D).
+* **A connection pooler or proxy between this service and the database
+  (PgBouncer, RDS Proxy, MaxScale) is not supported for this**: the
+  server process the driver names is the pooler's, so "still there" means
+  nothing, and a rolled-back COMMIT could read as in doubt or worse.
+* **A store at version 34 is brought to 35 BEFORE the first 35 node
+  starts** when the application role may not ALTER (the least-privileged
+  arrangement): the owner runs `upgrade-1.1.0.sql` (or `schema.sql` again)
+  first. A role that may ALTER adds the column at open; older nodes ignore
+  it, and their rows carry no number.
+* **Not yet covered**: the minted flush's single statement outside a
+  transaction writes its change rows with `txn` NULL (choice (b) brings
+  it inside), and the applier does not group by `txn` yet (P6 part 2).
+* **MariaDB gained its first added column.** `schema_mariadb.SCHEMA_COLUMNS`
+  comes from the model's `added`, as PostgreSQL's does, and
+  `open_mariadb.addColumns()` adds it, so a store built from the 1.2.0
+  develop schema needs neither script. Both `upgrade-1.1.0.sql` files add
+  it and record version 35.
+* `driver.commitOutcomes()` counts the questions and their three answers.
+  `tests/commit_outcome.js` covers the number on every row, committed,
+  rolled back, a live process then in doubt, an unreadable store, a
+  rollback SQLSTATE not asked, twenty lost answers at once (each resolved
+  by its own number) and the schema. Against the old driver, seven of its
+  twelve checks fail.
 
 ### THE REALMS, THE SETTINGS AND THE DIRECTORY OF A FLUSH ARE ONE TRANSACTION (#1590 P4a, part 2)
 
