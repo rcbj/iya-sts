@@ -1167,14 +1167,18 @@ that had answered), and two nodes' failures could lose one count (a pause
 ended early). Both stores now declare `mergeRow` and `mergeOnApply` through
 `ScimClients.mergePause()`: **a success that ends the pause counts the row's
 `run` on** (a count, never a clock), the copies of the highest run stand and
-an older run's add nothing, and within a run the larger `failures`, the
+an older run's add nothing — the console's deliver-now ends the run the
+same way (`liftPause()`), since a lift that only zeroed the fields would
+lose to the run's larger count and later end — and within a run the larger `failures`, the
 later `pausedUntil` and the probe stamped later (`probeAt`, now written in a
 service of one cell too). The last reconciliation on the state row is the
 later one, apart from the run. **Limits**: a failure counted at a node that
 had not yet heard of the success is dropped with that run (the client is
 tried again one backoff early); two nodes that begin a run at once keep the
-larger count, not the sum. Nothing here decides access; the worst is one
-backoff. `tests/scim_client_pause_nodes.js`.
+larger count, not the sum; `purgeClient()`'s deletes are not merged, so a
+late copy from another node can bring a removed client's pause row back,
+which matters only if its identifier is used again. Nothing here decides
+access; the worst is one backoff. `tests/scim_client_pause_nodes.js`.
 
 **WHAT IS RETRIED IS #552's LIST AND NOTHING ELSE**: a network failure, a
 timeout, 429, 500, 502, 503, 504 (`scim_client_rules.ts`'s `retryable()`).

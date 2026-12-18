@@ -1747,6 +1747,23 @@ class ScimClients {
     log.debug("Leaving ScimClients.writePause(). Shared.");
   }
 
+  // THE RUN IS ENDED BY A COUNT (#2881): a lift writes the next `run`, so a
+  // copy of the run it ends — this node's flush merging with the stored
+  // row, another node going on failing on its copy — loses to it in the
+  // merge (`mergePause()`). A lift that only zeroed the fields of the same
+  // run would lose to the larger count and the later end, and the client
+  // would stay paused. The probe's success and the console's deliver-now
+  // both end the pause through here.
+  private liftPause(realmId: string, clientId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.liftPause(). " + clientId);
+    const state = this.pauseOf(realmId, clientId);
+    this.writePause(realmId, clientId,
+                    { failures: 0, pausedUntil: 0, probe: '', probeAt: 0,
+                      run: (Number(state.run) || 0) + 1 });
+    log.debug("Leaving ScimClients.liftPause().");
+  }
+
   // What a row is called as a PROBE: its id, and in a service deployed as
   // cells the cell's too, since a group's row has the same id in every cell.
   private probeName(row: Json): string {
@@ -2031,11 +2048,7 @@ class ScimClients {
       const ends = !Number(state.failures) || state.probe === me ||
                    Number(state.pausedUntil) <= now();
       if (ends && (state.failures || state.pausedUntil)) {
-        // THE RUN IS ENDED BY A COUNT (#2881): a copy of this run that
-        // another node goes on failing on loses to this one in the merge.
-        this.writePause(row.realm, row.clientId,
-                        { failures: 0, pausedUntil: 0, probe: '',
-                          probeAt: 0, run: (Number(state.run) || 0) + 1 });
+        this.liftPause(row.realm, row.clientId);
       }
       log.debug("Leaving ScimClients.notePause(). Cleared.");
       return;
@@ -6052,9 +6065,9 @@ class ScimClients {
                         (action === 'retry-dead' ? 'queued again.'
                                                  : 'purged.') };
     }
-    // deliver-now
-    this.writePause(realms.currentId(), before.identifier,
-                    { failures: 0, pausedUntil: 0, probe: '' });
+    // deliver-now: the pause's run ENDED, as the probe's success ends it
+    // (`liftPause()`), or the flush and the other nodes keep the pause.
+    this.liftPause(realms.currentId(), before.identifier);
     this.dueNow(before.identifier, realms.currentId());
     this.deliverSoon();
     log.debug("Leaving ScimClients.actHere(). Delivering now.");
@@ -6083,6 +6096,13 @@ class ScimClients {
   }
 
   // A client gone: its rows, links and state.
+  //
+  // THESE DELETES ARE NOT MERGED (#2881): `mergePause()` merges two copies
+  // of a row and has nothing to say about a row that is gone, so a late
+  // copy of the pause row from another node (a flush or an apply in flight
+  // when the client was removed) can bring it back. It matters only if a
+  // client identifier is used again: the new client would start paused
+  // under the old one's run until a success or a deliver-now lifts it.
   private purgeClient(clientId: string): void {
     const { log, realms } = this.deps;
     log.debug("Entering ScimClients.purgeClient(). " + clientId);

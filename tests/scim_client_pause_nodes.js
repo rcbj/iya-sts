@@ -29,6 +29,10 @@
 //   F  both stores are declared with the merge (`mergeRow`, `mergeOnApply`)
 //   G  CONCURRENCY: twenty clients, a success at one node and a failure at
 //      the other for each, merged in a random order: none left paused
+//   H  the console's deliver-now lifts the pause by ending its run, as the
+//      probe's success does: merged with the stored row either way round,
+//      and with a failure the other node counted on its older copy, the
+//      pause is lifted, in one cell and in cells
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -349,6 +353,50 @@ function sectionG(t) {
   log.debug("Leaving sectionG().");
 }
 
+async function sectionH(t) {
+  log.debug("Entering sectionH().");
+  for (const multi of [false, true]) {
+    const clock = { ms: Date.now() };
+    const a = node(clock, multi, 'cell-a');
+    const b = node(clock, multi, 'cell-b');
+    // The console's act at A, on a client the test stands in for.
+    a.clients.get = function (id) {
+      return { identifier: id, name: id };
+    };
+    a.clients.deliverSoon = function () {
+      return undefined;
+    };
+    pausedAtBoth(a, b, clock, 'h1');
+    const stored = held(a, 'h1');
+    const answer = await a.clients.actHere({ action: 'deliver-now',
+                                             id: 'h1' });
+    const lifted = held(a, 'h1');
+    // B goes on failing on its copy from before the lift.
+    b.clients.notePause(row('h1', 'r2'), true, false, 0);
+    const atB = held(b, 'h1');
+    const merged = [ScimClients.mergePause(lifted, stored),
+                    ScimClients.mergePause(stored, lifted),
+                    ScimClients.mergePause(lifted, atB),
+                    ScimClients.mergePause(atB, lifted)];
+    arrive(a, 'h1', atB);
+    arrive(b, 'h1', lifted);
+    const holds = [a.clients.holdUntil(row('h1', 'r3'), clock.ms),
+                   b.clients.holdUntil(row('h1', 'r3'), clock.ms)];
+    t.check(answer.ok === true && stored.failures === 2 &&
+            atB.failures === 3 && merged.every(function (m) {
+              return m.failures === 0 && m.pausedUntil === 0 &&
+                     m.run === Number(stored.run || 0) + 1;
+            }) && holds[0] === 0 && holds[1] === 0,
+            'H' + (multi ? '2' : '1') + '. ' +
+            (multi ? 'cells' : 'one cell') + ': the console\'s ' +
+            'deliver-now lifts the pause, merged with the stored row ' +
+            'either way round and with a failure the other node counted ' +
+            'on its older copy, and neither node holds a delivery',
+            canon([answer.ok, stored, lifted, atB, merged, holds]));
+  }
+  log.debug("Leaving sectionH().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   sectionA(t);
@@ -358,6 +406,7 @@ async function run(t) {
   sectionE(t);
   sectionF(t);
   sectionG(t);
+  await sectionH(t);
   log.debug("Leaving run().");
 }
 
