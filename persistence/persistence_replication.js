@@ -373,6 +373,11 @@ function createReplication(label) {
   // be
   // a multi-second stall on the event loop that owns every socket here.
   const PAGE = 500;
+  // The most rows a page is extended by to reach the end of one transaction
+  // (#1590 P6, page()'s extendToGroupEnd()): ten pages.
+  const GROUP_EXTEND_LIMIT = PAGE * 10;
+  // How many pages were extended so (status()).
+  let groupsExtended = 0;
 
   function enabled() {
     log.debug("Entering enabled().");
@@ -951,7 +956,11 @@ function createReplication(label) {
       // HOLE_EXPIRE_MS — ten minutes, not four seconds.
       // -----------------------------------------------------------------------
       const asked = Date.now();
-      return driver.changesSince(highest, PAGE).then(function (rows) {
+      let full = false;
+      return driver.changesSince(highest, PAGE).then(function (read) {
+        full = read.length === PAGE;
+        return extendToGroupEnd(read);
+      }).then(function (rows) {
         cost.queryMs += Date.now() - asked;
         if (!rows.length) {
           return 0;
@@ -986,8 +995,99 @@ function createReplication(label) {
           // writes a whole value read from the store — and skipping one is not.
           highest = rows[rows.length - 1].seq;
           rowsApplied += rows.length;
-          return rows.length === PAGE ? page() : rows.length;
+          return full ? page() : rows.length;
         });
+      });
+    }
+
+    // -----------------------------------------------------------------------
+    // A PAGE ENDS WHERE ITS TRANSACTIONS END (#1590 P6, ASVS 5.0.0 2.3.3).
+    //
+    // A unit's rows reach the store in one transaction (P4a), and all of
+    // them become visible at its COMMIT. A full page could still stop
+    // inside them: this process then applied part of a unit, answered
+    // requests, and applied the rest a page later. So a FULL page is
+    // extended to the last row of every transaction it holds rows of
+    // (`txn`, P5). The rows between belong to other transactions and are
+    // taken in seq order, as the next page would take them. Concurrent
+    // transactions draw interleaved sequence numbers, so the extension may
+    // bring in rows of a transaction that goes further still: it is asked
+    // again for those, until no new one appears.
+    //
+    // A page that was not full read everything visible, and a transaction is
+    // visible whole or not at all, so it cannot have stopped inside one. A
+    // row without a number (before schema version 35, or the minted flush's
+    // single statement) is no group. A driver without
+    // `changesThroughGroups()` pages as before, as does an extension past
+    // GROUP_EXTEND_LIMIT rows (said at debug), and one that fails.
+    //
+    // What this does NOT do yet: each applier still reads its own row from
+    // the store, so other work can run between two rows of one page. Every
+    // row of a transaction now arrives in the same page and is applied in
+    // one pass of it.
+    // -----------------------------------------------------------------------
+    function extendToGroupEnd(read) {
+      log.debug("Entering extendToGroupEnd().");
+      if (read.length < PAGE ||
+          typeof driver.changesThroughGroups !== 'function') {
+        log.debug("Leaving extendToGroupEnd(). Nothing to extend.");
+        return Promise.resolve(read);
+      }
+      const asked = new Set();
+      const groupsOf = function (rows) {
+        log.debug("Entering groupsOf().");
+        const fresh = [];
+        rows.forEach(function (row) {
+          if (row.txn === null || row.txn === undefined) {
+            return;
+          }
+          const id = row.origin + '\u0000' + row.txn;
+          if (!asked.has(id)) {
+            asked.add(id);
+            fresh.push({ origin: row.origin, txn: row.txn });
+          }
+        });
+        log.debug("Leaving groupsOf().");
+        return fresh;
+      };
+      let rows = read;
+      const step = function (groups) {
+        log.debug("Entering step().");
+        if (!groups.length) {
+          log.debug("Leaving step(). Every transaction ends here.");
+          return Promise.resolve(rows);
+        }
+        if (rows.length - read.length >= GROUP_EXTEND_LIMIT) {
+          log.debug('replication: a page\'s transactions run past ' +
+                    GROUP_EXTEND_LIMIT + ' more rows; the rest are ' +
+                    'applied in the next page.');
+          log.debug("Leaving step(). At the limit.");
+          return Promise.resolve(rows);
+        }
+        const last = rows[rows.length - 1].seq;
+        log.debug("Leaving step().");
+        return Promise.resolve(driver.changesThroughGroups(last, groups,
+          GROUP_EXTEND_LIMIT - (rows.length - read.length)))
+          .then(function (more) {
+            const tail = more || [];
+            if (!tail.length) {
+              return rows;
+            }
+            rows = rows.concat(tail);
+            return step(groupsOf(tail));
+          });
+      };
+      log.debug("Leaving extendToGroupEnd().");
+      return step(groupsOf(read)).then(function (out) {
+        if (out.length > read.length) {
+          groupsExtended += 1;
+        }
+        return out;
+      }, function (err) {
+        // The page as read: transactions split as before, not a pull lost.
+        log.debug("Caught in extendToGroupEnd(): " +
+                  ((err && err.message) || err));
+        return read;
       });
     }
 
@@ -2524,6 +2624,7 @@ function createReplication(label) {
     holesAbandoned = 0;
     pullsStarted = 0;
     lastCompletedStartNo = 0;
+    groupsExtended = 0;
     stopped = false;
     running = false;
     runningPull = null;
@@ -2567,6 +2668,13 @@ function createReplication(label) {
     // The STS-STORE-0039 breakdown, for tests/read_barrier_slow_apply.js
     // (2026-11-14).
     pullCostText: pullCostText,
+    // Pages extended to a transaction's end (#1590 P6); not in status(),
+    // whose answer is a closed model.
+    groupsExtended: function () {
+      log.debug("Entering groupsExtended().");
+      log.debug("Leaving groupsExtended().");
+      return groupsExtended;
+    },
     forgetDeferred: forgetDeferred,
     heldRealmIds: heldRealmIds,
     supports: supports,
