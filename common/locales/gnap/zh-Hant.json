@@ -35,8 +35,6 @@
   "done.deniedTitle": "未核准",
   "done.approved": "您已核准此要求",
   "done.denied": "此要求未獲核准",
-  "done.told": "已通知 {name}。",
-  "done.notTold": "無法直接通知 {name}；它會在下次檢查時得知。",
   "done.returnTo": "請返回 {name}；它會取得回覆。",
   "sent.title": "已送交核准",
   "sent.heading": "已傳送給其指定的人",

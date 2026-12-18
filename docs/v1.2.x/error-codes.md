@@ -523,6 +523,12 @@ Raised from: persistence/.
 | `STS-STORE-0205` | A flush of the realms, the settings and the directory in one transaction met a permanent data error. It was written again step by step, which drops only the rows that can never commit. The merges of rows another node had changed run after that transaction's COMMIT, so an error there is met after the rest committed, and the steps write the same rows again (#1590). | none — logged, never sent |
 | `STS-STORE-0206` | A COMMIT's answer was lost (the connection failed or the server went down while it ran), and whether it committed could not be told by reading its change row back. The transaction is in doubt: its writes stay in memory and are written again (#1590). | none — logged, never sent |
 | `STS-STORE-0207` | A COMMIT's answer was lost, and reading its change row back showed that it committed: it was settled as committed (#1590). | none — logged, never sent |
+| `STS-STORE-0210` | What an operation had written could not be committed before a call to another party, so the call was not made and the operation was rolled back (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After) |
+| `STS-STORE-0211` | A call to another party was asked for inside a savepoint, which cannot be committed before it. The call was not made. A defect in this service (#1590). | none — an error in the log |
+| `STS-STORE-0212` | A request that changes something at another party was about to be sent while the operation that asked for it was open, so a rollback could not have taken it back. It was not sent. A defect in this service; the line names the call and the operation (#1590). | none — an error in the log |
+| `STS-STORE-0213` | A change made at another party and never recorded here (a process stopped, or a commit failed) could not be undone there, and is given up. What it left — a registered client, a stream — is the operator's to remove at the partner. On a persistence.remote-compensation audit row naming it (#1590). | none — recorded on an audit row, never sent |
+| `STS-STORE-0214` | Undoing a change made at another party and never recorded here failed, and the persistence.remote-compensate job tries it again later (#1590). | none — a warning in the log |
+| `STS-STORE-0215` | Another party answered so late that this process's claim on the change was about to end. The result was not recorded, and the change is undone there (#1590). | none — carried on the refusal |
 
 ## STS-CLUSTER
 
@@ -4700,6 +4706,8 @@ Raised from: ssf/.
 | `STS-SSF-0164` | An Add Subject request on a stream an APPLICATION owns named a person who has no active session on that application, and ssf.applicationStreamScope is active-sessions (#2234): no live sign-on session the application is a relying party of, and no live GNAP grant the person approved to it. The stream would carry nothing about them, so the add is refused rather than ignored (SSF 1.0 section 8.1.3.2). | HTTP 403 access_denied |
 | `STS-SSF-0165` | Whether a person has an active session on an application could not be decided, because the sessions or the GNAP grants could not be read (#2234). The event is withheld from that application's stream, and an Add Subject is refused, rather than sent to a receiver that may not be entitled to it (SSF 1.0 section 10.1). | none (logged); the event is not delivered to that stream |
 | `STS-SSF-0166` | pep-policies-changed could not be built or sent for a remote PEP embedded in an application (#2028). Logged and nothing else: the event is a hint, the policy change it follows has happened, and the PEP converges on its fallback poll. | none (a log line) |
+| `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
+| `STS-SSF-0168` | A Security Event Token was not pushed, because what was written before the push could not be committed first (#1590). It was not signed badly; the store refused a write. | none (the transmit report says it was not delivered) |
 
 ## STS-RISK
 

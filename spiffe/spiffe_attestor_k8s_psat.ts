@@ -253,6 +253,7 @@ class K8sPsatAttestor {
     if (body) headers['Content-Type'] = 'application/json';
     const answer = await outbound.requestConfigured(reach.base + path, {
       method: method, headers: headers, ca: reach.ca || undefined,
+      exchange: 'a TokenReview, which Kubernetes answers and never stores',
       body: body ? JSON.stringify(body) : undefined });
     if (!answer.ok) {
       log.debug("Leaving K8sPsatAttestor.api(). " + answer.why);

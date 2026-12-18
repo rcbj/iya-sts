@@ -587,6 +587,11 @@ nobody in here — a device manager, an endpoint agent, an HR system — is an
    setting this realm supplies), paused or enabled, its status read,
    verified and deleted from the same page; the token asks for
    `ssf.read ssf.manage` unless `fedSignalsScope` says otherwise.
+   The stream's `description` at the partner ends with a reference in
+   brackets. If this service stops before it has recorded the partner's
+   answer, it finds the stream by that reference and deletes it; a change
+   that could not be recorded is put back the same way. What could not be
+   undone is a `persistence.remote-compensation` row in the audit log.
 4. **Link people.** For a partner people sign in through, the links its
    sign-ins wrote are what its `iss_sub` subjects match: `iss` is the
    partner (or its SSF issuer) and `sub` the identifier it signs them in

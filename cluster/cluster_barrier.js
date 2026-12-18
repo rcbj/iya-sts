@@ -723,6 +723,9 @@ function unitName(req) {
 // Ends a unit and counts a rollback. Never throws.
 function endUnit(u, outcome, why) {
   log.debug("Entering endUnit(). " + outcome);
+  // Every door's answer, the LDAP's and the KDC's too: a unit closed for a
+  // remote call it is not waiting for is not opened again behind it (#1590).
+  writeScope.answered(u);
   let ended = { state: '', doom: null };
   try {
     ended = writeScope.end(u, outcome, why);
@@ -770,6 +773,8 @@ function settleThen(res, end, go) {
   log.debug("Entering settleThen().");
   const u = res[UNIT];
   res[ANSWERED] = true;
+  // Closed for a remote call it is not waiting for: not opened again.
+  writeScope.answered(u);
   if (!u) {
     log.debug("Leaving settleThen(). No unit.");
     return go();
@@ -851,6 +856,7 @@ function endOnClose(res) {
   }
   res.once('close', function () {
     const u = res[UNIT];
+    writeScope.answered(u);
     if (u && !res[ANSWERED] && u.state === 'open') {
       unitCounts.closedUnanswered += 1;
       endUnit(u, 'commit');

@@ -141,6 +141,7 @@ import pepClusters = require('./xacml_pep_clusters');
 import applications = require('../common/applications');
 import pki = require('../common/pki');
 import monitor = require('./xacml_monitor');
+import writeScope = require('../persistence/write_scope');
 
 type Req = import('express').Request;
 type Res = import('express').Response;
@@ -1399,8 +1400,10 @@ class XacmlAdmin {
         'STS-XACML-0284'));
     }
     // `pep` is the signed nudge's audience (#2397): the row's name.
-    return pepHttp.nudge(url, '', { full: true, pep: name })
-      .then(function (result: any) {
+    // With no unit open (#1590): the answer says whether it arrived.
+    return writeScope.outside('xacml.pep.sync', function () {
+      return pepHttp.nudge(url, '', { full: true, pep: name });
+    }).then(function (result: any) {
       peps.recordNotify(name, result.why);
       audit.audit({ action: 'xacml.pep.sync', actor: '', protocol: 'XACML',
                     detail: 'Asked remote PEP "' + name + '"' +

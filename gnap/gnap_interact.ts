@@ -854,17 +854,18 @@ class GnapInteract {
    * the finish sent the browser nowhere.
    *
    * @param grant - the decided grant
-   * @param finished - `grants.finishInteraction()`'s answer
+   * @param _finished - `grants.finishInteraction()`'s answer; unused
    * @returns the view
    */
-  doneView(grant: any, finished: any): Json {
+  doneView(grant: any, _finished: any): Json {
     const { log } = this.deps;
     log.debug("Entering GnapInteract.doneView().");
     log.debug("Leaving GnapInteract.doneView().");
     return { kind: 'done',
              approved: !!(grant.decision && grant.decision.approved),
-             pushed: finished && finished.pushed === true ? true
-               : (finished && finished.pushed === false ? false : null),
+             // Always null since #1590: a push finish goes once the decision
+             // has committed, which is after this is answered.
+             pushed: null,
              name: String((grant.client.display &&
                            grant.client.display.name) ||
                           grant.client.identifier || '') };

@@ -2229,6 +2229,10 @@ class ProtocolStack {
     // self-registration asks a windowed store; beside the granting walk's,
     // for the same reasons and as lazily.
     require('../persistence/fold_index_backfill').install();
+    // 23b-iii-b3. WHAT A STOPPED PROCESS LEFT AT A PARTNER (#1590): a
+    // library with one scheduler job and no route. The kinds it recovers
+    // are declared by the modules that make the calls.
+    require('../persistence/remote_intents').install();
     // 23b-iii-c. THE XML RSA FLOOR'S UPGRADE STEP (#2404): a library FIRST
     // LOADED at 18-core by `admin-core/admin_views.ts`, whose load fills
     // `common/crypto.js`'s grandfathered-key slot (rule 3e) and marks a

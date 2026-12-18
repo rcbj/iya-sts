@@ -35,8 +35,6 @@
   "done.deniedTitle": "لم يُوافَق",
   "done.approved": "وافقت على الطلب",
   "done.denied": "لم يُوافَق على الطلب",
-  "done.told": "أُبلغ {name}.",
-  "done.notTold": "تعذّر إبلاغ {name} مباشرةً؛ وسيعلم عند تحققه في المرة القادمة.",
   "done.returnTo": "عُد إلى {name}؛ سيلتقط الإجابة.",
   "sent.title": "أُرسل للموافقة",
   "sent.heading": "أُرسل إلى الشخص الذي يسمّيه",

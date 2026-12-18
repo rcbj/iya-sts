@@ -88,6 +88,8 @@ const CLIENT_SENTENCE_FAULT = 'The authorization server could not complete ' +
 
 interface DialOptions {
   method?: string;
+  // What a POST is instead of a write (`federation_http.ts`, #1590).
+  exchange?: string;
   headers?: Record<string, string>;
   body?: string;
   ca?: string;
@@ -291,6 +293,7 @@ class AuthzenExternalPdp {
                                                               : 5000;
     const options: DialOptions = {
       method: 'POST',
+      exchange: 'an authorization decision asked for',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(built.body),
       timeoutMs: timeoutMs,

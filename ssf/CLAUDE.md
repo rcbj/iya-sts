@@ -3040,6 +3040,28 @@ one realm's transmitter as the partner.
 
 ### WHAT THE CONFORMANCE SUITE'S RECEIVER PLANS FOUND (#932, 2026-11-02)
 
+**CREATING, CHANGING AND DELETING A STREAM AT A PARTNER IS DONE BETWEEN TWO
+UNITS (#1590, 2026-12-16)**, through `persistence/remote_intents.js`, one
+act at a time per relationship. What recovers an act nobody recorded is
+`recoverStream()`:
+
+* **A creation is deleted at the partner.** Its id is in the intent once the
+  partner answers. A process that stopped before that leaves no id, so the
+  stream's `description`, which section 8.1.1.1 makes the receiver's free
+  text, ends with the intent's id in brackets, and recovery finds the stream
+  by it in the partner's list.
+* **An update or a replacement is put again** from what this realm holds, so
+  the partner is brought back to the recorded stream. The authorization
+  header a push replacement sent is sealed in the row, as the held one is.
+* **A deletion is finished**, not undone.
+
+A second act on a relationship while one is unsettled is refused,
+STS-SSF-0167. Verification, status and subject calls change nothing that
+has to be undone, and are made with `outside()`: the unit is committed
+first and none is open during the call. `pushEntry()` is too, for an
+operator's own push (`now: true`). `ssf_http.ts`'s `pushSet()` refuses a
+push with a unit open. `tests/unit_remote_acts.js` section B holds it.
+
 `tests/protocol/sts_ssf_receiver_conformance.js` runs the OpenID
 Foundation's `openid-ssf-receiver-test-plan` and its CAEP interop twin, push
 and poll, with the suite as the partner's transmitter and an `ssf`
