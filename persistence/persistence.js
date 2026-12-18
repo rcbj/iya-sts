@@ -1914,13 +1914,15 @@ function withoutHeldRows(changes, wanted) {
   return changes;
 }
 
-// The flushes sent as one transaction, and those a permanent data error
-// sent back to the steps (#1590 P4a), for the status and the tests.
-const togetherCounts = { committed: 0, fellBack: 0 };
+// The flushes sent as one transaction, those a permanent data error sent
+// back to the steps (#1590 P4a), and those that carried the minted batch
+// too (part 2 (b)), for the status and the tests.
+const togetherCounts = { committed: 0, fellBack: 0, mintedJoined: 0 };
 
 /**
- * How many flushes went as one transaction, and how many fell back.
- * @returns {{ committed: number, fellBack: number }}
+ * How many flushes went as one transaction, how many fell back, and how
+ * many carried the minted batch.
+ * @returns {{ committed: number, fellBack: number, mintedJoined: number }}
  */
 function togetherStats() {
   log.debug('Entering togetherStats().');
@@ -3862,47 +3864,128 @@ function flush() {
   // it is retried.
   // ---------------------------------------------------------------------
   let together = null;
+  // ---------------------------------------------------------------------
+  // AND THE KEY ROWS AND THE MINTED ROWS (#1590 P4a part 2 (b), measured
+  // against P0 first, as rcbj asked on 2026-12-14). The key rows waiting in
+  // the driver's queue (`pendingKeyRows()`) ride the same transaction,
+  // after the settings, and so does the minted batch, after the directory,
+  // when the minted module can hand its take straight over
+  // (`minted.joinable()`, `minted.flush({ via })`): nothing else of it is
+  // in flight, so it neither waits for a slot nor joins an open batch. A
+  // batch that cannot join goes on its own, at the end, as it always did.
+  //
+  // The minted take is made BEFORE the parts are counted, because whether
+  // there are two is what decides. A take that then has nothing to join is
+  // sent alone at once (`joined.alone()`); one that joined is answered
+  // with the transaction's answer, or its failure, which the minted module
+  // handles as the driver's own: a permanent data error isolates its poison
+  // rows in transactions of their own, anything else re-journals the batch.
+  // ---------------------------------------------------------------------
+  let mintedEarly = null;
+  const takeMintedForTogether = function () {
+    log.debug('Entering takeMintedForTogether().');
+    if (typeof minted.joinable !== 'function' || !minted.joinable()) {
+      log.debug('Leaving takeMintedForTogether(). Not joinable.');
+      return Promise.resolve(null);
+    }
+    let called = null;
+    const handed = new Promise(function (resolve) {
+      called = resolve;
+    });
+    const answer = {};
+    const answered = new Promise(function (resolve, reject) {
+      answer.resolve = resolve;
+      answer.reject = reject;
+    });
+    const flushed = minted.flush({ via: function (ups, dels) {
+      called({ upserts: ups, deletes: dels });
+      return answered;
+    } });
+    log.debug('Leaving takeMintedForTogether().');
+    return Promise.race([handed, Promise.resolve(flushed).then(function () {
+      return null;
+    })]).then(function (rows) {
+      mintedEarly = flushed;
+      if (!rows) {
+        return null;
+      }
+      return {
+        upserts: rows.upserts, deletes: rows.deletes,
+        done: function (value) {
+          answer.resolve(value || { refused: [], merged: [] });
+        },
+        fail: function (err) {
+          answer.reject(err);
+        },
+        alone: function () {
+          answer.resolve(driver.saveMinted(rows.upserts, rows.deletes));
+        }
+      };
+    });
+  };
   const sendTogether = function () {
     log.debug('Entering sendTogether().');
+    const keysWaiting = typeof driver.pendingKeyRows === 'function' &&
+      driver.pendingKeyRows() > 0;
     const parts = (wantRealms ? 1 : 0) + (wantConfig ? 1 : 0) +
-                  (directoryWork ? 1 : 0);
+                  (directoryWork ? 1 : 0) + (keysWaiting ? 1 : 0);
     // `persistence.atomicUnits` off is the way back to the separate steps,
     // this path included (#1590 P4a review).
-    if (typeof driver.saveTogether !== 'function' || parts < 2 ||
+    if (typeof driver.saveTogether !== 'function' || parts < 1 ||
         !writeScope.atomicUnits()) {
       log.debug('Leaving sendTogether(). Step by step.');
       return null;
     }
+    // Built before the minted take's wait, at the point it always was.
     if (directoryWork) {
       prepareDirectory();
     }
-    realmSaveOut = wantRealms;
-    settingsSaveOut = wantConfig;
     log.debug('Leaving sendTogether().');
-    return driver.saveTogether({
-      realms: wantRealms ? { rows: realmRows(), delta: realmChanges } : null,
-      overrides: wantConfig
-        ? { map: configChanges.live, delta: configChanges } : null,
-      directory: directoryWork ? directoryPayload : null
-    }).then(function (result) {
-      together = result || { outcomes: [] };
-      togetherCounts.committed += 1;
-    }, function (err) {
-      if (!sqlDialect.isPermanentDataError(err) &&
-          errorCodes.codeOf(err) !== 'STS-STORE-0140') {
-        throw err;
+    return takeMintedForTogether().then(function (joined) {
+      if (parts + (joined ? 1 : 0) < 2) {
+        if (joined) {
+          joined.alone();
+        }
+        return null;
       }
-      togetherCounts.fellBack += 1;
-      log.warn(errorCodes.tag('STS-STORE-0205') + 'persistence: a flush ' +
-               'of the realms, the settings and the directory in one ' +
-               'transaction met a permanent data error (' + err.message +
-               '); it is written again step by step, which drops only ' +
-               'what can never commit. A rewrite of what had committed ' +
-               'writes the same rows again.');
-      together = null;
-    }).finally(function () {
-      realmSaveOut = false;
-      settingsSaveOut = false;
+      realmSaveOut = wantRealms;
+      settingsSaveOut = wantConfig;
+      return driver.saveTogether({
+        realms: wantRealms ? { rows: realmRows(), delta: realmChanges }
+          : null,
+        overrides: wantConfig
+          ? { map: configChanges.live, delta: configChanges } : null,
+        directory: directoryWork ? directoryPayload : null,
+        minted: joined
+          ? { upserts: joined.upserts, deletes: joined.deletes } : null
+      }).then(function (result) {
+        together = result || { outcomes: [] };
+        togetherCounts.committed += 1;
+        if (joined) {
+          togetherCounts.mintedJoined += 1;
+          joined.done(together.minted);
+        }
+      }, function (err) {
+        if (joined) {
+          joined.fail(err);
+        }
+        if (!sqlDialect.isPermanentDataError(err) &&
+            errorCodes.codeOf(err) !== 'STS-STORE-0140') {
+          throw err;
+        }
+        togetherCounts.fellBack += 1;
+        log.warn(errorCodes.tag('STS-STORE-0205') + 'persistence: a ' +
+                 'flush of the realms, the settings, the key rows, the ' +
+                 'directory and the minted rows in one transaction met a ' +
+                 'permanent data error (' + err.message + '); it is ' +
+                 'written again step by step, which drops only what can ' +
+                 'never commit. A rewrite of what had committed writes the ' +
+                 'same rows again.');
+        together = null;
+      }).finally(function () {
+        realmSaveOut = false;
+        settingsSaveOut = false;
+      });
     });
   };
   flushingSince = Date.now();
@@ -4264,7 +4347,14 @@ function flush() {
     return observedNow.size ? writeObservations(observedNow) : null;
   })).then(flushWork.within(function () {
     // ---------------------------------------------------------------------
-    // THE MINTED ROWS RIDE THE SAME SCHEDULE AND NOT THE SAME TRANSACTION.
+    // THE MINTED ROWS RIDE THE SAME SCHEDULE, AND SINCE #1590 P4a PART 2 (b)
+    // THE SAME TRANSACTION WHEN THEY CAN (`sendTogether()` above). What
+    // follows is the argument for the separate write, which is still the
+    // write of a batch that could not join (another minted save in flight)
+    // and of a flush with nothing else to send; the units of work (#1590)
+    // answered its two objections for the joined case: a unit's rows are
+    // one operation, so they commit together, and the audit log has its
+    // own store (#1616) and is in neither transaction.
     //
     // The same schedule because there is no reason for two timers: a request
     // that changed a directory entry and minted a token should cost one wake
@@ -4280,6 +4370,17 @@ function flush() {
     // the directory. They fail independently, they are reported separately,
     // and neither can lose the other's work.
     // ---------------------------------------------------------------------
+    // A batch that joined the transaction above (or was sent alone from
+    // there) is waited for here, and anything journalled since goes after
+    // it, as before.
+    if (mintedEarly) {
+      return mintedEarly.then(function (early) {
+        if (early && early.error) {
+          return early;
+        }
+        return minted.dirty() ? minted.flush() : early;
+      });
+    }
     if (!minted.dirty()) {
       return null;
     }

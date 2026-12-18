@@ -2966,10 +2966,12 @@ function releaseMinted(upserts, deletes) {
  * @param {number} readAt - the generation at the take
  * @param {number} flushStartedAt - when the take began
  * @param {Set<string>} keys - every key the take removed, sealed or not
+ * @param {Function} [via] - sends the rows in place of `driver.saveMinted()`
+ *   (`flush({ via })`, #1590 P4a part 2 (b))
  * @returns the save's promise
  */
 function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
-                    flushStartedAt, keys) {
+                    flushStartedAt, keys, via) {
   log.debug("Entering commitRows().");
   const born = flightLife;
   if (!upserts.length && !deletes.length) {
@@ -3277,7 +3279,8 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
       return { skipped: true };
     }
     flushSentAt = Date.now();
-    return driver.saveMinted(upserts, deletes);
+    return typeof via === 'function' ? via(upserts, deletes)
+      : driver.saveMinted(upserts, deletes);
   }).then(function (result) {
     if (born !== flightLife || (result && result.skipped)) {
       return { written: false };
@@ -3379,11 +3382,21 @@ function commitRows(upserts, deletes, unsealable, takenAt, covers, readAt,
  * and a second save of any other keys may run beside it, at most two at a
  * time. On failure the keys go back into the journal. Resolves rather than
  * rejects.
+ * **`options.via` sends the batch in a transaction of the caller's**
+ * (#1590 P4a part 2 (b)): `persistence.js`'s flush hands its minted rows to
+ * the same transaction as its realms, settings, key rows and directory. It
+ * is called at most once, with the rows, and answers what
+ * `driver.saveMinted()` would; a rejection is handled as the driver's. Only
+ * a take that goes straight to the store uses it, so a caller asks
+ * `joinable()` first, which is what makes the take go straight there.
+ * @param {{ via?: Function }} [options]
  * @returns a promise of `{ written, upserts, deletes }`, or `{ written:
  * false }` with `error` when nothing was written or the write failed
  */
-function flush() {
+function flush(options) {
   log.debug('Entering flush().');
+  const via = options && typeof options.via === 'function'
+    ? options.via : null;
   if (!enabled()) {
     // The journal is cleared rather than kept. A process that is not
     // persisting minted state must not accumulate the names of every session
@@ -3565,7 +3578,7 @@ function flush() {
   try {
     const built = rowsFrom(taken.entries);
     settled = commitRows(built.upserts, built.deletes, built.unsealable,
-      taken.takenAt, taken.covers, taken.readAt, startedAt, ids);
+      taken.takenAt, taken.covers, taken.readAt, startedAt, ids, via);
   } finally {
     reserving = previous;
   }
@@ -3579,6 +3592,21 @@ function flush() {
 
 // The generation every key journalled so far has reached, and the one whose
 // writes have settled in the store.
+/**
+ * Tells whether a `flush({ via })` now would take the journal straight to
+ * the store: something is journalled and no other minted save is in flight
+ * or waiting to be sent, so the take neither waits for a slot nor joins an
+ * open batch (#1590 P4a part 2 (b)).
+ * @returns true when the minted rows can join the caller's transaction
+ */
+function joinable() {
+  log.debug("Entering joinable().");
+  const answer = journal.size > 0 && activeFlightCount() === 0 &&
+    !(openBatch && openBatch.life === flightLife);
+  log.debug("Leaving joinable(). " + answer);
+  return answer;
+}
+
 /**
  * Returns the generation every key journalled so far has reached.
  * @returns the generation counter
@@ -6648,6 +6676,7 @@ module.exports = {
   supports: supports,
   enabled: enabled,
   dirty: dirty,
+  joinable: joinable,
   flush: flush,
   flushThrough: flushThrough,
   failing: failing,
