@@ -1773,7 +1773,28 @@ node is the store's business, as before.
   next turn (or at that unit's end, first) when the savepoint was rolled
   back. Before it, an `account_review.activity` filing outlived a failed
   SCIM request, which is why single SCIM writes were not savepoints until
-  then. A write after a TOP-LEVEL unit ended is still writer 0's.
+  then. A write after a TOP-LEVEL unit ended is still writer 0's, so an
+  observer that awaits I/O before it files can still outlive a rollback
+  (it can ask `writeScope.rolledBack()` first; not done yet).
+  **What it costs, and what goes with it** (the review of #2937):
+  * the doomed savepoint is not one of its operation's own: it is left out
+    of `children` (so `outside()` does not refuse the operation as inside a
+    savepoint, STS-STORE-0211) and out of `unitStats()`'s `begun` and
+    `rolledBack`; `lateKept` and `lateUndone` count the late WRITES;
+  * `compensate()` and `insideUnit()` ask `currentOrLate()`, the same walk,
+    so a late job's compensation is registered with the unit its writes go
+    to, and a direct send from it is refused as inside an operation;
+  * a savepoint that was an operation of its own — doomed by
+    `undoOperation()`, or one operation of a unit that `carriesSeveral()`
+    — is audited when rolled back (`persistence.unit-rolled-back`, named
+    `<operation> (<savepoint>)`), as a refused SCIM create was when it was
+    its request's whole unit;
+  * **a one-turn window of refusals**: an unrelated request that writes the
+    same non-independent row in the same turn as the doomed savepoint's
+    late write (`account_review`'s hint rows, a counter) depends on it, and
+    is refused 503 `STS-STORE-0194` when it is undone, where before it
+    would at most have waited. It is rare, and the refusal carries a
+    `Retry-After`.
 * **THE AUDIT ROW AND THE CALL METRICS ARE INDEPENDENT** (`audit.record()`,
   `app.js`'s call log): an attempt is a fact, and its sequence number and
   chain head would be reused by a rollback. **So are an accepted

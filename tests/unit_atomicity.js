@@ -465,6 +465,17 @@ async function theUnits(t) {
     s.put('L2', 'after a rolled-back savepoint');
   });
   const lateUndoneAt = s.store.get('L2');
+  // The review of #2937: the doomed savepoint is not one of the
+  // operation's own (`outside()` refused on children), and a late job after
+  // a committed savepoint is IN the operation for `insideUnit()` and
+  // `compensate()` as its writes are.
+  const lateSeen = { children: a10b.children.size };
+  scope.run(keptInner, function () {
+    lateSeen.inside = scope.insideUnit('A10b test send') !== '';
+    lateSeen.compensated = scope.compensate(function () {
+      lateSeen.ran = true;
+    });
+  });
   await new Promise(function (resolve) {
     setImmediate(resolve);
   });
@@ -479,6 +490,12 @@ async function theUnits(t) {
     s.put('L3', 'later still');
   });
   scope.end(a10b, 'abort', 'a test failure');
+  t.check(lateSeen.children === 0 && lateSeen.inside === true &&
+          lateSeen.compensated === true && lateSeen.ran === true,
+          'A10b. the doomed savepoint is not counted as one of the ' +
+          'operation\'s savepoints, and a late job after a committed one ' +
+          'is inside the operation for insideUnit() and compensate() (its ' +
+          'compensation ran at the rollback)', JSON.stringify(lateSeen));
   t.check(s.store.get('L1') === 'orig' && s.store.get('L3') === 'orig',
           'A10b. the operation\'s rollback undoes the write after its ' +
           'committed savepoint, and the operation\'s end undoes what ' +

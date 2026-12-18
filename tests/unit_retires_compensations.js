@@ -116,6 +116,24 @@ function childMain() {
       const found = ldap.objectFor(name);
       return found && found.entry ? found.entry.dn : '';
     };
+    // The dormant-account review's rows naming a user (#2934): filed by a
+    // watcher in a promise job after the create, which outlived a
+    // savepoint's rollback before #2937.
+    const accountReview = require(ROOT_DIR + '/common/account_review');
+    const reviewRowsOf = function (name) {
+      const found = [];
+      accountReview.store.forEach(function (row) {
+        if (row && String(row.username) === name) {
+          found.push(row);
+        }
+      });
+      return found.length;
+    };
+    const rolledBackRows = function () {
+      return audit.list().filter(function (row) {
+        return row.action === 'persistence.unit-rolled-back';
+      }).length;
+    };
     // Every hand delete of a person, counted: the unit's path makes none.
     let personDeletes = 0;
     const realDelete = ldap.deletePerson;
@@ -323,6 +341,7 @@ function childMain() {
     };
     const deletesE = personDeletes;
     const beforeE = undone();
+    const auditE = rolledBackRows();
     let scim = null;
     try {
       scim = await call(port, 'POST', '/scim/v2/Users', {
@@ -341,6 +360,14 @@ function childMain() {
          'E2. the person is gone, undone by the request\'s unit, with no ' +
          'hand delete', JSON.stringify({ still: dnOf(E),
            deletes: personDeletes - deletesE, undone: undone() - beforeE }));
+    note(reviewRowsOf(E) === 0,
+         'E3. and no dormant-account review row names them: what the ' +
+         'create set off went with it (#2934)',
+         JSON.stringify({ rows: reviewRowsOf(E) }));
+    note(rolledBackRows() === auditE + 1,
+         'E4. the undone create is on the audit log once ' +
+         '(persistence.unit-rolled-back), as when it was its request\'s ' +
+         'unit', JSON.stringify({ rows: rolledBackRows() - auditE }));
     // --- F. a SCIM Bulk: one refused create undoes only itself ------------
     // RFC 7644 section 3.7 answers each operation on its own; the review of
     // #2933 found a Bulk of a, b, c with b refused after its write answered
@@ -386,6 +413,10 @@ function childMain() {
     note(!!dnOf(F[0]) && !dnOf(F[1]) && !!dnOf(F[2]),
          'F2. AND THE TWO IT ANSWERED 201 STAND: only the refused one is ' +
          'undone', JSON.stringify(F.map(dnOf)));
+    note(reviewRowsOf(F[0]) === 1 && reviewRowsOf(F[1]) === 0 &&
+         reviewRowsOf(F[2]) === 1,
+         'F3. the dormant-account review files the two that stand and not ' +
+         'the one undone (#2934)', JSON.stringify(F.map(reviewRowsOf)));
     server.close();
 
     // --- G. an attempt's count stands when its operation is undone ---------
