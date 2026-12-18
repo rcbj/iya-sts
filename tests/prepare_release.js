@@ -393,6 +393,73 @@ function notesSections(t) {
     { 'v1.2.0/7-x.md': { pr: 8 } }), 0, '`ports: #8` does');
   t.equal(owedBy([{ number: 31, title: 'Port', body: 'ports: #8' }], {}), 1,
           'and a note whose develop pull request is not known is owed');
+  t.log.info('=== the section in rcbj\'s format of 2026-12-18 ===');
+  const U = 'https://github.com/rcbj/iya-sts/pull/';
+  const grouped = '# R\n\n## 1.1.1\n\n### Security\n\n' +
+    '#### The debug log keeps no credential ([#15](' + U + '15))\n\nD.\n\n' +
+    '### Fixes\n\n#### A remembered browser is recognised again ([#13](' +
+    U + '13))\n\nR.\n\n## 1.1.0\n\nold\n';
+  function gatherInto(page, prs, fragments, developPrs) {
+    log.debug("Entering gatherInto().");
+    log.debug("Leaving gatherInto().");
+    return notes.gather({ pageText: page, pagePath: P, release: '1.1.1',
+      line: '1.1.x', allowOwed: false, fragments: fragments || [],
+      developPrs: developPrs || {}, prs: prs });
+  }
+  const same = gatherInto(grouped, [
+    { number: 15, title: 'P', url: U + '15', body: '## 1.1.x release note' +
+      '\n\n### Security: the debug log keeps no credential\n\nD.' },
+    { number: 13, title: 'P', url: U + '13', body: '## 1.1.x release note' +
+      '\n\n### Fixed: a remembered browser is recognised again\n\nR.' },
+    { number: 14, title: 'P', url: U + '14', body: '## 1.1.x release note' +
+      '\n\n### Fixed: A Remembered Browser Is Recognised Again\n\nR.' }]);
+  t.check(same.ok && same.added === 0 && same.text === grouped,
+    'a port whose entry is in the grouped section already (by its link, ' +
+    'or by its heading without the label, in any case) adds nothing',
+    same.report + '\n' + same.problem);
+  const placed = gatherInto(grouped, [
+    { number: 21, title: 'P', url: U + '21', body: '## 1.1.x release note' +
+      '\n\n### Security: a new refusal\n\nS.\n\n#### Upgrading\n\nU.' },
+    { number: 22, title: 'P', url: U + '22', body: '## 1.1.x release note' +
+      '\n\n### protobufjs 7.7.0\n\nB.\n\n### Fixed: a new fix\n\nF.' }]);
+  const heads = placed.text.split('\n').filter(function (l) {
+    return /^#{2,5} /.test(l);
+  });
+  t.equal(heads.join(' | '), '## 1.1.1 | ### Security | ' +
+    '#### The debug log keeps no credential ([#15](' + U + '15)) | ' +
+    '#### A new refusal ([#21](' + U + '21)) | ##### Upgrading | ' +
+    '### Fixes | #### A remembered browser is recognised again ([#13](' +
+    U + '13)) | #### A new fix ([#22](' + U + '22)) | ### Dependencies | ' +
+    '#### protobufjs 7.7.0 ([#22](' + U + '22)) | ## 1.1.0',
+  'a new note goes into its group as a #### entry with its pull request, ' +
+  'a group not there yet is made in order, and the rest stays');
+  t.check(placed.ok && placed.added === 3 && /\n\nS\.\n\n##### Upgrading/
+    .test(placed.text), 'with its body and its sub-heading one level down',
+  placed.problem);
+  const refused = gatherInto(grouped, [
+    { number: 31, title: 'P', url: U + '31', body: '## 1.1.x release note' +
+      '\n\n### Something nobody labelled\n\nX.' },
+    { number: 32, title: 'P', url: U + '32', body: '## 1.1.x release note' +
+      '\n\nA paragraph under no heading.' }]);
+  t.check(!refused.ok && refused.unplaced.length === 2 &&
+          refused.text === grouped,
+    'a note nothing places in a group is refused by name, and the page ' +
+    'is left as it was', refused.report);
+  const port = gatherInto(grouped, [{ number: 41, title: 'Port',
+    url: U + '41', body: 'ports: #40' }], [{ file: 'v1.2.0/9-s.md',
+    body: 'Sec.\n', fields: { title: 'a ported refusal', kind: 'security',
+      issue: '9', backport: '1.1.x' } }], { 'v1.2.0/9-s.md': { pr: 40 } });
+  t.check(port.ok && port.added === 1 && /### Security\n[\s\S]*#### A ported refusal \(\[#41\]\([^)]*\/pull\/41\)\)\n\nSec\.\n\n### Fixes/
+    .test(port.text),
+  'a develop note a port carried with no note of its own goes into its ' +
+  'kind\'s group, with the port\'s pull request', port.text);
+  const old = gatherInto('# R\n\n## 1.1.1\n\n### Fixed: a thing\n\nT.\n',
+    [{ number: 51, title: 'P', url: U + '51', body: '## 1.1.x release ' +
+      'note\n\n### Fixed: another\n\nA.' }]);
+  t.check(!old.ok && /not one of its groups/.test(String(old.problem)),
+    'a section in the form before 2026-12-18 is refused, not mixed',
+    String(old.problem));
+
   t.check(!notes.section('## 1.2.0\n\n{%- for x %}\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.2.0\n\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.1.0\n\nx', '1.2.0').ok &&
