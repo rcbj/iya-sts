@@ -1504,6 +1504,21 @@ its reference is written into grant requests that may reach any cell.
   the old id — is relayed to the new cell in one hop from wherever it lands.
   `/gnap/continue` is a `handler` row for this reason: the tag alone would
   send it to the cell it moved from.
+* **A pull that is not recorded here is HANDED BACK** (#1590; rcbj's Q5,
+  2026-12-17: "Undo the write in another cell"). The minting cell forgets the
+  grant when it answers, so a rollback here used to leave it in no cell. The
+  pull is a remote act now (`persistence/remote_intents.js`, kind
+  `cells.gnap-pull`): the request's unit is committed before the call, the
+  grant is adopted in a unit of its own, and an adoption that does not
+  commit — or a process that stops first — sends the bundle back
+  (`gnap-return-grant`, STS-CELL-0216). The minting cell takes it only from
+  the cell its forwarding rows say it went to (STS-CELL-0217 otherwise),
+  drops those rows and tells the other cells it is back. The bundle waits in
+  the intent row sealed under the durable key-encryption key
+  (`gnap-grant-handover`), and the row is keyed by the handle's digest, never
+  the handle. **The limit**: a pull whose answer never came cannot tell
+  whether the minting cell let go, and is given up with an audit row
+  (STS-STORE-0213); the client starts a new grant.
 * **Documented exceptions.** (1) A grant that has ISSUED a token does not
   move — its tokens, handles and the consent they rest on stay where minted —
   so a browser pinned elsewhere (a `PATCH` continuation asking for a second
