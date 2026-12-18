@@ -2318,7 +2318,13 @@ storm, which is what opened #1590, was these key rows.
   directory, minted. The waiting key rows count as a part, so a flush with
   only a directory write and key rows waiting goes as one transaction. A
   flush that fails gives its key rows back to the queue, whose own
-  transaction writes them.
+  transaction writes them — one whose COMMIT went through and whose
+  lost-insert merges after it failed included, so a key row can be written
+  twice (a merge: the same row), and a data-key row then reserves a second
+  block of its encryption count. **Key rows join a flush only when they are
+  waiting as it starts**: a unit's key rows are not promised its
+  transaction, so this is a cost measure, not a part of the unit's
+  atomicity.
 * **THE MINTED BATCH JOINS WHEN IT CAN BE HANDED STRAIGHT OVER**
   (`minted.joinable()`, `minted.flush({ via })`): nothing else of it is in
   flight or waiting in an open batch, so the take neither waits for a slot

@@ -7610,6 +7610,15 @@ function create(options) {
       // row), so a flush that failed for any reason keeps no key row
       // waiting for its retry; the minted rows are the caller's to send
       // again, and what the store holds for them is asked again then.
+      //
+      // A FAILURE AFTER THE COMMIT RE-SENDS WHAT COMMITTED (the #2928
+      // review): `saveDirectory()` rejects when what it does after its
+      // COMMIT fails (`mergeLostRows()`, the lost inserts' own
+      // transactions), and the key rows it carried are queued again here.
+      // A key row's merge is a merge, so writing it twice leaves the row as
+      // once; but a data-key row's merge reserves another block of its
+      // bounded encryption count, which is spent unused. Rare, and it errs
+      // the safe way: a budget used early, never a count reused.
       const failed = function (err) {
         log.debug('Entering failed().');
         if (keyRows.length) {
@@ -7629,14 +7638,19 @@ function create(options) {
       if (p.directory) {
         log.debug('Leaving the postgres driver saveTogether(). With the ' +
                   'directory.');
-        return api.saveDirectory(p.directory, { before: before,
-                                                after: after })
-          .then(committed, failed);
+        // A synchronous throw is a rejection, so `failed()` gives the key
+        // rows taken above back to the queue (the #2928 review).
+        return Promise.resolve().then(function () {
+          return api.saveDirectory(p.directory, { before: before,
+                                                  after: after });
+        }).then(committed, failed);
       }
       log.debug('Leaving the postgres driver saveTogether().');
-      return withTransaction(function (client) {
-        return before(client).then(function () {
-          return after(client);
+      return Promise.resolve().then(function () {
+        return withTransaction(function (client) {
+          return before(client).then(function () {
+            return after(client);
+          });
         });
       }).then(function () {
         return committed({ outcomes: [] });

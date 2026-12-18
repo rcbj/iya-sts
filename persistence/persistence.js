@@ -3950,14 +3950,20 @@ function flush() {
       }
       realmSaveOut = wantRealms;
       settingsSaveOut = wantConfig;
-      return driver.saveTogether({
-        realms: wantRealms ? { rows: realmRows(), delta: realmChanges }
-          : null,
-        overrides: wantConfig
-          ? { map: configChanges.live, delta: configChanges } : null,
-        directory: directoryWork ? directoryPayload : null,
-        minted: joined
-          ? { upserts: joined.upserts, deletes: joined.deletes } : null
+      // A THROW WHILE THE PLAN IS BUILT IS A REJECTION (the #2928 review):
+      // thrown synchronously, it skipped the `finally` below, leaving the
+      // realm and settings saves marked as out, and never answered the
+      // joined minted batch.
+      return Promise.resolve().then(function () {
+        return driver.saveTogether({
+          realms: wantRealms ? { rows: realmRows(), delta: realmChanges }
+            : null,
+          overrides: wantConfig
+            ? { map: configChanges.live, delta: configChanges } : null,
+          directory: directoryWork ? directoryPayload : null,
+          minted: joined
+            ? { upserts: joined.upserts, deletes: joined.deletes } : null
+        });
       }).then(function (result) {
         together = result || { outcomes: [] };
         togetherCounts.committed += 1;
