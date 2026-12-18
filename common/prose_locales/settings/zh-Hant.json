@@ -13279,6 +13279,14 @@
     "en": "d6c12cde42825fbb",
     "text": "剛被取代的金鑰繼續「驗證」其所簽署內容——對 RSA 金鑰而言，還有解密以其加密的內容——的時間，之後 `signing.retire` 會移除它，並以 superseded 為原因撤銷其憑證。預設值 0 表示「衍生」的最小值：該金鑰可能簽署之任何東西的最長有效期（存取權杖、ID 權杖、重新整理權杖、SAML 與 WS-Federation 斷言）。低於該最小值的值會被提高至最小值，因為讓有效權杖失去依據的退役，正是輪替所要避免的中斷。"
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "在此時間後不再信任已撤銷的簽章金鑰（小時）"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "當管理員以 keyCompromise 以外的任何原因撤銷使用中簽章金鑰的憑證時，該金鑰會立即停止簽章，並繼續驗證它已簽發的權杖，讓作用中的工作階段在其權杖由下一把金鑰更新期間仍能正常運作。這是它繼續驗證的最長時間，無論已退役金鑰的寬限期為何：超過此時間後，該金鑰會從 JWKS 與中繼資料中移除，它簽發的權杖會被撤銷，仍持有這些權杖的工作階段會在下一次執行 `signing.retire` 時結束。0 表示立即撤下。因 keyCompromise 撤銷時一律立即撤下金鑰。簽發可驗證憑證的金鑰不受影響。"
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "執行排程工作"

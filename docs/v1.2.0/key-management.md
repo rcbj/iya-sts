@@ -37,7 +37,7 @@ performs cryptography with those keys, and with which algorithms.
 | **Rotation** | A new signing key is published before it signs (`signing.rotate`). Data keys rotate on a schedule and values are re-encrypted in the background. Every key's schedule is in [Rotation schedule](#rotation-schedule). |
 | **Retirement** | A retired signing key is still published for what it signed, for `signing.retiredKeyGraceDays` or the longest lifetime of anything it could have signed. A superseded data key opens what it sealed and seals nothing new. |
 | **Destruction** | A retired signing key is dropped and its certificate is listed as `superseded`. A superseded data key is destroyed after `keys.dataKeyRetireAfterDays`, once nothing is sealed under it. Destruction cannot be undone. |
-| **Compromise** | `POST /admin-api/keys/emergency` replaces every signing key at once with no grace, revokes the old certificates for `keyCompromise`, and ends every session of the realm. |
+| **Compromise** | `POST /admin-api/keys/emergency` replaces every signing key at once with no grace, revokes the old certificates for `keyCompromise`, and ends every session of the realm. Revoking one live signing certificate for `keyCompromise` withdraws that key at once, refuses the tokens it signed and ends the sessions holding them. Revoked for any other reason, it stays published for at most `signing.revokedKeyGraceLimitHours`. See [PKI](pki.md). |
 
 See [Encryption at rest](encryption-at-rest.md) for data keys and the
 key-encryption key, and [PKI](pki.md) for certificates and signing generations.

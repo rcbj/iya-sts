@@ -1770,7 +1770,11 @@ class SpiffeCa {
       // so that the next caller retries: the ordinary cause of a failure here
       // is a key generation that threw, and caching that for the life of the
       // process would turn one bad moment into a realm that can never issue.
-      const run = this.buildTrustMaterial(id).catch(function (err) {
+      // NOBODY'S UNIT (#1590): every caller meanwhile waits on this one
+      // build, so the first one's rollback may not take it from the others.
+      const run = writeScope.independent(() => {
+        return this.buildTrustMaterial(id);
+      }).catch(function (err) {
         building.delete(id);
         throw err;
       });
@@ -3875,6 +3879,7 @@ let startError = null;
 // ===========================================================================
 import CertificateTrust = require('../common/certificate_trust');
 import pki = require('../common/pki');
+import writeScope = require('../persistence/write_scope');
 
 // ---------------------------------------------------------------------------
 // THE INSTANCE, BUILT BY THE COMPOSITION ROOT (#50, R2). This module builds no

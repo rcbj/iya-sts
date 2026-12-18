@@ -459,6 +459,11 @@ function childMain() {
     // (`helpers.prepareKeySet()`) finds them again before anything reads a
     // set — so K20 also holds that no first resolution searched the token on
     // this thread.
+    // The set made above is still minting its next keys. That mint resolves
+    // each HSM key and then reads it back. forgetHsmKeys() drops the cache,
+    // and a read that misses it searches the token on THIS thread. Finish
+    // the mint first (#1392).
+    await helpers.ensureNextGenerations(REALM);
     stsCrypto.forgetHsmKeys();
     helpers.resetStsKeys();
     await helpers.prepareKeySet(REALM);
@@ -1218,6 +1223,10 @@ function childMain() {
     // it. The fake loses its device; SoftHSM2 is told it did (the recovery
     // itself, C_Finalize and C_Initialize, is real).
     {
+      // The set's next keys are minted in this token, and each HSM key is
+      // resolved off the loop. That lends a session. Finish the mint before
+      // this recovery counts the sessions it lent (#1392).
+      await helpers.ensureNextGenerations(REALM);
       const pkcs11M = require(ROOT + '/common/crypto_impl/pkcs11');
       let bindingM = binding;
       let modulePathM = String(process.env.STS_KEYS_PKCS11_MODULE);

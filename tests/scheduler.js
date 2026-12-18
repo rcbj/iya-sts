@@ -1956,6 +1956,94 @@ async function run(t) {
     a.scheduler.stop();
     b.scheduler.stop();
   }
+
+  // -------------------------------------------------------------------------
+  t.log.info('=== U. two jobs of one exclusive group in a realm (#1392) ===');
+  {
+    // `signing.rotate` and `signing.rotate-now` each write a realm's key
+    // generation, and a cluster job's body runs on a request worker: the
+    // two overlapped. Jobs naming the same `exclusiveGroup` share the hold
+    // of #1757, so one waits for the other across nodes. Each body counts
+    // the group's runs going at once in its realm.
+    const g = { active: {}, max: {}, started: [], open: [] };
+    const body = function (ctx) {
+      const r = ctx.realm;
+      g.active[r] = (g.active[r] || 0) + 1;
+      g.max[r] = Math.max(g.max[r] || 0, g.active[r]);
+      g.started.push({ job: ctx.jobId, realm: r, trigger: ctx.trigger });
+      return new Promise(function (resolve) {
+        g.open.push({ realm: r, trigger: ctx.trigger, end: function () {
+          g.active[r] -= 1;
+          resolve({ summary: 'done' });
+        } });
+      });
+    };
+    const count = function (realm, trigger) {
+      return g.started.filter(function (one) {
+        return one.realm === realm && one.trigger === trigger;
+      }).length;
+    };
+    const end = function (realm, trigger) {
+      const i = g.open.findIndex(function (one) {
+        return one.realm === realm && one.trigger === trigger;
+      });
+      if (i >= 0) {
+        g.open.splice(i, 1)[0].end();
+      }
+    };
+    const scheduled = baseJob({ id: 'test.group-scheduled', scope: 'realm',
+      exclusiveGroup: 'test.group',
+      everyMs: function () { return 60000; }, run: body });
+    const onDemand = baseJob({ id: 'test.group-now', scope: 'realm',
+      exclusiveGroup: 'test.group', manualOnly: true, everyMs: undefined,
+      run: body });
+    let refused = '';
+    try {
+      kit.world({ clustered: false }).node('bad').scheduler.register(
+        baseJob({ id: 'test.group-bad', exclusiveGroup: 'Not A Group' }));
+    } catch (e) {
+      refused = String((e && e.message) || e);
+    }
+    t.check(/exclusiveGroup/.test(refused),
+            'U0. a group that is not a job-shaped name is refused at ' +
+            'registration', refused);
+    const w3 = kit.world({});
+    const a3 = w3.node('a');
+    const b3 = w3.node('b');
+    [a3, b3].forEach(function (n) {
+      n.scheduler.register(Object.assign({}, scheduled));
+      n.scheduler.register(Object.assign({}, onDemand));
+    });
+    a3.scheduler.start('front');
+    b3.scheduler.start('front');
+    await w3.advance(1000);
+    t.check(w3.leaderOf() === 'a' && count('acme', 'schedule') === 1,
+            'U1. a leads, and the scheduled job of the group runs in acme',
+            JSON.stringify(g.started));
+    await a3.cluster.stepDown('ops.scheduler');
+    await w3.advance(3000);
+    const asked = b3.scheduler.requestRun('test.group-now',
+                                          { realm: 'acme' });
+    await w3.advance(15000);
+    t.check(w3.leaderOf() === 'b' && asked.ok &&
+            count('acme', 'manual') === 0 && g.max.acme === 1 &&
+            w3.stores.get('acme').get(asked.runId).errorCode ===
+              'STS-SCHED-0024',
+            'U2. b leads, and a run of the OTHER job of the group in acme ' +
+            'waits for a\'s run, which only the claim tells it of',
+            JSON.stringify({ leader: w3.leaderOf(), started: g.started }));
+    end('acme', 'schedule');
+    await w3.advance(10000);
+    t.check(count('acme', 'manual') === 1 && g.max.acme === 1,
+            'U3. once a\'s run has ended, b runs it, alone',
+            JSON.stringify(g.started));
+    g.open.slice().forEach(function (one) {
+      end(one.realm, one.trigger);
+    });
+    await w3.advance(1000);
+    a3.scheduler.stop();
+    b3.scheduler.stop();
+  }
   log.debug('Leaving run().');
 }
 

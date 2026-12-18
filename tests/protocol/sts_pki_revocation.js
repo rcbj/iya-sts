@@ -46,6 +46,7 @@
 // ===========================================================================
 
 const assert = require("assert");
+const nodeCrypto = require("crypto");
 const { Command, Option } = require("commander");
 const HttpStatus = require('../../common/http_status');
 
@@ -460,29 +461,66 @@ async function test() {
             "it");
         });
 
-  // **A LEAF OF THE JOSE AUTHORITY, AND NEVER A CERTIFICATE AUTHORITY
-  // (2026-09-12).** This picked the first authority with anything unrevoked,
-  // which is the ROOT — so it revoked an INTERMEDIATE, keyCompromise, in the
-  // one service every job in the run shares. That cost nothing while
-  // revocation was only published. Since this service CONSULTS it for a
-  // presented certificate, a revoked Intermediate refuses every X509-SVID and
-  // every x5c assertion under it, and the job that did it would be failing
-  // other jobs in whatever order they happened to run. A signing-key leaf is
-  // presented to this service by nothing, so revoking it tests the register
-  // and the documents and changes no other job's answer.
-  const isLeaf = function (cert) {
-    log.debug("Entering isLeaf().");
-    log.debug("Leaving isLeaf().");
-    return !cert.revoked && cert.kind === "leaf";
-  };
-  const authority = view.body.revocation.authorities.filter(function (one) {
-    return one.ca === "jose" && one.issued.some(isLeaf);
-  })[0] || view.body.revocation.authorities.filter(function (one) {
-    return one.ca !== "root" && one.ca !== "intermediate" &&
-           one.ca !== "spiffe" && one.issued.some(isLeaf);
+  // **A LEAF THIS JOB ISSUED FOR ITSELF, AND NOTHING ELSE (#1392's
+  // review).** This picked the first authority with anything unrevoked,
+  // which was the ROOT — so it revoked an INTERMEDIATE, keyCompromise, in
+  // the one service every job in the run shares (2026-09-12); and then a
+  // TLS server leaf, which other jobs staple or pin, and a label test
+  // ("signing") to stay off the live signers whose revoke now rotates the
+  // shared realm's keys. Every one of those is a certificate somebody else
+  // depends on. So the job issues two throwaway key pairs to two
+  // throwaway applications of its own and revokes those: E the first, F's
+  // hold the second.
+  const THROWAWAY = "pki-revocation-" + Date.now().toString(36);
+  const throwaways = [THROWAWAY + "-e", THROWAWAY + "-f"];
+  for (let i = 0; i < throwaways.length; i++) {
+    const made = await post("/applications/create", {
+      identifier: throwaways[i], protocols: ["oauth2"],
+      fields: { oauthClientId: [throwaways[i]],
+                oauthClientSecret: nodeCrypto.randomBytes(24)
+                  .toString("hex"),
+                oauthTokenEndpointAuthMethod: "client_secret_post",
+                oauthGrantType: ["client_credentials"] } });
+    const issued = await post("/pki/issue", { identifier: throwaways[i],
+                                              purpose: "jwt" });
+    check("a throwaway application (" + throwaways[i] + ") is made and " +
+          "issued a key pair, the certificate this job revokes",
+          function () {
+            assert.strictEqual(made.body.ok, true, made.raw.slice(0, 300));
+            assert.strictEqual(issued.body.ok, true,
+                               issued.raw.slice(0, 300));
+          });
+  }
+  // Found by searching each authority's issued list for the names, which
+  // are the leaves' common names: the list is one page, and a new leaf
+  // need not be on the first.
+  let authority = null;
+  let found = [];
+  const authorities = view.body.revocation.authorities;
+  for (let i = 0; i < authorities.length && !authority; i++) {
+    const one = authorities[i];
+    const searched = await getJson("/pki?" +
+      encodeURIComponent(one.listName + "-issuedq") + "=" +
+      encodeURIComponent(THROWAWAY));
+    const same = (((searched.body || {}).revocation || {}).authorities || [])
+      .filter(function (a) {
+        return a.listName === one.listName;
+      })[0];
+    const leaves = ((same && same.issued) || []).filter(function (cert) {
+      return !cert.revoked &&
+             String(cert.subject || "").indexOf(THROWAWAY) >= 0;
+    });
+    if (leaves.length) {
+      authority = same;
+      found = leaves;
+    }
+  }
+  assert.ok(authority, "neither throwaway leaf is on any authority's " +
+            "issued list");
+  const target = found.filter(function (cert) {
+    return String(cert.subject).indexOf(throwaways[0]) >= 0;
   })[0];
-  assert.ok(authority, "no Issuing CA has an unrevoked leaf to work with");
-  const target = authority.issued.filter(isLeaf)[0];
+  assert.ok(target, "the first throwaway leaf was not found");
 
   log.info("=== E. revoking through the API, and every refusal ===");
 
@@ -576,8 +614,8 @@ async function test() {
 
   log.info("=== F. the hold, which is the only reason that can be undone ===");
 
-  const second = authority.issued.filter(function (one) {
-    return isLeaf(one) && one.serialHex !== target.serialHex;
+  const second = found.filter(function (one) {
+    return String(one.subject).indexOf(throwaways[1]) >= 0;
   })[0];
   if (second) {
     const held = await post("/pki/revoke-certificate", {
@@ -602,6 +640,17 @@ async function test() {
   } else {
     log.warn("that authority has only one unrevoked certificate, so the " +
              "hold-and-release path is not covered by this run.");
+  }
+
+  // The throwaway applications go; their revoked serials stay on the list.
+  for (let i = 0; i < throwaways.length; i++) {
+    const gone = await post("/applications/forget",
+                            { application: throwaways[i] });
+    check("the throwaway application " + throwaways[i] + " is removed",
+          function () {
+            assert.strictEqual(gone.status, HttpStatus.OK,
+                               gone.raw.slice(0, 200));
+          });
   }
 
   log.info("=== G. the console page is gated, and the endpoints are not ===");

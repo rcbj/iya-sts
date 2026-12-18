@@ -13279,6 +13279,14 @@
     "en": "d6c12cde42825fbb",
     "text": "Cuánto tiempo una clave recién reemplazada sigue VERIFICANDO lo que firmó —y, para una clave RSA, descifrando lo que se cifró para ella— antes de que `signing.retire` la descarte y revoque su certificado con el motivo superseded. 0, el predeterminado, significa el mínimo DERIVADO: la vigencia más larga de cualquier cosa que la clave pudiera haber firmado (tokens de acceso, ID Tokens, tokens de actualización, aserciones SAML y WS-Federation). Un valor inferior a ese mínimo se eleva hasta él, porque una retirada que dejara varado un token vigente sería la interrupción que la rotación existe para evitar."
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Dejar de confiar en una clave de firma revocada después de (horas)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "Cuando un administrador revoca el certificado de una clave de firma activa por cualquier motivo distinto de keyCompromise, la clave deja de firmar de inmediato y sigue VERIFICANDO los tokens que firmó, de modo que las sesiones activas siguen funcionando mientras sus tokens se renuevan con la clave siguiente. Este es el tiempo máximo durante el que lo hace, sea cual sea el periodo de gracia de una clave retirada: después, la clave sale del JWKS y de los metadatos, los tokens que firmó se revocan y las sesiones que aún los tienen se terminan en la siguiente ejecución de `signing.retire`. 0 la retira de inmediato. Una revocación por keyCompromise siempre retira la clave de inmediato. Las claves que firman credenciales verificables no se ven afectadas."
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "Ejecutar trabajos programados"

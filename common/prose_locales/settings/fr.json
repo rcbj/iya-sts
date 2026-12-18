@@ -13279,6 +13279,14 @@
     "en": "d6c12cde42825fbb",
     "text": "Combien de temps une clé qui vient d’être remplacée continue de VÉRIFIER ce qu’elle a signé — et, pour une clé RSA, de déchiffrer ce qui a été chiffré pour elle — avant que `signing.retire` ne la retire et ne révoque son certificat avec le motif superseded. 0, la valeur par défaut, signifie le minimum DÉRIVÉ : la plus longue durée de vie de tout ce que la clé a pu signer (jetons d’accès, ID Tokens, jetons d’actualisation, assertions SAML et WS-Federation). Une valeur inférieure à ce minimum est relevée à celui-ci, car un retrait qui laisserait en plan un jeton encore valide serait précisément la panne que la rotation existe pour éviter."
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Ne plus faire confiance à une clé de signature révoquée après (heures)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "Lorsqu’un administrateur révoque le certificat d’une clé de signature active pour toute raison autre que keyCompromise, la clé cesse aussitôt de signer et continue de VÉRIFIER les jetons qu’elle a signés, afin que les sessions actives continuent de fonctionner pendant que leurs jetons sont renouvelés avec la clé suivante. C’est la durée maximale pendant laquelle elle le fait, quel que soit le délai de grâce d’une clé retirée : au-delà, la clé quitte le JWKS et les métadonnées, les jetons qu’elle a signés sont révoqués et les sessions qui les détiennent encore sont terminées lors de la prochaine exécution de `signing.retire`. 0 la retire immédiatement. Une révocation pour keyCompromise retire toujours la clé immédiatement. Les clés qui signent des attestations vérifiables ne sont pas concernées."
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "Exécuter les tâches planifiées"

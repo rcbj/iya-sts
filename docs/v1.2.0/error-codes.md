@@ -966,6 +966,10 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0294` | A composite key's P-384 half could not be made in the HSM after its ML-DSA half was: the ML-DSA half is destroyed and no key is made. Logged at error level where it could not be destroyed, naming its CKA_ID, an object no reference names (#2637). | none — the key is made in software or the build is refused |
 | `STS-KEYS-0295` | A JWS signed with a post-quantum or composite algorithm was presented for verification with a key of the wrong shape: a bare string where an AKP JWK or the key's bytes are needed, or an AKP "pub" of a length no key of the token's algorithm has. Refused before the signature is checked (#2685). An AKP JWK with no "alg" is STS-KEYS-0272. | RFC 9964 section 3; the verification fails as an invalid token would |
 | `STS-KEYS-0296` | A composite XML algorithm (ML-DSA-65-ES384 or ML-DSA-87-ES384 to sign or verify, ml-kem-768-x25519, ml-kem-768-p256 or ml-kem-1024-p384 to encrypt or decrypt) was asked for on an XML surface whose <surface>.xmlComposites does not list it, or outside every XML surface (WS-Trust, SAML 2.0, SAML 1.1, WS-Federation). Composites are enabled per surface, never by one setting for all XML, under provisional identifiers (#2696). Refused before any key is used. | a signature refused as untrusted; an encryption not made; a decryption failing as the surface fails one |
+| `STS-KEYS-0297` | Revoking a realm's live signing certificate wrote the CRL, and the rotation that should have replaced that key could not be queued (signing.rotate-now). The revocation stands. The key goes on signing until a rotation is asked for by hand (#1392). | none — the revocation stands; the answer does not name the code |
+| `STS-KEYS-0298` | The next signing key of a unit could not be minted when the key set, or a lazily added unit, was made. The current key still signs. The hourly rotation in product, or the next act that asks, tries again (#1392). | none — the current key still signs |
+| `STS-KEYS-0299` | A revoked signing key was withdrawn, and the tokens it signed could not all be revoked or the sessions holding them could not all be ended. The key is withdrawn and its certificate stays revoked; what was not ended is named in the log (#1392, rcbj's D4). | none — the revocation stands |
+| `STS-KEYS-0300` | A signing key whose certificate was revoked for keyCompromise could not be withdrawn at once: its grace could not be ended or the rotation off it failed. The certificate stays revoked; the next signing.retire run, or revoking it again, tries again (#1392, rcbj's D4). | none — the revocation stands |
 
 ## STS-PKI
 
@@ -3988,7 +3992,7 @@ Raised from: scim/.
 | `STS-SCIM-0001` | A SCIM endpoint (or HOBA key registration) was called while SCIM is turned off (scim.enabled). | HTTP 501 (SCIM Error; plain JSON on /.well-known/hoba/register) |
 | `STS-SCIM-0002` | A SCIM request body was not JSON. | SCIM invalidSyntax (HTTP 400) |
 | `STS-SCIM-0003` | A SCIM request body was refused by the document safety check (a polluting key, too deep or too many members) before scimmy coerced it. | SCIM invalidSyntax (HTTP 400) |
-| `STS-SCIM-0004` | A SCIM filter, attributes, excludedAttributes, sortBy or sortOrder parameter was longer than the limit. | SCIM invalidFilter (HTTP 400) |
+| `STS-SCIM-0004` | A SCIM filter, attributes, excludedAttributes, sortBy or sortOrder parameter was longer than the limit, or (#2916) a SearchRequest body member, a resource id, a PATCH path or one string of a PATCH remove's values was. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0005` | A SCIM startIndex or count was not an integer. | SCIM invalidValue (HTTP 400) |
 | `STS-SCIM-0006` | A SCIM filter could not be evaluated against the resources here. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0007` | A SCIM User request named an id with no person entry under ou=users. | HTTP 404 (SCIM Error) |
@@ -4071,6 +4075,7 @@ Raised from: scim/.
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
 | `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
+| `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
 
 ## STS-SPIFFE
 
@@ -4238,6 +4243,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0156` | spiffe.gcpIitServiceAccountFile is not a JSON service-account key. The file is not opened again by path. | gRPC INTERNAL |
 | `STS-SPIFFE-0157` | A tpm_devid attestation was refused: the key in the DevID public area the attestation key certified is not the key in the DevID certificate. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0158` | A tpm_devid attestation was refused: the attestation key's public area lacks one of the object attributes an attestation key carries (sign, restricted, fixedTPM, fixedParent). | gRPC INVALID_ARGUMENT |
+| `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE and what it changed was rolled back, for the client to retry (#1590). | gRPC UNAVAILABLE |
 
 ## STS-TLS
 

@@ -4857,6 +4857,31 @@ const CODES = [
       'is used.',
     spec: 'a signature refused as untrusted; an encryption not made; a ' +
       'decryption failing as the surface fails one' },
+  { code: 'STS-KEYS-0297',
+    summary: 'Revoking a realm\'s live signing certificate wrote the CRL, ' +
+      'and the rotation that should have replaced that key could not be ' +
+      'queued (signing.rotate-now). The revocation stands. The key goes on ' +
+      'signing until a rotation is asked for by hand (#1392).',
+    spec: 'none — the revocation stands; the answer does not name the code' },
+  { code: 'STS-KEYS-0298',
+    summary: 'The next signing key of a unit could not be minted when the ' +
+      'key set, or a lazily added unit, was made. The current key still ' +
+      'signs. The hourly rotation in product, or the next act that asks, ' +
+      'tries again (#1392).',
+    spec: 'none — the current key still signs' },
+  { code: 'STS-KEYS-0299',
+    summary: 'A revoked signing key was withdrawn, and the tokens it signed ' +
+      'could not all be revoked or the sessions holding them could not all ' +
+      'be ended. The key is withdrawn and its certificate stays revoked; ' +
+      'what was not ended is named in the log (#1392, rcbj\'s D4).',
+    spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0300',
+    summary: 'A signing key whose certificate was revoked for keyCompromise ' +
+      'could not be withdrawn at once: its grace could not be ended or the ' +
+      'rotation off it failed. The certificate stays revoked; the next ' +
+      'signing.retire run, or revoking it again, tries again (#1392, ' +
+      'rcbj\'s D4).',
+    spec: 'none — the revocation stands' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +
@@ -19066,7 +19091,9 @@ const CODES = [
     spec: 'SCIM invalidSyntax (HTTP 400)' },
   { code: 'STS-SCIM-0004',
     summary: 'A SCIM filter, attributes, excludedAttributes, sortBy or ' +
-      'sortOrder parameter was longer than the limit.',
+      'sortOrder parameter was longer than the limit, or (#2916) a ' +
+      'SearchRequest body member, a resource id, a PATCH path or one ' +
+      'string of a PATCH remove\'s values was.',
     spec: 'SCIM invalidFilter (HTTP 400)' },
   { code: 'STS-SCIM-0005',
     summary: 'A SCIM startIndex or count was not an integer.',
@@ -19417,6 +19444,16 @@ const CODES = [
       'is its bootstrap administrator, while scim.protectAdministrators is ' +
       'on (the default). Inside a Bulk the operation is refused alone.',
     spec: 'HTTP 403 (SCIM Error)' },
+  // #2916 (1.1.x #2915): a text scimmy tokenises as a filter is bounded
+  // before it does.
+  { code: 'STS-SCIM-0092',
+    summary: 'A text the SCIM library parses as a filter expression (a ' +
+      'filter, attributes or excludedAttributes, on the query string or ' +
+      'in a SearchRequest body; a resource id; a PATCH path; the values of ' +
+      'a PATCH remove; any of them inside a Bulk) held more than eight ' +
+      'escape characters (backslashes and line feeds together), which ' +
+      'the library\'s filter tokeniser is slow on.',
+    spec: 'SCIM invalidFilter (HTTP 400)' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -20163,6 +20200,11 @@ const CODES = [
       'public area lacks one of the object attributes an attestation key ' +
       'carries (sign, restricted, fixedTPM, fixedParent).',
     spec: 'gRPC INVALID_ARGUMENT' },
+  { code: 'STS-SPIFFE-0159',
+    summary: 'A SPIFFE gRPC call changed the store and the commit of that ' +
+      'change failed, so the call was answered UNAVAILABLE and what it ' +
+      'changed was rolled back, for the client to retry (#1590).',
+    spec: 'gRPC UNAVAILABLE' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
