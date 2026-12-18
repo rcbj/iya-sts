@@ -1039,7 +1039,9 @@ changed — the console page, or `POST /admin-api/config/set`.
 * **The push finish is the only outbound request, and it is constrained.** It
   goes to a URI the client supplied, so it verifies TLS by default, can be
   limited to `gnap.pushAllowedHosts`, is restricted to registered URIs in
-  product mode, and can be switched off entirely.
+  product mode, and can be switched off entirely. It is sent once the
+  person's decision has been stored, so the page they see does not say
+  whether the client was told; the audit log records a push that failed.
 * **The two shared keys are sealed at rest.** `gnapSymmetricKey` and
   `gnapMacaroonKey` are encrypted under the process key-encryption key whenever
   keys persist — see [encryption at rest](encryption-at-rest.md).

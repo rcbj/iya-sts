@@ -35,8 +35,6 @@
   "done.deniedTitle": "No aprobada",
   "done.approved": "Aprobó la solicitud",
   "done.denied": "La solicitud no se aprobó",
-  "done.told": "Se ha avisado a {name}.",
-  "done.notTold": "No se pudo avisar directamente a {name}; lo sabrá la próxima vez que lo compruebe.",
   "done.returnTo": "Vuelva a {name}; recogerá la respuesta.",
   "sent.title": "Enviada para aprobación",
   "sent.heading": "Enviada a la persona que indica",

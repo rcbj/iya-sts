@@ -544,12 +544,13 @@ async function rotation(t, m, inRealm, kidOf) {
   });
   const minted = await m.helpers.ensureNextGenerations(REALM,
                                                        { units: [UNIT] });
-  t.check(minted.ok && minted.minted.indexOf(UNIT) >= 0,
-          'a next generation is minted for the unit', JSON.stringify(minted));
   const next = m.helpers.standbyOf(m.helpers.stsKeysFor.of(REALM), UNIT)
     .filter(function (one) {
       return one.role === 'next';
     });
+  t.check(minted.ok && next.length === 2,
+          'the unit has a next generation, minted with the set',
+          JSON.stringify(minted));
   t.equal(next.map(function (one) { return one.slot; }).sort().join(','),
           'tokens/ML-DSA-65,tokens/RS256',
           'and it is TWO keys — the RSA-3072 key and its ML-DSA-65 partner');

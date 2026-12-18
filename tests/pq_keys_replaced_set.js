@@ -95,13 +95,22 @@ async function landed(t, id) {
   const promised = realms.run(realms.get(id), function () {
     return helpers.allSigningKeysAsync();
   });
-  const second = replaceSet(id);
+  replaceSet(id);
   await promised;
-  t.check(!!second.pqKeys && second.pqKeys.length > 0 &&
-          second.pqKeys === first.pqKeys,
+  // A next-key mint can replace the set again before the keys land, so the
+  // object captured above is not the one the realm holds (#1392).
+  const held = helpers.stsKeysFor.of(id);
+  const heldKids = (held.pqKeys || []).map(function (k) {
+    return k && k.publicJwk && k.publicJwk.kid;
+  }).sort().join(',');
+  const firstKids = (first.pqKeys || []).map(function (k) {
+    return k && k.publicJwk && k.publicJwk.kid;
+  }).sort().join(',');
+  t.check(!!held.pqKeys && held.pqKeys.length > 0 &&
+          heldKids.length > 0 && heldKids === firstKids,
           '2. a set rebuilt and never asked holds the keys the dropped set ' +
           'asked for',
-          'second=' + kidsOf(second.pqKeys));
+          'held=' + heldKids + ' first=' + firstKids);
   log.debug("Leaving landed().");
 }
 

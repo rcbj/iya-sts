@@ -718,6 +718,10 @@ async function test() {
       assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
       assert.ok(r.view && r.view.kind === "done" && !r.location, r.text);
     });
+    // Sent once the approval has committed (#1590), so after the page.
+    for (let i = 0; i < 100 && pushed.length === 0; i++) {
+      await new Promise(function (resolve) { setTimeout(resolve, 100); });
+    }
     check("the AS POSTed {hash, interact_ref} as JSON to the push URI with a " +
           "verifiable hash",
           function () {

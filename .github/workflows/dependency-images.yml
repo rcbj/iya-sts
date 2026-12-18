@@ -2,33 +2,41 @@
 # SPDX-License-Identifier: BUSL-1.1
 name: Dependency Images
 
-# THE apt AND npm STAGES' RESULTS AS IMAGES ON THE PRIVATE ghcr.io MIRROR
-# (apt 2026-12-09, npm #2854 2026-12-17).
+# THE apt, npm AND fetch STAGES' RESULTS AS IMAGES ON THE PRIVATE ghcr.io
+# MIRROR (apt 2026-12-09, npm and fetch #2854 2026-12-17).
 #
 # CI's image builds failed whenever an outside service did: an Ubuntu or
 # Debian mirror mid-sync ("Packages.gz File has unexpected size … Mirror
 # sync in progress?", a 404 for a .deb the index still named), the npm
-# registry timing out. Every `apt-get install` of a Dockerfile the test
-# stack builds is now in a `-apt` stage of its own (.github/apt-images.txt
-# lists them), every `npm ci` and `npm install` in a `-npm` stage
-# (.github/npm-images.txt), and this workflow publishes each stage's result
-# as ghcr.io/rcbj/iya-sts/mirror/<kind>/<name>:<hash>. A build that finds
-# the image for its tree's hash takes it as the stage and asks no apt
-# mirror or npm registry anything. THIS IS THE ONLY PLACE IN THE REPOSITORY
-# THAT IS MEANT TO TALK TO THEM, and it does so retried: five tries per file
-# inside apt (Acquire::Retries), npm's own fetch retries, and four whole
-# attempts a minute apart around each install, in the stage text itself, so
-# the in-line fallback is retried the same way.
+# registry timing out, a 504 from download.samba.org. Every `apt-get
+# install` of a Dockerfile the test stack builds is now in a `-apt` stage of
+# its own (.github/apt-images.txt lists them), every `npm ci` and
+# `npm install` in a `-npm` stage (.github/npm-images.txt), every other
+# download — tarballs, the Go proxy, crates.io, PyPI, node, Chrome — in a
+# `-fetch` stage (.github/fetch-images.txt), and this workflow publishes
+# each stage's result as ghcr.io/rcbj/iya-sts/mirror/<kind>/<name>:<hash>.
+# A build that finds the image for its tree's hash takes it as the stage
+# and asks no outside service anything. THIS IS THE ONLY PLACE IN THE
+# REPOSITORY THAT IS MEANT TO TALK TO THEM, and it does so retried: five
+# tries per file inside apt (Acquire::Retries), npm's and curl's own
+# retries, and four whole attempts a minute apart around each install or
+# download, in the stage text itself, so the in-line fallback is retried
+# the same way.
 #
 # It was `Apt Images` (apt-images.yml) until npm became the second kind: the
-# same script publishes both (tests/tools/dependency-images.sh), apt first,
-# because an npm stage may be built on an apt stage's image
-# (companion-build).
+# same script publishes every kind (tests/tools/dependency-images.sh), apt,
+# npm, then fetch, and publishes the images a row names (`apt:`, `fetch:`)
+# before the row, because a stage may be built on another's image: an npm
+# one on an apt one (companion-build), a fetch one on an apt one (Samba's
+# build, the runner's venvs), and the runner's apt stage installs what the
+# Samba and Heimdal fetch stages found they link.
 #
 # The tag is the hash tests/tools/dependency-images.sh computes over what
 # decides the stage's content (its text, the stages and files it depends
-# on — for an npm stage, its package.json and lockfile — and its base
-# image's DIGEST on the mirror), so `publish` builds and pushes only a tag
+# on — for an npm stage, its package.json and lockfile, for a fetch stage
+# its pinned versions and checksums — and its base image's DIGEST on the
+# mirror, or the tag of the image it is built on), so `publish` builds and
+# pushes only a tag
 # that is ABSENT: a run with nothing changed is two manifest requests per
 # image. Nothing is ever overwritten.
 #
@@ -48,7 +56,7 @@ name: Dependency Images
 # THE PACKAGES ARE PRIVATE, as every mirror package is (mirror-images.yml);
 # the last step fails if one is not. A package this workflow creates is
 # PUBLIC on its first push (it takes the repository's visibility), so a new
-# line in .github/apt-images.txt or .github/npm-images.txt owes one visit to
+# line in any .github/<kind>-images.txt owes one visit to
 # that package's settings page, and this workflow is red until then.
 
 on:
@@ -57,6 +65,7 @@ on:
     paths:
       - .github/apt-images.txt
       - .github/npm-images.txt
+      - .github/fetch-images.txt
       - .github/image-mirror.txt
       - tests/tools/dependency-images.sh
       - Dockerfile
@@ -86,6 +95,12 @@ on:
       - tests/peer/package-lock.json
       - companion/package.json
       - companion/package-lock.json
+      - tests/scim-conformance/build-test-suite.sh
+      - tests/tools/certbot-requirements.txt
+      - tests/scim-conformance/requirements.txt
+      - tests/schemathesis/requirements.txt
+      - tests/tlsfuzzer/build-tlsfuzzer.sh
+      - tests/tlsfuzzer/requirements.txt
       - .github/workflows/dependency-images.yml
   workflow_run:
     workflows: [Mirror Images]
@@ -104,10 +119,10 @@ jobs:
     if: github.event_name != 'workflow_run' ||
         github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    # tests-runner's apt image builds Samba and Heimdal for the libraries
-    # they link (about twenty-five minutes cold), and every other image is
-    # minutes.
-    timeout-minutes: 150
+    # tests-runner's apt image is built on the Samba and Heimdal fetch images
+    # (about twenty-five minutes cold), the runner's venvs on it, and the
+    # OID4VC wallet's cargo build is ten; every other image is minutes.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -136,12 +151,12 @@ jobs:
       # that pin each stage's base at the digest its tag was computed over.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      # Apt first: the npm images a stage builds on an apt image take it.
-      # A branch without an npm manifest yet has no npm images.
+      # Apt, npm, fetch; each row's `apt:`/`fetch:` images go first anyway.
+      # A branch without a kind's manifest yet has no images of that kind.
       - name: Build and push every image whose tag is absent
         run: |
           set -euo pipefail
-          for kind in apt npm; do
+          for kind in apt npm fetch; do
             if [ ! -f ".github/${kind}-images.txt" ]; then
               continue
             fi
@@ -157,7 +172,7 @@ jobs:
         run: |
           set -euo pipefail
           public=""
-          for kind in apt npm; do
+          for kind in apt npm fetch; do
             if [ ! -f ".github/${kind}-images.txt" ]; then
               continue
             fi

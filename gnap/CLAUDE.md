@@ -1293,6 +1293,24 @@ federation and XACML — its header argues the placement):
   that cannot be read refuses the push (`STS-CORE-0104`) and is recorded on the
   grant's history like any failed push.
 
+## The push finish is sent once the decision has committed (#1590, 2026-12-16)
+
+`gnap_grants.ts`'s `sendFinish()` is an `afterCommit()` effect, and
+`pushFinish()` refuses to send with a unit open. Before, the push left while
+the approval's unit was open, and a client could be told of an approval that
+was then rolled back, or ask for its tokens before the approval existed in
+the store. RFC 9635 section 4.2.2 asks for the push once interaction is
+complete, and nothing in it wants the push before the page, so the wire is
+unchanged.
+
+**The person's page no longer says whether the client was told**: it is
+drawn before the push is sent. It says the decision was recorded and to
+return to the client, and `done.told` and `done.notTold` left the catalogs.
+The result is on the monitor, and a failure in the audit log, as before. **A
+process that stops between the commit and the push sends none**, and the
+client polls, which is what section 4.2.2 leaves it when a push never
+arrives. `tests/unit_remote_acts.js` section C holds it.
+
 ## The push finish is dialled under the outbound address rules (#1614, 2026-11-24)
 
 **The finish URI arrives on the grant request, so it is the caller's kind of
@@ -1486,6 +1504,21 @@ its reference is written into grant requests that may reach any cell.
   the old id — is relayed to the new cell in one hop from wherever it lands.
   `/gnap/continue` is a `handler` row for this reason: the tag alone would
   send it to the cell it moved from.
+* **A pull that is not recorded here is HANDED BACK** (#1590; rcbj's Q5,
+  2026-12-17: "Undo the write in another cell"). The minting cell forgets the
+  grant when it answers, so a rollback here used to leave it in no cell. The
+  pull is a remote act now (`persistence/remote_intents.js`, kind
+  `cells.gnap-pull`): the request's unit is committed before the call, the
+  grant is adopted in a unit of its own, and an adoption that does not
+  commit — or a process that stops first — sends the bundle back
+  (`gnap-return-grant`, STS-CELL-0216). The minting cell takes it only from
+  the cell its forwarding rows say it went to (STS-CELL-0217 otherwise),
+  drops those rows and tells the other cells it is back. The bundle waits in
+  the intent row sealed under the durable key-encryption key
+  (`gnap-grant-handover`), and the row is keyed by the handle's digest, never
+  the handle. **The limit**: a pull whose answer never came cannot tell
+  whether the minting cell let go, and is given up with an audit row
+  (STS-STORE-0213); the client starts a new grant.
 * **Documented exceptions.** (1) A grant that has ISSUED a token does not
   move — its tokens, handles and the consent they rest on stay where minted —
   so a browser pinned elsewhere (a `PATCH` continuation asking for a second

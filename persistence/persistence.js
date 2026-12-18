@@ -10105,3 +10105,25 @@ module.exports = {
   },
   status: status
 };
+
+// WHAT A UNIT IS COMMITTED WITH BEFORE A REMOTE CALL (#1590): the same wait
+// a response makes, where the store is one a response waits for. A wait made
+// with a unit reads what the store dropped of it; with none it covers
+// whatever this process has pending.
+writeScope.setCommitter(async function commitForRemoteCall(rec) {
+  log.debug("Entering commitForRemoteCall().");
+  const out = { failed: [], lost: [] };
+  if (answersAfterCommit()) {
+    const answers = await module.exports.commitThrough(
+      module.exports.writeGeneration(), null, rec);
+    (answers || []).forEach(function (one) {
+      if (one && one.error) {
+        out.failed.push(String(one.error));
+      }
+      Array.prototype.push.apply(out.lost, (one && one.lost) || []);
+    });
+  }
+  log.debug("Leaving commitForRemoteCall(). " + out.failed.length +
+            " failed, " + out.lost.length + " lost.");
+  return out;
+});

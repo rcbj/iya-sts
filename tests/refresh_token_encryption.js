@@ -311,7 +311,7 @@ function childMain() {
   });
 }
 
-function run(t) {
+async function run(t) {
   log.debug("Entering run().");
   // -------------------------------------------------------------------------
   t.log.info('=== 1. the settings table is the JWE module\'s table ===');
@@ -591,8 +591,8 @@ function run(t) {
     };
     t.equal(JSON.stringify(openAll()), '[true,true,true,true]',
             '7g. and every token sealed under them still opens');
-    const turned = helpers.rotateRefreshTokenKeys(realmOld, 3600 * 1000,
-                                                  '#2712 test');
+    const turned = await helpers.rotateRefreshTokenKeys(realmOld,
+      3600 * 1000, '#2712 test');
     const after = helpers.refreshTokenKeysFor(helpers.stsKeysFor.of(realmOld));
     t.check(turned.ok && jwkBits(after.rsa.publicJwk) === 3072 &&
             after.ec.publicJwk.crv === 'P-384' &&

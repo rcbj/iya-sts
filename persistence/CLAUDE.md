@@ -2313,7 +2313,8 @@ were asked in** (no. 7), not in the one the unit happens to end in.
 * **SET pushes**: `SharedSignals.transmitNow()`. The answer says the SET is
   queued (`deferred: true`).
 
-**An operator's own SSF send pushes at once** (`now: true`). These are the
+**An operator's own SSF send pushes at once** (`now: true`), with its unit
+committed first and none open during the push (`outside()`, below). These are the
 verification event, a status change's `stream-updated`, the console's
 transmit, a CAEP or RISC event emitted by hand and an announcement. The send
 is the whole operation, and its answer reports whether it arrived. The last
@@ -2338,11 +2339,60 @@ stand, because an attempt is a fact. So `abortUnit()` tells
 operation and the reason, with the doom's code or STS-STORE-0201. A unit
 that wrote nothing writes no row.
 
-**Not yet here**: `checkpoint()` and its named sites, the replication
-applier's `txn` grouping (it needs P5's column), and the protocol job.
-Until then, an outside call a unit must make mid-operation (a federation
-token call, a provider command whose answer is reported) is made inside
-the unit. If a later step fails, the call's effect at the partner stands.
+**Not yet here**: the replication applier's `txn` grouping (it needs P5's
+column), and the protocol job.
+
+### NO UNIT IS OPEN AROUND A CALL THAT CHANGES SOMETHING ELSEWHERE (#1590)
+
+**rcbj, 2026-12-16: "Our local database transaction shouldn't have a remote
+call wrapped up in it."** A request's unit is in memory and holds no
+database transaction: the row locks and advisory locks are inside the
+drivers' own flush, claim and merge transactions, and a merge callback runs
+synchronously under its row lock, so it can await nothing. What a unit
+around a remote WRITE does cost is the rollback: the partner keeps what
+this service has forgotten. So a write at another party takes one of three
+shapes, and `write_scope.js` offers one call for each.
+
+| Shape | When | Sites |
+|---|---|---|
+| `afterCommit(fn)` | the operation's own answer does not depend on the call | every queue above, the GNAP push finish, the AuthZEN callback, a forwarded CSP report, an `AUDIENCE` provider-command run, an XACML PEP nudge |
+| `outside(name, fn)` | the answer reports the call, and nothing has to be undone if what follows fails | an operator's SSF push, verification, status and subject calls, the console's test message, a secret pushed to a destination, the PEP sync |
+| `checkpoint()`, through `remote_intents.perform()` | the call MAKES, replaces or deletes something at a partner | federation registration, the three SSF stream acts, and at ANOTHER CELL (rcbj's Q5, 2026-12-17) GNAP's grant pull and PAR's hand-over |
+
+* **`outside()` commits what the unit has written, closes it, runs the call
+  with no unit, and opens the SAME unit object again** under a fresh id, so
+  the door that holds it needs no change. A commit that fails dooms the
+  operation, and the call is not made (STS-STORE-0210). It is refused inside
+  a savepoint, which cannot be committed before its parent
+  (STS-STORE-0211). With no unit, with atomic units off and in memory mode
+  the call simply runs. A unit that was degraded stays degraded. A unit its
+  door has already answered (`answered()`, called by every door in
+  `cluster_barrier.js`) is not opened again behind the answer.
+* **`insideUnit(what)` is the guard every funnel asks** before it sends a
+  write: with a unit open it logs STS-STORE-0212 and the call is not sent.
+  `federation_http.ts` refuses every method but GET and HEAD that way. A
+  POST that stores nothing anybody must undo (a token request, a PAR, a PDP
+  question) says so with `exchange: '<what it is>'`.
+* **`remote_intents.js` is the durable half.** It writes the intent, calls,
+  writes the handle that undoes it, and settles in a second unit that also
+  deletes the row, so a row left always means a result NOT recorded here
+  (#2919's review). Its header argues the order, the claim, the lease and what no
+  order can close. Recovery is the cluster job
+  `persistence.remote-compensate`, and one that cannot succeed ends as
+  STS-STORE-0213 with a `persistence.remote-compensation` audit row.
+
+**A new outbound call owes a row in `tests/outbound_calls.js`**, which
+scans the source for them and fails on one it does not list. A new call that
+makes something at a partner owes a `remoteIntents.define()` with a
+`recover()` that asks first whether the result stands here.
+`tests/unit_checkpoint.js` holds the primitive and the crash, and
+`tests/unit_remote_acts.js` the sites.
+
+**A secret pushed to a destination (#221) has no compensation.** The push
+goes before the commit because #2220 chose that order: the destination never
+lags a password that is in force here. If the commit after it fails, the
+destination holds a password this service did not keep, and the next
+rotation replaces it.
 
 
 ### ONE ITEM OF A MULTI-STEP JOB IS A UNIT OF ITS OWN (#1590 P7)

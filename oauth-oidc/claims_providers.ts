@@ -920,6 +920,7 @@ class ClaimsProviders {
       }
     }
     const got = await http().requestConfigured(provider.tokenEndpoint, {
+      exchange: 'a token asked for at a claims provider',
       method: 'POST', headers: headers, body: body.toString() });
     let json: Json = null;
     try {

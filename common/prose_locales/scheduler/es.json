@@ -527,6 +527,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "En un servicio desplegado en celdas, elimina de la base de datos del nivel global los mismos tres tipos de fila acuñada, en los mismos lotes; su ejecución se reclama en el nivel global, de modo que una sola celda ejecuta cada intervalo. Desactivada en un servicio con una sola base de datos, donde la otra purga la cubre."
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "Cambios no registrados en otras partes"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "Encuentra lo que este servicio se propuso cambiar en un socio (un registro de cliente, un flujo de Shared Signals) y cuyo resultado nunca registró, porque un proceso se detuvo o falló una confirmación, y lo deshace allí."
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "Barrido de lápidas caducadas"

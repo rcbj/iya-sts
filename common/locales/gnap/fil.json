@@ -35,8 +35,6 @@
   "done.deniedTitle": "Hindi inaprubahan",
   "done.approved": "Inaprubahan mo ang request",
   "done.denied": "Hindi inaprubahan ang request",
-  "done.told": "Naabisuhan na ang {name}.",
-  "done.notTold": "Hindi direktang maabisuhan ang {name}; malalaman nito sa susunod nitong pagtingin.",
   "done.returnTo": "Bumalik sa {name}; kukunin nito ang sagot.",
   "sent.title": "Ipinadala para sa pag-apruba",
   "sent.heading": "Ipinadala sa taong tinutukoy nito",

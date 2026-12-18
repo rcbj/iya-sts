@@ -39,15 +39,29 @@ DEST="${1:?usage: build-test-suite.sh <destination directory>}"
 COMMIT=3d80a46970a02ce114efeeb38f3f112b5d736d16
 SHA256=da76d730fd562a3c8221995810accb0db0616d2292fed0cf37ff53286c9bcb75
 WORK="$(mktemp -d)"
+trap 'rm -rf "${WORK}"' EXIT
 
-curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
-  -o "${WORK}/test-suite.tar.gz" \
-  "https://github.com/scim2/test-suite/archive/${COMMIT}.tar.gz"
-echo "${SHA256}  ${WORK}/test-suite.tar.gz" | sha256sum -c -
-tar -xzf "${WORK}/test-suite.tar.gz" -C "${WORK}"
+# Every download is retried here, four attempts a minute apart from a clean
+# file, and nothing else is (#2854): the compile below runs once, so a compile
+# error fails in minutes rather than after four builds. The trap removes
+# WORK however the script ends, so a failed run leaves nothing in a layer.
+# The modules are the download too: `go mod download` fetches them (held to
+# go.sum and sum.golang.org), and the compile runs with GOPROXY=off.
+for try in 1 2 3 4; do
+  rm -rf "${WORK}/test-suite.tar.gz" "${WORK}/test-suite-${COMMIT}"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 \
+    -o "${WORK}/test-suite.tar.gz" \
+    "https://github.com/scim2/test-suite/archive/${COMMIT}.tar.gz" &&
+    echo "${SHA256}  ${WORK}/test-suite.tar.gz" | sha256sum -c - &&
+    tar -xzf "${WORK}/test-suite.tar.gz" -C "${WORK}" &&
+    (cd "${WORK}/test-suite-${COMMIT}" && go mod download) &&
+    break
+  [ "${try}" -lt 4 ] || exit 1
+  sleep 60
+done
 mkdir -p "${DEST}"
 ( cd "${WORK}/test-suite-${COMMIT}" \
-  && go test -c -o "${DEST}/scim-compliance" ./compliance/ \
+  && GOPROXY=off go test -c -o "${DEST}/scim-compliance" ./compliance/ \
   && cp LICENSE "${DEST}/LICENSE" )
 echo "${COMMIT}" > "${DEST}/COMMIT"
 rm -rf "${WORK}"

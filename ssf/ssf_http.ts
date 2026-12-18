@@ -162,6 +162,7 @@ const PUSH_TRANSPORT = {
 // `ssf.pushMaxResponseBytes` since 2026-09-12, read per push; this constant is
 // its default and is kept as an export for what printed it.
 import SsfProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const MAX_BODY_BYTES = SsfProperties.MAX_BODY_BYTES;
 
 // The media type of a SET on the wire (RFC 8417 section 2.3). It is not
@@ -622,6 +623,12 @@ class SsfHttp {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering SsfHttp.pushSet().");
+    const open = writeScope.insideUnit('a Security Event Token');
+    if (open) {
+      log.debug("Leaving SsfHttp.pushSet(). Inside a unit.");
+      return Promise.resolve({ ok: false, status: 0, err: '', description: '',
+        errorCode: 'STS-STORE-0212', why: open });
+    }
     // THE ADDRESS IS VETTED AS EVERY OTHER OUTBOUND DIAL'S IS (#1492, ASVS 5.0.0
     // 1.3.6): a stream client names this URL. This service's own receivers are
     // the one exception, already pinned by certificate below.

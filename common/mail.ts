@@ -2558,7 +2558,12 @@ class Mail {
     let failure: Json = null;
     let result: Json = null;
     let transportName = row.transport;
+    const open = writeScope.insideUnit('a mail message');
     try {
+      if (open) {
+        // error-code: none — insideUnit() logged STS-STORE-0212
+        throw new Error('the message was not sent: ' + open);
+      }
       result = await realms.run(realms.get(realmId) || realms.DEFAULT_REALM,
         async function (): Promise<Json> {
           const transport = await self.transport();

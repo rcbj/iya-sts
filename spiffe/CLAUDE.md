@@ -1266,6 +1266,42 @@ and an attestation that throws after the claim (the CSR, a ban recorded
 between) gives it back. (This read "Development mode checks no join token and
 claims none"; the predicate has never distinguished the modes.)
 
+## ONE CALL IS ONE UNIT OF WORK (#1590, 2026-12-16)
+
+**A commit that fails rolls the call back** (`commitAnswered(arrival, {
+rollBackOnFailure: true })`, the review of #2911). HTTP keeps a change whose
+commit failed and retries it (#351), because a retried request there is
+answered as done. A SPIFFE client retries an UNAVAILABLE, and a kept
+AttestAgent had spent its join token, so the retry was refused; a kept
+BatchCreateEntry was made twice. `tests/unit_spiffe_calls.js` G.
+
+A gRPC answer passes neither `app.js` nor ldapjs, so until this date a call
+opened no unit: an `Entry.BatchCreateEntry` that broke at its thirteenth
+entry left twelve, and an attestation that broke after its token was spent
+left an agent nobody had an SVID for. `SpiffeGrpc.asUnit()` runs each UNARY
+method as one, in the process that runs it (the front, or a request worker
+through `performMethod()`), through the KDC's door in `cluster_barrier.js`.
+
+* **A failure of this service rolls the call back** (UNKNOWN, INTERNAL,
+  UNAVAILABLE, DATA_LOSS, DEADLINE_EXCEEDED, UNIMPLEMENTED); a refusal keeps
+  what it wrote, as a 4xx does. A batch still answers per item.
+* **The answer waits for the commit**, so the caller's next call finds it at
+  any node. A commit that fails is UNAVAILABLE (`STS-SPIFFE-0159`); a value
+  the store dropped is INTERNAL (`STS-STORE-0183`).
+* **A STREAM IS NOT A UNIT.** It is open for as long as its client is, and a
+  unit that long would hold everything it wrote. What a Workload API stream
+  records of an SVID it pushed is nobody's operation.
+* **`AttestAgent` is the one stream that changes anything**, so its writing
+  half is a unit, opened after the attestor has answered: an attestor may
+  dial a cloud or wait for the client's challenge response, and no remote
+  call is made inside a unit. A join token spent by an attestation that was
+  then rolled back is held again, and its claim is given back with it
+  (`release()` after `commit()`).
+* **A realm's trust material is built in nobody's unit**: every caller
+  meanwhile waits on that one build.
+
+`tests/unit_spiffe_calls.js` holds it.
+
 ## THE SPIRE SERVER API ASKS THE ACCESS POLICY, AFTER SPIRE'S OWN TABLE (2026-09-06)
 
 In `spiffe_grpc.ts`'s `prepareCall()`, as `auth.authorize(caller, method) ||

@@ -523,6 +523,12 @@ Raised from: persistence/.
 | `STS-STORE-0205` | A flush of the realms, the settings and the directory in one transaction met a permanent data error. It was written again step by step, which drops only the rows that can never commit. The merges of rows another node had changed run after that transaction's COMMIT, so an error there is met after the rest committed, and the steps write the same rows again (#1590). | none — logged, never sent |
 | `STS-STORE-0206` | A COMMIT's answer was lost (the connection failed or the server went down while it ran), and whether it committed could not be told by reading its change row back. The transaction is in doubt: its writes stay in memory and are written again (#1590). | none — logged, never sent |
 | `STS-STORE-0207` | A COMMIT's answer was lost, and reading its change row back showed that it committed: it was settled as committed (#1590). | none — logged, never sent |
+| `STS-STORE-0210` | What an operation had written could not be committed before a call to another party, so the call was not made and the operation was rolled back (#1590). | RFC 9110 section 15.6.4 (503 with Retry-After) |
+| `STS-STORE-0211` | A call to another party was asked for inside a savepoint, which cannot be committed before it. The call was not made. A defect in this service (#1590). | none — an error in the log |
+| `STS-STORE-0212` | A request that changes something at another party was about to be sent while the operation that asked for it was open, so a rollback could not have taken it back. It was not sent. A defect in this service; the line names the call and the operation (#1590). | none — an error in the log |
+| `STS-STORE-0213` | A change made at another party and never recorded here (a process stopped, or a commit failed) could not be undone there, and is given up. What it left — a registered client, a stream — is the operator's to remove at the partner. On a persistence.remote-compensation audit row naming it (#1590). | none — recorded on an audit row, never sent |
+| `STS-STORE-0214` | Undoing a change made at another party and never recorded here failed, and the persistence.remote-compensate job tries it again later (#1590). | none — a warning in the log |
+| `STS-STORE-0215` | Another party answered so late that this process's claim on the change was about to end. The result was not recorded, and the change is undone there (#1590). | none — carried on the refusal |
 
 ## STS-CLUSTER
 
@@ -670,6 +676,9 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0213` | keys.previousCellKekProvider is set and its location is empty, or no cell key is configured for it to be the previous one of (#2220); the service does not start. | Log line (fatal at start) |
 | `STS-CELL-0214` | A guarded directory write to a person projected into this cell could not be decided at their home cell: it was unreachable, answered without a decision, or is a version that does not know projection-write-guarded (#2503). The write is refused: the guarded attributes go back to what was projected, and nothing is written unguarded. | — |
 | `STS-CELL-0215` | At a person's home cell, a guarded write sent from a visiting cell did not hold: an attribute it compared changed after that cell read it (#2503). The values at home stand, and the visiting cell is told. | — |
+| `STS-CELL-0216` | A GNAP grant this cell took over from the cell that minted it was not recorded here (the adoption did not commit, or the process stopped first), so it was handed back to that cell, which serves it again (#1590). | none — a warning in the log |
+| `STS-CELL-0217` | Another cell handed back a GNAP grant this cell had not handed to it, or no longer records handing to it; it was not taken (#1590). | none — a warning in the log |
+| `STS-CELL-0218` | A pushed authorization request another cell handed over was deleted here, because that cell did not finish the hand-over: the flow that sent it did not restart here (#1590). | none — a warning in the log |
 
 ## STS-SCHED
 
@@ -966,6 +975,10 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0294` | A composite key's P-384 half could not be made in the HSM after its ML-DSA half was: the ML-DSA half is destroyed and no key is made. Logged at error level where it could not be destroyed, naming its CKA_ID, an object no reference names (#2637). | none — the key is made in software or the build is refused |
 | `STS-KEYS-0295` | A JWS signed with a post-quantum or composite algorithm was presented for verification with a key of the wrong shape: a bare string where an AKP JWK or the key's bytes are needed, or an AKP "pub" of a length no key of the token's algorithm has. Refused before the signature is checked (#2685). An AKP JWK with no "alg" is STS-KEYS-0272. | RFC 9964 section 3; the verification fails as an invalid token would |
 | `STS-KEYS-0296` | A composite XML algorithm (ML-DSA-65-ES384 or ML-DSA-87-ES384 to sign or verify, ml-kem-768-x25519, ml-kem-768-p256 or ml-kem-1024-p384 to encrypt or decrypt) was asked for on an XML surface whose <surface>.xmlComposites does not list it, or outside every XML surface (WS-Trust, SAML 2.0, SAML 1.1, WS-Federation). Composites are enabled per surface, never by one setting for all XML, under provisional identifiers (#2696). Refused before any key is used. | a signature refused as untrusted; an encryption not made; a decryption failing as the surface fails one |
+| `STS-KEYS-0297` | Revoking a realm's live signing certificate wrote the CRL, and the rotation that should have replaced that key could not be queued (signing.rotate-now). The revocation stands. The key goes on signing until a rotation is asked for by hand (#1392). | none — the revocation stands; the answer does not name the code |
+| `STS-KEYS-0298` | The next signing key of a unit could not be minted when the key set, or a lazily added unit, was made. The current key still signs. The hourly rotation in product, or the next act that asks, tries again (#1392). | none — the current key still signs |
+| `STS-KEYS-0299` | A revoked signing key was withdrawn, and the tokens it signed could not all be revoked or the sessions holding them could not all be ended. The key is withdrawn and its certificate stays revoked; what was not ended is named in the log (#1392, rcbj's D4). | none — the revocation stands |
+| `STS-KEYS-0300` | A signing key whose certificate was revoked for keyCompromise could not be withdrawn at once: its grace could not be ended or the rotation off it failed. The certificate stays revoked; the next signing.retire run, or revoking it again, tries again (#1392, rcbj's D4). | none — the revocation stands |
 
 ## STS-PKI
 
@@ -3988,7 +4001,7 @@ Raised from: scim/.
 | `STS-SCIM-0001` | A SCIM endpoint (or HOBA key registration) was called while SCIM is turned off (scim.enabled). | HTTP 501 (SCIM Error; plain JSON on /.well-known/hoba/register) |
 | `STS-SCIM-0002` | A SCIM request body was not JSON. | SCIM invalidSyntax (HTTP 400) |
 | `STS-SCIM-0003` | A SCIM request body was refused by the document safety check (a polluting key, too deep or too many members) before scimmy coerced it. | SCIM invalidSyntax (HTTP 400) |
-| `STS-SCIM-0004` | A SCIM filter, attributes, excludedAttributes, sortBy or sortOrder parameter was longer than the limit. | SCIM invalidFilter (HTTP 400) |
+| `STS-SCIM-0004` | A SCIM filter, attributes, excludedAttributes, sortBy or sortOrder parameter was longer than the limit, or (#2916) a SearchRequest body member, a resource id, a PATCH path or one string of a PATCH remove's values was. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0005` | A SCIM startIndex or count was not an integer. | SCIM invalidValue (HTTP 400) |
 | `STS-SCIM-0006` | A SCIM filter could not be evaluated against the resources here. | SCIM invalidFilter (HTTP 400) |
 | `STS-SCIM-0007` | A SCIM User request named an id with no person entry under ou=users. | HTTP 404 (SCIM Error) |
@@ -4071,6 +4084,7 @@ Raised from: scim/.
 | `STS-SCIM-0089` | An HTTP Basic credential was refused without being checked: too many recent failures (#1448). | HTTP 401 |
 | `STS-SCIM-0090` | A SCIM create that was refused after its entry was written could not delete that entry again (ASVS 5.0.0 2.3.3). | — |
 | `STS-SCIM-0091` | A SCIM write of an administrator was refused, whoever asked: a create, PUT, PATCH or delete of a group that confers one of this service's own roles in the realm (the console's three, the groups of REMOTE_PEPS, XACML_USER, AUTHZEN_PEPS and PIV_KEY_RECOVERY, and the groups the SSF and report roles list; by cn or DN, or a displayName naming one), or a PUT, PATCH or delete of the User of a person who holds a console role in the realm or is its bootstrap administrator, while scim.protectAdministrators is on (the default). Inside a Bulk the operation is refused alone. | HTTP 403 (SCIM Error) |
+| `STS-SCIM-0092` | A text the SCIM library parses as a filter expression (a filter, attributes or excludedAttributes, on the query string or in a SearchRequest body; a resource id; a PATCH path; the values of a PATCH remove; any of them inside a Bulk) held more than eight escape characters (backslashes and line feeds together), which the library's filter tokeniser is slow on. | SCIM invalidFilter (HTTP 400) |
 
 ## STS-SPIFFE
 
@@ -4238,6 +4252,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0156` | spiffe.gcpIitServiceAccountFile is not a JSON service-account key. The file is not opened again by path. | gRPC INTERNAL |
 | `STS-SPIFFE-0157` | A tpm_devid attestation was refused: the key in the DevID public area the attestation key certified is not the key in the DevID certificate. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0158` | A tpm_devid attestation was refused: the attestation key's public area lacks one of the object attributes an attestation key carries (sign, restricted, fixedTPM, fixedParent). | gRPC INVALID_ARGUMENT |
+| `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE and what it changed was rolled back, for the client to retry (#1590). | gRPC UNAVAILABLE |
 
 ## STS-TLS
 
@@ -4694,6 +4709,8 @@ Raised from: ssf/.
 | `STS-SSF-0164` | An Add Subject request on a stream an APPLICATION owns named a person who has no active session on that application, and ssf.applicationStreamScope is active-sessions (#2234): no live sign-on session the application is a relying party of, and no live GNAP grant the person approved to it. The stream would carry nothing about them, so the add is refused rather than ignored (SSF 1.0 section 8.1.3.2). | HTTP 403 access_denied |
 | `STS-SSF-0165` | Whether a person has an active session on an application could not be decided, because the sessions or the GNAP grants could not be read (#2234). The event is withheld from that application's stream, and an Add Subject is refused, rather than sent to a receiver that may not be entitled to it (SSF 1.0 section 10.1). | none (logged); the event is not delivered to that stream |
 | `STS-SSF-0166` | pep-policies-changed could not be built or sent for a remote PEP embedded in an application (#2028). Logged and nothing else: the event is a hint, the policy change it follows has happened, and the PEP converges on its fallback poll. | none (a log line) |
+| `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
+| `STS-SSF-0168` | A Security Event Token was not pushed, because what was written before the push could not be committed first (#1590). It was not signed badly; the store refused a write. | none (the transmit report says it was not delivered) |
 
 ## STS-RISK
 

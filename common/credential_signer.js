@@ -540,6 +540,18 @@ function membersOf(keys) {
 //
 // Only the certificate the slot holds now is asked. A displaced certificate
 // over the same key, revoked later, is not seen here.
+//
+// **AN ADMINISTRATOR'S REVOKE OF THE LIVE CERTIFICATE ROTATES, WHATEVER THE
+// REASON (#1392's review).** A revoke through `/admin/pki` or
+// `/admin-api` of a family's live certificate names its key on the entry
+// (`pki_revocation.markRotation()`), and the key is `rotated`: never
+// certified again, and the next credential is signed by a new generation,
+// exactly as for a distrust. Unlike a distrust the key stays TRUSTED — it
+// is still published (bare, as every key whose certificate is revoked is)
+// and accepted for what it signed — because `superseded` and its two
+// siblings say nothing against the key. The realm signing keys' revoke
+// rotates the same way, for the same reason: the operator who revokes a
+// live signer's certificate means that key to stop signing.
 // ---------------------------------------------------------------------------
 /** The revocation reasons that leave a credential signer's key trusted. */
 const RECERTIFIABLE_REASONS = ['superseded', 'affiliationChanged',
@@ -593,7 +605,8 @@ function currentIn(keys, familySlot) {
 /**
  * Whether a credential signer's key is trusted, by the revocation status of
  * the certificate its slot holds: `ok`, `recertify` (revoked for a reason
- * that leaves the key trusted) or `distrusted`.
+ * that leaves the key trusted), `rotated` (such a revoke an administrator
+ * made, which moves the family to a new key) or `distrusted`.
  *
  * @param realmId - the realm
  * @param member - the credential signer
@@ -619,8 +632,12 @@ function trustOf(realmId, member) {
     return { state: 'ok', reason: '' };
   }
   const reason = String(entry.reason || 'unspecified');
-  const state = RECERTIFIABLE_REASONS.indexOf(reason) >= 0 ? 'recertify'
-                                                          : 'distrusted';
+  const recertifiable = RECERTIFIABLE_REASONS.indexOf(reason) >= 0;
+  // Revoked to rotate (see above): a reason that distrusts still does.
+  const rotates = !!(entry.rotates && member.publicJwk &&
+                     String(entry.rotates) === String(member.publicJwk.kid));
+  const state = !recertifiable ? 'distrusted'
+    : (rotates ? 'rotated' : 'recertify');
   log.debug("Leaving trustOf(). " + state + " (" + reason + ")");
   return { state: state, reason: reason };
 }
@@ -840,8 +857,9 @@ async function ensureCertificate(realmId, member, uris) {
   // over it would vouch for it again. signerForAsync() has moved to a new
   // key before this is reached; this is the guard.
   const trust = trustOf(realmId, member);
-  if (trust.state === 'distrusted') {
-    log.debug("Leaving ensureCertificate(). The key is distrusted.");
+  if (trust.state === 'distrusted' || trust.state === 'rotated') {
+    log.debug("Leaving ensureCertificate(). The key is " + trust.state +
+              ".");
     return { ok: false, issued: false,
              why: 'its certificate was revoked (' + trust.reason + ')' };
   }
@@ -895,7 +913,20 @@ async function signerForAsync(keys, alg, opts) {
                await memberForAsync(keys, family);
   const realmId = String(keys.realm || '');
   const trust = member ? trustOf(realmId, member) : null;
-  if (trust && trust.state === 'distrusted') {
+  if (trust && trust.state === 'rotated') {
+    // REVOKED BY AN ADMINISTRATOR TO ROTATE (see trustOf()): a new key of
+    // the family signs, by the door a distrust takes; the old one stays
+    // published and accepted.
+    const nextSlot = Object.assign({}, family, {
+      slot: family.slot + '~' + (generationOf(member.slot) + 1) });
+    log.info('credential_signer: the "' + (realmId || 'default') +
+             '" realm\'s ' + member.slot + ' credential-signing ' +
+             'certificate was revoked by an administrator (' + trust.reason +
+             '), so credentials are signed by a new key, ' + nextSlot.slot +
+             ', from now on; ' + member.publicJwk.kid + ' is retired and ' +
+             'still verifies what it signed.');
+    member = await memberForAsync(keys, nextSlot);
+  } else if (trust && trust.state === 'distrusted') {
     // A NEW KEY OF THE FAMILY (see trustOf()), in the next generation's
     // slot, under the same cluster claim a first key is made under.
     const next = Object.assign({}, family, {
