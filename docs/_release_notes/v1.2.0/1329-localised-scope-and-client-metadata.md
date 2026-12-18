@@ -1,7 +1,8 @@
 ---
-title: "scope descriptions and client metadata follow the page's language"
+title: "Scope descriptions and client metadata follow the page's language"
 kind: added
 issue: 1329
+pr: 2427
 ---
 
 A scope's description, and what the sign-in and consent screens show about

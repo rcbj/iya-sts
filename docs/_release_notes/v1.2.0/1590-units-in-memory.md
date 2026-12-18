@@ -1,7 +1,8 @@
 ---
-title: "a failed operation is rolled back as a whole"
+title: "A failed operation is rolled back as a whole"
 kind: behaviour-change
 issue: 1590
+pr: 2640
 ---
 
 Each HTTP request, LDAP operation and KDC exchange is now one unit of work,

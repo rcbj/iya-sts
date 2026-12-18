@@ -1,7 +1,8 @@
 ---
-title: "the audit log is append-only in the database"
+title: "The audit log is append-only in the database"
 kind: added
 issue: 1616
+pr: 2120
 ---
 
 Where the audit log is stored (product mode on PostgreSQL or MariaDB, or

@@ -454,17 +454,23 @@ function notesSections(t) {
   write(dir, 'v1.2.0/2-b.md', fragment(2, 'fixed', 'Fixed b', '', 'B.'));
   write(dir, 'v1.2.0/1-a.md', fragment(1, 'fixed', 'Fixed a', '', 'A.'));
   write(dir, 'v1.2.0/9-s.md', fragment(9, 'security', 'Sec', '1.1.x', 'S.'));
-  write(dir, 'v1.2.0/5-h.md', '---\ntitle: "x"\nkind: added\nissue: 5\n' +
-    'heading: "Own heading"\n---\nH.\n');
+  write(dir, 'v1.2.0/5-h.md', '---\ntitle: "New thing"\nkind: added\n' +
+    'issue: 5\npr: 50\n---\nH.\n\n#### Inside\n\nI.\n');
+  write(dir, 'v1.2.0/6-d.md', fragment(6, 'dependency', 'node-forge 1.4.4',
+    '', 'D.'));
   const folded = notes.fold('# R\n\n## 1.2.0\n\n' + LOOP + '\n\n## 1.1.0\n' +
     '\nold\n', '1.2.0', dir);
   const hs = folded.ok ? folded.text.split('\n').filter(function (l) {
-    return /^### /.test(l);
+    return /^#{3,5} /.test(l);
   }) : [];
-  t.equal(hs.join(' | '), '### Security: Sec | ### Own heading | ' +
-          '### Fixed: Fixed a | ### Fixed: Fixed b',
-  'the fold draws the loop\'s order: by kind, then by issue, a heading ' +
-  'that is given replacing the drawn one');
+  t.equal(hs.join(' | '), '### Security | #### Sec | ### New features | ' +
+          '#### New thing ([#50](https://github.com/rcbj/iya-sts/pull/50)) | ' +
+          '##### Inside | ### Fixes | #### Fixed a | #### Fixed b | ' +
+          '### Dependencies | #### node-forge 1.4.4',
+  'the fold draws the loop\'s groups (rcbj, 2026-12-18): a ### heading ' +
+  'for each kind that has notes, in order; each note a #### heading by ' +
+  'issue, ending with its pull request when it names one; a #### in a ' +
+  'body drawn as #####');
   t.check(folded.ok && !/\{%|<!--/.test(folded.text) &&
           /## 1\.1\.0\n\nold\n$/.test(folded.text),
   'the fold leaves no Liquid or comment, and the next section as it was',

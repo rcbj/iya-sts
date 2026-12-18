@@ -2,6 +2,7 @@
 title: "Taking an authorization away revokes the tokens that carry it"
 kind: behaviour-change
 issue: 2321
+pr: 2372
 ---
 In product mode, taking an authorization away now revokes the outstanding
 access and refresh tokens that carry it, at once, and only those (a token

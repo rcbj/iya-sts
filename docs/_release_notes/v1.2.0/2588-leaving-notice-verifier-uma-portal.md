@@ -2,6 +2,7 @@
 title: "The verifier, UMA and the portal's provider links ask before leaving too"
 kind: security
 issue: 2588
+pr: 2591
 backport: "none — the feature is new in 1.2.0"
 ---
 With `security.protocolLeavingNotice` on (the product default), three more

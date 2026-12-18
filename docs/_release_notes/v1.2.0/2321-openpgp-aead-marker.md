@@ -1,7 +1,8 @@
 ---
-title: "an OpenPGP key that gets no AEAD is marked"
+title: "An OpenPGP key that gets no AEAD is marked"
 kind: added
 issue: 2321
+pr: 2333
 ---
 
 Mail encrypted to a person's classical OpenPGP key is a version 2 SEIPD

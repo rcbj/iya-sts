@@ -1,7 +1,8 @@
 ---
-title: "a refused attribute in a field-grid save is left exactly as it was"
+title: "A refused attribute in a field-grid save is left exactly as it was"
 kind: fixed
 issue: 1590
+pr: 2766
 ---
 
 When the application or person field grid saved a list attribute, such as

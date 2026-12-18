@@ -1,7 +1,8 @@
 ---
-title: "the companion's payroll application"
+title: "The companion's payroll application"
 kind: added
 issue: 2441
+pr: 2442
 ---
 
 The development companion has a dummy **Payroll** application at

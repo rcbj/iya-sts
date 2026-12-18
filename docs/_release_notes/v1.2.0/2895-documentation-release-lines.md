@@ -2,6 +2,7 @@
 title: "The documentation is named by release line, 1.2.x and 1.1.x"
 kind: changed
 issue: 2895
+pr: 2897
 ---
 The documentation site names each release line rather than its first
 release: the 1.2 pages are at `/v1.2.x/` and the 1.1 pages at `/v1.1.x/`.

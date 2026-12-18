@@ -2,6 +2,7 @@
 title: "Revoking a live signing certificate rotates to the next key"
 kind: fixed
 issue: 1392
+pr: 2750
 ---
 
 Revoking the certificate of a realm's current signing key now queues

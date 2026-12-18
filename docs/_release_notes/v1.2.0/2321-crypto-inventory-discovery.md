@@ -2,6 +2,7 @@
 title: "A cryptographic inventory, discovered from the source"
 kind: added
 issue: 2321
+pr: 2345
 ---
 [Cryptographic inventory](crypto-inventory.md) is a new page listing every
 place the service performs cryptography: each purpose with its algorithms,

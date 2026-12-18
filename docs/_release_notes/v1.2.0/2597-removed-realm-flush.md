@@ -1,7 +1,8 @@
 ---
-title: "removing a realm no longer fails other realms' writes"
+title: "Removing a realm no longer fails other realms' writes"
 kind: fixed
 issue: 2597
+pr: 2610
 ---
 
 A change to a directory entry of a realm that was being removed could fail

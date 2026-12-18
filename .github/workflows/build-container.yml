@@ -1000,8 +1000,11 @@ jobs:
       #           release-prepare-notes.js `stale` decides, with the same
       #           bodyNote() prepare-release.sh gathers with.
       #     The branch is fetched from a day before the run's commit
-      #     (--shallow-since), which holds every commit (a) and (b) ask
-      #     about; any error fails the step. Re-prepare the release to go
+      #     (--shallow-since) for (a); which merged pull requests the run
+      #     already holds, (b), is asked of GitHub's compare API
+      #     (publish-images.sh `in-run`), never of this shallow clone, which
+      #     refused the 1.1.1 run of 2026-12-18 for two of its own ancestors
+      #     (argued above cmd_in_run). Any error fails the step. Re-prepare the release to go
       #     on (tests/tools/prepare-release.sh LINE: its pull request adds
       #     what merged since; merged, it starts a new run when it changes
       #     VERSION, and otherwise the build is dispatched), and cancel
@@ -1062,12 +1065,8 @@ jobs:
               --state merged --search "merged:>=${since%%T*}" \
               --limit 1000 --json number,title,body,files,mergeCommit \
               > "${merged}"
-            jq -r '.[].mergeCommit.oid // empty' "${merged}" |
-              while read -r oid; do
-                if git merge-base --is-ancestor "${oid}" "${SHA}"; then
-                  echo "${oid}"
-                fi
-              done > "${RUNNER_TEMP}/in-run.txt"
+            bash tests/tools/publish-images.sh in-run "${SHA}" "${merged}" \
+              > "${RUNNER_TEMP}/in-run.txt"
             page="$(node tests/tools/release-prepare-notes.js page \
               "${RELEASE_TAG}")"
             if ! node tests/tools/release-prepare-notes.js stale \
@@ -1152,10 +1151,16 @@ jobs:
       # THE GITHUB RELEASE, PUBLISHED (#2806; a DRAFT from 2026-11-20 until
       # then). On the release tag `v<M.N.O>` (`--verify-tag`: never a tag
       # `gh` would invent), titled with the full version the service image
-      # reports. Its notes are the image table and the `## M.N.O` section of
-      # the line's docs/vM.N.x/release-notes.md, which `build` read: rcbj's
-      # wish to review "exactly what gets printed in the change log" is met
-      # BEFORE the release, in the prepare pull request that wrote them.
+      # reports. Its notes are the image table, the `## M.N.O` section of
+      # the line's docs/vM.N.x/release-notes.md, which `build` read, and the
+      # change log, `## What's changed in M.N.O` (rcbj, 2026-12-18;
+      # publish-images.sh `changelog`, in the format
+      # tests/tools/release-changelog.js argues). rcbj's wish to review
+      # "exactly what gets printed in the change log" is met BEFORE the
+      # release for the notes, in the prepare pull request that wrote
+      # them; the change log is the list of pull requests since the last
+      # release, made here because GitHub generates it only with
+      # `contents: write`, which `build` does not hold.
       #
       # `--latest=false`: GitHub would otherwise mark every newly published
       # release the latest, 1.1.2 after 1.2.0 included. It is marked below,
@@ -1199,6 +1204,9 @@ jobs:
             echo ""
             node tests/tools/release-prepare-notes.js section "${page}" \
               "${RELEASE_TAG}"
+            echo ""
+            bash tests/tools/publish-images.sh changelog \
+              "${release}" "${RELEASE_TAG}" "${SHA}"
           } > "${notes}"
           gh release create "${release}" --repo "${repo}" --verify-tag \
             --latest=false --title "${release} (${VERSION})" \

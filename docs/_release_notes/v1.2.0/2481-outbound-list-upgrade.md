@@ -1,7 +1,8 @@
 ---
-title: "an upgraded install reads an empty outbound host list as any host name"
+title: "An upgraded install reads an empty outbound host list as any host name"
 kind: behaviour-change
 issue: 2481
+pr: 2476
 ---
 
 1.2.0 defaults `security.outboundAllowedHosts` to empty in product, and an

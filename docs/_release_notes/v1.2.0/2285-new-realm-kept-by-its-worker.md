@@ -2,6 +2,7 @@
 title: "A realm just created no longer vanishes from the worker that made it"
 kind: fixed
 issue: 2285
+pr: 2285
 ---
 
 With request workers or cluster nodes, a realm created through `/admin-api`

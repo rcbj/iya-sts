@@ -2,6 +2,7 @@
 title: "DPoP proofs may be signed with every post-quantum algorithm"
 kind: behaviour-change
 issue: 2524
+pr: 2525
 ---
 
 A DPoP proof may now be signed with any of the twelve post-quantum JWS

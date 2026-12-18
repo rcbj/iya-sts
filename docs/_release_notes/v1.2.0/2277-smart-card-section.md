@@ -2,6 +2,7 @@
 title: "Smart cards: a central section, the standards involved and a guide"
 kind: added
 issue: 2277
+pr: 2278
 ---
 [Smart cards](smart-cards.md) gathers everything iya-sts does with PIV, CAC
 and other X.509 smart cards: the kinds of card it handles, every place a card

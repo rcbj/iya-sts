@@ -2,6 +2,7 @@
 title: "A patch release's notes appear on the website, and a stale release run cannot publish"
 kind: changed
 issue: 2908
+pr: 2885
 ---
 Preparing a patch of an older line, such as 1.1.2, now also opens a pull
 request into `develop` that puts the release's notes on that line's release

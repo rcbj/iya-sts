@@ -151,19 +151,29 @@ folded in.
 title: "LDAP messages have a maximum size before bind"
 kind: security
 issue: 2220
+pr: 2236
 ---
 The paragraph or paragraphs you would have written under 1.2.0, in
 markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
 ```
 
-* **`kind`** is one of `added`, `changed`, `behaviour-change`, `fixed`,
-  `security`, and gives the heading its label: `New:`, `Changed:`,
-  `Behaviour change:`, `Fixed:`, `Security:`, then the title. The title
-  therefore carries no label of its own. An optional **`heading`** replaces
-  the whole drawn heading; the migrated entries use it where the old one
-  had another label or none (`New documentation: …`, `HSTS can be
-  preloaded`), so their anchors did not move. A new note should not need
-  it.
+* **`kind`** is one of `security`, `behaviour-change`, `added`,
+  `changed`, `fixed`, `dependency` (a library bump), and decides the GROUP
+  the note is drawn in (rcbj, 2026-12-18): `### Security`, `### Behaviour
+  changes`, `### New features`, `### Changes`, `### Fixes`,
+  `### Dependencies`, in that order, a group drawn only when it has notes.
+  Each note is a `####` heading: its **`title`**, a sentence that starts
+  with a capital (a package and its version keep their case,
+  `protobufjs 7.6.6`) and carries no label, since the group says it.
+  `heading` is gone with the labels it existed to keep.
+* **`pr`** is the pull request that adds the note, and the heading ends
+  with it, linked: the pull request's number only, never the issue
+  (rcbj, 2026-12-18). The author adds it once the pull request has its
+  number. A note without one is drawn without a link, so it is optional to
+  `tests/release_notes.js`, which holds that a `pr` given is a number;
+  every note had one when the field arrived (backfilled from the develop
+  merge that added each file; a note migrated by #2222 names the first
+  pull request that carried its issue).
 * **A `security` note carries `backport`** (rcbj, 2026-12-16): the
   maintenance branches that need the fix too (`"1.1.x"`), each owing a pull
   request there, or `"none — "` and why none does. It is decided when the
@@ -171,13 +181,17 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   develop's history (`v1.2.x/branching.md`, *Security fixes and older
   releases*).
 * **The body has no `#`, `##` or `###` heading** (it would break the page's
-  outline); `####` is fine. Two notes for one issue take two slugs.
+  outline); `####` is fine, and is drawn as `#####` under the note's own
+  `####`. Two notes for one issue take two slugs.
 * **The page gathers them at build**: `_config.yml` declares the
   `release_notes` collection with `output: false`, and the `## 1.2.0`
   section of the page is a Liquid loop over the notes under
-  `_release_notes/v1.2.0/`, drawn by kind (behaviour changes first, then
-  security, new, changed, fixed) and by issue number within a kind. Two
-  notes of one issue come in no fixed order. The body arrives already
+  `_release_notes/v1.2.0/`, drawn by group (above) and by issue number
+  within a group. Two notes of one issue come in no fixed order. The
+  page's "On this page" list shows `h2` and `h3` only, so it lists the
+  release and its groups, not the notes, which is what rcbj asked for.
+  `release-prepare-notes.js` `fold` draws the same text when the release
+  is prepared (`grouped()`). The body arrives already
   converted to HTML, which is why `jekyll-relative-links` (a generator that
   runs on the page's own source) never sees its links, and the loop turns
   `.md"` and `.md#` into `.html` itself.
@@ -190,6 +204,22 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   (`ghcr.io/actions/jekyll-build-pages`, `bundle exec jekyll build` with
   `BUNDLE_GEMFILE=/Gemfile`, since its entrypoint needs a GitHub token for
   the metadata plugin), removed afterwards.
+
+**A maintenance release's `## M.N.O` section takes the same shape by
+hand** (rcbj, 2026-12-18; 1.1.1 was the first): `### Security`,
+`### Fixes`, `### Dependencies`, each entry a `####` sentence with no label,
+ending with its pull request. Its notes come from the ports' pull request
+bodies, which carry no kind, so `gather` still appends `###` entries and
+the prepare pull request is where they are put in their groups.
+
+**The change log on a GitHub release is `## What's changed in M.N.O`**,
+GitHub's generated list rewritten by `tests/tools/release-changelog.js`
+(its header has the rules): each product change one line, its pull
+request first and no author; the documentation-only and the CI /
+release-tooling / test-only pull requests one line each, decided by their
+files; the merger's batches dropped; *Full Changelog* still lists
+everything. The workflow appends it to the release notes when it publishes
+(`.github/workflows/build-container.yml`, *Publish the GitHub release*).
 
 **The split with `CLAUDE.md` is by AUDIENCE, and it is the thing to get right
 when adding a page.** A `CLAUDE.md` answers "why is this code the way it is" for

@@ -1,7 +1,8 @@
 ---
-title: "a sign-out never asks the person to sign in again"
+title: "A sign-out never asks the person to sign in again"
 kind: behaviour-change
 issue: 2457
+pr: 2458
 ---
 
 Ending another session no longer asks for a fresh sign-in. A global

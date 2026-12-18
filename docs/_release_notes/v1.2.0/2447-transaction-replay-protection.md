@@ -2,6 +2,7 @@
 title: "Transaction replay protection on the portal, the console, reports, sign-in, sign-out and GNAP"
 kind: added
 issue: 2447
+pr: 2451
 ---
 
 The Account API can redeem a transaction identifier once for the whole

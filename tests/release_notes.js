@@ -17,14 +17,16 @@
 // notes*). This holds:
 //
 //   1. each fragment's name, and its front matter: a title, a known kind,
-//      an issue that is the number its name starts with, and nothing else
-//      but an optional `heading`;
+//      an issue that is the number its name starts with, a `pr` when it
+//      names one (a number), and nothing else but `backport`;
 //   2. its body: present, no heading at the page's own levels, and every
 //      relative link naming a page of the latest version;
 //   3. no two fragments drawing the same heading (the anchor would be
 //      ambiguous), and no slug used for two issues;
-//   4. the page: the loop is there, over this folder and the same kinds, and
-//      no 1.2.0 entry is left inline;
+//   4. the page: the loop is there, over this folder and the same kinds,
+//      drawing a `###` heading per group and a `####` heading per note
+//      (rcbj, 2026-12-18: Security, Behaviour changes, New features,
+//      Changes, Fixes, Dependencies), and no 1.2.0 entry is left inline;
 //   5. the collection is declared in _config.yml, never output;
 //   6. a `security` fragment says which maintained releases need the fix
 //      too (`backport`, rcbj 2026-12-16): one or more maintenance branches
@@ -58,16 +60,17 @@ const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.2.0');
 const PAGE = path.join(DOCS, 'release-notes.md');
 const CONFIG = path.join(ROOT, 'docs', '_config.yml');
 
-// The kinds, in the order the page draws them, with the label each
-// heading starts with.
+// The kinds, in the order the page draws them, with each group's heading
+// (rcbj, 2026-12-18).
 const KINDS = {
-  'behaviour-change': 'Behaviour change',
   security: 'Security',
-  added: 'New',
-  changed: 'Changed',
-  fixed: 'Fixed'
+  'behaviour-change': 'Behaviour changes',
+  added: 'New features',
+  changed: 'Changes',
+  fixed: 'Fixes',
+  dependency: 'Dependencies'
 };
-const KEYS = { title: true, kind: true, issue: true, heading: true,
+const KEYS = { title: true, kind: true, issue: true, pr: true,
                backport: true };
 // `backport`: maintenance branches (`1.1.x, 1.0.x`), or `none — ` and a
 // reason.
@@ -126,11 +129,12 @@ function parse(text) {
   return { fields: fields, body: m[2], problems: problems };
 }
 
-// The heading the page draws for a fragment.
+// The heading the page draws for a fragment: the tool's, so the page and
+// the fold cannot disagree.
 function headingOf(fields) {
   log.debug("Entering headingOf().");
   log.debug("Leaving headingOf().");
-  return fields.heading || (KINDS[fields.kind] + ': ' + fields.title);
+  return notesTool.headingOf(fields);
 }
 
 function checkFragments(t) {
@@ -174,8 +178,14 @@ function checkFragments(t) {
                'does (backport: "none — the code is new in 1.2.0"), not ' +
                JSON.stringify(f.backport));
     }
-    if (f.heading !== undefined && !String(f.heading).trim()) {
-      bad.push(file + ': an empty heading');
+    if (f.pr !== undefined && !/^[1-9][0-9]*$/.test(String(f.pr))) {
+      bad.push(file + ': pr ' + JSON.stringify(f.pr) + ' is not a pull ' +
+               'request number');
+    }
+    if (typeof f.title === 'string' && /^[a-z]/.test(f.title) &&
+        !/^[a-z0-9@][\w.@/-]*\s+v?\d+(?:\.\d+)+\b/.test(f.title)) {
+      bad.push(file + ': the title starts with a capital (a package and ' +
+               'its version keep their case): ' + f.title);
     }
     const body = p.body.trim();
     if (!body) {
@@ -245,13 +255,21 @@ function checkPage(t) {
             'the page labels ' + k + ' "' + KINDS[k] + '"');
   });
   const inline = section.filter(function (line) {
-    return /^#{3,6}\s+\S/.test(line) && !/^#+\s+\{%/.test(line);
+    return /^#{3,6}\s+\S/.test(line) && !/^#+\s+\{[{%]/.test(line);
   });
   t.check(inline.length === 0, 'no 1.2.0 entry is left inline on the page',
           inline.join(' | '));
   t.check(section.filter(function (line) {
-    return /^### \{%/.test(line);
-  }).length === 1, 'the loop draws each note under one heading of its own');
+    return /^### \{\{ rn_label \}\}$/.test(line);
+  }).length === 1 && section.filter(function (line) {
+    return /^#### \{\{ rn\.title \}\}/.test(line);
+  }).length === 1 && /rn_group\.size > 0/.test(text),
+  'the loop draws a group\'s heading only when it has notes, and each ' +
+  'note under a #### heading of its own');
+  t.check(/#### \{\{ rn\.title \}\}\{% if rn\.pr %\} \(\[#\{\{ rn\.pr \}\}\]/
+    .test(text) && /replace: "<h4", "<h5"/.test(text),
+  'each note\'s heading ends with its pull request, and a heading in its ' +
+  'body is drawn a level down');
   log.debug("Leaving checkPage().");
 }
 
@@ -275,7 +293,7 @@ function checkFolded(t) {
   const got = notesTool.section(text, '1.2.0');
   t.check(got.ok, 'the folded 1.2.0 section is text (no loop) and not ' +
           'empty', got.ok ? '' : got.problem);
-  t.check(got.ok && /^### \S/m.test(got.text),
+  t.check(got.ok && /^#### \S/m.test(got.text),
           'the folded 1.2.0 section holds its entries');
   log.debug("Leaving checkFolded().");
 }
@@ -291,12 +309,26 @@ function checkFold(t) {
   const folded = notesTool.fold(text, '1.2.0',
     path.join(ROOT, 'docs', '_release_notes'));
   const want = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
-    return '### ' + headingOf(f.fields);
+    return '#### ' + headingOf(f.fields);
   });
   const got = folded.ok ? notesTool.section(folded.text, '1.2.0') : folded;
   const drawn = got.ok ? got.text.split('\n').filter(function (l) {
+    return /^#### \S/.test(l);
+  }) : [];
+  const groups = got.ok ? got.text.split('\n').filter(function (l) {
     return /^### \S/.test(l);
   }) : [];
+  const present = Object.keys(KINDS).filter(function (k) {
+    return notesTool.fragmentsIn(FRAGMENTS).some(function (f) {
+      return f.fields.kind === k;
+    });
+  }).map(function (k) {
+    return '### ' + KINDS[k];
+  });
+  t.check(groups.join('|') === present.join('|'),
+          'the fold draws a ### heading for each group that has notes, in ' +
+          'the order Security, Behaviour changes, New features, Changes, ' +
+          'Fixes, Dependencies', groups.join(' | '));
   const order = Object.keys(KINDS);
   const kinds = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
     return order.indexOf(f.fields.kind);

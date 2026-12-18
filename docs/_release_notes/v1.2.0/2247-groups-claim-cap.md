@@ -2,6 +2,7 @@
 title: "A very large groups claim is referenced instead of carried"
 kind: behaviour-change
 issue: 2247
+pr: 2252
 ---
 
 An access token or ID Token whose groups claim would be over

@@ -1,7 +1,8 @@
 ---
-title: "a key rotation or CA renewal that fails leaves nothing half-done"
+title: "A key rotation or CA renewal that fails leaves nothing half-done"
 kind: fixed
 issue: 1590
+pr: 2766
 ---
 
 Scheduled jobs that take several steps now undo a failed step's earlier

@@ -2,6 +2,7 @@
 title: "An XML signature vouches only for the element that is read"
 kind: security
 issue: 2321
+pr: 2329
 backport: "1.1.x"
 ---
 

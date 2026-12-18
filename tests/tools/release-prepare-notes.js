@@ -22,9 +22,11 @@
 //     main's release. Replaces the Liquid loop in PAGE's `## RELEASE`
 //     section with the text it renders: every fragment under
 //     FRAGMENTS_ROOT/<folder>/ (the folder the loop's `where_exp` names),
-//     under the heading the loop draws, by kind in the loop's order and by
-//     issue within a kind, each body as written (docs/CLAUDE.md, *Making the
-//     next release's snapshot*). Prints the folder folded, one line.
+//     under a `###` heading per kind in the loop's order, each note a
+//     `####` heading ending with its pull request and by issue within a
+//     kind, each body as written but for its `####` headings, made `#####`
+//     (grouped(); docs/CLAUDE.md, *Making the next release's snapshot*).
+//     Prints the folder folded, one line.
 //
 //   node release-prepare-notes.js gather PAGE RELEASE LINE PRS_JSON
 //       FRAGMENTS_ROOT DEVELOP_PRS_JSON --allow-owed|-- PAGE_PATH
@@ -130,15 +132,21 @@ var log = {
   }
 };
 
-// The kinds in the order the loop draws them, and each heading's label
-// (docs/CLAUDE.md, *Release notes*; tests/release_notes.js holds both).
+// The kinds in the order the loop draws them, and each group's heading
+// (rcbj, 2026-12-18: Security, Behaviour changes, New features, Changes,
+// Fixes, Dependencies; docs/CLAUDE.md, *Release notes*;
+// tests/release_notes.js holds both).
 const KINDS = {
-  'behaviour-change': 'Behaviour change',
   security: 'Security',
-  added: 'New',
-  changed: 'Changed',
-  fixed: 'Fixed'
+  'behaviour-change': 'Behaviour changes',
+  added: 'New features',
+  changed: 'Changes',
+  fixed: 'Fixes',
+  dependency: 'Dependencies'
 };
+
+// Where a note's pull request is (its `pr`).
+const PULL_URL = 'https://github.com/rcbj/iya-sts/pull/';
 
 const RELEASE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const LINE = /^[0-9]+\.[0-9]+\.x$/;
@@ -214,15 +222,18 @@ function parseFragment(text) {
 }
 
 /**
- * The heading the page's loop draws for a fragment.
+ * The heading the page's loop draws for a fragment: its title, and its
+ * pull request when it names one (rcbj, 2026-12-18: no kind label, the
+ * group says it; the pull request's number only, never the issue).
  * @param {Record<string, string>} fields - its front matter
  * @returns {string} the heading text
  */
 function headingOf(fields) {
   log.debug('Entering headingOf().');
+  const pr = /^[1-9][0-9]*$/.test(String(fields.pr || '')) ?
+    ' ([#' + fields.pr + '](' + PULL_URL + fields.pr + '))' : '';
   log.debug('Leaving headingOf().');
-  return fields.heading || ((KINDS[fields.kind] || fields.kind) + ': ' +
-    fields.title);
+  return fields.title + pr;
 }
 
 /**
@@ -269,6 +280,36 @@ function render(f) {
   log.debug('Entering render().');
   log.debug('Leaving render().');
   return '### ' + headingOf(f.fields) + '\n\n' + f.body.trim() + '\n';
+}
+
+/**
+ * The fragments as the page's loop draws them (rcbj, 2026-12-18): a `###`
+ * heading per kind that has notes, in the loop's order, and each note a
+ * `####` heading over its body, whose own `####` headings become `#####`
+ * (the loop does the same to the HTML).
+ * @param {{ fields: Record<string, string>, body: string }[]} notes - in
+ *   the loop's order (fragmentsIn())
+ * @returns {string} markdown
+ */
+function grouped(notes) {
+  log.debug('Entering grouped().');
+  /** @type {string[]} */
+  const out = [];
+  Object.keys(KINDS).forEach(function (kind) {
+    const these = notes.filter(function (f) {
+      return f.fields.kind === kind;
+    });
+    if (!these.length) {
+      return;
+    }
+    out.push('### ' + KINDS[kind] + '\n');
+    these.forEach(function (f) {
+      out.push('#### ' + headingOf(f.fields) + '\n\n' +
+        f.body.trim().replace(/^#### /gm, '##### ') + '\n');
+    });
+  });
+  log.debug('Leaving grouped().');
+  return out.join('\n');
 }
 
 /**
@@ -352,7 +393,7 @@ function fold(pageText, release, fragmentsRoot) {
     }
   }
   const last = liquid[liquid.length - 1];
-  const drawn = notes.map(render).join('\n');
+  const drawn = grouped(notes);
   const before = body.slice(0, first);
   const after = body.slice(last + 1);
   while (before.length && !before[before.length - 1].trim()) {
@@ -987,7 +1028,7 @@ function main(args) {
 }
 
 module.exports = { KINDS, PRERELEASE_MARKER, parseFragment, headingOf,
-  fragmentsIn, render, sectionOf, fold, bodyNote, otherPatchNotes, gather,
+  grouped, fragmentsIn, render, sectionOf, fold, bodyNote, otherPatchNotes, gather,
   prerelease, stale, backportsTo, section, allFragments, pageOf, lineOf,
   main };
 

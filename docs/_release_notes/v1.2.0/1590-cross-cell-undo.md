@@ -1,7 +1,8 @@
 ---
-title: "a write at another cell is undone when the operation here is not recorded"
+title: "A write at another cell is undone when the operation here is not recorded"
 kind: behaviour-change
 issue: 1590
+pr: 2919
 ---
 
 In a service deployed as cells, two operations change something at another

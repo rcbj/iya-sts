@@ -8,27 +8,35 @@ title: Release notes
 
 <!--
   1.2.0's entries are not on this page: each is a file of its own in
-  docs/_release_notes/v1.2.0/ (<issue>-<slug>.md, front matter title, kind
-  and issue), gathered below when the site is built, grouped by kind and
-  ordered by issue number (#2218). Add a file there; do not add an entry
-  here. docs/CLAUDE.md, *Release notes*, has the rule.
+  docs/_release_notes/v1.2.0/ (<issue>-<slug>.md, front matter title, kind,
+  issue and pr), gathered below when the site is built (#2218). They are
+  grouped, in this order and only where a group has entries, under
+  Security, Behaviour changes, New features, Changes, Fixes and
+  Dependencies (rcbj, 2026-12-18), by issue number within a group; each
+  entry is a #### heading ending with its pull request. Add a file there;
+  do not add an entry here. docs/CLAUDE.md, *Release notes*, has the rule.
 -->
 {%- assign rn_notes = site.release_notes | where_exp: "n", "n.relative_path contains '/v1.2.0/'" %}
-{%- assign rn_kinds = "behaviour-change,security,added,changed,fixed" | split: "," %}
+{%- assign rn_kinds = "security,behaviour-change,added,changed,fixed,dependency" | split: "," %}
 {%- for rn_kind in rn_kinds %}
 {%- case rn_kind %}
-{%- when "behaviour-change" %}{% assign rn_label = "Behaviour change" %}
 {%- when "security" %}{% assign rn_label = "Security" %}
-{%- when "added" %}{% assign rn_label = "New" %}
-{%- when "changed" %}{% assign rn_label = "Changed" %}
-{%- when "fixed" %}{% assign rn_label = "Fixed" %}
+{%- when "behaviour-change" %}{% assign rn_label = "Behaviour changes" %}
+{%- when "added" %}{% assign rn_label = "New features" %}
+{%- when "changed" %}{% assign rn_label = "Changes" %}
+{%- when "fixed" %}{% assign rn_label = "Fixes" %}
+{%- when "dependency" %}{% assign rn_label = "Dependencies" %}
 {%- endcase %}
 {%- assign rn_group = rn_notes | where: "kind", rn_kind | sort: "issue" %}
+{%- if rn_group.size > 0 %}
+
+### {{ rn_label }}
+{%- endif %}
 {%- for rn in rn_group %}
 
-### {% if rn.heading %}{{ rn.heading }}{% else %}{{ rn_label }}: {{ rn.title }}{% endif %}
+#### {{ rn.title }}{% if rn.pr %} ([#{{ rn.pr }}](https://github.com/rcbj/iya-sts/pull/{{ rn.pr }})){% endif %}
 
-{{ rn.content | replace: '.md"', '.html"' | replace: ".md#", ".html#" }}
+{{ rn.content | replace: "<h4", "<h5" | replace: "</h4>", "</h5>" | replace: '.md"', '.html"' | replace: ".md#", ".html#" }}
 {%- endfor %}
 {%- endfor %}
 

@@ -2,6 +2,7 @@
 title: "Sensitive values are masked on the console and the portal"
 kind: security
 issue: 2321
+pr: 2355
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The admin console and the user portal now draw telephone numbers, a home

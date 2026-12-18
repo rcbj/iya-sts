@@ -2,6 +2,7 @@
 title: A RISC opt-out stands on every node
 kind: fixed
 issue: 1590
+pr: 2826
 ---
 On a service of several nodes, an account holder who opted out of RISC
 events on the portal could find the opt-out undone. This happened when an
