@@ -160,6 +160,8 @@ interface RevocationDeps {
   audit(): Json;
   // The ambient realm's recheck state (#615): `get(key)` and `set(key, v)`.
   state(): Json;
+  directoryCommitted(): Promise<unknown>;
+  afterCommit(fn: () => unknown): unknown;
   // A fresh, unguessable registration mark.
   newMark(): string;
 }
@@ -247,6 +249,19 @@ class AttestationRevocation {
       },
       newMark: function (): string {
         return require('./crypto').randomToken(128);
+      },
+      // What the directory holds now, committed (#2903): what
+      // `noteRegistration()` waits for before it moves the mark again.
+      directoryCommitted: function (): Promise<unknown> {
+        const persistence = require('../persistence/persistence');
+        const at = persistence.writeGeneration();
+        return persistence.commitThrough({ directory: at.directory,
+                                           minted: 0 });
+      },
+      // Outside the registration's own unit: a wait for the store from
+      // inside one hands the unit over (`commitThrough()`).
+      afterCommit: function (fn: () => unknown): unknown {
+        return require('../persistence/write_scope').afterCommit(fn);
       }
     };
   }
@@ -578,13 +593,55 @@ class AttestationRevocation {
    *
    * @param what - what was registered, for the log
    */
-  noteRegistration(what: string): void {
+  noteRegistration(what: string): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AttestationRevocation.noteRegistration().");
     this.deps.state().set('registered', { mark: this.deps.newMark(),
                                           at: this.deps.now() });
+    // AND AGAIN ONCE THE KEY'S ENTRY HAS COMMITTED (#2903). The mark is a
+    // minted row and the key is on a directory entry, and the two reach
+    // the store by different paths: a flush already out when the key was
+    // written takes the mark with its minted rows and leaves the entry for
+    // the next one. A recheck on another node in between reads the new
+    // mark, does not find the key, and records the mark as covered — so
+    // the key is not read until the list changes. A second mark, set only
+    // once the directory has committed what it holds now, is one no recheck
+    // can have covered without the key. The first stays, so a process that
+    // stops before the commit has still said something moved. The wait
+    // starts once the registration's unit has committed (and never when it
+    // rolled back), in the realm it was asked in (`writeScope.afterCommit`).
+    // ON A ROLLBACK THE PROMISE RETURNED NEVER SETTLES: `afterCommit()`
+    // drops the callback, and `settled` is only ever called from inside
+    // it. That is harmless because no caller awaits it — the registration
+    // doors call this and go on; a test that awaits it does so only on a
+    // unit that commits. A caller that starts awaiting it owes a settle
+    // on the rollback path first.
+    const self = this;
+    let settled: (() => void) | null = null;
+    const done = new Promise<void>(function (resolve) {
+      settled = resolve;
+    });
+    this.deps.afterCommit(function (): Promise<void> {
+      return Promise.resolve().then(function () {
+        return self.deps.directoryCommitted();
+      }).then(function () {
+        self.deps.state().set('registered', { mark: self.deps.newMark(),
+                                              at: self.deps.now() });
+      }, function (e) {
+        // The first mark stands: a recheck reads the key once the entry
+        // arrives and anything else moves, and the next list reaches it
+        // regardless.
+        log.debug("Caught in AttestationRevocation.noteRegistration(): " +
+                  ((e && e.message) || e));
+      }).then(function () {
+        if (settled) {
+          settled();
+        }
+      });
+    });
     log.debug("Leaving AttestationRevocation.noteRegistration(). " +
               String(what || ''));
+    return done;
   }
 
   // A WebAuthn credential's statement made untrusted: the log, the audit row

@@ -110,7 +110,9 @@ interface OpaqueAccessTokenDeps {
   stsCrypto: { credentialDigest(value: unknown): string;
                randomBytes(size: number): { toString(enc: string): string } };
   errorCodes: typeof errorCodes;
-  websecurity: { attempt(what: string, req: Json, identity?: unknown): Json };
+  websecurity: { attempt(what: string, req: Json, identity?: unknown): Json;
+                 attemptShared(what: string, req: Json,
+                               identity?: unknown): Promise<Json> };
 }
 
 // 32 bytes is 256 bits. base64url of that is 43 characters, no padding,
@@ -449,6 +451,32 @@ class OpaqueAccessToken {
   }
 
   /**
+   * `noteMiss()` counted in the window EVERY NODE shares (#2903), for a door
+   * that can wait for it: introspection, revocation and the management
+   * API's gate. `noteMiss()` counts in this process's buckets, because
+   * `presentedAccessToken()`, which it serves, is synchronous; so a guesser
+   * spreading misses over N nodes had N budgets at every door. Here the
+   * count is `websecurity.attemptShared()`'s, which with no shared store is
+   * `attempt()` resolved, so nothing changes on one node.
+   *
+   * @param req - the request, for its address
+   * @returns a promise of what `noteMiss()` answers
+   */
+  noteMissShared(req: Json): Promise<{ retryAfterS: number } | null> {
+    const { log, websecurity } = this.deps;
+    log.debug("Entering OpaqueAccessToken.noteMissShared().");
+    if (!this.issuesOpaque()) {
+      log.debug("Leaving OpaqueAccessToken.noteMissShared(). Not issuing.");
+      return Promise.resolve(null);
+    }
+    log.debug("Leaving OpaqueAccessToken.noteMissShared(). Counting.");
+    return websecurity.attemptShared(BUCKET, req).then(function (answer) {
+      return answer && answer.ok === false
+        ? { retryAfterS: Number(answer.retryAfterS) || 1 } : null;
+    });
+  }
+
+  /**
    * `lookup()`, and when that is `unknown` in a realm that issues opaque
    * tokens, one miss against the shared bucket.
    *
@@ -683,6 +711,7 @@ export = {
   lookup: slot.forward('lookup'),
   resolve: slot.forward('resolve'),
   noteMiss: slot.forward('noteMiss'),
+  noteMissShared: slot.forward('noteMissShared'),
   mint: slot.forward('mint'),
   jtiOf: slot.forward('jtiOf'),
   lifetimeSeconds: slot.forward('lifetimeSeconds'),

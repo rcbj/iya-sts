@@ -1453,6 +1453,10 @@ that answered the AuthnRequest and read by whichever answers `GET
 /admin-api/saml2`, and as a map per process it was empty on the others
 (`sts_saml_unregistered`, single-node). The log-once and hourly-summary state
 stays per process.
+Two nodes refusing one entityID each wrote the row they read plus one, so
+the rows MERGE (`SpMetadata.mergeRefusal()`, #2903): the larger count, the
+earlier first and the later last refusal, and the later reason. Display
+only; nothing decides on it.
 
 **"Registered" means a provider of that profile** — an entry of the kind, or
 one declared for the family in `appAllowedProtocol` — not any application whose

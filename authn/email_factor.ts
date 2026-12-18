@@ -773,7 +773,8 @@ class EmailFactor {
     state.attempts += 1;
     const limit = authnPolicy.emailSettings().attempts;
     if (!step.decoy) {
-      mailFactor.noteFailure(step.username);
+      // Counted where every node counts it too (#2903).
+      await mailFactor.noteFailureShared(step.username);
     }
     // A WRONG EMAILED CODE OR LINK AFTER A FIRST FACTOR (ASVS 5.0.0 6.3.5)
     // is told to the person; as a first factor, or for a decoy, it is not

@@ -51,11 +51,34 @@ import audit = require('./audit');
 import authnPolicy = require('./authn_policy');
 import InstanceSlot = require('./instance_slot');
 import Classes = require('./domain_classes');
+import DomainMap = require('./domain_map');
 import writeScope = require('../persistence/write_scope');
 
 const { log } = helpers;
 
 type Kind = 'code' | 'link';
+
+// THE FAILURES COUNTED WHERE EVERY NODE COUNTS THEM (#2903). The count on
+// the entry is read, added to and written back, so two nodes' wrong codes
+// inside the replication lag counted once, and the limit arrived late by up
+// to one failure per node per lag. Where windows are shared, each failure
+// is also counted in `cluster_counters.js`'s window under this scope, one
+// atomic increment, and the entry takes the larger of the two. Every reset
+// of the entry clears the window too, so the window counts exactly the
+// consecutive failures since the last reset, and never one the entry no
+// longer does. A window is fixed from its first count, so it is long (thirty
+// days): a run of failures longer than that, with no success between, is
+// counted by the entry alone from then on, as it was before.
+//
+// THE WINDOW IS THE ENTRY'S, NOT THE NAME'S (#2929's review, rcbj's rule
+// that a deleted object inherits nothing). It is keyed by the person's
+// `entryUUID`, so a person deleted and made again under the same name
+// starts at none, as their entry does, while the window of the one deleted
+// simply runs out. An entry that has no `entryUUID` to read (no directory
+// in this process) is counted by the entry alone.
+const SHARED_SCOPE = 'authn.mail-factor-failures';
+import CommonProperties = require('./properties');
+const SHARED_WINDOW_MS = CommonProperties.MAIL_FAILURE_WINDOW_MS;
 
 // THE FAILURE COUNT SURVIVES AN ABORTED SIGN-IN (#1590 P2). A wrong code
 // is counted by the attempt, not by the sign-in's outcome: a count put back
@@ -88,6 +111,13 @@ interface MailFactorDeps {
   randomBytes(size: number): Buffer;
   // The mail channel, asked lazily (see the header).
   mail(): any;
+  // The window every node shares, and the ambient realm's id (#2903).
+  counters(): {
+    sharesWindows(): boolean;
+    countInWindow(opts: Record<string, unknown>): Promise<any>;
+    clearWindow(opts: Record<string, unknown>): Promise<any>;
+  };
+  realmId(): string;
 }
 
 /**
@@ -147,6 +177,12 @@ class MailFactor {
       },
       mail: function () {
         return require('./mail');
+      },
+      counters: function () {
+        return require('../cluster/cluster_counters');
+      },
+      realmId: function (): string {
+        return String(require('./realms').currentId() || '');
       }
     };
   }
@@ -203,6 +239,9 @@ class MailFactor {
     const opted = Classes.AuthenticationPolicy.fromEntry(attrs);
     const failures = opted.stsMailFactorFailures;
     const out = {
+      // Through its concept, never by name (#1579, `model_entry_reads`).
+      uuid: String(DomainMap.fieldOf('DirectoryEntry', 'entryUuid', attrs) ||
+                   '').trim().toLowerCase(),
       mail: String(user.email || '').trim(),
       verified: String(record.mailVerified || '').trim(),
       factor: String(opted.stsMailFactor || '').trim().toLowerCase(),
@@ -418,6 +457,7 @@ class MailFactor {
         'address nobody proved they read is a code anybody might read.'] },
                              'STS-AUTHN-0250');
     }
+    this.forgetShared(username);
     if (!this.write(username, 'stsMailFactor', kind) ||
         !this.write(username, 'stsMailFactorFailures', '')) {
       log.debug("Leaving MailFactor.optIn(). Not written.");
@@ -460,6 +500,7 @@ class MailFactor {
     const written = this.write(username, 'stsMailFactor', '') &&
                     this.write(username, 'stsMailFactorFailures', '');
     if (written) {
+      this.forgetShared(username);
       audit.audit({ action: 'authn.mail-factor.change', actor: actor,
         target: username, channel: 'http', protocol: 'Authentication',
         summary: username + ' no longer receives an emailed ' + before +
@@ -517,6 +558,73 @@ class MailFactor {
     log.debug("Leaving MailFactor.signalChange().");
   }
 
+  /**
+   * `noteFailure()`, counted in the window every node shares as well
+   * (#2903): the entry takes the larger count. With no shared window, or
+   * one that cannot be asked, it is `noteFailure()` as it was.
+   *
+   * @param username - the person
+   * @returns a promise of `{ failures, cleared }`
+   */
+  async noteFailureShared(username: string):
+      Promise<{ failures: number; cleared: boolean }> {
+    const { log } = this.deps;
+    log.debug("Entering MailFactor.noteFailureShared(). " + username);
+    let counted = 0;
+    try {
+      const counters = this.deps.counters();
+      const key = this.windowKey(username);
+      if (key && counters.sharesWindows()) {
+        const answer = await counters.countInWindow({ scope: SHARED_SCOPE,
+          realm: this.deps.realmId(), key: key,
+          windowMs: SHARED_WINDOW_MS });
+        counted = answer && answer.ok ? Number(answer.count) || 0 : 0;
+      }
+    } catch (e) {
+      // The entry's own count still counts this failure.
+      log.debug("Caught in MailFactor.noteFailureShared(): " +
+                ((e && e.message) || e));
+    }
+    const out = this.noteFailure(username, counted);
+    log.debug("Leaving MailFactor.noteFailureShared(). " + out.failures);
+    return out;
+  }
+
+  // The shared window's key for a person: their entry's `entryUUID`, never
+  // their name (see SHARED_SCOPE). '' when there is none to read.
+  private windowKey(username: string): string {
+    const { log } = this.deps;
+    log.debug("Entering MailFactor.windowKey().");
+    const entry = this.entryOf(username);
+    const uuid = entry && entry.uuid ? 'uuid:' + entry.uuid : '';
+    log.debug("Leaving MailFactor.windowKey(). " +
+              (uuid ? 'Keyed.' : 'None.'));
+    return uuid;
+  }
+
+  // Clears the shared window with the entry's count. Not waited for: a
+  // count that lands after it is a failure after the reset, which it is.
+  private forgetShared(username: string): void {
+    const { log } = this.deps;
+    log.debug("Entering MailFactor.forgetShared().");
+    try {
+      const counters = this.deps.counters();
+      const key = this.windowKey(username);
+      if (key && counters.sharesWindows()) {
+        counters.clearWindow({ scope: SHARED_SCOPE,
+          realm: this.deps.realmId(), key: key })
+          .then(null, function (e: any) {
+            log.debug("Caught in MailFactor.forgetShared(): " +
+                      ((e && e.message) || e));
+          });
+      }
+    } catch (e) {
+      log.debug("Caught in MailFactor.forgetShared(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving MailFactor.forgetShared().");
+  }
+
   // A success clears the count.
   /**
    * Clears a person's count of consecutive failures after a success.
@@ -528,6 +636,7 @@ class MailFactor {
     log.debug("Entering MailFactor.noteSuccess().");
     if (this.status(username).failures) {
       this.write(username, 'stsMailFactorFailures', '');
+      this.forgetShared(username);
     }
     log.debug("Leaving MailFactor.noteSuccess().");
   }
@@ -545,11 +654,13 @@ class MailFactor {
    * @param username - the person
    * @returns `{ failures, cleared }`
    */
-  noteFailure(username: string): { failures: number; cleared: boolean } {
+  noteFailure(username: string, atLeast?: number):
+      { failures: number; cleared: boolean } {
     const { log, authnPolicy, errorCodes } = this.deps;
     log.debug("Entering MailFactor.noteFailure(). " + username);
     const status = this.status(username);
-    const failures = status.failures + 1;
+    // The shared window's count, when the caller asked it (#2903).
+    const failures = Math.max(status.failures + 1, Number(atLeast) || 0);
     const limit = authnPolicy.emailSettings().failureLimit;
     if (failures < limit) {
       this.write(username, 'stsMailFactorFailures', String(failures));
@@ -739,6 +850,7 @@ export = {
   clear: slot.forward('clear'),
   noteSuccess: slot.forward('noteSuccess'),
   noteFailure: slot.forward('noteFailure'),
+  noteFailureShared: slot.forward('noteFailureShared'),
   mintCode: slot.forward('mintCode'),
   mintToken: slot.forward('mintToken'),
   hash: slot.forward('hash'),
