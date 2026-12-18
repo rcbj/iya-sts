@@ -2573,20 +2573,24 @@ a rejection, so the job goes on to its next item.
 | krbtgt rotation | `rotateKrbtgt()`: an entry made and then a key it could not store |
 | Kerberos service keys | each `rotateServicePrincipal()` |
 | CA renewal | each `renewCaCertificate()`, tier by tier |
-| credential signers | each family's `rotateFamilyAsync()` |
-| request-decryption keys | `rotateEncryptionKeys()`, the kinds together |
+
+**A ROTATION OF A REALM'S KEY SET IS NOT AN ITEM** (the #2766 review, no.
+2): the signing rotation, the credential signers and the request-decryption
+keys. `keystore.replaceKeySet()` puts a set in use, queues its row and
+publishes its keys at once, and none of it is a unit's write, so an item
+round it undid nothing while this file said it did. A signing rotation
+refused half way leaves what had moved moved: the keys it retired stay on
+standby for their grace, and the next run rotates the rest. Building the new
+set whole and replacing it once at the end is #2781, after #2750's keystore
+changes.
 
 **The service-account rotation is not an item.** It pushes the new password
 to its destination first and commits it second (3cd/3ce). Undoing the
 commit after the push would leave the destination holding a password the
 directory does not, and its own `failed()` records are what must stand.
-**Nor is the signing rotation** (the review of #2766): its promotions go
-through `keystore.replaceKeySet()`, which publishes the new generation as
-confirmed and records nothing a unit can put back, so an item would claim a
-rollback it cannot do. Each move stands once made, and a refusal leaves the
-earlier ones for the next rotation. Making `replaceKeySet()` unit-aware is
-the way to make it one, after #2750's keystore changes.
-`tests/unit_job_items.js` holds the item semantics and these sites.
+`tests/unit_job_items.js` holds the item semantics, these sites, and a real
+krbtgt and a real signing rotation refused; `unit_held_directory.js` (N)
+three service keys rotated as items with one beaten by another node.
 
 **Not yet here: cells across tiers** (rcbj's Q5, a compensating rollback of
 the cell half). It needs one transaction per tier's flush, which is P4a's

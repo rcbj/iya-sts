@@ -1,16 +1,18 @@
 ---
-title: "a key rotation or CA renewal that fails leaves nothing half-done"
+title: "a Kerberos key rotation or CA renewal that fails leaves nothing half-done"
 kind: fixed
 issue: 1590
 ---
 
 Scheduled jobs that take several steps now undo a failed step's earlier
-writes. This covers the krbtgt rotation, each Kerberos service key
-rotation, each CA certificate renewal, and the credential-signer and
-request-decryption key rotations. For example, a krbtgt rotation that
-created its directory entry but could not store the key no longer leaves
-the entry behind. One item that fails still affects only itself, and the
-job goes on to the next. The service-account rotation is unchanged,
-because its new password has already been pushed to its destination before
-it is committed. The signing-key rotation is unchanged too: a published key
-generation cannot yet be taken back.
+writes. This covers the krbtgt rotation, each Kerberos service key rotation
+and each CA certificate renewal. For example, a krbtgt rotation that created
+its directory entry but could not store the key no longer leaves the entry
+behind. One item that fails still affects only itself, and the job goes on
+to the next.
+
+The rotations of a trust realm's own keys (signing, credential signing and
+request decryption) are unchanged: one that fails part way keeps the keys it
+had already replaced in use, and the next run rotates the rest. The
+service-account rotation is unchanged too, because its new password has
+already been pushed to its destination before it is committed.

@@ -974,6 +974,57 @@ async function windowed(t) {
                             keyNow().slice(0, 40)]));
   }
 
+  // N, as the service-key job makes it (#1590 P7): three keys, each its own
+  // item, the second beaten by another node.
+  const spns = ['a', 'b', 'c'].map(function (one) {
+    return 'HTTP/item-' + one + '.example.com';
+  });
+  const rowOf = function (spn) {
+    return Array.from(db.entries.entries()).find(function (one) {
+      return JSON.stringify(one[1].attrs).indexOf(spn) >= 0;
+    });
+  };
+  const keyName = function (spn) {
+    return Object.keys(rowOf(spn)[1].attrs).find(function (one) {
+      return /krb.*keys?$/i.test(one);
+    });
+  };
+  const storedKey = function (spn) {
+    return String(rowOf(spn)[1].attrs[keyName(spn)][0]);
+  };
+  for (const spn of spns) {
+    const making = Promise.resolve(serviceKeys.createServicePrincipal(spn,
+      { actor: 'tester', via: 'test' }));
+    await flush();
+    await soon(making);
+  }
+  const firstKeys = spns.map(storedKey);
+  const beat = {};
+  beat[keyName(spns[1])] = ['the other node\'s key'];
+  await elsewhere(db, 'default', rowOf(spns[1])[0].split('\n')[1], beat,
+                  false);
+  const items = spns.map(function (spn) {
+    return writeScope.item('the rotation of ' + spn, function () {
+      return serviceKeys.rotateServicePrincipal(spn,
+        { actor: '', via: 'scheduler' });
+    });
+  });
+  await tick(1);
+  await flush();
+  const results = await Promise.all(items.map(soon));
+  await flush();
+  await persistence.syncNow();
+  await flush();
+  t.check(results[0].ok && results[1].ok === false && results[2].ok &&
+          storedKey(spns[0]) !== firstKeys[0] &&
+          storedKey(spns[1]) === 'the other node\'s key' &&
+          storedKey(spns[2]) !== firstKeys[2],
+          'N. of three service keys rotated as job items, the one another ' +
+          'node beat keeps that node\'s key and the others are rotated',
+          JSON.stringify(results.map(function (one) {
+            return one && one.ok;
+          })));
+
   // M.
   for (const known of [true, false, null]) {
     const who = 'mia' + String(known);
@@ -1115,7 +1166,7 @@ function inChild(t, part, minimum) {
 function run(t) {
   log.debug("Entering run().");
   inChild(t, 'resident', 31);
-  inChild(t, 'windowed', 30);
+  inChild(t, 'windowed', 31);
   log.debug("Leaving run().");
 }
 
