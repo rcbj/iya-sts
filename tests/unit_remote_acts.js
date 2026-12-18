@@ -30,7 +30,15 @@
 //      is pending again;
 //   E. A SET AN OPERATION RAISED, pushed once it committed, while the store
 //      refuses some other pending write: delivered and off the queue (the
-//      review of #2910).
+//      review of #2910);
+//   F. A WRITE AT ANOTHER CELL (rcbj's Q5, 2026-12-17: "Undo the write in
+//      another cell"), with the cells and the channel stubbed: GNAP's grant
+//      pull made with no unit open, a grant whose adoption does not commit
+//      handed back to the cell that minted it (at once, or by the job), an
+//      answer that never came given up with an audit row, and the minting
+//      cell taking back only what it handed to the caller; PAR's hand-over
+//      made with no unit open, a copy whose hand-over failed deleted at the
+//      receiving cell, and that deletion safe to ask twice.
 //
 // A commit that fails is the committer's answer (`setCommitter()`, the hook
 // `persistence.js` fills): nothing in the product is told it is a test.
@@ -683,6 +691,287 @@ async function ssfAfterCommit(t) {
   log.debug("Leaving ssfAfterCommit().");
 }
 
+// --- F ---------------------------------------------------------------------
+
+// The cells "a" (this one) and "b", and a channel whose `call()` is noted
+// and answered by `answer`: what a peer would have answered.
+function stubbedCells() {
+  log.debug("Entering stubbedCells().");
+  const cells = require('../common/cells');
+  const channel = require('../common/cell_channel');
+  const writeScope = require('../persistence/write_scope');
+  const self = { id: 'a', jurisdiction: 'us', url: '', self: true };
+  const peer = { id: 'b', jurisdiction: 'ca', url: 'https://b.internal:9446',
+                 self: false };
+  const saved = { isMulti: cells.isMulti, id: cells.id, peers: cells.peers,
+                  all: cells.all, get: cells.get, call: channel.call };
+  const stub = { calls: [], answer: null, saved: saved };
+  cells.isMulti = function () {
+    return true;
+  };
+  cells.id = function () {
+    return 'a';
+  };
+  cells.peers = function () {
+    return [peer];
+  };
+  cells.all = function () {
+    return [self, peer];
+  };
+  cells.get = function (id) {
+    return id === 'a' ? self : (id === 'b' ? peer : null);
+  };
+  channel.call = function (cellId, name, body) {
+    stub.calls.push({ cell: cellId, name: name, body: body,
+                      open: !!writeScope.current() });
+    return Promise.resolve().then(function () {
+      return stub.answer(cellId, name, body);
+    });
+  };
+  stub.restore = function () {
+    Object.assign(cells, { isMulti: saved.isMulti, id: saved.id,
+                           peers: saved.peers, all: saved.all,
+                           get: saved.get });
+    channel.call = saved.call;
+  };
+  log.debug("Leaving stubbedCells().");
+  return stub;
+}
+
+async function crossCell(t) {
+  log.debug("Entering crossCell().");
+  const writeScope = require('../persistence/write_scope');
+  const intents = require('../persistence/remote_intents');
+  const store = require('../gnap/gnap_store');
+  const gnapCells = require('../gnap/gnap_cells');
+  const par = require('../oauth-oidc/par');
+  const stsCrypto = require('../common/crypto');
+  const stub = stubbedCells();
+  // The locator's tags are keyed on the service key.
+  const keystore = require('../common/keystore');
+  const locator = require('../common/cell_locator');
+  if (!locator.tagOf('b')) {
+    keystore.useEphemeralKek(stsCrypto.randomBytes(32).toString('hex'));
+  }
+  locator.reset();
+  const tag = locator.tagOf('b');
+  t.check(!!tag, 'F. a cell tag can be made (the service key is installed)',
+          '');
+  // A commit of the unit named `failing` is refused, as a store that
+  // cannot take it refuses it.
+  let failing = '';
+  writeScope.setCommitter(function (rec) {
+    const name = String((rec && rec.name) || '');
+    return Promise.resolve(failing && name.indexOf(failing) >= 0
+      ? { failed: ['the store refused it, for the test'], lost: [] }
+      : { failed: [], lost: [] });
+  });
+  const named = function (name) {
+    return stub.calls.filter(function (one) {
+      return one.name === name;
+    });
+  };
+  // A grant cell "b" minted, waiting at an approval handle, as "b" hands
+  // it over.
+  let serial = 0;
+  const waiting = function () {
+    serial += 1;
+    const handle = ('h' + serial).padEnd(24, 'x') + tag;
+    const grant = { id: ('g' + serial).padEnd(24, 'y') + tag,
+                    state: store.STATE.PENDING, tokens: [],
+                    interaction: { approvalId: handle } };
+    const row = 'approve:' + stsCrypto.credentialDigest(handle);
+    return { key: 'approve:' + handle, grant: grant,
+             bundle: { grant: grant, continuation: null,
+                       interactions: { [row]: { grantId: grant.id, at: 1 } },
+                       userCodes: {} } };
+  };
+  const pull = async function (one) {
+    const unit = writeScope.begin('a browser pinned here', null);
+    await writeScope.run(unit, function () {
+      return gnapCells.placeInteraction({ method: 'GET', headers: {},
+                                          query: {}, params: {} },
+                                        {}, one.key);
+    });
+    writeScope.end(unit, 'commit');
+  };
+  try {
+    // F1: the pull, recorded.
+    const one = waiting();
+    stub.answer = function (cellId, name) {
+      return name === 'gnap-surrender-grant' ? { bundle: one.bundle } : {};
+    };
+    await pull(one);
+    const asked = named('gnap-surrender-grant');
+    t.check(asked.length === 1 && !asked[0].open &&
+            store.getGrant(one.grant.id) && !intents.list().length &&
+            !named('gnap-return-grant').length,
+            'F. GNAP: a grant is pulled from the cell that minted it with ' +
+            'no unit open, adopted here, and nothing is owed',
+            JSON.stringify([asked, intents.list()]));
+
+    // F2: the adoption does not commit, and the grant goes back at once.
+    stub.calls.length = 0;
+    const two = waiting();
+    stub.answer = function (cellId, name) {
+      return name === 'gnap-surrender-grant' ? { bundle: two.bundle }
+        : (name === 'gnap-return-grant' ? { returned: true } : {});
+    };
+    failing = 'cells.gnap-pull: result';
+    await pull(two);
+    failing = '';
+    const back = named('gnap-return-grant');
+    t.check(back.length === 1 && back[0].cell === 'b' && !back[0].open &&
+            back[0].body.bundle && back[0].body.bundle.grant.id ===
+              two.grant.id &&
+            !store.getGrant(two.grant.id) && !intents.list().length &&
+            (compensations()[0] || {}).outcome === 'success',
+            'F. GNAP: a grant whose adoption does not commit is handed back ' +
+            'to the cell that minted it, and audited',
+            JSON.stringify([back.length, intents.list(), compensations()[0]]));
+
+    // F3: the cell that minted it cannot be asked; the job hands it back.
+    stub.calls.length = 0;
+    const three = waiting();
+    let reachable = false;
+    stub.answer = function (cellId, name) {
+      if (name === 'gnap-return-grant' && !reachable) {
+        throw new Error('cell "b" did not answer, for the test');
+      }
+      return name === 'gnap-surrender-grant' ? { bundle: three.bundle }
+        : (name === 'gnap-return-grant' ? { returned: true } : {});
+    };
+    failing = 'cells.gnap-pull: result';
+    await pull(three);
+    failing = '';
+    const owed = intents.list();
+    reachable = true;
+    const total = await later();
+    t.check(owed.length === 1 && owed[0].kind === 'cells.gnap-pull' &&
+            owed[0].target.indexOf(three.grant.interaction.approvalId) < 0 &&
+            total.done === 1 && named('gnap-return-grant').length === 2 &&
+            !intents.list().length,
+            'F. GNAP: a hand-back the minting cell could not take is owed ' +
+            '(keyed by the handle\'s digest, never the handle), and the job ' +
+            'makes it', JSON.stringify([owed, total]));
+
+    // F4: the answer never came: given up, with an audit row.
+    stub.calls.length = 0;
+    const four = waiting();
+    stub.answer = function (cellId, name) {
+      if (name === 'gnap-surrender-grant') {
+        throw new Error('the connection broke, for the test');
+      }
+      return {};
+    };
+    await pull(four);
+    const given = compensations()[0] || {};
+    t.check(given.outcome === 'error' &&
+            given.errorCode === 'STS-STORE-0213' &&
+            !store.getGrant(four.grant.id) && !intents.list().length,
+            'F. GNAP: a pull whose answer never came is given up with an ' +
+            'audit row (STS-STORE-0213)', JSON.stringify(given));
+
+    // F5: as the minting cell, only what was handed to the caller comes
+    // back.
+    const mine = store.newGrant({ state: store.STATE.PENDING,
+      interaction: { approvalId: 'f5-approval' } });
+    store.putInteraction('approve:f5-approval', mine.id);
+    const handed = await gnapCells.surrender({ realm: '',
+      key: 'approve:f5-approval', to: 'b' });
+    const stranger = await gnapCells.returnGrant({ realm: '',
+      bundle: handed.bundle }, 'c').then(function (v) {
+      return v;
+    }, function (e) {
+      return { why: String((e && e.message) || e) };
+    });
+    t.check(handed.bundle && !store.getGrant(mine.id) && stranger.why &&
+            !store.getGrant(mine.id),
+            'F. GNAP: a grant is not taken back from a cell it was not ' +
+            'handed to', JSON.stringify(stranger));
+    const taken = await gnapCells.returnGrant({ realm: '',
+      bundle: handed.bundle }, 'b');
+    const again = await gnapCells.returnGrant({ realm: '',
+      bundle: handed.bundle }, 'b');
+    t.check(taken.returned && again.returned && store.getGrant(mine.id) &&
+            store.grantByInteraction('approve:f5-approval') &&
+            store.grantByInteraction('approve:f5-approval').id === mine.id,
+            'F. GNAP: the cell it was handed to gives it back, whole, and ' +
+            'asking twice is the same', JSON.stringify([taken, again]));
+    const forged = waiting();
+    const unknown = await gnapCells.returnGrant({ realm: '',
+      bundle: forged.bundle }, 'b');
+    t.check(unknown.why && !store.getGrant(forged.grant.id),
+            'F. GNAP: a grant this cell never handed over is not taken',
+            JSON.stringify(unknown));
+
+    // F6: PAR's hand-over.
+    stub.calls.length = 0;
+    stub.answer = function () {
+      return { adopted: true, dropped: true };
+    };
+    const pushed = par.push({ clientId: 'f-client',
+      authorizationServer: 'https://sts.test',
+      params: { client_id: 'f-client', response_type: 'code',
+                redirect_uri: 'https://f.test/cb' } });
+    const uri = pushed.requestUri;
+    const sent = await asRequest('a sign-in restarting at home',
+      function () {
+        return par.handOver('', String(uri), 'b');
+      });
+    writeScope.end(sent.unit, 'commit');
+    const adopt = named('adopt-pushed-request');
+    t.check(sent.value === true && adopt.length === 1 && !adopt[0].open &&
+            adopt[0].body.key !== String(uri) && !intents.list().length &&
+            !named('drop-pushed-request').length,
+            'F. PAR: a pushed request is handed to the home cell with no ' +
+            'unit open, by its digest, and nothing is owed',
+            JSON.stringify([sent.value, adopt.length, intents.list()]));
+
+    // F7: the hand-over's answer never came: the copy is deleted there.
+    stub.calls.length = 0;
+    stub.answer = function (cellId, name) {
+      if (name === 'adopt-pushed-request') {
+        throw new Error('the connection broke, for the test');
+      }
+      return { dropped: true };
+    };
+    let refused = '';
+    const lost = await asRequest('a sign-in restarting at home',
+      function () {
+        return par.handOver('', String(uri), 'b').then(null, function (e) {
+          refused = String((e && e.message) || e);
+          return false;
+        });
+      });
+    writeScope.end(lost.unit, 'commit');
+    const drop = named('drop-pushed-request');
+    t.check(refused && drop.length === 1 && !drop[0].open &&
+            drop[0].body.key === adopt[0].body.key &&
+            !intents.list().length,
+            'F. PAR: a hand-over whose answer never came has the copy ' +
+            'deleted at the receiving cell, and the caller is told',
+            JSON.stringify([refused, drop.length, intents.list()]));
+
+    // F8: the receiving cell's half.
+    const key = adopt[0].body.key;
+    par.PushedRequestHandover.adopt({ realm: '', key: key,
+                                      record: adopt[0].body.record });
+    const first = par.PushedRequestHandover.drop({ realm: '', key: key });
+    const second = par.PushedRequestHandover.drop({ realm: '', key: key });
+    t.check(first.dropped === true && second.dropped === false,
+            'F. PAR: the receiving cell deletes a copy it was handed, and ' +
+            'asking again is not an error', JSON.stringify([first, second]));
+  } finally {
+    failing = '';
+    stub.restore();
+    writeScope.setCommitter(function () {
+      return Promise.resolve({ failed: [], lost: [] });
+    });
+  }
+  log.debug("Leaving crossCell().");
+}
+
 async function childMain() {
   log.debug("Entering childMain().");
   const findings = [];
@@ -698,7 +987,7 @@ async function childMain() {
   };
   require('../common/protocol_stack');
   for (const part of [registrations, signalStreams, gnapFinish,
-                      authzenCallback, ssfAfterCommit]) {
+                      authzenCallback, ssfAfterCommit, crossCell]) {
     try {
       await part(t);
     } catch (e) {
@@ -751,6 +1040,7 @@ module.exports = {
             'federation registration and a Shared Signals stream made ' +
             'between two units and undone there when they cannot be ' +
             'recorded here; a GNAP push finish and an AuthZEN callback ' +
-            'sent after the commit',
+            'sent after the commit; a GNAP grant pull and a PAR hand-over ' +
+            'to another cell undone there when not recorded here',
   run: run
 };

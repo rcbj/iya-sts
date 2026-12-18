@@ -2060,7 +2060,11 @@ so must `admin-ui/admin.ts`.
    it: the monitoring page and `/admin-api` name a pushed request by that
    digest (`request_uri_digest`, shown `sha256:` + twelve hex characters, as
    `cache_registry.digestKey()` shows a key), `delete-pushed-request` takes
-   it, and the cell hand-over (#98 D9) sends it in place of the reference. **Spent** in
+   it, and the cell hand-over (#98 D9) sends it in place of the reference —
+   between two units since #1590 (rcbj's Q5), a remote act of kind
+   `cells.par-handover`: a hand-over not finished has the copy deleted at the
+   receiving cell (`drop-pushed-request`, STS-CELL-0218, safe to ask twice).
+   **Spent** in
    `issueAuthorizationResponse()` below every refusal and above the minting, so a
    request refused for its audience or role has not thrown its `request_uri` away,
    and kept marked until it would have expired so a replay is told "already used"

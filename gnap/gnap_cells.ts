@@ -114,6 +114,7 @@ import proof = require('./gnap_proof');
 // require closes no cycle and moves nothing.
 import gnapSubject = require('./gnap_subject');
 import HttpStatus = require('../common/http_status');
+import remoteIntents = require('../persistence/remote_intents');
 
 const log = helpers.log;
 
@@ -125,6 +126,11 @@ const MOVED_GRACE_S = GnapProperties.MOVED_GRACE_S;
 // The most forwarding rows a realm keeps; a move is one per traveller's
 // grant, and a row past its time is never answered.
 const MOVED_CAP = GnapProperties.MOVED_CAP;
+// The kind of remote act a pull is (#1590 Q5), and the label its sealed
+// bundle is held under.
+const GNAP_PULL_INTENT = 'cells.gnap-pull';
+const BUNDLE_SEAL_LABEL = 'gnap-grant-handover';
+const SEALED_PREFIX = 'sealed:';
 
 // Where a grant went, per realm: the grant id and each of its interaction
 // handles → `{ cell, until }`. Persisted, so every node of this cell knows
@@ -417,32 +423,167 @@ class GnapCells {
   // Asks the minting cell for a grant waiting at an interaction handle, and
   // adopts what it hands over. Nothing is thrown: a grant not handed over is
   // answered as a handle this cell does not hold.
-  private pull(cellId: string, key: string): Promise<void> {
+  //
+  // BETWEEN TWO UNITS (#1590; rcbj, 2026-12-17, Q5: "Undo the write in
+  // another cell"). The minting cell forgets the grant when it answers, and
+  // no rollback here takes that back, so the pull is a remote act
+  // (`persistence/remote_intents.js`, kind `GNAP_PULL_INTENT`): the request's
+  // unit is committed before the call, the grant is adopted in a unit of its
+  // own after it, and an adoption that does not commit — or a process that
+  // stops before it does — HANDS THE GRANT BACK to the minting cell
+  // (`gnap-return-grant`). Without that, the grant was held by no cell.
+  private async pull(cellId: string, key: string): Promise<void> {
     log.debug("Entering GnapCells.pull(). from " + cellId);
     const realm = realms.currentId();
-    log.debug("Leaving GnapCells.pull().");
-    return require('../common/cell_channel').call(cellId,
-      'gnap-surrender-grant', { realm: realm, key: key, to: cells.id() })
-      .then(function (answer: any) {
-        if (!answer || !answer.bundle) {
-          log.warn(errorCodes.tag('STS-CELL-0161') + 'gnap: cell "' +
-                   cellId + '" did not hand over the grant waiting at an ' +
-                   'interaction handle (' + String((answer && answer.why) ||
-                                                   'no answer') + '); the ' +
-                   'browser pinned here is told nothing is waiting.');
-          return;
+    const channel = require('../common/cell_channel');
+    let done: any;
+    try {
+      done = await remoteIntents.perform({
+        kind: GNAP_PULL_INTENT, target: store.handleKey(key),
+        data: { cell: cellId },
+        call: async function () {
+          const answer = await channel.call(cellId, 'gnap-surrender-grant',
+            { realm: realm, key: key, to: cells.id() });
+          if (!answer || !answer.bundle) {
+            // error-code: none — pull() logs it under STS-CELL-0161.
+            return { outcome: 'refused',
+                     why: String((answer && answer.why) || 'no answer') };
+          }
+          // The bundle is what undoes it: kept, sealed, until the grant is
+          // adopted, so it can be handed back.
+          return { outcome: 'done', bundle: answer.bundle,
+                   data: { grantId: String((answer.bundle.grant &&
+                                            answer.bundle.grant.id) || '') },
+                   secret: JSON.stringify(answer.bundle) };
+        },
+        settle: function (answer: any) {
+          if (answer.outcome !== 'done') {
+            return answer;
+          }
+          store.importGrant(answer.bundle);
+          return answer;
         }
-        store.importGrant(answer.bundle);
-        log.info('gnap: a grant waiting for its resource owner was handed ' +
-                 'over from cell "' + cellId + '", where the browser signing ' +
-                 'in is pinned here (#98 D9).');
-      }, function (err: any) {
-        log.error(errorCodes.tag('STS-CELL-0162') + 'gnap: the grant ' +
-                  'waiting at an interaction handle could not be fetched ' +
-                  'from cell "' + cellId + '": ' +
-                  ((err && err.message) || err) + '. The browser pinned ' +
-                  'here is told nothing is waiting.');
       });
+    } catch (err) {
+      log.error(errorCodes.tag('STS-CELL-0162') + 'gnap: the grant ' +
+                'waiting at an interaction handle could not be taken over ' +
+                'from cell "' + cellId + '": ' +
+                ((err && err.message) || err) + '. It is handed back there ' +
+                'when it came, and the browser pinned here is told nothing ' +
+                'is waiting.');
+      log.debug("Leaving GnapCells.pull(). Not adopted.");
+      return;
+    }
+    const answer = done.ok ? done.value : null;
+    if (!answer || answer.outcome !== 'done') {
+      log.warn(errorCodes.tag('STS-CELL-0161') + 'gnap: cell "' +
+               cellId + '" did not hand over the grant waiting at an ' +
+               'interaction handle (' + String((answer && answer.why) ||
+                                               done.why || 'no answer') +
+               '); the browser pinned here is told nothing is waiting.');
+      log.debug("Leaving GnapCells.pull(). Not handed over.");
+      return;
+    }
+    log.info('gnap: a grant waiting for its resource owner was handed ' +
+             'over from cell "' + cellId + '", where the browser signing ' +
+             'in is pinned here (#98 D9).');
+    log.debug("Leaving GnapCells.pull().");
+  }
+
+  /**
+   * Seals a handed-over bundle for its intent row, where the process holds
+   * a durable key-encryption key.
+   *
+   * @param text - the bundle, as JSON
+   * @returns `{ ok, value }`
+   */
+  static sealBundle(text: string): { ok: boolean; value: string } {
+    log.debug("Entering GnapCells.sealBundle().");
+    const keystore = require('../common/keystore');
+    if (!keystore.persists() || !keystore.sealed() ||
+        keystore.hasEphemeralKek()) {
+      log.debug("Leaving GnapCells.sealBundle(). No durable key.");
+      return { ok: true, value: String(text) };
+    }
+    const closed = keystore.seal(String(text), BUNDLE_SEAL_LABEL);
+    log.debug("Leaving GnapCells.sealBundle(). " + (closed ? 'Sealed.' :
+                                                            'Not sealed.'));
+    return closed ? { ok: true, value: SEALED_PREFIX + closed }
+                  : { ok: false, value: '' };
+  }
+
+  /**
+   * Opens a bundle `sealBundle()` sealed.
+   *
+   * @param text - what the row holds
+   * @returns the bundle as JSON, or empty when it will not open
+   */
+  static openBundle(text: string): string {
+    log.debug("Entering GnapCells.openBundle().");
+    const held = String(text || '');
+    if (held.indexOf(SEALED_PREFIX) !== 0) {
+      log.debug("Leaving GnapCells.openBundle(). In clear.");
+      return held;
+    }
+    const opened = require('../common/keystore').open(
+      held.slice(SEALED_PREFIX.length), BUNDLE_SEAL_LABEL);
+    log.debug("Leaving GnapCells.openBundle(). " + (opened ? 'Opened.' :
+                                                            'Will not open.'));
+    return opened ? String(opened) : '';
+  }
+
+  /**
+   * The undoing of a pull that was not recorded here (`GNAP_PULL_INTENT`):
+   * nothing when the grant was adopted after all, the grant handed back to
+   * the cell that minted it when it was not.
+   *
+   * @param row - the intent: `data.cell`, `data.grantId`
+   * @param secret - the bundle the minting cell handed over, opened
+   * @returns `{ done }`, `{ retry }` or `{ abandon }`
+   */
+  static async recoverPull(row: any, secret: string): Promise<any> {
+    log.debug("Entering GnapCells.recoverPull().");
+    const cellId = String((row.data && row.data.cell) || '');
+    const grantId = String((row.data && row.data.grantId) || '');
+    if (grantId && store.getGrant(grantId)) {
+      log.debug("Leaving GnapCells.recoverPull(). It stands here.");
+      return { done: 'the grant was adopted here after all' };
+    }
+    let bundle: any = null;
+    try {
+      bundle = secret ? JSON.parse(secret) : null;
+    } catch (e) {
+      log.debug("Caught in GnapCells.recoverPull(): " +
+                ((e && e.message) || e));
+      bundle = null;
+    }
+    if (!bundle || !bundle.grant) {
+      log.debug("Leaving GnapCells.recoverPull(). Nothing to hand back.");
+      return { abandon: 'whether cell "' + cellId + '" handed the grant ' +
+               'over is not known, and nothing came here to hand back; ' +
+               'the client starts a new grant' };
+    }
+    let answer: any;
+    try {
+      answer = await require('../common/cell_channel').call(cellId,
+        'gnap-return-grant', { realm: realms.currentId(), bundle: bundle });
+    } catch (e) {
+      log.debug("Caught in GnapCells.recoverPull(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving GnapCells.recoverPull(). Again later.");
+      return { retry: 'cell "' + cellId + '" could not be asked to take ' +
+               'the grant back: ' + ((e && e.message) || e) };
+    }
+    if (!answer || !answer.returned) {
+      log.debug("Leaving GnapCells.recoverPull(). Refused.");
+      return { abandon: 'cell "' + cellId + '" would not take the grant ' +
+               'back: ' + String((answer && answer.why) || 'no answer') };
+    }
+    log.warn(errorCodes.tag('STS-CELL-0216') + 'gnap: a grant taken over ' +
+             'from cell "' + cellId + '" was not recorded here, and was ' +
+             'handed back there.');
+    log.debug("Leaving GnapCells.recoverPull(). Handed back.");
+    return { done: 'handed back to cell "' + cellId + '"' };
   }
 
   /**
@@ -857,6 +998,78 @@ class GnapCells {
     log.debug("Leaving GnapCells.moved().");
     return { recorded: true };
   }
+
+  /**
+   * `gnap-return-grant`: takes back a grant this cell handed to another one,
+   * which could not record it (#1590 Q5). Only from the cell it was handed
+   * to, and only while this cell's forwarding rows still say so; the other
+   * cells are told it is here again.
+   *
+   * @param body - `{ realm, bundle }`
+   * @param peer - the calling cell
+   * @returns `{ returned: true }`, or `{ why }` when it is not taken back
+   */
+  returnGrant(body: any, peer: string): any {
+    log.debug("Entering GnapCells.returnGrant(). from " + peer);
+    const bundle = body && body.bundle;
+    const grant = bundle && bundle.grant;
+    if (!peer || !cells.get(peer) || !grant || !grant.id ||
+        !bundle.interactions || typeof bundle.interactions !== 'object') {
+      log.debug("Leaving GnapCells.returnGrant(). Malformed.");
+      return Promise.reject(new Error(errorCodes.tag('STS-CELL-0165') +
+        'gnap: a grant can be handed back only by another cell of this ' +
+        'service, whole.'));
+    }
+    const keys = [String(grant.id)].concat(Object.keys(bundle.interactions));
+    const out: any = GnapCells.inRealm(body.realm, function () {
+      if (store.getGrant(String(grant.id))) {
+        return { returned: true, again: true };
+      }
+      const handed = keys.every(function (key: string) {
+        const row = movedGrants.get(key);
+        return row && String(row.cell) === peer;
+      });
+      if (!handed) {
+        return { why: 'this cell did not hand that grant to cell "' + peer +
+                      '"' };
+      }
+      store.importGrant(bundle);
+      keys.forEach(function (key: string) {
+        movedGrants.delete(key);
+      });
+      return { returned: true };
+    });
+    if (out.why) {
+      log.warn(errorCodes.tag('STS-CELL-0217') + 'gnap: cell "' + peer +
+               '" handed back a grant this cell did not hand to it; it is ' +
+               'not taken.');
+      log.debug("Leaving GnapCells.returnGrant(). Refused.");
+      return Promise.resolve({ why: out.why });
+    }
+    if (!out.again) {
+      log.info('gnap: a grant handed to cell "' + peer + '" came back, ' +
+               'which could not record it (#1590); it is served here again.');
+      const channel = require('../common/cell_channel');
+      const until = Math.max(Number(grant.expiresAt) || 0,
+                             helpers.nowSec()) + MOVED_GRACE_S;
+      cells.peers().filter(function (one: any) {
+        return one.id !== peer;
+      }).forEach(function (one: any) {
+        channel.call(one.id, 'gnap-grant-moved', {
+          realm: String(body.realm || ''), keys: keys, to: cells.id(),
+          until: until })
+          .then(null, function (err: any) {
+            log.warn(errorCodes.tag('STS-CELL-0164') + 'gnap: cell "' +
+                     one.id + '" could not be told a grant came back here ' +
+                     '(' + ((err && err.message) || err) + '); a ' +
+                     'continuation it receives goes to cell "' + peer +
+                     '", which forwards it by the grant\'s tag.');
+          });
+      });
+    }
+    log.debug("Leaving GnapCells.returnGrant().");
+    return Promise.resolve({ returned: true });
+  }
 }
 
 const gnapCells = new GnapCells();
@@ -873,6 +1086,27 @@ channelForOps.registerOp('gnap-surrender-grant', function (body: any) {
 });
 channelForOps.registerOp('gnap-grant-moved', function (body: any) {
   return gnapCells.moved(body);
+});
+channelForOps.registerOp('gnap-return-grant',
+  function (body: any, ctx: any) {
+    return gnapCells.returnGrant(body, String((ctx && ctx.peer) || ''));
+  });
+
+// The pull as a remote act (#1590 Q5): see pull(). The bundle is sealed in
+// the intent row under the process's durable key-encryption key where it
+// has one, as federation seals a partner's token; in clear where it has
+// none, as the grant itself is held.
+remoteIntents.define(GNAP_PULL_INTENT, {
+  title: 'A GNAP grant taken over from the cell that minted it',
+  recover: function (row: any, secret: string) {
+    return GnapCells.recoverPull(row, secret);
+  },
+  seal: function (text: string) {
+    return GnapCells.sealBundle(text);
+  },
+  open: function (text: string) {
+    return GnapCells.openBundle(text);
+  }
 });
 
 /**
@@ -901,6 +1135,9 @@ export = {
   locate: (body: any) => gnapCells.locate(body),
   surrender: (body: any): Promise<any> => gnapCells.surrender(body),
   moved: (body: any) => gnapCells.moved(body),
+  returnGrant: (body: any, peer: string): Promise<any> =>
+    gnapCells.returnGrant(body, peer),
+  GNAP_PULL_INTENT: GNAP_PULL_INTENT,
   subjectHint: GnapCells.subjectHint,
   userReferences: GnapCells.userReferences,
   jwsJti: GnapCells.jwsJti

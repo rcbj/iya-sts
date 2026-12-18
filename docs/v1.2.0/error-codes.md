@@ -676,6 +676,9 @@ Raised from: common/cells.ts, common/cell_*.ts, persistence/tiers.js, persistenc
 | `STS-CELL-0213` | keys.previousCellKekProvider is set and its location is empty, or no cell key is configured for it to be the previous one of (#2220); the service does not start. | Log line (fatal at start) |
 | `STS-CELL-0214` | A guarded directory write to a person projected into this cell could not be decided at their home cell: it was unreachable, answered without a decision, or is a version that does not know projection-write-guarded (#2503). The write is refused: the guarded attributes go back to what was projected, and nothing is written unguarded. | — |
 | `STS-CELL-0215` | At a person's home cell, a guarded write sent from a visiting cell did not hold: an attribute it compared changed after that cell read it (#2503). The values at home stand, and the visiting cell is told. | — |
+| `STS-CELL-0216` | A GNAP grant this cell took over from the cell that minted it was not recorded here (the adoption did not commit, or the process stopped first), so it was handed back to that cell, which serves it again (#1590). | none — a warning in the log |
+| `STS-CELL-0217` | Another cell handed back a GNAP grant this cell had not handed to it, or no longer records handing to it; it was not taken (#1590). | none — a warning in the log |
+| `STS-CELL-0218` | A pushed authorization request another cell handed over was deleted here, because that cell did not finish the hand-over: the flow that sent it did not restart here (#1590). | none — a warning in the log |
 
 ## STS-SCHED
 

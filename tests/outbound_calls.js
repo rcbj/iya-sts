@@ -74,16 +74,17 @@ const TRANSPORTS = {
     'it is given, the funnel below'],
   'common/cell_attributes.ts': ['fetch', 'own: a person\'s attributes from ' +
     'their home cell, over the cell channel'],
-  // A KNOWN GAP, UNDER rcbj's Q5 (cross-tier atomicity, open): two
-  // operations call it as WRITES inside the caller's unit, GNAP's grant
-  // pull (`gnap/gnap_cells.ts`, `gnap-surrender-grant`) and PAR's adoption
-  // (`oauth-oidc/par.ts`, `adopt-pushed-request`). The other cell commits
-  // its half before it answers, so a 5xx rollback here can lose a pulled
-  // grant in both cells or leave a pushed request in two. Cells only.
+  // rcbj's Q5 (#1590, 2026-12-17): "Undo the write in another cell". The
+  // two operations that WRITE at another cell for an operation here — GNAP's
+  // grant pull (`gnap/gnap_cells.ts`, `gnap-surrender-grant`) and PAR's
+  // hand-over (`oauth-oidc/par.ts`, `adopt-pushed-request`) — are remote
+  // acts made between two units (`persistence/remote_intents.js`), undone
+  // there when they are not recorded here (`gnap-return-grant`,
+  // `drop-pushed-request`).
   'common/cell_channel.ts': ['https', 'own: another cell of this service, ' +
     'whose handler commits a unit of its own before it answers; GNAP\'s ' +
-    'grant pull and PAR\'s adoption are writes inside the caller\'s unit, ' +
-    'a known gap left to Q5 (see above)'],
+    'grant pull and PAR\'s hand-over are made between two units and undone ' +
+    'there when not recorded here (see above)'],
   'common/cloud_agent.ts': ['http https', 'none: the agents the cloud SDKs ' +
     'below connect through, which vet the host'],
   'common/commit_announcer.ts': ['http', 'own: this node\'s processes ' +

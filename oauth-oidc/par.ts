@@ -122,6 +122,7 @@ import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import realms = require('../common/realms');
 import errorCodes = require('../common/error_codes');
+import remoteIntents = require('../persistence/remote_intents');
 import monitor = require('./oauth2_monitor');
 // FAPI 2.0's request_uri lifetime (#140). A leaf.
 import fapi = require('./fapi');
@@ -143,6 +144,8 @@ const REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 // 32 bytes, base64url: 256 bits of reference, which is what makes guessing one
 // (section 7.1) a question about the CSPRNG rather than about a rate limit.
 import OauthOidcProperties = require('./properties');
+// The kind of remote act a hand-over to another cell is (#1590 Q5).
+const PAR_HANDOVER_INTENT = 'cells.par-handover';
 const REFERENCE_BYTES = OauthOidcProperties.REFERENCE_BYTES;
 
 // The authorization server a request was pushed at when a caller names none.
@@ -732,13 +735,23 @@ class PushedRequestHandover {
   /**
    * Sends a pushed request this cell holds to another cell.
    *
+   * BETWEEN TWO UNITS (#1590; rcbj, 2026-12-17, Q5: "Undo the write in
+   * another cell"). The receiving cell keeps what it is sent whatever
+   * happens here, so the hand-over is a remote act
+   * (`persistence/remote_intents.js`, kind `PAR_HANDOVER_INTENT`): the
+   * request's unit is committed before the call, and a hand-over that is
+   * not finished — the call's answer lost, the process stopped before the
+   * browser was sent there — has the copy DELETED at the receiving cell
+   * (`drop-pushed-request`), which is safe to ask twice.
+   *
    * @param realmId - the realm
    * @param requestUri - the reference
    * @param cellId - the receiving cell
    * @returns a promise of true when it was sent, false when not held here
+   * @throws (rejects) when it was not handed over
    */
-  static handOver(realmId: string, requestUri: string,
-                  cellId: string): Promise<boolean> {
+  static async handOver(realmId: string, requestUri: string,
+                        cellId: string): Promise<boolean> {
     helpers.log.debug("Entering PushedRequestHandover.handOver().");
     const realm = realms.get(realmId) || realms.get(realms.DEFAULT_ID);
     let record = null;
@@ -748,15 +761,59 @@ class PushedRequestHandover {
     });
     if (!record) {
       helpers.log.debug("Leaving PushedRequestHandover.handOver(). None.");
-      return Promise.resolve(false);
+      return false;
+    }
+    const channel = require('../common/cell_channel');
+    const done = await remoteIntents.perform({
+      kind: PAR_HANDOVER_INTENT, target: cellId + ':' + key,
+      data: { cell: cellId, key: key },
+      call: async function () {
+        await channel.call(cellId, 'adopt-pushed-request',
+                           { realm: realmId, key: key, record: record });
+        return { outcome: 'done' };
+      },
+      settle: function (answer: any) {
+        // Nothing here records it: the browser is sent there next.
+        return answer;
+      }
+    });
+    if (!done.ok || !done.value || done.value.outcome !== 'done') {
+      helpers.log.debug("Leaving PushedRequestHandover.handOver(). Not " +
+                        "handed over.");
+      throw new Error(String((done.value && done.value.why) || done.why ||
+                             'it was not handed over'));
     }
     helpers.log.debug("Leaving PushedRequestHandover.handOver().");
-    return require('../common/cell_channel').call(cellId,
-      'adopt-pushed-request', { realm: realmId, key: key,
-                                record: record })
-      .then(function () {
-        return true;
-      });
+    return true;
+  }
+
+  /**
+   * The undoing of a hand-over that was not finished
+   * (`PAR_HANDOVER_INTENT`): the copy deleted at the receiving cell. A row
+   * is left only when the browser was not sent there, so there is nothing
+   * to ask first.
+   *
+   * @param row - the intent: `data.cell`, `data.key`
+   * @returns `{ done }` or `{ retry }`
+   */
+  static async recoverHandOver(row: any): Promise<any> {
+    helpers.log.debug("Entering PushedRequestHandover.recoverHandOver().");
+    const cellId = String((row.data && row.data.cell) || '');
+    try {
+      await require('../common/cell_channel').call(cellId,
+        'drop-pushed-request', { realm: realms.currentId(),
+                                 key: String((row.data && row.data.key) ||
+                                             '') });
+    } catch (e) {
+      helpers.log.debug("Caught in PushedRequestHandover.recoverHandOver()" +
+                        ": " + ((e && e.message) || e));
+      helpers.log.debug("Leaving PushedRequestHandover.recoverHandOver(). " +
+                        "Again later.");
+      return { retry: 'cell "' + cellId + '" could not be asked to delete ' +
+               'it: ' + ((e && e.message) || e) };
+    }
+    helpers.log.debug("Leaving PushedRequestHandover.recoverHandOver().");
+    return { done: 'deleted at cell "' + cellId + '"' };
   }
 
   /**
@@ -788,12 +845,59 @@ class PushedRequestHandover {
     helpers.log.debug("Leaving PushedRequestHandover.adopt().");
     return { adopted: true };
   }
+
+  /**
+   * `drop-pushed-request`: deletes a pushed request another cell handed
+   * over and did not finish handing over (#1590 Q5). Deleting one that is
+   * not here is not an error, so the caller may ask again.
+   *
+   * @param body - `{ realm, key }`, the key the reference's digest
+   * @returns `{ dropped }`
+   * @throws an Error for a malformed request or an unknown realm
+   */
+  static drop(body: any): { dropped: boolean } {
+    helpers.log.debug("Entering PushedRequestHandover.drop().");
+    const key = String((body && body.key) || '');
+    const realm = realms.get(String((body && body.realm) || '')) ||
+      (String((body && body.realm) || '') ? null
+        : realms.get(realms.DEFAULT_ID));
+    if (!PushedRequests.isHandle(key) || !realm) {
+      helpers.log.debug("Leaving PushedRequestHandover.drop(). Malformed.");
+      throw new Error('not a pushed authorization request in a realm here');
+    }
+    let dropped = false;
+    realms.run(realm, function () {
+      dropped = pushedRequests.delete(key);
+    });
+    if (dropped) {
+      helpers.log.warn(errorCodes.tag('STS-CELL-0218') + 'par: a pushed ' +
+                       'authorization request another cell handed over ' +
+                       'was deleted here: the flow that sent it did not ' +
+                       'restart here.');
+    }
+    helpers.log.debug("Leaving PushedRequestHandover.drop().");
+    return { dropped: dropped };
+  }
 }
 
 require('../common/cell_channel').registerOp('adopt-pushed-request',
   function (body: any) {
     return PushedRequestHandover.adopt(body);
   });
+require('../common/cell_channel').registerOp('drop-pushed-request',
+  function (body: any) {
+    return PushedRequestHandover.drop(body);
+  });
+
+// The hand-over as a remote act (#1590 Q5): see handOver(). It holds no
+// secret: the record goes in the call, and the row keeps only where it went
+// and the reference's digest.
+remoteIntents.define(PAR_HANDOVER_INTENT, {
+  title: 'A pushed authorization request handed to another cell',
+  recover: function (row: any) {
+    return PushedRequestHandover.recoverHandOver(row);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // THE INSTANCE, BUILT BY THE COMPOSITION ROOT (#50, R2). This module builds no
@@ -841,6 +945,8 @@ export = {
   isHandle: PushedRequests.isHandle,
   // Handed between cells (#98 D9).
   handOver: PushedRequestHandover.handOver,
+  PushedRequestHandover: PushedRequestHandover,
+  PAR_HANDOVER_INTENT: PAR_HANDOVER_INTENT,
   isPushedRequestUri: slot.forward('isPushedRequestUri'),
   lifetimeS: slot.forward('lifetimeS'),
   push: slot.forward('push'),
