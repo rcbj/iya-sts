@@ -2274,8 +2274,9 @@ shapes, and `write_scope.js` offers one call for each.
   POST that stores nothing anybody must undo (a token request, a PAR, a PDP
   question) says so with `exchange: '<what it is>'`.
 * **`remote_intents.js` is the durable half.** It writes the intent, calls,
-  writes the handle that undoes it, settles in a second unit, then removes
-  the row. Its header argues the order, the claim, the lease and what no
+  writes the handle that undoes it, and settles in a second unit that also
+  deletes the row, so a row left always means a result NOT recorded here
+  (#2919's review). Its header argues the order, the claim, the lease and what no
   order can close. Recovery is the cluster job
   `persistence.remote-compensate`, and one that cannot succeed ends as
   STS-STORE-0213 with a `persistence.remote-compensation` audit row.

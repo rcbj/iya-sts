@@ -545,9 +545,18 @@ class GnapCells {
     log.debug("Entering GnapCells.recoverPull().");
     const cellId = String((row.data && row.data.cell) || '');
     const grantId = String((row.data && row.data.grantId) || '');
+    // A row left means the adoption did not commit (the settle's unit
+    // deletes it, `remote_intents.js` step 4). These two are the defence
+    // where it may have anyway — a commit in doubt, or no units: a grant
+    // held here, or one this cell has since handed on, is never handed back
+    // as the stale copy the row holds.
     if (grantId && store.getGrant(grantId)) {
       log.debug("Leaving GnapCells.recoverPull(). It stands here.");
       return { done: 'the grant was adopted here after all' };
+    }
+    if (grantId && movedGrants.get(grantId)) {
+      log.debug("Leaving GnapCells.recoverPull(). Moved on from here.");
+      return { done: 'the grant was adopted here and has moved on' };
     }
     let bundle: any = null;
     try {

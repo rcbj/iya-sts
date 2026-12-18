@@ -22,8 +22,12 @@
 //   3. what came back that undoes it (a client's id and its registration
 //      token, a stream's id) is added to the row and committed, so a process
 //      that stops here leaves a row that can be acted on;
-//   4. the result is settled in a second unit, and the row goes once that
-//      has committed.
+//   4. the result is settled in a second unit, and the row is deleted IN
+//      THAT UNIT, so the two commit together or not at all. A row left in
+//      the store therefore always means the result was NOT recorded here,
+//      and recovery may undo it (#2919's review: a row that outlived a
+//      committed settle let a GNAP grant adopted here, and since moved on,
+//      be handed back to the cell that minted it as a stale copy).
 //
 // WHAT RECOVERS. A settle that fails is compensated at once, by the process
 // that made the call. A process that stopped leaves the row, and the cluster
@@ -380,14 +384,21 @@ async function perform(act) {
         }
         return answer;
       },
-      settle: function (answer) {
+      settle: async function (answer) {
         if (answer.outcome === 'done' &&
             Date.now() - row.at > LEASE_MS - MARGIN_MS) {
           throw Object.assign(new Error('the partner answered after this ' +
             'request\'s claim on the change was about to end'),
             { errorCode: 'STS-STORE-0215' });
         }
-        return act.settle(answer);
+        const value = await act.settle(answer);
+        // In the settle's own unit (step 4): a rollback puts the row back.
+        // Not when the call's own recovery has kept it for the job: an
+        // answer that never came, whose undoing is still owed.
+        if (!recovered) {
+          intents.delete(row.id);
+        }
+        return value;
       },
       compensate: async function (answer, error) {
         log.debug("perform(): settling failed: " +
@@ -398,7 +409,8 @@ async function perform(act) {
       }
     });
     if (!recovered) {
-      // The second unit is in the store: nothing is owed.
+      // The second unit removed the row with its result; this is the same
+      // removal where there was no unit to make it in.
       drop(row);
     }
     log.debug("Leaving perform(). " + act.kind);

@@ -740,9 +740,11 @@ class PushedRequestHandover {
    * happens here, so the hand-over is a remote act
    * (`persistence/remote_intents.js`, kind `PAR_HANDOVER_INTENT`): the
    * request's unit is committed before the call, and a hand-over that is
-   * not finished — the call's answer lost, the process stopped before the
-   * browser was sent there — has the copy DELETED at the receiving cell
-   * (`drop-pushed-request`), which is safe to ask twice.
+   * not finished — the call's answer lost, or its settle not committed —
+   * has the copy DELETED at the receiving cell (`drop-pushed-request`),
+   * which is safe to ask twice. A finished one removes its intent row in
+   * the settle's own commit, BEFORE this resolves and the browser is sent,
+   * so a process that stops after that leaves nothing to undo.
    *
    * @param realmId - the realm
    * @param requestUri - the reference
@@ -789,9 +791,19 @@ class PushedRequestHandover {
 
   /**
    * The undoing of a hand-over that was not finished
-   * (`PAR_HANDOVER_INTENT`): the copy deleted at the receiving cell. A row
-   * is left only when the browser was not sent there, so there is nothing
-   * to ask first.
+   * (`PAR_HANDOVER_INTENT`): the copy deleted at the receiving cell.
+   *
+   * WHAT A ROW LEFT MEANS (#2919's review). The settle's commit removes the
+   * row before `handOver()` resolves, so a row is left only when the
+   * hand-over failed — and the caller was told: `authn.ts` logs
+   * STS-CELL-0041 and still sends the browser home, without the request.
+   * The copy is normally deleted before that, by this same function run at
+   * once inside `perform()`. Only when the receiving cell cannot be asked
+   * then does the job delete it later, possibly while that flow is under
+   * way; the flow then ends as 0041 said it would, with the request_uri
+   * unknown (or, already spent, still refused). Deleting it is the chosen
+   * answer: the request was not handed over, and the home cell must not
+   * keep a copy this cell disowned.
    *
    * @param row - the intent: `data.cell`, `data.key`
    * @returns `{ done }` or `{ retry }`
