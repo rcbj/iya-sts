@@ -41,7 +41,8 @@
 // (BCDFGHJKLMNPQRSTVWXZ, about 34.6 bits), shown `XXXX-XXXX` and compared
 // with case and hyphens ignored; it lives `oauth2.deviceCodeLifetimeS`, and
 // guessing is bounded by that and by the sign-in the page demands. The
-// device code is 256 bits. A redemption is claimed once for the cluster.
+// device code is 256 bits. A redemption is claimed once for the cluster,
+// and so is the person's answer (#2845).
 // The `oauth2.device-code-sweep` job removes what expired or finished.
 // ===========================================================================
 
@@ -56,6 +57,7 @@ import realms = require('../common/realms');
 import loopSlices = require('../common/loop_slices');
 import clusterClaims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
+import errorCodes = require('../common/error_codes');
 
 type Json = any;
 
@@ -68,6 +70,9 @@ const GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
  */
 const SWEEP_JOB = 'oauth2.device-code-sweep';
 const REDEEM_SCOPE = 'oauth.device';
+// THE PERSON'S ANSWER IS SPENT ONCE ACROSS THE CLUSTER (#2845): a claim in
+// this scope, on the device code's digest, before the answer is recorded.
+const ANSWER_SCOPE = 'oauth.device-answer';
 import OauthOidcProperties = require('./properties');
 import PolledRequest = require('./polled_request');
 const RETENTION_MS = OauthOidcProperties.RETENTION_MS;
@@ -275,20 +280,60 @@ class DeviceAuthorization {
    * @param username - the person answering
    * @param approve - true to approve, false to deny
    * @param approval - what the person's session proved
-   * @returns `{ ok: true, record }`, or `{ ok: false, why }`
+   * @returns a promise of `{ ok: true, record }`, or `{ ok: false, why }`
+   *   (`answered` when the request was answered already, at any node)
    */
-  answer(typed: Json, username: string, approve: boolean,
-         approval: Json): Json {
-    const { log, now } = this.deps;
+  async answer(typed: Json, username: string, approve: boolean,
+               approval: Json): Promise<Json> {
+    const { log, now, claims } = this.deps;
     log.debug("Entering DeviceAuthorization.answer().");
     const found = this.byUserCode(typed);
-    // The stored record, not the copy carrying the typed code: what is
-    // saved back must hold only the digests (#614).
-    const record = found ? codes.get('d|' + found.deviceKey) : null;
-    if (!record) {
+    if (!found) {
       log.debug("Leaving DeviceAuthorization.answer(). None.");
       return { ok: false, why: 'no pending sign-in has that code; it may ' +
                'have expired — start again on the device' };
+    }
+    // ONE ANSWER PER DEVICE CODE, ACROSS THE CLUSTER (#2845): two answers
+    // given at two nodes inside the replication window each found the code
+    // pending and each was told it had worked. So the answer is claimed
+    // first, for the code's own lifetime; the second is refused as already
+    // answered, and a claim store that cannot be asked refuses.
+    const claimed: Json = await claims.claim({
+      scope: ANSWER_SCOPE, value: found.deviceKey,
+      ttlMs: Math.max(0, found.expiresAt - now()) + RETENTION_MS });
+    if (!claimed.ok) {
+      const used = claimed.reason === 'used';
+      if (used) {
+        log.warn(errorCodes.tag('STS-OAUTH-1032') + 'device authorization: ' +
+                 'an answer for "' + found.clientId + '" was refused: the ' +
+                 'code was already answered, at this node or another.');
+      } else {
+        log.error(errorCodes.tag('STS-OAUTH-1033') + 'device ' +
+                  'authorization: whether a code for "' + found.clientId +
+                  '" was already answered could not be asked of the claim ' +
+                  'store (' + (claimed.why || 'no reason given') + '). ' +
+                  'Refused.');
+      }
+      log.debug("Leaving DeviceAuthorization.answer(). Claimed elsewhere: " +
+                claimed.reason);
+      return { ok: false, answered: used,
+               errorCode: used ? 'STS-OAUTH-1032' : 'STS-OAUTH-1033',
+               why: used ? 'that sign-in has already been answered'
+                         : 'the answer could not be recorded; try again' };
+    }
+    // An answer that is rolled back can be given again (#1590).
+    writeScope.compensate(function () {
+      return claims.release(claimed.handle);
+    });
+    // The stored record, not the copy carrying the typed code: what is
+    // saved back must hold only the digests (#614). Read after the wait.
+    const record = codes.get('d|' + found.deviceKey);
+    if (!record || record.state !== 'pending' || record.expiresAt <= now()) {
+      log.debug("Leaving DeviceAuthorization.answer(). Not pending now.");
+      return { ok: false, answered: !!record && record.state !== 'pending' &&
+                                    record.state !== 'expired',
+               why: 'no pending sign-in has that code; it may have expired ' +
+                    '— start again on the device' };
     }
     record.state = approve ? 'approved' : 'denied';
     record.username = String(username);

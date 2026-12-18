@@ -247,9 +247,10 @@ class PortalDevice {
    * @param body - the checked body
    * @returns nothing
    */
-  answer(ctx: AccountContext, res: AccountAnswering<'answerDeviceRequest'>,
-         caller: AccountCaller,
-         body: Json): unknown {
+  async answer(ctx: AccountContext,
+               res: AccountAnswering<'answerDeviceRequest'>,
+               caller: AccountCaller,
+               body: Json): Promise<unknown> {
     const { log, deviceAuthorization } = this.deps;
     log.debug("Entering PortalDevice.answer().");
     const key = this.countKey(caller);
@@ -266,12 +267,16 @@ class PortalDevice {
     // when it signed in, which the ID Token reports.
     const signOn = DomainClasses.Session.fromRecord(caller.signOn || {});
     const answered = deviceAuthorization.enabled()
-      ? deviceAuthorization.answer(body.user_code, who, approve,
+      ? await deviceAuthorization.answer(body.user_code, who, approve,
           { acr: signOn.assuranceLevel || '', amr: signOn.methods || [],
             authTime: signOn.authTime, sessionId: signOn.id || '' })
       : { ok: false, why: 'signing in a device is turned off here' };
     if (!answered.ok) {
-      this.noteWrong(key);
+      // A code already answered, here or at another node (#2845), matched
+      // a request: it is no wrong guess, and is not counted as one.
+      if (!answered.answered && !answered.errorCode) {
+        this.noteWrong(key);
+      }
       log.debug("Leaving PortalDevice.answer(). Refused.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0095', answered.why,
                         { view: this.view('', null) });

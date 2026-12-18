@@ -2819,6 +2819,8 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1029` | A page of the token register could not be read while the oauth2.authorization-revocation job decided a realm's live tokens again after a realm-wide policy changed (#2321). The change waits for the next run; until then the tokens it would reach are decided again only when presented. | none (recorded only) |
 | `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
 | `STS-OAUTH-1031` | The groups endpoint refused an access token whose subject names nobody now: the person it was issued for was deleted (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge |
+| `STS-OAUTH-1032` | A person's answer to a CIBA request or a device authorization was refused because the request had already been answered, at this node or another: the answer is claimed once across the cluster (#2845). The first answer stands; the person is told the request was already answered. | none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the console test control (STS-ADMIN-0813) refuses |
+| `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the console test control (STS-ADMIN-0813) refuses |
 
 ## STS-SAML
 

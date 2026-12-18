@@ -47,9 +47,12 @@ function instance(clock) {
       return clock.now;
     },
     claims: {
+      // By scope and value, as the claim table keys it: the answer
+      // (#2845) and the redemption are two claims on one device code.
       claim: function (opts) {
-        const ok = !taken.has(opts.value);
-        taken.add(opts.value);
+        const key = opts.scope + ' ' + opts.value;
+        const ok = !taken.has(key);
+        taken.add(key);
         return Promise.resolve(ok ? { ok: true } :
                                     { ok: false, reason: 'taken' });
       }
@@ -145,10 +148,10 @@ async function body(t) {
           d.poll(made.deviceCode, 'another').state === 'unknown',
           '1b. pending, then slow_down with the interval grown by five; ' +
           'another client finds nothing', JSON.stringify(fast.record));
-  const answered = d.answer(typed, 'dev-alice', true,
+  const answered = await d.answer(typed, 'dev-alice', true,
     { acr: 'pwd', amr: ['pwd'], authTime: 12345, sessionId: 'sid-1' });
   t.check(answered.ok && answered.record.approval.sessionId === 'sid-1' &&
-          !d.answer(typed, 'dev-alice', true, {}).ok &&
+          !(await d.answer(typed, 'dev-alice', true, {})).ok &&
           !d.byUserCode(typed),
           '1c. approved with what the session proved, and once');
   const approved = d.poll(made.deviceCode, 'dev-client');

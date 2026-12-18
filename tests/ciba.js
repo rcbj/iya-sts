@@ -129,13 +129,13 @@ async function body(t) {
   t.check(first === 'pending' && fast.state === 'slow_down' &&
           fast.record.interval === 10,
           '2d. pending, then slow_down with the interval grown by five');
-  t.check(!c.answer(made.record.id, 'ciba-mallory', true).ok,
+  t.check(!(await c.answer(made.record.id, 'ciba-mallory', true)).ok,
           '2e. only the hinted person answers');
-  const approved = c.answer(made.record.id, 'ciba-alice', true,
+  const approved = await c.answer(made.record.id, 'ciba-alice', true,
     { acr: 'mfa', amr: ['pwd', 'otp'], authTime: 12345 });
   t.check(approved.ok && approved.record.state === 'approved' &&
           approved.record.approval.acr === 'mfa' &&
-          !c.answer(made.record.id, 'ciba-alice', false).ok,
+          !(await c.answer(made.record.id, 'ciba-alice', false)).ok,
           '2f. approved, with what the session proved, and once');
   t.check(c.poll(made.record.id, 'ciba-client').state === 'approved' &&
           await c.redeem(approved.record) &&

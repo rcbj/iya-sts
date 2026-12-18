@@ -4990,6 +4990,22 @@ both modes, with an `/admin-api` test control that product closes.
   `polled_request.ts` is both stores' `mergeRow`, with `mergeOnApply`: the
   copy further along stands, a denial over an approval, and a poll moves
   only its clocks. `tests/polled_request_answers.js`.
+* **AN ANSWER IS GIVEN ONCE ACROSS THE CLUSTER (#2845)**, here or for a
+  device code. The merge above settles which answer a row ends with, but
+  two answers given at two nodes inside the replication window were both
+  ACCEPTED: an approval at one node and a denial at the other each found the
+  request pending, and the denial was told it had worked, though the client
+  may already hold the approval's tokens. So `answer()` is asynchronous and
+  claims the answer first (`cluster_claims`, scope `oauth.ciba-answer` on
+  the request's key, `oauth.device-answer` on the device code's digest, for
+  the request's lifetime plus `RETENTION_MS`), as GNAP's `decision` claim
+  does (#2802): the second answer is refused as already answered
+  (`STS-OAUTH-1032`, `answered: true`), and a claim store that cannot be
+  asked refuses it (`STS-OAUTH-1033`, fail closed). A rolled-back answer
+  gives its claim back (`writeScope.compensate`). The portal's device page
+  does not count an already-answered code as a wrong guess.
+  `tests/polled_request_answer_once.js`, and `tests/claims_after_rollback.js`
+  for the rollback.
 * **Poll** (section 10.1, the grant): `authorization_pending` (0656), and
   `slow_down` sooner than the interval, which then grows by five seconds
   (0657); `expired_token`, `access_denied`, a spent request `invalid_grant`
