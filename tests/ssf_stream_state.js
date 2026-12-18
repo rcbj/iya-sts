@@ -30,12 +30,15 @@
 //   G  CONCURRENCY: twenty streams rotated at one node while a stale act
 //      saves at the other
 //   H  a seeded fuzz: any three copies, removed fields and epochs among
-//      them, merge the same in any grouping
+//      them, merge the same in any grouping; every copy of an epoch carries
+//      its one stamp, the rule the counts merge rests on (#2890)
 //   I  the store is declared with the merge (`mergeRow`, `mergeOnApply`)
 //   J  the poll job purges a marker a day old
 //   K  a relationship made again (discovery) ends its marker
 //   L  a relationship made again inherits nothing a stale node merged into
 //      its marker under a later stamp
+//   M  a discovery that read the state before a forget at this node is
+//      refused (STS-SSF-0113), writes nothing and audits nothing (#2890)
 // ===========================================================================
 
 const fs = require('fs');
@@ -370,6 +373,9 @@ function sectionH(t) {
   log.debug("Entering sectionH().");
   const merge = SsfTransmitters.mergeStreams;
   const pick = seeded(1590);
+  // Each epoch's one stamp, and the stamps each epoch was drawn with.
+  const EPOCH_STAMPS = { e1: 11, e2: 13 };
+  const stampsOf = {};
   const values = { streamId: ['', 's1', 's2'], pushSecretDigest: ['', 'd1',
     'd2'], state: ['new', 'streaming', 'forgotten'] };
   const copy = function () {
@@ -390,8 +396,17 @@ function sectionH(t) {
       c.at.deleted = 10 + pick(5);
     }
     if (pick(2)) {
+      // AN EPOCH IS WRITTEN ONCE, WITH ONE STAMP (#2890): by the forget or
+      // the discovery that begins it, in one `save()`. The counts merge
+      // rests on it (which epoch stands must be the same in any grouping),
+      // so the fuzz draws an epoch's stamp from the epoch, never apart from
+      // it, and H2 holds every copy it drew to that.
       c.epoch = ['e1', 'e2'][pick(2)];
-      c.at.epoch = 10 + pick(5);
+      c.at.epoch = EPOCH_STAMPS[c.epoch];
+    }
+    if (c.epoch !== undefined) {
+      const seen = stampsOf[c.epoch] || (stampsOf[c.epoch] = {});
+      seen[String(c.at.epoch)] = true;
     }
     c.counts = { received: pick(5), refused: pick(3) };
     return c;
@@ -427,6 +442,14 @@ function sectionH(t) {
           'either side, and settled after one; a removal\'s stamp is kept ' +
           'through a copy that never held the field',
           JSON.stringify(failures) + ' ' + canon(viaLacking));
+  const epochs = Object.keys(stampsOf);
+  t.check(epochs.length === Object.keys(EPOCH_STAMPS).length &&
+          epochs.every(function (e) {
+            return Object.keys(stampsOf[e]).length === 1;
+          }),
+          'H2. the fuzz holds the rule the counts merge rests on: every ' +
+          'copy of one epoch carries that epoch\'s one stamp',
+          canon(stampsOf));
   log.debug("Leaving sectionH().");
 }
 
@@ -593,6 +616,65 @@ async function sectionL(t) {
   log.debug("Leaving sectionL().");
 }
 
+async function sectionM(t) {
+  log.debug("Entering sectionM().");
+  const errorCodes = require('../common/error_codes');
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  const record = { fedId: 'm1', fedPeer: 'https://p.test' };
+  const doc = { issuer: 'https://p.test', jwks_uri: 'https://p.test/jwks',
+                configuration_endpoint: 'https://p.test/ssf/stream' };
+  const audited = [];
+  Object.assign(tx.deps, {
+    federation: function () {
+      return { signalsIssuerOf: function () {
+        return 'https://p.test';
+      }, get: function () {
+        return record;
+      } };
+    },
+    fedHttp: function () {
+      return { fetchPublished: function () {
+        return Promise.resolve({ ok: true,
+                                 body: Buffer.from(JSON.stringify(doc)) });
+      } };
+    },
+    // The relationship is forgotten at this node while its keys are
+    // fetched: after the discovery read the state, before it saves.
+    jwks: function () {
+      return { ensure: function () {
+        tx.markForgotten('m1');
+        clock.ms += 10;
+        return Promise.resolve({ ok: true });
+      } };
+    }
+  });
+  tx.heldTo = function () {
+    return undefined;
+  };
+  tx.audited = function (action) {
+    audited.push(action);
+    return undefined;
+  };
+  tx.view = function () {
+    return {};
+  };
+  seed(tx, 'm1', clock);
+  const marker = stored(tx, 'm1');
+  const found = await tx.discover(record, { actor: 'tester' });
+  const row = tx.storedRowForTests('m1');
+  t.check(found.ok === false &&
+          errorCodes.codeOf(found) === 'STS-SSF-0113',
+          'M1. a discovery that read the state before a forget at this ' +
+          'node is refused with STS-SSF-0113, not answered as having worked',
+          canon(found));
+  t.check(audited.length === 0 && row && row.deleted === true &&
+          !row.config && row.epoch !== marker.epoch,
+          'M2. it writes nothing over the marker and audits no discovery',
+          canon([audited, row]));
+  log.debug("Leaving sectionM().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   sectionA(t);
@@ -607,6 +689,7 @@ async function run(t) {
   await sectionJ(t);
   sectionK(t);
   await sectionL(t);
+  await sectionM(t);
   log.debug("Leaving run().");
 }
 
