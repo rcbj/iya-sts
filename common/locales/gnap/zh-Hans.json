@@ -35,8 +35,6 @@
   "done.deniedTitle": "未批准",
   "done.approved": "您已批准该请求",
   "done.denied": "该请求未获批准",
-  "done.told": "已通知 {name}。",
-  "done.notTold": "无法直接通知 {name}；它将在下次检查时得知。",
   "done.returnTo": "请返回 {name}；它会获取答复。",
   "sent.title": "已提交审批",
   "sent.heading": "已发送给其指定的人",

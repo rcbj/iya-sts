@@ -35,8 +35,6 @@
   "done.deniedTitle": "Inte godkänd",
   "done.approved": "Du godkände begäran",
   "done.denied": "Begäran godkändes inte",
-  "done.told": "{name} har meddelats.",
-  "done.notTold": "{name} kunde inte meddelas direkt; den får veta det nästa gång den kontrollerar.",
   "done.returnTo": "Gå tillbaka till {name}; den hämtar svaret.",
   "sent.title": "Skickad för godkännande",
   "sent.heading": "Skickad till personen den gäller",

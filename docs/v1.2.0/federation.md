@@ -259,6 +259,13 @@ What it does, in every mode:
   response type, client authentication and algorithms, its `fedScope` as
   the registration's `scope` (the scopes the partner may issue it), and the
   one public key that signs its Request Objects.
+  **A registration that cannot be recorded here is taken back.** If this
+  service fails or stops after the partner has registered it, it deletes the
+  new client at the partner's `registration_client_uri` (RFC 7592), within a
+  few minutes. Where the partner names none, or refuses the deletion, the
+  audit log has a `persistence.remote-compensation` row naming the client, and
+  it is yours to remove at the partner. Registering again does not delete the
+  client it replaces.
   **It registers again when what the client signs with changes**
   ([#2737](https://github.com/rcbj/iya-sts/issues/2737)): a changed
   `fedFapiSigningAlg` or `fedRequestObjectSigningAlg`, a post-quantum choice

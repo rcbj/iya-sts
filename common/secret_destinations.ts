@@ -124,6 +124,7 @@ const CREDENTIAL_SHAPES: Record<string, { members: string[]; what: string }>
 // accounts' own are not (testPush()). The most PEM a destination's CA may
 // hold.
 import CommonProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const MAX_CA_TEXT = CommonProperties.MAX_CA_TEXT;
 
 /**
@@ -393,7 +394,14 @@ class SecretDestinations {
     }
     let answer: Json;
     try {
-      answer = await secrets.pushSecret(Object.assign({}, row.location, {
+      // WITH NO UNIT OPEN (#1590): what was written before it is committed,
+      // and what the caller writes after it (the rotated password) is a unit
+      // of its own. A rotation whose second half fails leaves a version at
+      // the store that nothing here uses, which the next rotation replaces.
+      const credential = row.provider === 'file' ? ''
+        : applications.secretDestinationCredentialOf(row.identifier);
+      answer = await writeScope.outside('secret-destination.push', () =>
+        secrets.pushSecret(Object.assign({}, row.location, {
         provider: row.provider, payload: row.payload, label: row.name,
         secretName: name,
         value: { username: String(value.username || ''),
@@ -403,9 +411,8 @@ class SecretDestinations {
                  previous: String(value.previous || '') },
         ownSecret: !!ownSecret,
         // OPENED HERE, for this call, and held by nothing after it.
-        credential: row.provider === 'file' ? ''
-          : applications.secretDestinationCredentialOf(row.identifier)
-      }));
+        credential: credential
+      })));
     } catch (e: any) {
       const code = errorCodes.codeOf(e) || 'STS-SECDEST-0015';
       log.debug("Caught in SecretDestinations.write(): " + code);

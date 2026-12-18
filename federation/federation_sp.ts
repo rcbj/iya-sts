@@ -202,6 +202,7 @@ import scheduler = require('./../cluster/scheduler');
 // registers nothing and reaches `persistence.js` lazily, so it closes no
 // cycle.
 import clusterClaims = require('./../cluster/cluster_claims');
+import remoteIntents = require('../persistence/remote_intents');
 // The configured XML signature algorithms, for a signed outbound AuthnRequest.
 // A leaf in saml/ that registers nothing — the same answer every SAML signer in
 // this service reads, so a partner verifying our request and our assertions is
@@ -476,6 +477,8 @@ const partnerRefresh = realms.map({ persist: 'federation_sp.partnerRefresh' });
 // algorithm or key changed registers again. Per realm and persisted, as the
 // relationship is; `ensureRegistered()` argues why it is not an attribute.
 const registrations = realms.map({ persist: 'federation_sp.registrations' });
+// The kind of remote act a registration is (`persistence/remote_intents.js`).
+const REGISTRATION_INTENT = 'federation.registration';
 // How long a registration's claim is held (`ensureRegistered()`): longer
 // than a registration and the change log's window, so a second request or
 // node that read the old client finds the claim, not a second registration.
@@ -5826,6 +5829,8 @@ class FederationSp {
         }
       }
       return fedHttp.fetchPublished(parUrl, {
+        // RFC 9126: a request parked at the partner until it lapses.
+        exchange: 'a pushed authorization request (RFC 9126)',
         method: 'POST', accept: 'application/json',
         contentType: 'application/x-www-form-urlencoded',
         headers: headers, body: new URLSearchParams(body).toString()
@@ -6584,6 +6589,7 @@ class FederationSp {
     const body = new URLSearchParams(fields);
     body.set('openid.mode', 'check_authentication');
     const asked = await fedHttp.fetchPublished(String(record.fedTokenUrl), {
+      exchange: 'an OpenID 2.0 assertion checked at its provider',
       method: 'POST', body: body.toString(),
       contentType: 'application/x-www-form-urlencoded', accept: 'text/plain' });
     const valid = asked.ok && String(asked.body).split('\n')
@@ -8055,51 +8061,173 @@ class FederationSp {
   // The registration itself: the metadata POSTed, the client written to the
   // relationship, and what was registered recorded (#2737). `{ ok, record }`
   // or `{ ok: false, errorCode, why }`.
+  //
+  // BETWEEN TWO UNITS (#1590; rcbj, 2026-12-16): the POST makes a client at
+  // the partner, which no rollback here takes back, so the request's unit is
+  // committed with an intent before it, the client is settled in a unit of
+  // its own after it, and a settle that fails — or a process that stops
+  // before it — has the client DELETED at the partner
+  // (`persistence/remote_intents.js`, `recoverRegistration()`).
   private async registerAt(url, issuer, record, metadata,
                            signing): Promise<any> {
     const { federation, fedHttp, log } = this.deps;
     log.debug("Entering FederationSp.registerAt(). id=" + record.fedId);
-    const answer = await fedHttp.fetchPublished(url, {
-      method: 'POST', accept: 'application/json',
-      contentType: 'application/json', body: JSON.stringify(metadata) });
-    let registered: any = null;
+    const fedId = String(record.fedId);
+    let refusal: any = null;
+    let done: any;
     try {
-      registered = answer.ok ? JSON.parse(answer.body.toString('utf8'))
-                             : null;
+      done = await remoteIntents.perform({
+        kind: REGISTRATION_INTENT, target: fedId,
+        data: { issuer: issuer, url: url },
+        call: async () => {
+          const answer = await fedHttp.fetchPublished(url, {
+            method: 'POST', accept: 'application/json',
+            contentType: 'application/json', body: JSON.stringify(metadata) });
+          let registered: any = null;
+          try {
+            registered = answer.ok ? JSON.parse(answer.body.toString('utf8'))
+                                   : null;
+          } catch (e) {
+            log.debug("Caught in FederationSp.registerAt(): " +
+                      ((e && e.message) || e));
+            registered = null;
+          }
+          if (!registered || !registered.client_id) {
+            return { outcome: remoteIntents.outcomeOf(answer),
+                     why: 'The registration at ' + url + ' ' +
+                          (answer.ok ? 'answered no client_id'
+                                     : 'failed: ' + answer.why) };
+          }
+          return { outcome: 'done', registered: registered,
+            data: { clientId: String(registered.client_id),
+                    uri: String(registered.registration_client_uri || '') },
+            // Kept only until the registration is settled, sealed: this
+            // service holds no registration token afterwards, as before.
+            secret: String(registered.registration_access_token || '') };
+        },
+        settle: (answer) => {
+          if (answer.outcome !== 'done') {
+            refusal = { ok: false, errorCode: 'STS-FED-0212',
+                        why: answer.why };
+            return null;
+          }
+          return this.settleRegistration(record, issuer, signing,
+                                         answer.registered);
+        }
+      });
     } catch (e) {
       log.debug("Caught in FederationSp.registerAt(): " +
                 ((e && e.message) || e));
-      registered = null;
+      log.debug("Leaving FederationSp.registerAt(). Not recorded.");
+      return { ok: false, errorCode: (e && e.errorCode) || 'STS-FED-0212',
+               why: String((e && e.message) || e) };
     }
-    if (!registered || !registered.client_id) {
+    if (!done.ok) {
+      // An administrator's register-partner beside a sign-in's, or another
+      // administrator's: the one being made is the one to use.
+      const made = done.busy
+        ? await this.awaitRegistration(record, issuer, signing,
+                                       String(record.fedClientId || ''))
+        : null;
+      log.debug("Leaving FederationSp.registerAt(). Another's: " + !!made);
+      return made ? { ok: true, record: made }
+        : { ok: false, errorCode: 'STS-FED-0271',
+            why: 'This relationship could not be registered at ' + issuer +
+                 ' now: ' + done.why + '. Try again.' };
+    }
+    if (refusal) {
       log.debug("Leaving FederationSp.registerAt(). Refused.");
-      return { ok: false, errorCode: 'STS-FED-0212',
-               why: 'The registration at ' + url + ' ' +
-                    (answer.ok ? 'answered no client_id'
-                               : 'failed: ' + answer.why) };
+      return refusal;
     }
-    const writes = [['fedClientId', String(registered.client_id)],
+    log.info('federation: ' + record.fedId + ' registered itself at ' +
+             issuer + ' as ' + done.value + '.');
+    log.debug("Leaving FederationSp.registerAt().");
+    return { ok: true, record: federation.get(record.fedId) };
+  }
+
+  // The client the partner made, written to the relationship and recorded.
+  // All of it or none: it THROWS when a field could not be written, and its
+  // unit is rolled back. The fields already written are put back by hand
+  // too, because the directory keeps no before-image in memory mode.
+  private settleRegistration(record, issuer, signing, registered): string {
+    const { federation, log } = this.deps;
+    log.debug("Entering FederationSp.settleRegistration(). id=" +
+              record.fedId);
+    const client = String(registered.client_id);
+    const writes = [['fedClientId', client, String(record.fedClientId || '')],
                     ['fedClientSecret',
-                     String(registered.client_secret || '')],
-                    ['fedRegisteredIssuer', issuer]];
+                     String(registered.client_secret || ''),
+                     String(record.fedClientSecret || '')],
+                    ['fedRegisteredIssuer', issuer,
+                     String(record.fedRegisteredIssuer || '')]];
     for (let i = 0; i < writes.length; i++) {
       const wrote = federation.update(record.fedId,
         { field: writes[i][0], value: writes[i][1] });
       if (!wrote || !wrote.ok) {
-        log.debug("Leaving FederationSp.registerAt(). Not written.");
-        return { ok: false, errorCode: 'STS-FED-0212',
-                 why: 'The partner registered this service as "' +
-                      registered.client_id + '", and ' + writes[i][0] +
-                      ' could not be written to the relationship.' };
+        for (let back = i - 1; back >= 0; back--) {
+          federation.update(record.fedId,
+            { field: writes[back][0], value: writes[back][2] });
+        }
+        log.debug("Leaving FederationSp.settleRegistration(). Not written.");
+        throw Object.assign(new Error('The partner registered this service ' +
+          'as "' + client + '", and ' + writes[i][0] + ' could not be ' +
+          'written to the relationship.'), { errorCode: 'STS-FED-0212' });
       }
     }
     registrations.set(String(record.fedId), {
-      clientId: String(registered.client_id), issuer: issuer,
+      clientId: client, issuer: issuer,
       signing: signing, at: new Date().toISOString() });
-    log.info('federation: ' + record.fedId + ' registered itself at ' +
-             issuer + ' as ' + registered.client_id + '.');
-    log.debug("Leaving FederationSp.registerAt().");
-    return { ok: true, record: federation.get(record.fedId) };
+    log.debug("Leaving FederationSp.settleRegistration().");
+    return client;
+  }
+
+  // A registration whose result was never recorded here (#1590): kept when
+  // the relationship names the client after all, deleted at the partner with
+  // RFC 7592 section 2.3 otherwise. Section 2.3 answers 204; a 404 says it
+  // is gone, and so does a 401 to a token an earlier attempt used, since a
+  // token of a client that no longer exists is answered 401 (section 2.1).
+  async recoverRegistration(row, token: string): Promise<any> {
+    const { federation, fedHttp, log } = this.deps;
+    log.debug("Entering FederationSp.recoverRegistration(). id=" +
+              row.target);
+    const data = row.data || {};
+    if (!data.clientId) {
+      log.debug("Leaving FederationSp.recoverRegistration(). Unknown.");
+      return { abandon: 'whether ' + data.issuer + ' registered this ' +
+        'service is not known: the call was sent and no answer was ' +
+        'recorded. A client it made, with no use here, is the partner\'s ' +
+        'to remove' };
+    }
+    const held = federation.get(row.target);
+    if (held && String(held.fedClientId || '') === data.clientId) {
+      log.debug("Leaving FederationSp.recoverRegistration(). It stands.");
+      return { done: 'the relationship holds client ' + data.clientId };
+    }
+    if (!data.uri || !token) {
+      log.debug("Leaving FederationSp.recoverRegistration(). No way to.");
+      return { abandon: data.issuer + ' registered this service as ' +
+        data.clientId + ', which nothing here uses, and answered no ' +
+        'RFC 7592 configuration endpoint and token to delete it with' };
+    }
+    const answer = await fedHttp.fetchPublished(data.uri, {
+      method: 'DELETE', accept: 'application/json',
+      headers: { Authorization: 'Bearer ' + token } });
+    const status = Number(answer.status) || 0;
+    if (answer.ok || status === HttpStatus.NOT_FOUND ||
+        (status === HttpStatus.UNAUTHORIZED && row.attempts > 1)) {
+      log.debug("Leaving FederationSp.recoverRegistration(). Deleted.");
+      return { done: 'client ' + data.clientId + ' was deleted at ' +
+                     data.issuer };
+    }
+    const why = 'client ' + data.clientId + ', which nothing here uses, ' +
+      'could not be deleted at ' + data.issuer + ': ' +
+      String(answer.why || status);
+    // The partner's refusal is final; an outage is not.
+    const final = status >= HttpStatus.BAD_REQUEST &&
+      status < HttpStatus.INTERNAL_SERVER_ERROR &&
+      status !== HttpStatus.TOO_MANY_REQUESTS;
+    log.debug("Leaving FederationSp.recoverRegistration(). Not deleted.");
+    return final ? { abandon: why } : { retry: why };
   }
 
   // A registration another request claimed: its client, once it is written
@@ -11648,6 +11776,16 @@ const slot = new InstanceSlot<FederationSp>(
 // exported `registerRoutes(app)` at the point in the route order where
 // requiring this module used to register them.
 
+// WHAT RECOVERS A REGISTRATION NOBODY RECORDED (#1590), reached through the
+// slot so it is whichever instance this process runs. Its token is sealed as
+// a partner's refresh token is: a credential of the partner's, held a while.
+remoteIntents.define(REGISTRATION_INTENT, {
+  title: 'The registration of a federation relationship at its partner',
+  recover: slot.forward('recoverRegistration'),
+  seal: federation.sealPartnerToken,
+  open: federation.openPartnerToken
+});
+
 // Standalone, build the default now, as loading this module always did.
 slot.buildNowUnlessDeferred();
 
@@ -11804,5 +11942,9 @@ export = {
   /**
    * Forwards to `FederationSp.signerStillAccepted()`.
    */
-  signerStillAccepted: slot.forward('signerStillAccepted')
+  signerStillAccepted: slot.forward('signerStillAccepted'),
+  /**
+   * Forwards to `FederationSp.recoverRegistration()` (#1590).
+   */
+  recoverRegistration: slot.forward('recoverRegistration')
 };

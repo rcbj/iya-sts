@@ -503,6 +503,7 @@ const PIP_NS = 'urn:sts:xacml:pip:1.0';
 // This constant is the default, read per query so a change reaches the next
 // one.
 import XacmlProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const PIP_MAX_DESIGNATORS = XacmlProperties.PIP_MAX_DESIGNATORS;
 
 /**
@@ -2720,6 +2721,17 @@ class XacmlSurface {
   // A dispatched pool's worker waits the same way (below). Everywhere else
   // (one process, the cluster off) the nudge goes at once.
   // ---------------------------------------------------------------------------
+  private afterOperation(dispatch: () => void): void {
+    const { log } = this.deps;
+    log.debug("Entering XacmlSurface.afterOperation().");
+    // AND NEVER FOR AN OPERATION THAT IS ROLLED BACK (#1590): the unit the
+    // change was made in commits first, then the wait below.
+    writeScope.afterCommit(() => {
+      this.afterCommit(dispatch);
+    });
+    log.debug("Leaving XacmlSurface.afterOperation().");
+  }
+
   private afterCommit(dispatch: () => void): void {
     const { log, errorCodes, loadBarrier, loadPersistence } = this.deps;
     log.debug("Entering XacmlSurface.afterCommit().");
@@ -2782,7 +2794,7 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.nudgeRegisteredPeps(). Turned off.');
       return;
     }
-    self.afterCommit(function () {
+    self.afterOperation(function () {
       self.dispatchNudge(what);
     });
     log.debug('Leaving XacmlSurface.nudgeRegisteredPeps().');
@@ -2834,7 +2846,7 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.notePepPolicies(). Remote PEPs off.');
       return;
     }
-    self.afterCommit(function () {
+    self.afterOperation(function () {
       log.debug('Entering notePepPoliciesNow().');
       try {
         self.checkPepPolicies(what);
@@ -2960,7 +2972,7 @@ class XacmlSurface {
       log.debug('Leaving XacmlSurface.nudgePeps(). Nobody, or off.');
       return;
     }
-    self.afterCommit(function () {
+    self.afterOperation(function () {
       self.dispatchNudge(what, wanted);
     });
     log.debug('Leaving XacmlSurface.nudgePeps(). ' + wanted.length);

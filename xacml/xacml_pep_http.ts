@@ -252,6 +252,7 @@ const NUDGE_TYP = 'pep-nudge+jwt';
  * a little apart.
  */
 import XacmlProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const NUDGE_LIFETIME_S = XacmlProperties.NUDGE_LIFETIME_S;
 
 /**
@@ -790,6 +791,11 @@ class PepNotifier {
     log.debug('Entering PepNotifier.nudge(). url=' + url);
     const full = !!(options && options.full);
     const pep = String((options && options.pep) || '');
+    const open = writeScope.insideUnit('a change nudge to a PEP');
+    if (open) {
+      log.debug("Leaving PepNotifier.nudge(). Inside a unit.");
+      return Promise.resolve({ ok: false, status: 0, why: open });
+    }
     log.debug("Leaving PepNotifier.nudge().");
     return new Promise(function (resolve: (r: NudgeResult) => void) {
       if (!self.notifyAllowed()) {

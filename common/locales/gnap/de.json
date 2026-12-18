@@ -35,8 +35,6 @@
   "done.deniedTitle": "Nicht genehmigt",
   "done.approved": "Sie haben die Anfrage genehmigt",
   "done.denied": "Die Anfrage wurde nicht genehmigt",
-  "done.told": "{name} wurde benachrichtigt.",
-  "done.notTold": "{name} konnte nicht direkt benachrichtigt werden und erfährt es bei der nächsten Prüfung.",
   "done.returnTo": "Kehren Sie zu {name} zurück; dort wird die Antwort abgeholt.",
   "sent.title": "Zur Genehmigung gesendet",
   "sent.heading": "An die Person gesendet, die sie nennt",

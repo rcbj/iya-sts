@@ -150,6 +150,7 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const TYPES = ['syslog', 'file', 'webhook', 'splunk', 'logrhythm'];
 const SECRET_LABEL = 'audit-export-secret';
 import CommonProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const BODY_CAP = CommonProperties.BODY_CAP;
 const NIL = '-';
 
@@ -809,6 +810,12 @@ class AuditExport {
     const { log: logger } = this.deps;
     logger.debug("Entering AuditExport.offerEvent(). " + dest.id);
     let result: SendResult;
+    const open = dest.type === 'file' ? ''
+      : writeScope.insideUnit('an audit event');
+    if (open) {
+      logger.debug("Leaving AuditExport.offerEvent(). Inside a unit.");
+      return this.failed('transient', 'STS-STORE-0212', open);
+    }
     try {
       switch (dest.type) {
         case 'file':
@@ -2392,7 +2399,12 @@ class AuditExport {
         'No destination has that id.');
     }
     const event = this.testEvent(dest);
-    const sent = await this.offerEvent(dest, event, { socket: null });
+    // With no unit open (#1590): the answer reports the delivery, so it
+    // cannot wait for the commit.
+    const self = this;
+    const sent = await writeScope.outside('audit-export.test', function () {
+      return self.offerEvent(dest, event, { socket: null });
+    });
     if (!sent.ok) {
       auditLog.audit({
         action: 'admin.audit-export.test',

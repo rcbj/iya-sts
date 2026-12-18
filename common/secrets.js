@@ -6023,6 +6023,14 @@ async function pushSecret(target) {
   log.debug("Entering pushSecret(). provider=" +
             (target && target.provider));
   const t = target || {};
+  const open = t.provider === 'file' ? ''
+    : require('../persistence/write_scope').insideUnit(
+        'a secret for a secret destination');
+  if (open) {
+    log.debug("Leaving pushSecret(). Inside a unit.");
+    throw pushRefusal('The secret was not pushed: ' + open + '.',
+                      'STS-STORE-0212');
+  }
   if (DESTINATION_PROVIDERS.indexOf(t.provider) < 0) {
     throw pushRefusal('"' + t.provider + '" is not a secret destination ' +
       'provider. It is one of ' + DESTINATION_PROVIDERS.join(', ') + '.',
