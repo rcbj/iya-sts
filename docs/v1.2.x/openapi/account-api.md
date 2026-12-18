@@ -3343,6 +3343,24 @@ Scope: `account:manage`.
 | `stepUp.maxAge` | number |  |  |
 | `stepUp.prompt` | string |  |  |
 
+**503**: Whether the request had already been answered could not be asked of the store every node shares, so nothing was recorded. Try again after `Retry-After`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## GET /account-api/claim-sources
 
 `getClaimSources`
@@ -5187,6 +5205,26 @@ Scope: `account:manage`.
 | `ok` | boolean |  |  |
 
 **429**: Too many codes that matched nothing.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+| `view` | object |  |  |
+| `view.enabled` | boolean |  |  |
+| `view.record` | object |  |  |
+| `view.record.clientId` | string |  |  |
+| `view.record.clientName` | string |  |  |
+| `view.record.expiresAt` | string or number, or null |  |  |
+| `view.record.resources` | list |  |  |
+| `view.record.resources[]` | string |  |  |
+| `view.record.scope` | string |  |  |
+| `view.record.userCode` | string |  |  |
+| `view.typed` | string |  |  |
+
+**503**: Whether the request had already been answered could not be asked of the store every node shares, so nothing was recorded. Try again after `Retry-After`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

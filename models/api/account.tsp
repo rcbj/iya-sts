@@ -6419,6 +6419,10 @@ op `getSignInRequests`(@js(#{`maxLength`:256}) `parameters/0/schema`: string,
         `description`:"The token is for another audience or does not carry `account:manage`, or the access policy refused the person.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `503`:#{
+        `description`:"Whether the request had already been answered could not be asked of the store every node shares, so nothing was recorded. Try again after `Retry-After`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `default`:#{
         `description`:"A refusal or a failure.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -6455,6 +6459,7 @@ op `answerSignInRequest`(@js(#{
     `error`?: string;
     `stepUp`?: WithAcrValuesPromptMaxAge
   },
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
@@ -6897,6 +6902,10 @@ op `getDeviceRequest`(@js(#{`maxLength`:32}) `parameters/0/schema`: string,
         `description`:"Too many codes that matched nothing.",
         `content`:#{`application/json`:#{`schema`:null}}
       },
+      `503`:#{
+        `description`:"Whether the request had already been answered could not be asked of the store every node shares, so nothing was recorded. Try again after `Retry-After`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
       `default`:#{
         `description`:"A refusal or a failure.",
         `content`:#{`application/json`:#{`schema`:null}}
@@ -6926,6 +6935,7 @@ op `answerDeviceRequest`(`requestBody/content/application~1json/schema`: {
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc42,
+  `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc42,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4): void;
