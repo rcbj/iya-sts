@@ -28,10 +28,10 @@
 // is deliberately not repeated beside each statement.
 //
 // WHAT IS NOT HERE, BECAUSE POSTGRESQL'S DRIVER NEEDS IT ONLY FOR AN OLDER
-// DATABASE: no SCHEMA_COLUMNS, SCHEMA_UPGRADES, SCHEMA_RETIRED or
-// SCHEMA_RELOPTIONS. Every MariaDB store is built at this version, so there
-// is no older shape to bring forward — the first change to THIS schema
-// after it is the one that will need them. (31, #1290, and 34, #1328,
+// DATABASE: no SCHEMA_UPGRADES, SCHEMA_RETIRED or SCHEMA_RELOPTIONS. Every
+// MariaDB store was built at its version until #1590 P5 (schema version 35)
+// added `sts_changes.txn`, the first change to THIS schema after it; so
+// SCHEMA_COLUMNS is here, and the rest is not. (31, #1290, and 34, #1328,
 // rebuilt only PostgreSQL's asked-names index, which MariaDB has no copy
 // of: its key table holds every name. The number moves with PostgreSQL's
 // all the same, so a store says one version on either engine —
@@ -62,6 +62,13 @@ const SCHEMA_VERSION = PersistenceProperties.SCHEMA_VERSION;
 // models/persistence/persistence_mariadb.tsp (#1390).
 const SCHEMA_OBJECTS = ModelTables.file('persistence.mariadb.json').objects;
 
+// THE COLUMNS ADDED TO A TABLE THAT MAY ALREADY EXIST (#1590 P5, the first:
+// `sts_changes.txn`), each `{ table, column, statement }`: the model's
+// `added`, as PostgreSQL's SCHEMA_COLUMNS is. `open_mariadb.js` adds each
+// one a store lacks.
+const SCHEMA_COLUMNS =
+  ModelTables.file('persistence.mariadb.json').added || [];
+
 /**
  * The tables of the schema, in creation order.
  */
@@ -80,6 +87,7 @@ const LIMITS = { dnKey: 352, realm: 64 };
 module.exports = {
   LIMITS: LIMITS,
   SCHEMA_VERSION: SCHEMA_VERSION,
+  SCHEMA_COLUMNS: SCHEMA_COLUMNS,
   SCHEMA_OBJECTS: SCHEMA_OBJECTS,
   TABLES: TABLES
 };

@@ -12968,8 +12968,8 @@
     "text": "Aufbewahrung des Änderungsprotokolls (s)"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "Wie lange eine Zeile des Änderungsprotokolls (sts_changes) mindestens behalten wird, nach der Uhr der Datenbank. Eine Zeile wird nur entfernt, wenn sie älter als dieser Wert ist UND unter der niedrigsten Position liegt, die jeder Prozess gemeldet hat, der das Protokoll noch liest — ein Prozess, der so lange nicht gemeldet hat, oder dessen Cluster-Knoten kein Mitglied mehr ist, gilt als verschwunden. Halten Sie den Wert deutlich über der längsten Pause, die ein lebender Prozess überstehen könnte, und über zehn Minuten, so lange wartet ein Leser auf eine Änderung, die verspätet festgeschrieben wurde. 0 schaltet das Kürzen aus, und das Protokoll wächst für immer, was es vor dem 2026-09-14 tat."
+    "en": "d2543c02650fd314",
+    "text": "Wie lange eine Zeile des Änderungsprotokolls (sts_changes) mindestens behalten wird, nach der Uhr der Datenbank. Eine Zeile wird nur entfernt, wenn sie älter als dieser Wert ist UND unter der niedrigsten Position liegt, die jeder Prozess gemeldet hat, der das Protokoll noch liest — ein Prozess, der so lange nicht gemeldet hat, oder dessen Cluster-Knoten kein Mitglied mehr ist, gilt als verschwunden. Halten Sie den Wert deutlich über der längsten Pause, die ein lebender Prozess überstehen könnte, und über zehn Minuten, so lange wartet ein Leser auf eine Änderung, die verspätet festgeschrieben wurde. Ein Wert unter 60 wird als 60 genommen, weil ein Schreibvorgang, dessen Antwort auf das COMMIT verloren ging, geprüft wird, indem seine Zeile im Protokoll gesucht wird. 0 schaltet das Kürzen aus, und das Protokoll wächst für immer, was es vor dem 2026-09-14 tat."
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",

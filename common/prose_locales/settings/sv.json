@@ -12968,8 +12968,8 @@
     "text": "Kvarhållning av ändringsloggen (s)"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "Hur länge en rad i ändringsloggen (sts_changes) behålls minst, enligt databasens klocka. En rad tas bort bara när den är äldre än så här OCH ligger under den lägsta position som varje process som fortfarande läser loggen har rapporterat — en process som inte har rapporterat på så här lång tid, eller vars klusternod inte längre är medlem, anses vara borta. Håll det väl över den längsta paus som en levande process kan överleva och över tio minuter, vilket är hur länge en läsare väntar på en ändring som checkades in sent. 0 stänger av trimningen, och loggen växer för evigt, vilket är vad den gjorde före 2026-09-14."
+    "en": "d2543c02650fd314",
+    "text": "Hur länge en rad i ändringsloggen (sts_changes) behålls minst, enligt databasens klocka. En rad tas bort bara när den är äldre än så här OCH ligger under den lägsta position som varje process som fortfarande läser loggen har rapporterat — en process som inte har rapporterat på så här lång tid, eller vars klusternod inte längre är medlem, anses vara borta. Håll det väl över den längsta paus som en levande process kan överleva och över tio minuter, vilket är hur länge en läsare väntar på en ändring som checkades in sent. Ett värde under 60 tas som 60, eftersom en skrivning vars svar på COMMIT gick förlorat kontrolleras genom att dess rad söks i loggen. 0 stänger av trimningen, och loggen växer för evigt, vilket är vad den gjorde före 2026-09-14."
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",

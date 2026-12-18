@@ -755,10 +755,17 @@ CREATE TABLE IF NOT EXISTS sts_changes (
   kind   text        NOT NULL,
   realm  text        NOT NULL DEFAULT '',
   key    text        NOT NULL DEFAULT '',
-  at     timestamptz NOT NULL DEFAULT now()
+  at     timestamptz NOT NULL DEFAULT now(),
+  txn    bigint
 );
 
 CREATE INDEX IF NOT EXISTS sts_changes_at ON sts_changes (at);
+
+-- THE WRITING TRANSACTION'S NUMBER (#1590 P5, schema version 35). Added
+-- separately for the realm domain's reason. No index: it is read only after
+-- a COMMIT whose answer was lost, by origin and number, over a log the trim
+-- keeps short.
+ALTER TABLE sts_changes ADD COLUMN IF NOT EXISTS txn bigint;
 
 -- AUTOVACUUM FOR THE CHANGE LOG (#630, schema version 19): the trim deletes
 -- its tail all the time, and the defaults let dead rows reach a fifth of the
@@ -1466,7 +1473,7 @@ CREATE TABLE IF NOT EXISTS sts_schema (
 -- WHAT VERSION OF THE ABOVE THIS IS. The driver writes the same row on open()
 -- and `tests/postgres_schema.js` checks that this number is its SCHEMA_VERSION,
 -- so the two cannot disagree about which schema is on disk.
-INSERT INTO sts_schema (version) VALUES (34) ON CONFLICT (version) DO NOTHING;
+INSERT INTO sts_schema (version) VALUES (35) ON CONFLICT (version) DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- THE APPLICATION ROLE: READ AND WRITE THE ROWS, AND NOTHING ELSE.

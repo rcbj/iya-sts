@@ -521,6 +521,8 @@ Raised from: persistence/.
 | `STS-STORE-0202` | A run of the persistence.username-fold-key-backfill job, which gives the directory entries written before #1395 their usernamefold and registrationpending index keys, stopped on a store error; the pages it finished are kept, and the next run resumes after the last one. | none — logged; until the walk finishes, self-registration's lookalike refusal in a windowed process misses the people not yet reached |
 | `STS-STORE-0203` | The username fold key backfill (#1395) skipped a directory entry whose sealed attributes do not open in this process, even after the data-key rows were read again; the walk finishes and writes its mark, and the entry is keyed when it is next written. The first few are named, then a count per run. | — |
 | `STS-STORE-0205` | A flush of the realms, the settings and the directory in one transaction met a permanent data error. It was written again step by step, which drops only the rows that can never commit. The merges of rows another node had changed run after that transaction's COMMIT, so an error there is met after the rest committed, and the steps write the same rows again (#1590). | none — logged, never sent |
+| `STS-STORE-0206` | A COMMIT's answer was lost (the connection failed or the server went down while it ran), and whether it committed could not be told by reading its change row back. The transaction is in doubt: its writes stay in memory and are written again (#1590). | none — logged, never sent |
+| `STS-STORE-0207` | A COMMIT's answer was lost, and reading its change row back showed that it committed: it was settled as committed (#1590). | none — logged, never sent |
 
 ## STS-CLUSTER
 

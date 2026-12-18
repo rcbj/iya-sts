@@ -12968,8 +12968,8 @@
     "text": "Retención del registro de cambios (s)"
   },
   "persistence.changeLogRetentionS|description": {
-    "en": "543e89bfaeba9cc3",
-    "text": "Cuánto tiempo se conserva como mínimo una fila del registro de cambios (sts_changes), según el reloj de la base de datos. Una fila solo se elimina cuando es más antigua que esto Y está por debajo de la posición más baja que ha informado cada proceso que todavía lee el registro — un proceso que no ha informado durante este tiempo, o cuyo nodo del clúster ya no es miembro, se da por desaparecido. Manténgalo muy por encima de la pausa más larga que podría sobrevivir un proceso vivo y por encima de diez minutos, que es lo que espera un lector un cambio que se confirmó tarde. 0 desactiva la depuración, y el registro crece para siempre, que es lo que hacía antes del 2026-09-14."
+    "en": "d2543c02650fd314",
+    "text": "Cuánto tiempo se conserva como mínimo una fila del registro de cambios (sts_changes), según el reloj de la base de datos. Una fila solo se elimina cuando es más antigua que esto Y está por debajo de la posición más baja que ha informado cada proceso que todavía lee el registro — un proceso que no ha informado durante este tiempo, o cuyo nodo del clúster ya no es miembro, se da por desaparecido. Manténgalo muy por encima de la pausa más larga que podría sobrevivir un proceso vivo y por encima de diez minutos, que es lo que espera un lector un cambio que se confirmó tarde. Un valor inferior a 60 se toma como 60, porque una escritura cuya respuesta al COMMIT se perdió se comprueba buscando su fila en el registro. 0 desactiva la depuración, y el registro crece para siempre, que es lo que hacía antes del 2026-09-14."
   },
   "cluster.mode|label": {
     "en": "bcdd3e842ba471d8",

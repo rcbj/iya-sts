@@ -76,7 +76,11 @@ function nodeAChild() {
       return rows([row]);
     }
     if (/^INSERT INTO sts_changes/.test(text)) {
-      for (let i = 0; i + 3 < p.length; i += 4) {
+      // A row is five parameters since `txn` (#1590 P5): counted from
+      // the statement's column list, so either shape reads.
+      const width = /sts_changes \(([^)]*)\)/.exec(text)[1].split(',')
+        .length;
+      for (let i = 0; i + width - 1 < p.length; i += width) {
         db.log.push({ seq: db.log.length + 1, origin: p[i], kind: p[i + 1],
                       realm: p[i + 2], key: p[i + 3] });
       }
