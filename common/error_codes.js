@@ -13689,8 +13689,8 @@ const CODES = [
       'authorization was refused because the claim store could not be ' +
       'asked whether the request had already been answered (#2845). It ' +
       'fails closed: nothing is recorded, and the person may try again.',
-    spec: 'none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the ' +
-      'console test control (STS-ADMIN-0813) refuses' },
+    spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
+      'this code; the console test control (STS-ADMIN-0813) refuses' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

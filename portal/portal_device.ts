@@ -66,6 +66,7 @@ interface PortalDeviceDeps {
 
 // Section 5.1: five wrong codes a session, then ten minutes refused.
 import PortalProperties = require('./properties');
+import HttpStatus = require('../common/http_status');
 const WRONG_CODE_LIMIT = PortalProperties.WRONG_CODE_LIMIT;
 const WRONG_CODE_WINDOW_MS = PortalProperties.WRONG_CODE_WINDOW_MS;
 // The size cap on the count, checked at the insert: the oldest goes.
@@ -276,6 +277,18 @@ class PortalDevice {
       // a request: it is no wrong guess, and is not counted as one.
       if (!answered.answered && !answered.errorCode) {
         this.noteWrong(key);
+      }
+      // THE STORE COULD NOT BE ASKED (STS-OAUTH-1033, the #2927 review):
+      // not a code that matched nothing, and not the person's mistake, so
+      // not a 400. Nothing was recorded; a 503 with Retry-After says to try
+      // the same answer again.
+      if (answered.errorCode === 'STS-OAUTH-1033') {
+        res.set('Retry-After', String(PortalProperties.ANSWER_RETRY_AFTER_S));
+        log.debug("Leaving PortalDevice.answer(). The store could not be " +
+                  "asked.");
+        return ctx.refuse(res, HttpStatus.SERVICE_UNAVAILABLE,
+                          'STS-OAUTH-1033', answered.why,
+                          { view: this.view('', null) });
       }
       log.debug("Leaving PortalDevice.answer(). Refused.");
       return ctx.refuse(res, 400, 'STS-PORTAL-0095', answered.why,
