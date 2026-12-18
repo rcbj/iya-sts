@@ -207,14 +207,33 @@ const links = realms.map({ persist: 'scimClient.links' });
 // Per client: the pause (`pausedUntil`, `failures`, `probe`) and the last
 // reconciliation. In a service deployed as cells the PAUSE is kept in
 // `pauses` instead, and this holds the last reconciliation alone.
-const states = realms.map({ persist: 'scimClient.state' });
+//
+// BOTH PAUSE ROWS ARE MERGED, NOT WRITTEN WHOLE (#2881, #1590). Each was
+// read, changed and written back whole, so two nodes recording a failure
+// and a success at once each wrote its copy over the other's: a success
+// undone by a failure counted on a copy from before it (a client left
+// paused that had answered), or one node's failure count lost (a pause
+// ended early). Now a success that ends a run of failures counts the
+// row's `run` on, and two copies merge by `ScimClients.mergePause()`: the
+// copy of the later run stands whole, and within one run the larger
+// failure count, the later `pausedUntil` and the later probe. The last
+// reconciliation, on this row, is the later one.
+const states = realms.map({ persist: 'scimClient.state',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ScimClients.mergePause(mine, theirs);
+  },
+  mergeOnApply: true });
 // THE PAUSE SHARED BY EVERY CELL (#553 section 5), per client: `failures`,
 // `pausedUntil`, `probe` and `probeAt`. GLOBAL-tier (`persistence/
 // tiers.js`): a 429 or a 5xx seen in any cell pauses every cell, and one
 // probe goes cluster-wide. Written only on a failure and a recovery, and it
 // holds no person's data — a client id, two times, a count and the probe's
 // row id. Unused, and empty, in a service that is one cell.
-const pauses = realms.map({ persist: 'scimClient.pause' });
+const pauses = realms.map({ persist: 'scimClient.pause',
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ScimClients.mergePause(mine, theirs);
+  },
+  mergeOnApply: true });
 // WHAT A CLIENT KEEPS OUT (#2733): `<client>|<type>|<uuid>` ->
 // { type, uuid, name, reason, roles, since }, one row per administrator or
 // role group the client's scope would otherwise push. Written only by the
@@ -1631,7 +1650,8 @@ class ScimClients {
     const held = this.states.realmMap(realmId).get(clientId);
     log.debug("Leaving ScimClients.stateOf().");
     return Object.assign({ failures: 0, pausedUntil: 0, probe: '',
-                           lastReconcileAt: 0, lastReconcile: null },
+                           probeAt: 0, run: 0, lastReconcileAt: 0,
+                           lastReconcile: null },
                          held || {});
   }
 
@@ -1649,7 +1669,69 @@ class ScimClients {
     const held = this.pauses.realmMap(realmId).get(clientId);
     log.debug("Leaving ScimClients.pauseOf(). Shared.");
     return Object.assign({ failures: 0, pausedUntil: 0, probe: '',
-                           probeAt: 0 }, held || {});
+                           probeAt: 0, run: 0 }, held || {});
+  }
+
+  /**
+   * Two nodes' copies of a client's pause row merged (#2881, #1590): the
+   * row of `scimClient.pause`, or of `scimClient.state`, which also holds
+   * the last reconciliation. Pure, the same from either side, and settled
+   * after one: merging the answer with either copy gives the answer.
+   *
+   * A RUN of failures is told by `run`, which a success that ends the
+   * pause counts on (`notePause()`): a count, never a clock. The copies
+   * of the highest run are the ones that stand, and a copy of an older run
+   * adds nothing, so a failure counted on a copy from before the success
+   * does not undo it. Within the run, the larger failure count (each node
+   * only ever adds to the one it read), the later `pausedUntil`, and the
+   * probe stamped later (`probeAt`, a tie by its text). The last
+   * reconciliation is the one made later, kept apart from the run.
+   *
+   * @param mine - the copy held here
+   * @param theirs - the copy arriving, or the store's
+   * @returns the merged row
+   */
+  static mergePause(mine: Json, theirs: Json): Json {
+    // A HOT PATH (every flush and apply of the row): no Entering/Leaving
+    // pair.
+    if (!mine || !theirs || typeof mine !== 'object' ||
+        typeof theirs !== 'object') {
+      return mine || theirs;
+    }
+    const num = function (v: unknown): number {
+      return Number(v) || 0;
+    };
+    const run = Math.max(num(mine.run), num(theirs.run));
+    const inRun = [mine, theirs].filter(function (c: Json): boolean {
+      return num(c.run) === run;
+    });
+    const out: Json = { failures: 0, pausedUntil: 0, probe: '',
+                        probeAt: 0, run: run };
+    inRun.forEach(function (c: Json): void {
+      out.failures = Math.max(out.failures, num(c.failures));
+      out.pausedUntil = Math.max(out.pausedUntil, num(c.pausedUntil));
+      const probe = String(c.probe || '');
+      if (num(c.probeAt) > out.probeAt ||
+          (num(c.probeAt) === out.probeAt && probe > out.probe)) {
+        out.probe = probe;
+        out.probeAt = num(c.probeAt);
+      }
+    });
+    if ('lastReconcileAt' in mine || 'lastReconcileAt' in theirs ||
+        'lastReconcile' in mine || 'lastReconcile' in theirs) {
+      const text = function (c: Json): string {
+        return JSON.stringify(c.lastReconcile === undefined
+          ? null : c.lastReconcile);
+      };
+      const a = num(mine.lastReconcileAt);
+      const b = num(theirs.lastReconcileAt);
+      const later = a !== b ? (a > b ? mine : theirs)
+        : (text(mine) >= text(theirs) ? mine : theirs);
+      out.lastReconcileAt = num(later.lastReconcileAt);
+      out.lastReconcile = later.lastReconcile === undefined
+        ? null : later.lastReconcile;
+    }
+    return out;
   }
 
   private writePause(realmId: string, clientId: string, patch: Json): void {
@@ -1663,6 +1745,23 @@ class ScimClients {
     const next = Object.assign(this.pauseOf(realmId, clientId), patch);
     this.pauses.realmMap(realmId).set(clientId, next);
     log.debug("Leaving ScimClients.writePause(). Shared.");
+  }
+
+  // THE RUN IS ENDED BY A COUNT (#2881): a lift writes the next `run`, so a
+  // copy of the run it ends — this node's flush merging with the stored
+  // row, another node going on failing on its copy — loses to it in the
+  // merge (`mergePause()`). A lift that only zeroed the fields of the same
+  // run would lose to the larger count and the later end, and the client
+  // would stay paused. The probe's success and the console's deliver-now
+  // both end the pause through here.
+  private liftPause(realmId: string, clientId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.liftPause(). " + clientId);
+    const state = this.pauseOf(realmId, clientId);
+    this.writePause(realmId, clientId,
+                    { failures: 0, pausedUntil: 0, probe: '', probeAt: 0,
+                      run: (Number(state.run) || 0) + 1 });
+    log.debug("Leaving ScimClients.liftPause().");
   }
 
   // What a row is called as a PROBE: its id, and in a service deployed as
@@ -1926,9 +2025,9 @@ class ScimClients {
       }
     }
     if (state.probe !== me) {
-      this.writePause(row.realm, row.clientId,
-                      this.multi() ? { probe: me, probeAt: at }
-                                   : { probe: me });
+      // The probe is stamped in either kind of service, so two nodes'
+      // copies settle on the one taken later (`mergePause()`).
+      this.writePause(row.realm, row.clientId, { probe: me, probeAt: at });
     }
     log.debug("Leaving ScimClients.holdUntil(). The probe.");
     return 0;
@@ -1949,8 +2048,7 @@ class ScimClients {
       const ends = !Number(state.failures) || state.probe === me ||
                    Number(state.pausedUntil) <= now();
       if (ends && (state.failures || state.pausedUntil)) {
-        this.writePause(row.realm, row.clientId,
-                        { failures: 0, pausedUntil: 0, probe: '' });
+        this.liftPause(row.realm, row.clientId);
       }
       log.debug("Leaving ScimClients.notePause(). Cleared.");
       return;
@@ -1964,11 +2062,8 @@ class ScimClients {
     // THE PROBE: the row that ends the pause goes alone — in a service
     // deployed as cells, alone in the whole service.
     this.writePause(row.realm, row.clientId,
-                    this.multi()
-                      ? { failures: failures, pausedUntil: now() + pause,
-                          probe: me, probeAt: now() }
-                      : { failures: failures, pausedUntil: now() + pause,
-                          probe: me });
+                    { failures: failures, pausedUntil: now() + pause,
+                      probe: me, probeAt: now() });
     log.warn(errorCodes.tag('STS-SCIMC-0008') + 'scim client "' +
              row.clientId + '" in realm "' + row.realm + '": the service ' +
              'provider is failing (' + failures + ' in a row); its queue is ' +
@@ -5970,9 +6065,9 @@ class ScimClients {
                         (action === 'retry-dead' ? 'queued again.'
                                                  : 'purged.') };
     }
-    // deliver-now
-    this.writePause(realms.currentId(), before.identifier,
-                    { failures: 0, pausedUntil: 0, probe: '' });
+    // deliver-now: the pause's run ENDED, as the probe's success ends it
+    // (`liftPause()`), or the flush and the other nodes keep the pause.
+    this.liftPause(realms.currentId(), before.identifier);
     this.dueNow(before.identifier, realms.currentId());
     this.deliverSoon();
     log.debug("Leaving ScimClients.actHere(). Delivering now.");
@@ -6001,6 +6096,13 @@ class ScimClients {
   }
 
   // A client gone: its rows, links and state.
+  //
+  // THESE DELETES ARE NOT MERGED (#2881): `mergePause()` merges two copies
+  // of a row and has nothing to say about a row that is gone, so a late
+  // copy of the pause row from another node (a flush or an apply in flight
+  // when the client was removed) can bring it back. It matters only if a
+  // client identifier is used again: the new client would start paused
+  // under the old one's run until a success or a deliver-now lifts it.
   private purgeClient(clientId: string): void {
     const { log, realms } = this.deps;
     log.debug("Entering ScimClients.purgeClient(). " + clientId);
