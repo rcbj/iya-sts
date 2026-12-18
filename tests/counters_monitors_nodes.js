@@ -29,7 +29,10 @@
 //      no name and no refusal lost; both declare the merge
 //   D  the opaque-access-token miss limit at the doors that can wait: a
 //      guesser's misses spread over two nodes are refused at the limit,
-//      where the per-node count lets them through
+//      where the per-node count lets them through; the resource doors'
+//      synchronous count reaches the shared window too (D4), and a flood
+//      against a store that never answers asks it a bounded number of
+//      times (D5, #2935)
 //   E  the Android recheck mark: moved again once the directory has
 //      committed what it held when the key was registered, and not before
 //   F  the emailed factor's failures: two nodes' wrong codes, each on its
@@ -42,6 +45,7 @@ delete process.env.CONFIG_FILE;
 const log = require('bunyan').createLogger({ name: 'counters_monitors_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
+const CommonProperties = require('../common/properties');
 const realms = require('../common/realms');
 const config = require('../common/config');
 const persistence = require('../persistence/persistence');
@@ -517,6 +521,79 @@ async function sectionD(t) {
     }).length === 2,
             'D2. five concurrent misses: exactly two are let through',
             canon(burst));
+    // D4 (#2935): the RESOURCE doors' synchronous noteMiss() counts in the
+    // shared window too. Its answer is this process's bucket, raised by the
+    // shared count when the cluster is past the limit, so a second node
+    // lets through only the miss it answered before its first shared count
+    // came back; counted per node (D1's control) it let the limit through.
+    const settled = function () {
+      return new Promise(function (resolve) {
+        setImmediate(function () {
+          setImmediate(resolve);
+        });
+      });
+    };
+    websecurity.reset();
+    shared.windows.clear();
+    const atA = [opaque.noteMiss(req)];
+    await settled();
+    atA.push(opaque.noteMiss(req));
+    await settled();
+    websecurity.reset();
+    const atB = [opaque.noteMiss(req)];
+    await settled();
+    atB.push(opaque.noteMiss(req));
+    await settled();
+    t.check(atA[0] === null && atA[1] === null && atB[0] === null &&
+            !!atB[1] && Number(atB[1].retryAfterS) >= 1,
+            'D4. the synchronous noteMiss() of a resource door counts in ' +
+            'the shared window: after two misses at one node, the other ' +
+            'node answers the one miss before its shared count returns ' +
+            'and refuses the next (per node it allowed two)',
+            canon({ atA: atA, atB: atB }));
+    // D5 (#2935, the review): what a flood asks of the store is bounded. A
+    // store that never answers, a thousand misses from one address and one
+    // from each of a hundred more: at most one count in flight per bucket,
+    // and at most SHARED_COUNTS_IN_FLIGHT buckets at once.
+    let calls = 0;
+    const stalled = {
+      countWindow: function () {
+        calls += 1;
+        return new Promise(function () {});
+      },
+      peekWindow: function () {
+        return new Promise(function () {});
+      },
+      clearWindow: function () {
+        return Promise.resolve(true);
+      }
+    };
+    persistence.clusterStore = function () {
+      return stalled;
+    };
+    websecurity.reset();
+    const before = websecurity.sharedCountsHeld();
+    for (let i = 0; i < 1000; i += 1) {
+      opaque.noteMiss(req);
+    }
+    await settled();
+    const oneAddress = { calls: calls,
+                         held: websecurity.sharedCountsHeld() };
+    for (let i = 0; i < 100; i += 1) {
+      opaque.noteMiss({ socket: { remoteAddress: '198.51.100.' + i },
+                        headers: {} });
+    }
+    await settled();
+    const many = { calls: calls, held: websecurity.sharedCountsHeld() };
+    t.check(oneAddress.calls === 1 &&
+            many.calls === CommonProperties.SHARED_COUNTS_IN_FLIGHT -
+              before.inFlight &&
+            many.held.inFlight === CommonProperties.SHARED_COUNTS_IN_FLIGHT &&
+            many.held.skipped - before.skipped === 100 - many.calls + 1,
+            'D5. a flood with a store that never answers: one count in ' +
+            'flight for a thousand misses from one address, and at most ' +
+            'SHARED_COUNTS_IN_FLIGHT buckets at once for a hundred more',
+            canon({ before: before, oneAddress: oneAddress, many: many }));
     persistence.clusterStore = function () {
       return null;
     };
