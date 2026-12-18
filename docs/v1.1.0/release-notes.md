@@ -343,6 +343,81 @@ quotes either nonce in a refusal. The PKCE code verifier is still kept, as
 RFC 7636 requires it to be sent to the token endpoint. Sign-ins already in
 flight when the service is upgraded are still checked.
 
+Images now carry a tag for each release line: `:1.1` (on `ghcr.io/rcbj/iya-sts`, `docker.io/iyasec/iya-sts` and the `-xacml-pep` images) names the newest published 1.1 release, so pulling `:1.1` gets 1.1's fixes without moving to 1.2. `latest` is not moved by 1.1.1 while it names a 1.2.0 image.
+
+### Fixed: a remembered browser is recognised again
+
+In product mode, a browser a person had chosen to remember was not recognised at their next sign-in. The service wrote the browser cookie with its `__Host-` prefix already in place, while the cookie layer took the prefix off incoming cookies before they were read. So "Remember this browser" never took effect, and a copied browser cookie was never detected (#2407). The cookie is now named the same way as every other cookie of this service. Browsers that already hold a remembered-browser cookie are recognised with nothing to do. No setting changes, and no upgrade step is needed.
+
+### Fixed: a merged GNAP grant keeps what its approval was given for
+
+On a service with several nodes, when one node's copy of a GNAP grant held the resource owner's approval and another node's older copy had been changed more often, merging the two kept the approval but took the policy's interaction requirement and its narrowed rights from the older copy (#2801). The merged grant now keeps the requirement and narrowing that the approval was given for. A single-node service is not affected. No setting changes, and no upgrade step is needed.
+
+### Security: a SCIM filter can no longer hold a request in the filter parser
+
+A crafted SCIM filter, path or id could make the SCIM library's filter parser backtrack for a long time, holding a request, and the process serving it, with a short text. 1.1.x now refuses such a text with `400 invalidFilter` (`STS-SCIM-0092`) before the library reads it. The bound applies to every text the library parses as a filter:
+* `filter`, `attributes` and `excludedAttributes`, on the query string or in a SearchRequest body;
+* the resource id in the path;
+* a PATCH path, and the values of a PATCH `remove`;
+* any of these inside a Bulk request.
+
+Each such text is also limited to 4096 characters (`STS-SCIM-0004`, until now applied to the query string only). Ordinary filters are unaffected. No setting, no upgrade step.
+
+1.1.x does not bound regular expressions that an administrator or a policy author writes: XACML `*-regexp-match` patterns, `spiffe.httpChallengeAllowedDnsPatterns`, `spiffe.dockerSigstoreAllowedIdentities`, and RFC 9396 access-type schema `pattern`s. Write those without nested quantifiers. 1.2.0 refuses the unsafe shapes.
+
+### Security: The growing wait after a refused password counts every node's refusals
+
+The wait after each refused password (ASVS 5.0.0 6.3.1) was counted in a
+row each node read, added to and wrote back. On several nodes, refusals
+made at the same moment counted about once, so guessing at several nodes at
+once kept the wait short. Where the service shares rate-limit windows (on
+PostgreSQL), each refusal is now also counted there in one atomic step, and
+the wait is the longer of the two counts. While the shared count cannot be
+read, each attempt waits the longest wait (STS-HTTP-0038). A node on an
+older build neither counts nor reads the shared count, so during a rolling
+upgrade this holds once every node runs this build.
+
+When the rate-limit table reached its cap, the oldest entries were dropped
+at every node, so many fresh names could evict the entry of a name being
+guessed. The cap now drops finished entries first, then those that counted
+least.
+
+### Security: Every token of a revoked OAuth grant reaches the list of revoked tokens
+
+When an OAuth grant is revoked while another node mints a token under it,
+the grant's own cell refuses that token at once, but other cells and the
+status list only refuse it once it is listed as revoked. The job
+`oauth2.grant-management-ended` listed such tokens once per grant, thirty
+seconds after the revocation by the clock of the node that revoked it. A
+node whose clock ran ahead had the grant swept before the token arrived,
+and a token whose record arrived after the sweep was never listed, so other
+cells accepted it until it expired.
+
+The job now lists, at every run, each token recorded under a revoked grant
+that is not listed yet, whatever any node's clock says, and a token recorded
+under a grant the node already knows was revoked is listed at once. A token
+that is past its expiry but still inside `oauth2.clockSkewS`, which a
+verifier still accepts, is listed too. Another
+cell refuses such a token within a minute of its record arriving. Tokens
+missed before the upgrade are listed at the first run once every node in a
+cell runs this release.
+
+### Security: A token of a revoked OAuth grant can no longer be restored
+
+The console's NON-SPEC restore of a revoked token (`/admin/tokens` and
+`/admin/logout`, and `POST /admin-api/tokens/restore` and
+`POST /admin-api/logout/restore-token`) now refuses a token that was issued
+under an OAuth grant that has been revoked. Such a token stays refused
+while the grant's revocation is kept, so the restore used to report success
+and change nothing in the grant's own cell, while it took the token off the
+list of revoked tokens that every other cell and the status list read. The
+refusal is recorded as STS-ADMIN-1132. It holds in every cell: a token
+revoked because its grant was revoked says so on its revocation, which every
+cell reads, so a restore served by a cell that does not hold the grant is
+refused too. A restore of a whole set (`restore-set`) that holds such a
+token is refused and restores nothing. A token of a grant that is still
+live is restored as before.
+
 ## 1.1.0
 
 1.1.0 upgrades a deployment that is already running 1.0.0. Keep the
