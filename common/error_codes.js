@@ -13669,6 +13669,21 @@ const CODES = [
       'names nobody now: the person it was issued for was deleted (product ' +
       'mode, `mode.refusesTokenForGoneSubject()`).',
     spec: '401 invalid_token with a WWW-Authenticate challenge' },
+  { code: 'STS-OAUTH-1032',
+    summary: 'A person\'s answer to a CIBA request or a device ' +
+      'authorization was refused because the request had already been ' +
+      'answered, at this node or another: the answer is claimed once ' +
+      'across the cluster (#2845). The first answer stands; the person ' +
+      'is told the request was already answered.',
+    spec: 'none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the ' +
+      'console test control (STS-ADMIN-0813) refuses' },
+  { code: 'STS-OAUTH-1033',
+    summary: 'A person\'s answer to a CIBA request or a device ' +
+      'authorization was refused because the claim store could not be ' +
+      'asked whether the request had already been answered (#2845). It ' +
+      'fails closed: nothing is recorded, and the person may try again.',
+    spec: 'none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the ' +
+      'console test control (STS-ADMIN-0813) refuses' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +

@@ -4072,28 +4072,32 @@ class AdminActions {
           'request, on /portal/ciba.'] });
       }
       const approve = body.approve === true || String(body.approve) === 'true';
-      const answered = ciba.answer(String(body.id || ''), who, approve,
+      // The answer is claimed once across the cluster first (#2845), so it
+      // is a promise, answered as the other asynchronous acts here are.
+      const asked = ciba.answer(String(body.id || ''), who, approve,
         { acr: String(body.acr || ''), amr: ['user'],
           authTime: Math.floor(Date.now() / 1000) });
-      audited('admin.ciba.answered', (answered.ok ? '' : 'could not ') +
-              (approve ? 'approve' : 'deny') + ' a CIBA request for ' + who +
-              ' (test control)', { errors: answered.ok ? undefined :
-                                   [answered.why] },
-              answered.ok ? 'success' : 'failure');
-      if (!answered.ok) {
-        log.debug("Leaving AdminActions.credentialAdminAction(). " +
-                  "answer-ciba-request was refused.");
-        return this.refusedBy('STS-ADMIN-0813',
-                              { ok: false, errors: [answered.why] });
-      }
-      ciba.notifyAnswered(answered.record).catch(function (e) {
-        log.debug("Caught in AdminActions.credentialAdminAction(): " +
-                  ((e && e.message) || e));
-      });
       log.debug("Leaving AdminActions.credentialAdminAction(). " +
-                "answer-ciba-request.");
-      return { ok: true, username: who, state: answered.record.state,
-               message: 'The request is ' + answered.record.state + '.' };
+                "answer-ciba-request, asked.");
+      return asked.then((answered) => {
+        audited('admin.ciba.answered', (answered.ok ? '' : 'could not ') +
+                (approve ? 'approve' : 'deny') + ' a CIBA request for ' +
+                who + ' (test control)', { errors: answered.ok ? undefined :
+                                           [answered.why] },
+                answered.ok ? 'success' : 'failure');
+        if (!answered.ok) {
+          log.debug("AdminActions.credentialAdminAction(): " +
+                    "answer-ciba-request was refused.");
+          return this.refusedBy('STS-ADMIN-0813',
+                                { ok: false, errors: [answered.why] });
+        }
+        ciba.notifyAnswered(answered.record).catch(function (e) {
+          log.debug("Caught in AdminActions.credentialAdminAction(): " +
+                    ((e && e.message) || e));
+        });
+        return { ok: true, username: who, state: answered.record.state,
+                 message: 'The request is ' + answered.record.state + '.' };
+      });
     }
 
     if (action === 'remove-device') {

@@ -116,7 +116,8 @@ function kinds() {
       return { key: r.key, secret: r.id, answer: r.key };
     },
     answer: function (made, approve) {
-      return ciba.answer(made.answer, 'alice', approve, { acr: 'x' }).ok;
+      return ciba.answer(made.answer, 'alice', approve, { acr: 'x' })
+        .then(function (out) { return out.ok; });
     },
     poll: function (made) { return ciba.poll(made.secret, 'app').state; }
   }, {
@@ -127,7 +128,8 @@ function kinds() {
                answer: r.userCode };
     },
     answer: function (made, approve) {
-      return device.answer(made.answer, 'alice', approve, { acr: 'x' }).ok;
+      return device.answer(made.answer, 'alice', approve, { acr: 'x' })
+        .then(function (out) { return out.ok; });
     },
     poll: function (made) { return device.poll(made.secret, 'app').state; }
   }];
@@ -207,7 +209,7 @@ async function body(t, dir) {
       const two = kind.make();
       await minted.flush();
       atA(kind.handle, two.key, { lastPolledAt: 7 });
-      const ok = kind.answer(two, approve);
+      const ok = await kind.answer(two, approve);
       await arrives(kind.handle, two.key);
       const here = kind.poll(two);
       await minted.flush();
@@ -247,12 +249,12 @@ async function body(t, dir) {
       };
       const unit = scope.begin('an operation that fails', null);
       await pause(i % 4);
-      scope.run(unit, function () {
+      await scope.run(unit, function () {
         if (i % 4 < 2) {
           kind.poll(one);
-        } else {
-          kind.answer(one, true);
+          return null;
         }
+        return kind.answer(one, true);
       });
       if (i % 2) {
         atA(kind.handle, one.key, { state: 'denied', finishedAt: 5 });

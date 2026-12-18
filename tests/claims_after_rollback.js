@@ -8,8 +8,9 @@
 // ===========================================================================
 // AN ACT THAT WAS ROLLED BACK CAN BE MADE AGAIN, ON ANY NODE (#1590).
 //
-// Answering a GNAP grant, continuing it and redeeming a device code or a CIBA
-// request each take a claim across the cluster, so that two nodes cannot both
+// Answering a GNAP grant, continuing it, answering a device authorization or
+// a CIBA request (#2845) and redeeming either each take a claim across the
+// cluster, so that two nodes cannot both
 // act. The claim is in a table of its own, so undoing the operation's rows
 // left it taken: the grant waited again and nobody could answer it.
 //
@@ -233,7 +234,7 @@ function redemptions() {
   const kind = function (name, module, make) {
     return {
       name: name,
-      make: function () { return { record: make() }; },
+      make: async function () { return { record: await make() }; },
       act: function (made) {
         return module.redeem(made.record).then(Boolean);
       },
@@ -243,18 +244,66 @@ function redemptions() {
   };
   log.debug("Leaving redemptions().");
   return [
-    kind('redeeming a CIBA request', ciba, function () {
+    kind('redeeming a CIBA request', ciba, async function () {
       const r = ciba.create({ clientId: 'app', username: OWNER,
                               scope: 'openid', mode: 'poll' }).record;
-      ciba.answer(r.key, OWNER, true, { acr: 'x' });
+      await ciba.answer(r.key, OWNER, true, { acr: 'x' });
       return ciba.get(r.key);
     }),
-    kind('redeeming a device code', device, function () {
+    kind('redeeming a device code', device, async function () {
       const r = device.create('app', 'App', 'openid', '');
-      device.answer(r.userCode, OWNER, true, { acr: 'x' });
+      await device.answer(r.userCode, OWNER, true, { acr: 'x' });
       return device.poll(r.deviceCode, 'app').record;
     })
   ];
+}
+
+// The person's answers (#2845): each is claimed once across the cluster.
+// What is made is the request; ANOTHER NODE holds it still pending, and a
+// device code's user-code pointer with it.
+function answers() {
+  log.debug("Entering answers().");
+  const ciba = require('../oauth-oidc/ciba');
+  const device = require('../oauth-oidc/device_authorization');
+  const realms = require('../common/realms');
+  const codes = realms.handleFor('oauth2.deviceCodes');
+  log.debug("Leaving answers().");
+  return [{
+    name: 'answering a CIBA request',
+    make: function () {
+      const r = ciba.create({ clientId: 'app', username: OWNER,
+                              scope: 'openid', mode: 'poll' }).record;
+      return { key: r.key };
+    },
+    act: function (made) {
+      return ciba.answer(made.key, OWNER, false, { acr: 'x' })
+        .then(function (out) { return out.ok; });
+    },
+    read: function (made) { return structuredClone(ciba.get(made.key)); },
+    put: function (made, before) {
+      Object.assign(ciba.get(made.key), structuredClone(before));
+    }
+  }, {
+    name: 'answering a device authorization',
+    make: function () {
+      const r = device.create('app', 'App', 'openid', '');
+      return { deviceCode: r.deviceCode, userCode: r.userCode,
+               deviceKey: r.deviceKey, userCodeKey: r.userCodeKey };
+    },
+    act: function (made) {
+      return device.answer(made.userCode, OWNER, false, { acr: 'x' })
+        .then(function (out) { return out.ok; });
+    },
+    read: function (made) {
+      return structuredClone(device.poll(made.deviceCode, 'app').record);
+    },
+    put: function (made, before) {
+      codes.restore(realms.currentId(), 'd|' + made.deviceKey,
+                    structuredClone(before));
+      codes.restore(realms.currentId(), 'u|' + made.userCodeKey,
+                    made.deviceKey);
+    }
+  }];
 }
 
 // `fn` in an operation that ends as `how`, and the claims it gives back
@@ -277,7 +326,7 @@ async function check(t, one) {
     return function () { return one.act(made); };
   };
   // A.
-  const made = one.make();
+  const made = await one.make();
   const before = one.read(made);
   const first = await within('abort', act(made));
   const again = await within('abort', act(made));
@@ -294,7 +343,7 @@ async function check(t, one) {
           'B. ' + one.name + ' that stood is refused at a node that has not ' +
           'heard of it');
   // C.
-  const many = one.make();
+  const many = await one.make();
   const held = one.read(many);
   await within('abort', act(many));
   const won = await Promise.all(Array.from({ length: 5 }, function () {
@@ -305,7 +354,7 @@ async function check(t, one) {
   t.equal(won.filter(Boolean).length, 1,
           'C. of five at once after a rollback, one succeeds: ' + one.name);
   // D.
-  const bare = one.make();
+  const bare = await one.make();
   const was = one.read(bare);
   const alone = await one.act(bare);
   one.put(bare, was);
@@ -327,7 +376,7 @@ async function run(t) {
   persistence.clusterStore = function () { return shared; };
   claims.reset();
   try {
-    for (const one of grantActs().concat(redemptions())) {
+    for (const one of grantActs().concat(redemptions(), answers())) {
       await check(t, one);
     }
   } finally {
@@ -340,7 +389,8 @@ async function run(t) {
 
 module.exports = {
   name: 'claims_after_rollback',
-  describe: 'a GNAP answer or continuation and a device or CIBA redemption ' +
+  describe: 'a GNAP answer or continuation, and a device or CIBA answer ' +
+            'or redemption, ' +
             'that is rolled back can be made again on any node, and one that ' +
             'stands cannot (#1590)',
   run: run

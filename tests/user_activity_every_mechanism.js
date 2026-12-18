@@ -663,7 +663,7 @@ function childMain() {
            'device code: the device is given a user code',
            made.status + ' ' + made.text.slice(0, 200));
       const facts = factsOf(who);
-      const answered = deviceAuthorization.answer(
+      const answered = await deviceAuthorization.answer(
         (made.json || {}).user_code, who, true, facts);
       note(answered && answered.ok, 'device code: the person approves it ' +
            'on their session', JSON.stringify(answered).slice(0, 200));
@@ -687,8 +687,8 @@ function childMain() {
            'CIBA: the request is acknowledged',
            made.status + ' ' + made.text.slice(0, 200));
       const facts = factsOf(who);
-      const answered = ciba.answer((made.json || {}).auth_req_id, who, true,
-                                   facts);
+      const answered = await ciba.answer((made.json || {}).auth_req_id,
+                                         who, true, facts);
       note(answered && answered.ok, 'CIBA: the person approves it on their ' +
            'session', JSON.stringify(answered).slice(0, 200));
       const got = await form('/oauth2/token', { grant_type: CIBA,
