@@ -839,6 +839,24 @@ for good. In one process the wait is decided before any claim
 `nice`, the cap and the takeover are unchanged. `tests/scheduler.js`
 section T holds it, on one node and two, both ways round.
 
+**SEVERAL JOBS MAY SHARE THAT HOLD (#1392): `exclusiveGroup`.** A job that
+names a group takes `exclusive|group:<group>|<realm>` instead of its own id,
+so a run of any job of the group waits while another is going in that realm,
+on this node or any other. It is the #1757 hold rather than a claim taken
+inside the bodies because that hold is already what this table is for: it
+lapses with the run's own claim (a crashed node's hold ends when its run can
+be taken over), a waiting run is recorded and runs when the other ends, and
+a body that took its own claim would either fail a run an operator asked
+for or have to invent a wait. `signing.rotate`, `signing.rotate-now` and
+`signing.retire` are the group `signing-keys.realm` (`common/CLAUDE.md`, *A
+revoked live signing certificate rotates*): each writes the realm's key
+generation, and a revocation now queues `signing.rotate-now` while the
+hourly job may be going on another request worker. A job with no group is
+held as before, under the same claim value, so a node of an earlier build
+still sees it; a group is new, so during a rolling upgrade an old node's run
+of one of those jobs does not hold a new node's run of another.
+`tests/scheduler.js` section U holds it across two nodes.
+
 **A TICK READS THE PENDING ROWS, NOT THE HISTORY (#623).** Finding the
 queued manual runs read every row of `scheduler.runs` in every realm, and
 the step-down commands the default realm's whole partition, at every tick:
@@ -1264,7 +1282,7 @@ row's body runs on a request worker except those marked **front**:
 | `scheduler.history` | cluster, service, **front**; every ten minutes — the run history past its bound (per job, `scheduler.runHistoryCount` runs or `scheduler.runHistoryHours`, whichever keeps more, the latest always) and every row naming a removed realm, in batches of 2000, at most 25 a run, each written down before the next; pins a kept row whose expiry is near (#338) | `cluster/scheduler.ts`, *The run history's bound*, above |
 | `signing.rotate` | cluster, realm; hourly, deciding per unit from the NEXT key's age | `common/signing_rotation.ts` (#42) |
 | `signing.retire` | cluster, realm; hourly | `common/signing_rotation.ts` (#42) |
-| `signing.rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/keys` and `POST /admin-api/keys/rotate` queue | `common/signing_rotation.ts` (#48) |
+| `signing.rotate-now` | cluster, realm; manual only, ON in every mode — what `/admin/keys` and `POST /admin-api/keys/rotate` queue, and what revoking a realm's live signing certificate queues (#1392): the published next key signs, the revoked certificate stays published through the grace, and a new next key is minted. Revoking the next certificate replaces that next key | `common/signing_rotation.ts` (#48, #1392) |
 | `krb5.krbtgt-rotate` | cluster, realm; hourly, deciding per realm from the krbtgt key's own age (`krb5.krbtgtRotationIntervalDays`, 180) and never while the version the last rotation kept is inside its window; off in development and with `krb5.retainedKeyVersions` 0; makes a product realm's first key | `kerberos/krb5_krbtgt_rotation.ts` (#169), `kerberos/CLAUDE.md` |
 | `saml.xml-rsa-grandfather` | cluster, realm; every five minutes until each generation's configuration and people records are made, off where minted state does not persist — records the RSA keys under 3072 bits, a 2048-bit pass and then a 3072-bit pass (the second also stored `jwks` and `assertion_jwks`), that the realm's configuration holds (global tier) and, per cell, its people's stored certificates (cell tier, paged from a cursor under a two-minute budget); one record per step under a claim (#2404, #2461) | `common/xml_rsa_grandfathered.js`, `common/CLAUDE.md` |
 | `krb5.keytab-export-backfill` | cluster, realm; every five minutes until done, off with a development KDC — marks the people whose keytab exported before 1.2.0 still holds their current kvno, from the realm's retained `krb5.keytab.person` audit rows, a hundred a slice, and records the audit horizon (#2404) | `kerberos/krb5_keytab_backfill.js`, `kerberos/CLAUDE.md` |

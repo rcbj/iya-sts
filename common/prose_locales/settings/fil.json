@@ -13279,6 +13279,14 @@
     "en": "d6c12cde42825fbb",
     "text": "Gaano katagal patuloy na NAGVE-VERIFY ang key na kapapalit lang sa mga pinirmahan nito — at, para sa RSA key, nagde-decrypt sa mga na-encrypt para dito — bago ito alisin ng `signing.retire` at i-revoke ang certificate nito na may dahilang superseded. Ang 0, ang default, ay nangangahulugang ang HINANGONG minimum: ang pinakamahabang haba ng buhay ng anumang maaaring napirmahan ng key (mga access token, ID Token, refresh token, SAML at WS-Federation assertion). Ang value na mas mababa sa minimum na iyon ay itinataas dito, dahil ang retirement na nag-iwan ng live na token nang walang mapagve-verify-an ay ang mismong outage na iniiwasan ng rotation."
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Huwag nang pagkatiwalaan ang binawing signing key pagkalipas ng (oras)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "Kapag binawi ng administrator ang certificate ng isang aktibong signing key sa anumang dahilan maliban sa keyCompromise, agad na titigil ang key sa pagpirma at patuloy nitong IBE-VERIFY ang mga token na pinirmahan nito, kaya patuloy na gumagana ang mga aktibong session habang nire-renew ang kanilang mga token gamit ang susunod na key. Ito ang pinakamatagal na gagawin nito iyon, anuman ang grace ng isang retiradong key: pagkatapos nito, aalis ang key sa JWKS at sa metadata, babawiin ang mga token na pinirmahan nito, at tatapusin ang mga session na may hawak pa ng mga ito sa susunod na pagtakbo ng `signing.retire`. Ang 0 ay agad itong binabawi. Ang pagbawi dahil sa keyCompromise ay laging agad na binabawi ang key. Hindi apektado ang mga key na pumipirma ng mga verifiable credential."
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "Patakbuhin ang mga naka-iskedyul na job"

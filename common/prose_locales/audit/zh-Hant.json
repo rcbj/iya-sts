@@ -399,6 +399,10 @@
     "en": "d17d27c22826e4ce",
     "text": "領域的簽署金鑰已「緊急」輪替：憑證以 keyCompromise 撤銷，工作階段已結束"
   },
+  "audit.actions.keys.next-replaced.label": {
+    "en": "d80348434231de63",
+    "text": "領域的下一個簽署金鑰在其憑證被撤銷後被替換"
+  },
   "audit.actions.application.secret-expiring.label": {
     "en": "cb6de4ce226bc1a6",
     "text": "應用程式的用戶端秘密即將到期"

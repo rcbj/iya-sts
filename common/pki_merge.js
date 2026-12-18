@@ -514,9 +514,21 @@ function mergeRevokedList(base, mine, theirs) {
     candidates.sort(function (x, y) {
       return new Date(x.revokedAt).getTime() - new Date(y.revokedAt).getTime();
     });
-    out.push(inTheirs && inMine && !same(inTheirs, inMine)
+    const chosen = inTheirs && inMine && !same(inTheirs, inMine)
       ? candidates[0]
-      : (inTheirs || inMine || inBase));
+      : (inTheirs || inMine || inBase);
+    // THE MARK NAMING THE KEY THAT ROTATES SURVIVES WHICHEVER DATE WINS
+    // (#1392's review). It is added to an entry after the revocation, on
+    // one node, so the other node's copy of the same entry lacks it — and
+    // that copy can carry the earlier date (two clocks). Taken only on a
+    // tie, the mark was lost to the earlier unmarked copy, and the key it
+    // names would have been certified again.
+    const marked = candidates.filter(function (one) {
+      return !!one.rotates;
+    })[0];
+    out.push(marked && !chosen.rotates
+      ? Object.assign({}, chosen, { rotates: marked.rotates })
+      : chosen);
   });
   log.debug("Leaving mergeRevokedList(). " + out.length + " entry(ies).");
   return out;

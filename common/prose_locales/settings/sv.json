@@ -13279,6 +13279,14 @@
     "en": "d6c12cde42825fbb",
     "text": "Hur länge en nyckel som just har ersatts fortsätter att VERIFIERA det den signerade — och, för en RSA-nyckel, dekryptera det som krypterades till den — innan `signing.retire` tar bort den och återkallar dess certifikat med orsaken superseded. 0, standardvärdet, betyder det HÄRLEDDA minimumet: den längsta livslängden för något som nyckeln kan ha signerat (åtkomsttoken, ID-token, uppdateringstoken, SAML- och WS-Federation-försäkringar). Ett värde under det minimumet höjs till det, eftersom en pensionering som strandsatte en levande token vore just det avbrott som rotation finns för att undvika."
   },
+  "signing.revokedKeyGraceLimitHours|label": {
+    "en": "c16687db12992ab1",
+    "text": "Sluta lita på en återkallad signeringsnyckel efter (timmar)"
+  },
+  "signing.revokedKeyGraceLimitHours|description": {
+    "en": "e3dd4e1236b275b5",
+    "text": "När en administratör återkallar certifikatet för en aktiv signeringsnyckel av något annat skäl än keyCompromise slutar nyckeln genast att signera och fortsätter att VERIFIERA de token den har signerat, så att aktiva sessioner fortsätter att fungera medan deras token förnyas med nästa nyckel. Detta är den längsta tid den gör det, oavsett respitiden för en pensionerad nyckel: därefter lämnar nyckeln JWKS och metadata, de token den signerat återkallas och de sessioner som fortfarande har dem avslutas vid nästa körning av `signing.retire`. 0 drar tillbaka den genast. En återkallelse av skälet keyCompromise drar alltid tillbaka nyckeln genast. Nycklar som signerar verifierbara intyg påverkas inte."
+  },
   "scheduler.enabled|label": {
     "en": "eff2b2258336129e",
     "text": "Kör schemalagda jobb"

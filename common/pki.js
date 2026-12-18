@@ -11038,7 +11038,8 @@ async function certifyPqKeys(realmId, pqKeys, keepKids) {
     const issuingNow = ((rowNow && rowNow.issuing && rowNow.issuing.jose) ||
                         {}).certificatePem;
     if (held && !held.pinned && held.subjectKeyFingerprint === fingerprint &&
-        (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+        (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+         revokedForRotation(id, 'jose', held))) {
       unchanged += 1;
       continue;
     }
@@ -11308,7 +11309,8 @@ async function certifySignerGroups(realmId, members, attempt) {
     if (held && !held.pinned &&
         held.subjectKeyFingerprint === thumbprintOf(spkiPem) &&
         (held.altPublicKeyPem || null) === altPem &&
-        (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+        (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+         revokedForRotation(id, ucId, held))) {
       unchanged += 1;
       continue;
     }
@@ -11499,6 +11501,36 @@ function adoptGenerationCertificate(id, useCaseId, slot, kid, publicKeyPem) {
 // certificate over a key the realm still signs with (`common/CLAUDE.md`,
 // *What is still re-certified whatever was revoked*), and a new key.
 // ---------------------------------------------------------------------------
+// A CERTIFICATE REVOKED SO ITS KEY ROTATES IS NEVER REPLACED (#1392). An
+// administrator revoked a live signing key's certificate; the revocation
+// carries that key's kid (`pki_revocation.markRotation()`), and the key
+// signs, and then verifies through its grace, under THAT certificate. A
+// fresh one over the same key would say the key is good again while the
+// rotation that replaces it is queued — any generation change in that
+// window (the rotation's own next-key replace, a lazy unit, a restart)
+// certifies the set. Whatever the authority now is, and whether or not the
+// certificate has expired: it is not this key's to renew.
+function revokedForRotation(id, useCaseId, held) {
+  log.debug("Entering revokedForRotation().");
+  if (!held || !held.serialHex || !held.kid) {
+    log.debug("Leaving revokedForRotation(). No kid.");
+    return false;
+  }
+  let entry = null;
+  try {
+    entry = require('./pki_revocation').isRevoked(id, useCaseId,
+                                                  held.serialHex);
+  } catch (e) {
+    // No revocation module in this process: nothing here revoked it.
+    log.debug("Caught in revokedForRotation(): " + ((e && e.message) || e));
+    entry = null;
+  }
+  const answer = !!(entry && entry.rotates &&
+                    String(entry.rotates) === String(held.kid));
+  log.debug("Leaving revokedForRotation(). " + answer);
+  return answer;
+}
+
 function heldCertificateIsCurrent(id, useCaseId, slot, kid, publicKeyPem) {
   log.debug("Entering heldCertificateIsCurrent(). " + useCaseId + ':' + slot);
   const held = certificateFor(id, useCaseId, slot);
@@ -11522,6 +11554,10 @@ function heldCertificateIsCurrent(id, useCaseId, slot, kid, publicKeyPem) {
   if (held.subjectKeyFingerprint !== fingerprint) {
     log.debug("Leaving heldCertificateIsCurrent(). Over another key.");
     return false;
+  }
+  if (revokedForRotation(id, useCaseId, held)) {
+    log.debug("Leaving heldCertificateIsCurrent(). Revoked to rotate: kept.");
+    return true;
   }
   const row = rawRowFor(id);
   const issuingNow = ((row && row.issuing && row.issuing[useCaseId]) || {})
@@ -11616,7 +11652,8 @@ async function certifyStandbyKeys(realmId, keys) {
       .certificatePem;
     if (held && held.kid === one.kid &&
         held.subjectKeyFingerprint === thumbprintOf(publicPem) &&
-        (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+        (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+         revokedForRotation(id, one.useCase, held))) {
       continue;
     }
     const label = one.kind === 'rsa'
@@ -11682,7 +11719,8 @@ async function certifyStandbyGroupEntry(id, one, standby) {
   if (held && held.kid === one.kid &&
       held.subjectKeyFingerprint === thumbprintOf(publicPem) &&
       (held.altPublicKeyPem || null) === altPem &&
-      (held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) {
+      (((held.chainPem || [])[0] === issuingNow && scopeChainsToRoot(id)) ||
+       revokedForRotation(id, one.useCase, held))) {
     log.debug('Leaving certifyStandbyGroupEntry(). Already current.');
     return null;
   }
@@ -12223,6 +12261,43 @@ function reMintable(scopeId, useCaseId) {
  *   the caller changed anything (a reissue supersedes every leaf first)
  * @returns a promise of `{ ok, recertified, failed, skipped }`
  */
+// Whether a recorded certificate lives in a generation slot of its own
+// (`useCase:slot@kid`) rather than the plain slot the current key holds.
+// A pinned signer always does. A standby key's certificate does too, and a
+// renewal has to put it back there: writing it into the plain slot replaces
+// the current key's certificate and leaves the next one on the old
+// authority (#1392). No kid means the plain slot.
+function generationSlotFor(scopeId, was) {
+  log.debug("Entering generationSlotFor().");
+  if (!was || !was.kid) {
+    log.debug("Leaving generationSlotFor(). No kid.");
+    return false;
+  }
+  if (was.pinnedSigner) {
+    log.debug("Leaving generationSlotFor(). Pinned.");
+    return true;
+  }
+  const row = rawRowFor(scopeId) || {};
+  const certs = row.certs || {};
+  const plain = slotKey(was.useCase, was.slot);
+  const serial = pkiMerge.normalSerial(was.serialHex);
+  let own = false;
+  Object.keys(certs).forEach(function (key) {
+    const one = certs[key];
+    if (!one || key === plain) {
+      return;
+    }
+    if (one.useCase !== was.useCase || one.slot !== was.slot) {
+      return;
+    }
+    if (pkiMerge.normalSerial(one.serialHex) === serial) {
+      own = true;
+    }
+  });
+  log.debug("Leaving generationSlotFor(). " + own);
+  return own;
+}
+
 async function recertifyUseCase(scopeId, useCaseId, options) {
   log.debug('Entering recertifyUseCase(). scope=' + scopeId + ' use=' +
             useCaseId);
@@ -12290,6 +12365,10 @@ async function recertifyUseCase(scopeId, useCaseId, options) {
         continue;
       }
     }
+    // A standby key's certificate lives in its own slot. A renewal that
+    // wrote it into the plain slot would replace the current key's
+    // certificate and leave the next one on the old authority (#1392).
+    const ownSlot = generationSlotFor(id, was);
     const made = await certify(id, uc.id, {
       slot: was.slot, alg: was.alg, keyAlg: was.keyAlg,
       label: was.label, commonName: subjectCnOf(was.subject) || was.slot,
@@ -12301,8 +12380,8 @@ async function recertifyUseCase(scopeId, useCaseId, options) {
       // A pinned signer (#263) is renewed IN ITS OWN SLOT, lifecycle and
       // all — the plain slot is the generated key's.
       pinnedSigner: was.pinnedSigner || undefined,
-      kid: was.pinnedSigner ? was.kid : undefined,
-      generationSlot: !!was.pinnedSigner,
+      kid: was.kid || undefined,
+      generationSlot: ownSlot,
       // And a named leaf keeps its names (#230): see `issuedAs` in certify().
       // The subject and the holder's `urn:uuid:` ride with them, so a
       // person's directory-modeled TLS client certificate is still that
@@ -14075,6 +14154,25 @@ async function pinSigner(scopeId, uc, slot, material, options) {
   // what it signed through the grace the caller computed for the unit.
   const replaced = retirePinnedSigners(id, uc.id, slot, now,
                                        Number(o.graceMs) || 0, kid);
+  // The generated next key was minted with the set, before this pin. It
+  // is not the signer and must not stay published (#1392). The drop waits
+  // out a mint that had already started, then removes what that mint
+  // wrote. A failure leaves the pin: signing.rotate drops the key again.
+  // helpers.js is required here, at the call, and not at load: this module
+  // is a leaf, and a require of helpers at load would put the key-set
+  // proxy behind a module whose only job is certificates.
+  try {
+    const helpers = require('./helpers');
+    const dropped = await helpers.dropNextGenerations(id, {
+      units: [uc.id + ':' + slot]
+    });
+    if (!dropped.ok) {
+      log.debug('pinSigner(): the generated next key of ' + uc.id + ':' +
+                slot + ' stayed (' + (dropped.why || 'refused') + ').');
+    }
+  } catch (e) {
+    log.debug("Caught in pinSigner(): " + ((e && e.message) || e));
+  }
   const activates = new Date(meta.activatesAt).toISOString();
   log.warn('pki: a key pair supplied by an operator is now the ' + uc.label +
            ' SIGNING key for "' + slot + '" in "' + (id || 'default') +

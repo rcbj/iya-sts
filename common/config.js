@@ -24675,6 +24675,29 @@ const SETTINGS = [
                  'A value below that minimum is raised to it, because a ' +
                  'retirement that stranded a live token would be the outage ' +
                  'rotation exists to avoid.' },
+  // THE HARD LIMIT ON A REVOKED SIGNER'S GRACE (#1392, rcbj's D4). 24 hours
+  // by default: an access token and an ID Token live an hour by default, so
+  // within a day every client in use has refreshed or signed in again and
+  // holds tokens from the new key, and a revoked key stops verifying within
+  // one working day rather than after the refresh-token lifetime the
+  // ordinary grace is derived from. It is longer than the hourly
+  // `signing.retire` run that ends the sessions it leaves.
+  { key: 'signing.revokedKeyGraceLimitHours', group: 'Signing keys',
+    label: 'Stop trusting a revoked signing key after (hours)',
+    env: 'STS_SIGNING_REVOKED_KEY_GRACE_LIMIT_HOURS', type: 'int', dflt: 24,
+    min: 0, max: 8760, runtime: true,
+    description: 'When an administrator revokes the certificate of a live ' +
+                 'signing key for any reason but keyCompromise, the key ' +
+                 'stops signing at once and goes on VERIFYING the tokens it ' +
+                 'signed, so active sessions keep working while their ' +
+                 'tokens are refreshed under the next key. This is the ' +
+                 'longest it does so, whatever the retired-key grace: after ' +
+                 'it the key leaves the JWKS and the metadata, the tokens ' +
+                 'it signed are revoked, and the sessions still holding ' +
+                 'them are ended at the next `signing.retire` run. 0 ' +
+                 'withdraws it at once. A revoke for keyCompromise always ' +
+                 'withdraws the key at once. Keys that sign verifiable ' +
+                 'credentials are not affected.' },
 
   // -------------------------------------------------------------------------
   // THE SCHEDULER (2026-09-22, #49). Every periodic job in this service runs

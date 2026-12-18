@@ -43,6 +43,10 @@ class CommonProperties {
   static readonly REPAIR_MAX = 1000;
   // common/account_review.ts
   static readonly MEMO_MAX = 20000;
+  // common/admin_stats.js: the longest protected header a token's signing
+  // key id is read from, and the longest key id kept (#1392, rcbj's D4)
+  static readonly SIGNED_HEADER_MAX = 4096;
+  static readonly SIGNED_KID_MAX = 256;
   // common/admin_stats.js
   static readonly MAX_TOKENS = 5000;
   // common/admin_stats.js
@@ -657,6 +661,13 @@ class CommonProperties {
   static readonly START_GIVE_UP_FACTOR = 4;
   // common/request_worker.ts
   static readonly RELEASE_WAIT_MS = 2000;
+  // common/request_worker.ts: how long a new key generation waits for the
+  // front process's decision before it is refused (#1392's review)
+  static readonly KEY_PROPOSAL_WAIT_MS = 30 * 1000;
+  // common/helpers.js: how many times a key generation that lost to one
+  // another process offered first is built again on the adopted set and
+  // offered again (#1392's review)
+  static readonly KEY_GENERATION_RETRIES = 2;
   // common/response_models.ts
   static readonly RETRY_MS = 60 * 1000;
   // common/response_models.ts

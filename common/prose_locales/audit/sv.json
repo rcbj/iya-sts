@@ -399,6 +399,10 @@
     "en": "d17d27c22826e4ce",
     "text": "En sfärs signeringsnycklar roterades i en NÖDSITUATION: certifikat återkallade för keyCompromise, sessioner avslutade"
   },
+  "audit.actions.keys.next-replaced.label": {
+    "en": "d80348434231de63",
+    "text": "Nästa signeringsnyckel för en sfär ersattes efter att dess certifikat återkallades"
+  },
   "audit.actions.application.secret-expiring.label": {
     "en": "cb6de4ce226bc1a6",
     "text": "En applikations klienthemlighet går snart ut"
