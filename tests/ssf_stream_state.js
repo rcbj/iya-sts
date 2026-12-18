@@ -39,6 +39,10 @@
 //      its marker under a later stamp
 //   M  a discovery that read the state before a forget at this node is
 //      refused (STS-SSF-0113), writes nothing and audits nothing (#2890)
+//   N  a discovery that began from a marker, when the relationship is
+//      forgotten AGAIN while the keys are fetched, is refused the same way
+//      and leaves the second marker as it was: the next relationship under
+//      that fedId inherits no configuration (#2890)
 // ===========================================================================
 
 const fs = require('fs');
@@ -674,6 +678,80 @@ async function sectionM(t) {
   log.debug("Leaving sectionM().");
 }
 
+async function sectionN(t) {
+  log.debug("Entering sectionN().");
+  const errorCodes = require('../common/error_codes');
+  const clock = { ms: Date.now() };
+  const tx = instance(clock);
+  const record = { fedId: 'n1', fedPeer: 'https://p.test' };
+  const doc = { issuer: 'https://p.test', jwks_uri: 'https://p.test/jwks',
+                configuration_endpoint: 'https://p.test/ssf/stream' };
+  const audited = [];
+  let forgetAgain = true;
+  Object.assign(tx.deps, {
+    federation: function () {
+      return { signalsIssuerOf: function () {
+        return 'https://p.test';
+      }, get: function () {
+        return record;
+      } };
+    },
+    fedHttp: function () {
+      return { fetchPublished: function () {
+        return Promise.resolve({ ok: true,
+                                 body: Buffer.from(JSON.stringify(doc)) });
+      } };
+    },
+    // The relationship made again is deleted again while its keys are
+    // fetched: after the discovery read the first marker, before it saves.
+    jwks: function () {
+      return { ensure: function () {
+        if (forgetAgain) {
+          tx.markForgotten('n1');
+          clock.ms += 10;
+        }
+        return Promise.resolve({ ok: true });
+      } };
+    }
+  });
+  tx.heldTo = function () {
+    return undefined;
+  };
+  tx.audited = function (action) {
+    audited.push(action);
+    return undefined;
+  };
+  tx.view = function () {
+    return {};
+  };
+  seed(tx, 'n1', clock);
+  tx.markForgotten('n1');
+  clock.ms += 10;
+  const first = stored(tx, 'n1');
+  const found = await tx.discover(record, { actor: 'tester' });
+  const row = tx.storedRowForTests('n1');
+  t.check(found.ok === false &&
+          errorCodes.codeOf(found) === 'STS-SSF-0113',
+          'N1. a discovery that began from a marker is refused with ' +
+          'STS-SSF-0113 when the relationship is forgotten again meanwhile',
+          canon(found));
+  t.check(audited.length === 0 && row && row.deleted === true &&
+          !row.config && !row.discoveryUrl &&
+          row.state === 'forgotten' && row.epoch !== first.epoch,
+          'N2. it writes nothing over the second marker and audits no ' +
+          'discovery', canon([audited, row]));
+  forgetAgain = false;
+  clock.ms += 10;
+  const again = await tx.discover(record, { actor: 'tester' });
+  const last = tx.storedRowForTests('n1');
+  t.check(again.ok === true && last && !last.deleted &&
+          last.state === 'discovered' && !last.streamId &&
+          last.epoch !== row.epoch && audited.length === 1,
+          'N3. discovering again makes the relationship anew from the ' +
+          'second marker', canon([again.ok, last, audited]));
+  log.debug("Leaving sectionN().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   sectionA(t);
@@ -689,6 +767,7 @@ async function run(t) {
   sectionK(t);
   await sectionL(t);
   await sectionM(t);
+  await sectionN(t);
   log.debug("Leaving run().");
 }
 
