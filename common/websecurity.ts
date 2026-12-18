@@ -1180,6 +1180,75 @@ class WebSecurity {
   }
 
   /**
+   * `attempt()`, answered now, and the same attempt counted in the window
+   * every node shares (#2935, rcbj 2026-12-18), for a door that cannot
+   * wait: `presentedAccessToken()` is synchronous and has some eighty
+   * callers. The answer is this process's bucket, as before. The shared
+   * count runs beside it, and when it comes back past the limit it RAISES
+   * this process's bucket to the cluster's count until the shared window
+   * ends, so the next attempt here is refused. A caller spread over K
+   * nodes gets the limit, plus at each node what it answers in the one
+   * round trip before its first shared count returns, where it had K
+   * times the limit. With no shared store it is `attempt()`; a store that
+   * cannot be asked leaves the local count, logged `STS-CLUSTER-0023` as
+   * `attemptShared()` logs it.
+   *
+   * @param what - the door being limited
+   * @param req - the express request, for the address
+   * @param identity - optional; the identity attempted
+   * @param limit - optional; the ceiling, as for attempt()
+   * @returns the answer, as attempt() gives it
+   */
+  attemptAndShare(what: string, req: any, identity?: unknown,
+                  limit?: NamedLimit): LimitAnswer {
+    const { log, clusterCounters, errorCodes, buckets } = this.deps;
+    log.debug('Entering WebSecurity.attemptAndShare(). what=' + what);
+    const answer = this.attempt(what, req, identity, limit);
+    if (!clusterCounters.sharesWindows()) {
+      log.debug('Leaving WebSecurity.attemptAndShare(). No shared store.');
+      return answer;
+    }
+    const checks = this.bucketChecks(what, req, identity, limit);
+    const span = this.windowMs(limit);
+    Promise.all(checks.map(function (check) {
+      return clusterCounters.countInWindow({ scope: SHARED_SCOPE,
+                                             key: check.key, realm: '',
+                                             windowMs: span });
+    })).then(function (answers: any[]) {
+      checks.forEach(function (check, i) {
+        const counted = answers[i];
+        if (!counted || !counted.ok) {
+          log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the ' +
+                   '"' + what + '" attempt could not be counted in the ' +
+                   'shared store; it is counted in this process\'s ' +
+                   'buckets, so for now the budget is per node.');
+          return;
+        }
+        if (counted.count <= check.limit) {
+          return;
+        }
+        // RAISED, NEVER LOWERED: a local count already higher stays.
+        const now = Date.now();
+        const row = buckets.get(check.key);
+        const held = row && row.until > now ? Number(row.count) || 0 : 0;
+        if (Number(counted.count) > held) {
+          buckets.set(check.key, {
+            count: Number(counted.count),
+            until: now + Math.max(1000, Number(counted.remainingMs) || 0) });
+        }
+      });
+    }, function (e) {
+      log.warn(errorCodes.tag('STS-CLUSTER-0023') + 'websecurity: the "' +
+               what + '" attempt could not be counted in the shared ' +
+               'store (' + ((e && e.message) || e) + '); the budget is ' +
+               'per node for now.');
+    });
+    log.debug('Leaving WebSecurity.attemptAndShare(). Counted here; ' +
+              'counting in the store.');
+    return answer;
+  }
+
+  /**
    * Counts one attempt in the window every node shares, as attempt() does in
    * one process.
    *
@@ -1657,6 +1726,7 @@ export = {
   blocked: slot.forward('blocked'),
   succeeded: slot.forward('succeeded'),
   attemptShared: slot.forward('attemptShared'),
+  attemptAndShare: slot.forward('attemptAndShare'),
   blockedShared: slot.forward('blockedShared'),
   succeededShared: slot.forward('succeededShared'),
   failedShared: slot.forward('failedShared'),

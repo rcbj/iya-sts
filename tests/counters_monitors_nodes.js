@@ -517,6 +517,36 @@ async function sectionD(t) {
     }).length === 2,
             'D2. five concurrent misses: exactly two are let through',
             canon(burst));
+    // D4 (#2935): the RESOURCE doors' synchronous noteMiss() counts in the
+    // shared window too. Its answer is this process's bucket, raised by the
+    // shared count when the cluster is past the limit, so a second node
+    // lets through only the miss it answered before its first shared count
+    // came back; counted per node (D1's control) it let the limit through.
+    const settled = function () {
+      return new Promise(function (resolve) {
+        setImmediate(function () {
+          setImmediate(resolve);
+        });
+      });
+    };
+    websecurity.reset();
+    shared.windows.clear();
+    const atA = [opaque.noteMiss(req)];
+    await settled();
+    atA.push(opaque.noteMiss(req));
+    await settled();
+    websecurity.reset();
+    const atB = [opaque.noteMiss(req)];
+    await settled();
+    atB.push(opaque.noteMiss(req));
+    await settled();
+    t.check(atA[0] === null && atA[1] === null && atB[0] === null &&
+            !!atB[1] && Number(atB[1].retryAfterS) >= 1,
+            'D4. the synchronous noteMiss() of a resource door counts in ' +
+            'the shared window: after two misses at one node, the other ' +
+            'node answers the one miss before its shared count returns ' +
+            'and refuses the next (per node it allowed two)',
+            canon({ atA: atA, atB: atB }));
     persistence.clusterStore = function () {
       return null;
     };

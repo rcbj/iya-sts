@@ -112,7 +112,9 @@ interface OpaqueAccessTokenDeps {
   errorCodes: typeof errorCodes;
   websecurity: { attempt(what: string, req: Json, identity?: unknown): Json;
                  attemptShared(what: string, req: Json,
-                               identity?: unknown): Promise<Json> };
+                               identity?: unknown): Promise<Json>;
+                 attemptAndShare(what: string, req: Json,
+                                 identity?: unknown): Json };
 }
 
 // 32 bytes is 256 bits. base64url of that is 43 characters, no padding,
@@ -441,7 +443,10 @@ class OpaqueAccessToken {
       log.debug("Leaving OpaqueAccessToken.noteMiss(). Not issuing.");
       return null;
     }
-    const answer = websecurity.attempt(BUCKET, req);
+    // IN THE CLUSTER'S WINDOW TOO (#2935, rcbj 2026-12-18): answered from
+    // this process's bucket, which the shared count raises once the cluster
+    // is past the limit. See `websecurity.attemptAndShare()`.
+    const answer = websecurity.attemptAndShare(BUCKET, req);
     if (answer && answer.ok === false) {
       log.debug("Leaving OpaqueAccessToken.noteMiss(). Limited.");
       return { retryAfterS: Number(answer.retryAfterS) || 1 };
@@ -453,9 +458,10 @@ class OpaqueAccessToken {
   /**
    * `noteMiss()` counted in the window EVERY NODE shares (#2903), for a door
    * that can wait for it: introspection, revocation and the management
-   * API's gate. `noteMiss()` counts in this process's buckets, because
-   * `presentedAccessToken()`, which it serves, is synchronous; so a guesser
-   * spreading misses over N nodes had N budgets at every door. Here the
+   * API's gate. `noteMiss()` answers from this process's buckets, because
+   * `presentedAccessToken()`, which it serves, is synchronous, and since
+   * #2935 counts in the shared window beside them; it can be one round
+   * trip late at each node, which this is not. Here the
    * count is `websecurity.attemptShared()`'s, which with no shared store is
    * `attempt()` resolved, so nothing changes on one node.
    *
