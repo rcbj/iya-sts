@@ -159,6 +159,29 @@ of rows in `common/config.js` and will drift when a row changes — the live
 source is the protocol's console page and `GET /admin-api/config`, and the
 table says so; update it when you change a row for that family.
 
+## A maintenance release's notes and change log: the format (rcbj, 2026-12-18)
+
+**The `## M.N.O` section of `v1.1.0/release-notes.md` groups its entries
+under `### Security`, `### Fixes` and `### Dependencies`, in that order,
+and only the groups it has.** Each entry is a `####` heading: a sentence
+with a capital (a package keeps its own case, `protobufjs 7.6.6`), no
+`Security:` or `Fixed:` label, ending with its pull request,
+`([#NNNN](…/pull/NNNN))`, never an issue number. A heading inside an entry
+is `#####`. The page's "On this page" list shows `h2` and `h3` only, so it
+lists the release and its groups, not the entries, which is what rcbj
+asked for. Security is a refusal, revocation, disclosure, stall or
+privacy fault; Fixes is anything else broken; Dependencies is a library
+bump. Upgrade or recovery steps an operator needs stay in their entry.
+
+**The change log on the GitHub release is `## What's changed in M.N.O`**,
+GitHub's generated list rewritten by `tests/tools/release-changelog.js`
+(its header has the rules): each product change one line, its pull
+request first and no author; the documentation-only and the CI /
+release-tooling / test-only pull requests one line each, decided by their
+files; the merger's batches dropped; *Full Changelog* still lists
+everything. The workflow appends it to the release notes when it publishes
+(`.github/workflows/build-container.yml`, *Publish the GitHub release*).
+
 ## `debugger/`, a chapter that is mostly a COPY (#1717, 2026-11-13)
 
 **rcbj asked for the embedded debugger's documentation to be a chapter here.**

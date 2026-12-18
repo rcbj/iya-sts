@@ -6,7 +6,9 @@ title: Release notes
 
 ## 1.1.1
 
-### A GNAP approval covers only what the resource owner was shown
+### Security
+
+#### A GNAP approval covers only what the resource owner was shown ([#2802](https://github.com/rcbj/iya-sts/pull/2802))
 
 When a client changes a GNAP request while its resource owner is being asked
 about it, the owner's answer now counts only for the request they were shown.
@@ -40,7 +42,7 @@ it was recorded. No extra access is issued. The client gets no token, and the
 request cannot be answered again until it expires, by default after ten
 minutes. Ask the application to start again.
 
-### A revoked OAuth grant stays revoked on every node
+#### A revoked OAuth grant stays revoked on every node ([#2812](https://github.com/rcbj/iya-sts/pull/2812))
 
 In a service of several nodes, a grant revoked through Grant Management, the
 console or a sign-out is revoked on every node, with every access token and
@@ -53,7 +55,7 @@ earlier is still live: an upgrade does not end one. Compare the audit log's
 *Grant Management* (`GET /admin-api/grants`), and revoke again any that
 appears in both.
 
-### An ACME account's deactivation and key change hold on every node
+#### An ACME account's deactivation and key change hold on every node ([#2813](https://github.com/rcbj/iya-sts/pull/2813))
 
 In a service of several nodes, an ACME account that is deactivated, by its
 client or by an administrator, is deactivated on every node, and no
@@ -68,110 +70,89 @@ audit log's `enrollment.acme.account.deactivate` records with the accounts the
 console lists under *ACME* (`GET /admin-api/acme`), and deactivate again any
 whose status is `valid`.
 
-### A revoked credential stays revoked
+#### A revoked credential stays revoked ([#2828](https://github.com/rcbj/iya-sts/pull/2828))
 
 A revoked verifiable credential now reads revoked in the status lists for as
 long as it is valid. Four things could undo a revocation before:
 
-* **An entry shorter than its credential.** A credential's status entry
-  lasted `oid4vci.credentialLifetimeS` (30 days by default) whatever its
-  format. An mdoc is valid for `oid4vci.mdocValidityDays` (365), and a
-  JWT-based credential up to an hour past its entry. Once the entry was gone,
-  the lists said the credential was valid. This happened on a single node.
-  Each entry now lasts as long as its credential. A credential issued
-  through the VC API with no `validUntil` never expires, so its entry is now
-  kept for good instead of for a year. Each such credential holds one of the
-  131,072 indexes of its realm's list for good, and a list with no free index
-  refuses to issue (`STS-VC-0075`). The VC API's register of issued
-  credentials still holds at most 4,096 per realm, oldest forgotten first,
-  so once it is full of such credentials the oldest can no longer be revoked
-  through the VC API (`404`). Revoke one by its index under
-  **Monitoring → Verifiable Credentials** instead.
-* **A suspension over a revocation in the issued register.** A credential
-  revoked from the issued credentials page and also suspended was published as
-  suspended, not revoked. A revocation now always comes first, and a revoked
-  credential can be neither suspended nor reinstated.
-* **Two nodes at once.** Where several nodes share one database, suspending
-  or reinstating a credential at another node at the same moment could undo a
-  revocation. The revocation now always stands, and of a suspension and a
-  reinstatement made at the same moment one is answered `409`.
+* **An entry shorter than its credential.** A status entry lasted
+  `oid4vci.credentialLifetimeS` (30 days) whatever the credential's own
+  validity, so an mdoc (valid for `oid4vci.mdocValidityDays`, 365) read valid
+  again once its entry was gone. Each entry now lasts as long as its
+  credential, and one issued through the VC API with no `validUntil` is kept
+  for good. A list with no free index refuses to issue (`STS-VC-0075`); a
+  credential the VC API's register has forgotten (it holds 4,096 per realm)
+  is revoked by its index under **Monitoring → Verifiable Credentials**.
+* **A suspension over a revocation.** A revoked credential that was also
+  suspended was published as suspended. A revocation now always wins, and a
+  revoked credential can be neither suspended nor reinstated.
+* **Two nodes at once.** A suspension or reinstatement at another node could
+  undo a revocation. The revocation now always stands; of a suspension and a
+  reinstatement at the same moment, one is answered `409`.
 * **One index for two credentials.** Two cells, or nodes of two versions,
-  could give one status-list index to two credentials. While the revoked one
-  is valid, the index now reads revoked for both, and `STS-VC-0199` is logged.
-  Allocating an index now needs the claim store of the global tier.
+  could give one index to two credentials. The index now reads revoked for
+  both while the revoked one is valid (`STS-VC-0199` is logged).
 
-Revoking a credential that is already revoked now succeeds.
+Revoking a credential that is already revoked now succeeds. There is no
+database change.
 
-**Upgrade every node**: a node on 1.1.0 can still write its copy of an entry
-over a revocation until it is upgraded. There is no database change.
+##### Upgrading
 
-#### While upgrading
-
-* Finish upgrading every node before day 30 of any mdoc already issued. A
-  node still on the older version removes an entry made before the upgrade
-  at its stored 30 days, and that removal reaches every node.
+* **Upgrade every node**: a node on 1.1.0 can still write its copy of an
+  entry over a revocation.
+* Finish before day 30 of any mdoc already issued: an older node removes an
+  entry made before the upgrade at its stored 30 days, on every node.
 * Don't lower `oid4vci.mdocValidityDays` until the mdocs issued before the
-  upgrade have expired. For those entries the lifetime is read from that
-  setting, so lowering it would end their entries early.
+  upgrade have expired.
 
-#### What the upgrade cannot repair
+##### What the upgrade cannot repair
 
-An entry still held at the upgrade is given its credential's own expiry. An
-mdoc revoked more than
-`oid4vci.credentialLifetimeS` before the upgrade may have lost its entry
-already. This service's own verifier still refuses it, but a verifier
-elsewhere reads its index as valid, and the index may now belong to another
-credential. To find them:
+An mdoc revoked more than `oid4vci.credentialLifetimeS` before the upgrade
+may already have lost its entry. This service still refuses it, but another
+verifier reads its index as valid. To find them, search every node's log for
+`is now INVALID` (each line names an index) and look the index up under
+**Monitoring → Verifiable Credentials** (`GET /admin-api/vc-status`):
 
-1. Search every node's service log for `is now INVALID`. Each line names a
-   status-list index: `vc_status: status-list index 1234 is now INVALID`.
-2. Look the index up under **Monitoring → Verifiable Credentials**
-   (`GET /admin-api/vc-status`). If it is not listed, or is listed with an
-   allocation later than that line's time, the revoked credential lost its
-   entry. Nothing here can mark it revoked again for other verifiers: tell
-   them it is revoked, or ask its holder to replace it.
-3. If the index is listed as `VALID` or `SUSPENDED` with an allocation
-   before that line's time, revoke it again.
+* not listed, or allocated after that line's time: the entry was lost.
+  Nothing here can mark it revoked again for other verifiers; tell them, or
+  ask the holder to replace the credential.
+* listed `VALID` or `SUSPENDED` and allocated before that line's time: revoke
+  it again.
 
-The audit log records that a revocation was requested, but not for which
-index. A verifier may keep the list it already has for
-`oid4vci.statusListTtlS` seconds, 300 by default.
+A verifier may keep a list it already has for `oid4vci.statusListTtlS`
+seconds (300 by default).
 
-### The debug request log writes no credential found in a URL
+#### The debug request log writes no credential found in a URL ([#2815](https://github.com/rcbj/iya-sts/pull/2815))
 
 At `debug` level in product mode, the request log now writes `(redacted)` in place of the value of every URL parameter that carries a credential (`code`, `access_token`, `id_token`, `refresh_token`, `SAMLResponse`, `SAMLart`, `wresult`, `pre-authorized_code`, `tx_code`, `subject_token`, `actor_token`, `device_code`, `code_verifier`, `logout_token`, `otp` and the rest). This applies to a request's path and query, and to the query and fragment of a `Location`, `Content-Location` or `Referer` header, and in the address the sign-in service sends a browser back to. The rest of the URL is kept. Development mode writes the values as before. No setting changes and no upgrade step is needed. See [Logging inventory](logging-inventory.md#log-level).
 
-### Fixed: an LDAP substring filter cannot stall the directory
+#### An LDAP substring filter cannot stall the directory ([#2816](https://github.com/rcbj/iya-sts/pull/2816))
 
 An LDAP search's substring assertion (`(cn=*smith*)`) is matched in one linear pass instead of by a regular expression, which a filter such as `(cn=*a*a*a*...*b)` against a long value made backtrack for a very long time (#2137). Ordinary filters match exactly what they matched before; a value holding a line break is now matched across it, as RFC 4517 asks. A search whose substring assertion holds more than 32 components is refused with adminLimitExceeded (11), recorded as `STS-LDAP-0226`. No setting changes, and no upgrade step is needed. See [LDAP](ldap.md).
 
-### Cloud metadata addresses are refused in every spelling
+#### Cloud metadata addresses are refused in every spelling ([#2818](https://github.com/rcbj/iya-sts/pull/2818))
 
 In product mode an outbound request whose address a caller can influence (a client's `jwks_uri`, a `request_uri`, a back-channel logout URI, a GNAP push and the others in [Communications](communications.md#outbound-locations-a-caller-can-name)) now refuses every cloud metadata endpoint, by name, by literal address and by the address a name resolves to. Most were already refused as link-local or private addresses. Newly refused are the Azure WireServer (`168.63.129.16`, a public address) and `metadata.tencentyun.com`, and an internal address written inside an IPv6 address other than the IPv4-mapped form: IPv4-compatible (`::127.0.0.1`), SIIT (`::ffff:0:a00:1`) and 6to4 (`2002:7f00:1::`). Audit export destinations refuse the same list, which now includes the ECS task credentials address (`169.254.170.2`), the EKS Pod Identity agent, the EC2 and GCE IPv6 metadata addresses, Alibaba Cloud and Oracle Cloud Classic, even when `auditExport.allowPrivateDestinations` is on. Development mode is unchanged.
 
 **Upgrading.** Nothing to run, no setting.
 
-### Fixed: a deleted device or SPIFFE entry leaves its groups
+#### A deleted device or SPIFFE entry leaves its groups ([#2819](https://github.com/rcbj/iya-sts/pull/2819))
 
 Deleting a registered device, a SPIFFE registration entry or an attested SPIFFE agent now takes it out of every group that listed it, as deleting a person, a group or an application already does (#2767). Until now the group kept a member naming nothing, and a registration entry made again under the same id was back in those groups. A membership left behind by a delete before the upgrade is not removed by it; no upgrade step is needed.
 
-### Fixed: UserInfo refuses a token whose person was deleted
+#### UserInfo refuses a token whose person was deleted ([#2821](https://github.com/rcbj/iya-sts/pull/2821))
 
 In product mode, UserInfo answered an access token whose person had been deleted with the claims of whoever was later given the same username, because it fell back to the username the token carried (#2402). It now refuses such a token with `invalid_token` (401, with the RFC 6750 challenge), recorded as `STS-OAUTH-1030`, as `/account-api`, `/report-api` and `/admin-api` already did. Development mode is unchanged.
 
 The shared JWT verifier also no longer takes the acceptable algorithms from the token itself when a caller names none (RFC 8725 section 3.1); every caller in this release names them, so nothing a client sends is treated differently. A call that names none is refused and recorded as `STS-KEYS-0254`. No setting changes, and no upgrade step is needed.
 
-### The credential endpoint issues only a configuration the access token authorizes (#2583)
+#### The credential endpoint issues only a configuration the access token authorizes ([#2822](https://github.com/rcbj/iya-sts/pull/2822))
 
 In product mode, `POST /oid4vci/credential` used to issue any `credential_configuration_id` the issuer offers on any access token this realm had issued, so a token a relying party obtained for `openid profile` could be spent on a credential about its subject. It now issues a configuration only when the token's `scope` carries that configuration's `scope`, or its `authorization_details` hold an `openid_credential` entry for it (OpenID4VCI 1.0 section 8.2), and refuses anything else `unknown_credential_configuration` (HTTP 400, `STS-VC-0188`). A token from a pre-authorized code now carries the scopes of the configurations its offer named, rather than `identity_credential` whatever the offer was for, so offers for the JWT, Data Integrity, DID and mdoc configurations keep working. Development mode is unchanged. No setting is added.
 
 **Upgrade note:** a wallet registered with a non-empty `oauthAllowedScope` is issued only the scopes on it; add its credential scopes (each configuration's `scope` in the issuer metadata) to that list, or its credential requests are refused in product mode. A wallet with an empty list, and an anonymous wallet, need nothing.
 
-### protobufjs 7.6.6
-
-protobufjs is updated from 7.6.5 to 7.6.6, which fixes two moderate advisories: GHSA-vr58-973w-rrxh (unbounded recursion in `Any.fromObject`) and GHSA-85hq-9rm8-3w8q (malformed protobuf input decoded across field and message boundaries). It decodes the gRPC messages of the SPIFFE Workload API, SPIRE Server API and Broker API. Only the lockfile changes; nothing to configure.
-
-### Revocation addresses a certificate names are checked in product mode, and internal ones are warned about
+#### Revocation addresses a certificate names are checked in product mode, and internal ones are warned about ([#2824](https://github.com/rcbj/iya-sts/pull/2824))
 
 In product mode the host of a CRL distribution point, an OCSP responder or an LDAP directory that a certificate names is now resolved once, and the connection goes to the address that was checked. A cloud metadata address is never dialled, and a loopback address is dialled only when its host is named in the new setting `pki.revocationInternalHosts`. Development mode is unchanged.
 
@@ -182,7 +163,7 @@ In product mode the host of a CRL distribution point, an OCSP responder or an LD
 
 Internal hosts are still fetched. A revocation address on any other private, link-local or reserved address is dialled, as in 1.1.0, and when its host is not named in `pki.revocationInternalHosts`, 1.1.1 logs a warning once per host under `STS-PKI-0326`, naming the setting. **1.2.0 refuses such a host unless it is listed.** Before upgrading to 1.2.0, name your internal CRL and OCSP hosts, and the domain controller `pki.revocationLdapDirectory` points at, in `pki.revocationInternalHosts`: comma separated, an exact host name or a leading dot for a domain of at least two labels, such as `crl.corp.example,.pki.corp.example.internal`. A one-label domain such as `.internal` is refused (`STS-PKI-0327`). Search the log for `STS-PKI-0326` to find the hosts to list. A listed host is still refused when it is or resolves to a cloud metadata address, and its connection is still pinned to the address checked. `security.outboundAllowedHosts` is unchanged.
 
-### A CA's name constraint with a malformed base refuses the certificate path
+#### A CA's name constraint with a malformed base refuses the certificate path ([#2829](https://github.com/rcbj/iya-sts/pull/2829))
 
 A certificate path is now refused when a CA in it carries a name constraint whose own base is malformed: a dNSName with a wildcard or two leading periods (`*.example.com`, `..example.com`), an rfc822Name that is not a mailbox, host or domain, a URI constraint that is not a host or domain, or an iPAddress whose mask is not contiguous. RFC 5280 section 4.2.1.10 gives no meaning to such a constraint, so no name below it can be judged inside or outside it. Until now an excluded subtree with a malformed base excluded nothing, so a leaf under it passed whatever its names. The refusal is `malformed` (`STS-PKI-0196`) and names the base. It applies wherever a path is validated: TLS client certificates, signer and partner certificates, and every other path check.
 
@@ -190,7 +171,7 @@ A dNSName base with one leading period (`DNS:.corp.example`) is read as OpenSSL 
 
 **Upgrading.** Nothing to run. A CA that carries a malformed constraint is refused from this release on; the refusal says which base, and the CA has to be reissued with a well-formed one.
 
-### The passkey sign-in no longer tells who holds a passkey
+#### The passkey sign-in no longer tells who holds a passkey ([#2830](https://github.com/rcbj/iya-sts/pull/2830))
 
 In product, typing a name in the sign-in screen's passwordless box used to answer "There is no passkey registered for signing in to this account" for a name with no passkey, and start the passkey ceremony for a name with one. So anybody could find out which accounts sign in with a passkey (ASVS 5.0.0 6.3.8).
 
@@ -198,7 +179,7 @@ Every name now gets an assertion ceremony. A passkey holder's lists their passke
 
 The passwordless step no longer offers an authenticator-app code, a recovery code or an emailed factor in the passkey's place. It refuses a one-time or recovery code posted against it (`STS-AUTHN-0638`), and refuses a wallet presentation in the passkey's words (`STS-AUTHN-0640`). Each of those is a second factor; offered after a passkey that stood in for the password, it signed the person in on the code alone while the session claimed a password and two factors. A person who signs in with a password is offered them as before. Development mode is unchanged: the passwordless box still registers a passkey on first use there. No setting is added and no upgrade step is needed.
 
-### SCIM never replicates administrators or role groups
+#### SCIM never replicates administrators or role groups ([#2831](https://github.com/rcbj/iya-sts/pull/2831))
 
 **Before upgrading:**
 
@@ -227,21 +208,13 @@ Reads are unchanged.
 
 **After upgrading:** reconcile each SCIM client. The upgrade does not remove administrators that 1.1.0 created at a provider, other than those this client linked or finds there by `externalId`. Check each provider's administrators by hand. See [SCIM](scim.md#administrators-are-not-written-over-scim).
 
-### Federated sign-ins no longer pile up cookies in the browser
-
-In product mode, each federated sign-in sets a cookie that binds it to the browser that started it. These cookies were never removed. A page that sent a browser to start many sign-ins could therefore grow its cookies until every request to the service was refused (HTTP 431) for up to ten minutes. Now the answer that ends a sign-in clears its cookie, whether the person is signed in or the answer is refused. A browser also holds at most eight of these cookies: a ninth sign-in, started before the others finish, clears the oldest, and that oldest sign-in's answer is then refused as coming from another browser (`STS-FED-0237`). No setting changes and no upgrade step is needed.
-
-### Fixed: a password check takes as long for an account that does not exist
+#### A password check takes as long for an account that does not exist ([#2833](https://github.com/rcbj/iya-sts/pull/2833))
 
 In product mode, a password presented for a name with no stored password, for an account holding a stored value this service cannot read, for a disabled account, or for a service account at a door its policy closes was refused at once, while a wrong password for a real person took one password-hash computation, so the response time said which accounts exist (#2136). Those refusals now verify the presented password against a hash nobody holds, made once per process at the password policy's current parameters, and discard the result, so every refusal costs the same. What is refused, and the error code recorded for it, are unchanged. This applies at every door that checks a person's password: the sign-in screen, the password grant, an LDAP bind, a WS-Trust UsernameToken, SCIM, SSF and EST HTTP Basic. No setting changes, and no upgrade step is needed.
 
 Two consequences. In product, each refusal of an unknown or disabled account now costs one scrypt computation on the event loop, so password spraying with invented names costs the service CPU as a real account's wrong password always did. An account whose stored hash was made at older password-policy parameters can still be told apart by timing until its next sign-in upgrades the hash.
 
-### node-forge 1.4.4
-
-node-forge is updated from 1.4.2 to 1.4.4, which fixes GHSA-w4xr-hqv8-ch44 (moderate): a TLS client built on node-forge could crash on a ServerHello naming a compression method it does not support. Nothing to configure.
-
-### Security: an LDAP message has a maximum size, smaller before a bind
+#### An LDAP message has a maximum size, smaller before a bind ([#2836](https://github.com/rcbj/iya-sts/pull/2836))
 
 The directory now reads each message's BER header on 389 and 636 before the LDAP library buffers any of it (#2220). It closes a connection whose next message declares more than `ldap.maxMessageBytesBeforeBind` (128 KiB) before a bind, or more than `ldap.maxMessageBytes` (5 MiB) after one. It does the same for a message that uses BER's indefinite length, which LDAP does not allow. None of the message is read, and the refusal is logged as `STS-LDAP-0227` at most once a minute. Until now an unauthenticated client could make the directory hold an arbitrarily large message.
 
@@ -249,7 +222,7 @@ Search results are not counted. A bind or a root DSE search never comes near the
 
 **In development mode**, where 1.1.x lets a connection write without binding, an unbound add or modify over 128 KiB is now refused and the connection reset. Bind first, or raise `ldap.maxMessageBytesBeforeBind`. Both settings can be changed at runtime. No upgrade step is needed.
 
-### An XML signature vouches only for the element that is read
+#### An XML signature vouches only for the element that is read ([#2837](https://github.com/rcbj/iya-sts/pull/2837))
 
 Where this service accepts a signed SAML assertion, it now reads the subject, audience and conditions from the same element whose signature it verified. Before, a document could carry a genuinely signed assertion beside or inside an unsigned one, and the unsigned one could be read. This affected:
 
@@ -261,7 +234,7 @@ Where this service accepts a signed SAML assertion, it now reads the subject, au
 
 A document whose signed element is not the one this service reads is now refused as unsigned (`STS-KEYS-0008`). Correctly signed responses, assertions and requests are accepted as before. There is no new setting and no upgrade step. Upgrading is recommended for every deployment that federates with partners or accepts SAML assertions.
 
-### The remote PEP acts only on a nudge its PDP signed
+#### The remote PEP acts only on a nudge its PDP signed ([#2838](https://github.com/rcbj/iya-sts/pull/2838))
 
 A remote XACML PEP used to pull its policy whenever anybody who could reach its HTTPS listener posted to `POST /notify`. With `full`, which a console Sync sends, it made the service send every document again. Now the service signs each nudge with the realm's signing key: a short-lived JWS in a new `jws` member of the body, addressed to the PEP's registered name. The PEP verifies it against the realm's key set, which it fetches from its own PDP at `PEP_PDP_URL` + `/oauth2/jwks`. Any other nudge is answered 401 `invalid_nudge` and nothing is pulled (`STS-XPEP-0144` to `0147`, logged once per reason). A realm that cannot sign sends no nudge (`STS-XACML-0353`). There are no new settings.
 
@@ -269,19 +242,11 @@ A remote XACML PEP used to pull its policy whenever anybody who could reach its 
 
 The nudge keeps its plain members, so a 1.1.0 PEP behind a 1.1.1 service works as before. A PEP upgraded before its service refuses that service's unsigned nudges and picks up changes on its next poll (`PEP_POLL_INTERVAL_MS`) until the service is upgraded. A realm that signs only with post-quantum algorithms sends nudges the PEP cannot verify, and its PEPs likewise converge by polling. See *The nudge is signed* in remote-pep.md.
 
-### A revoked GNAP grant stays revoked on every node
+#### A revoked GNAP grant stays revoked on every node ([#2842](https://github.com/rcbj/iya-sts/pull/2842))
 
 On a service of several nodes, a GNAP client continuing its grant at one node while it was revoked at another could have the revocation undone, and keep a working token. A resource owner's decision could also be lost. Now an ended grant stays ended, a token issued while it was being ended is revoked, and the owner's decision stands. **Finish upgrading every node first**: a node of the older version still writes a grant whole.
 
-### A person's answer to a CIBA or device sign-in request is not lost
-
-On a service of several nodes, a client polling at one node could undo the approval or denial the person had just given at another, and be told to keep waiting until the request expired. Now the person's answer stands. **Finish upgrading every node first.**
-
-### A named authorization server keeps every change made to it on several nodes
-
-Two administrators changing one named authorization server at the same moment could both be told it was changed while only one change was kept, a `fapi` security profile among them, and a change made while another node deleted the server could bring it back. Now both changes are kept, and a change that cannot be made in turn is refused with `409` or `503`. A deleted server stays deleted while clients still ask for it and for a day after the deletion: a client still asking for it does not bring it back on the **Authorization servers** page, and its URLs answer as before. A day after the last request for the name, a client's next request can create it again, with the defaults. **Finish upgrading every node before changing or deleting a named authorization server.** After upgrading, check that each still has the members you set, `fapi` first (`GET /admin-api/authorization-servers`).
-
-### A RISC opt-out stands on every node
+#### A RISC opt-out stands on every node ([#2847](https://github.com/rcbj/iya-sts/pull/2847))
 
 On a service of several nodes, an account holder who opted out of RISC events on the portal could find the opt-out undone. This happened when an event about the account, such as an administrator disabling it, was recorded at another node at about the same moment. The account was then sent events it had opted out of. Now the holder's opt-out stands against another node's event about the account.
 
@@ -289,25 +254,25 @@ On a service of several nodes, an account holder who opted out of RISC events on
 
 Images now carry a tag for each release line: `:1.1` (on `ghcr.io/rcbj/iya-sts`, `docker.io/iyasec/iya-sts` and the `-xacml-pep` images) names the newest published 1.1 release, so pulling `:1.1` gets 1.1's fixes without moving to 1.2. `latest` is not moved by 1.1.1 while it names a 1.2.0 image.
 
-### Clearing the RISC register no longer removes an opt-out another node recorded
+#### Clearing the RISC register no longer removes an opt-out another node recorded ([#2861](https://github.com/rcbj/iya-sts/pull/2861))
 
 On several nodes over one store, clearing the RISC account register at one node, or the register's cap evicting a row, deleted the register's row in the store whatever another node had just written there. An account holder's opt-out recorded at the other node a moment earlier was lost with it, and the account was sent the events it had opted out of.
 
 A dropped row is now kept as a marker that the nodes' rows are merged into, so an opt-out recorded at another node stays with the account. Markers count against `risc.maxAccountsTracked`, and an opted-in marker is removed a day later by the `risc.opt-out-effective` job.
 
-### Security: An AuthZEN access request is decided once, on every node
+#### An AuthZEN access request is decided once, on every node ([#2870](https://github.com/rcbj/iya-sts/pull/2870))
 
 On several nodes over one store, an access request approved at one node and denied at another was answered OK at both, and whichever node's write reached the store last decided it. A revocation could also be undone by a callback's write-back of an older copy.
 
 Now each approval, denial or cancellation takes the request's one decision claim on the cluster first, and a second is refused (`STS-AUTHZEN-0089`). A claim store that cannot be asked decides nothing (`STS-AUTHZEN-0161`). Two nodes' copies of a request are merged, in any order to the same result, and an approval counts only while its request is approved. A person deleted from the directory at one node revokes an approval decided for them at another.
 
-### Security: A federation partner's rotated or deleted Shared Signals stream stays so on every node
+#### A federation partner's rotated or deleted Shared Signals stream stays so on every node ([#2880](https://github.com/rcbj/iya-sts/pull/2880))
 
 On several nodes over one store, a federation partner's Shared Signals stream state was written whole by every stream act, push and poll. A node that had not yet heard of a push secret replaced, or of a stream deleted, at another node could write its older copy back. The old push secret was then accepted again, and a deleted stream's events acted on.
 
 Each write now changes only the fields it set, and two nodes' copies are merged field by field, the later change standing. A forgotten relationship leaves a marker for a day, which a late write cannot bring back. During a rolling upgrade, a node still on an older build reads that marker as a relationship with no stream, and a change it makes may not stand until every node runs this build.
 
-### Security: A token pasted on the console to revoke or restore is never kept
+#### A token pasted on the console to revoke or restore is never kept ([#2872](https://github.com/rcbj/iya-sts/pull/2872))
 
 Revoking or restoring a token on `/admin/tokens`, `/admin-api/tokens` or
 `/admin-api/logout` took a pasted value this service could not read a `jti`
@@ -322,7 +287,7 @@ logging still records request bodies, this one included.) An opaque access token
 the `jti` it carries. A bare `jti` is accepted when this realm knows it;
 for one it has forgotten, paste the token itself.
 
-### Security: A disabled account stays refused when the directory cannot be read
+#### A disabled account stays refused when the directory cannot be read ([#2875](https://github.com/rcbj/iya-sts/pull/2875))
 
 When the directory could not be read, the check of whether an account is
 disabled answered "not disabled", so a disabled account could sign in, be
@@ -333,7 +298,7 @@ cannot be read, everybody it is asked about is refused until it answers. A
 session already held is not honoured during that time but is not ended, and
 signing out still ends it.
 
-### Security: A federated sign-in keeps only a digest of its nonce
+#### A federated sign-in keeps only a digest of its nonce ([#2877](https://github.com/rcbj/iya-sts/pull/2877))
 
 While a federated OpenID Connect or DiscourseConnect sign-in was in flight,
 this service kept the nonce it sent to the partner in the clear in the
@@ -345,15 +310,11 @@ flight when the service is upgraded are still checked.
 
 Images now carry a tag for each release line: `:1.1` (on `ghcr.io/rcbj/iya-sts`, `docker.io/iyasec/iya-sts` and the `-xacml-pep` images) names the newest published 1.1 release, so pulling `:1.1` gets 1.1's fixes without moving to 1.2. `latest` is not moved by 1.1.1 while it names a 1.2.0 image.
 
-### Fixed: a remembered browser is recognised again
-
-In product mode, a browser a person had chosen to remember was not recognised at their next sign-in. The service wrote the browser cookie with its `__Host-` prefix already in place, while the cookie layer took the prefix off incoming cookies before they were read. So "Remember this browser" never took effect, and a copied browser cookie was never detected (#2407). The cookie is now named the same way as every other cookie of this service. Browsers that already hold a remembered-browser cookie are recognised with nothing to do. No setting changes, and no upgrade step is needed.
-
-### Fixed: a merged GNAP grant keeps what its approval was given for
+#### A merged GNAP grant keeps what its approval was given for ([#2914](https://github.com/rcbj/iya-sts/pull/2914))
 
 On a service with several nodes, when one node's copy of a GNAP grant held the resource owner's approval and another node's older copy had been changed more often, merging the two kept the approval but took the policy's interaction requirement and its narrowed rights from the older copy (#2801). The merged grant now keeps the requirement and narrowing that the approval was given for. A single-node service is not affected. No setting changes, and no upgrade step is needed.
 
-### Security: a SCIM filter can no longer hold a request in the filter parser
+#### A SCIM filter can no longer hold a request in the filter parser ([#2915](https://github.com/rcbj/iya-sts/pull/2915))
 
 A crafted SCIM filter, path or id could make the SCIM library's filter parser backtrack for a long time, holding a request, and the process serving it, with a short text. 1.1.x now refuses such a text with `400 invalidFilter` (`STS-SCIM-0092`) before the library reads it. The bound applies to every text the library parses as a filter:
 * `filter`, `attributes` and `excludedAttributes`, on the query string or in a SearchRequest body;
@@ -365,7 +326,7 @@ Each such text is also limited to 4096 characters (`STS-SCIM-0004`, until now ap
 
 1.1.x does not bound regular expressions that an administrator or a policy author writes: XACML `*-regexp-match` patterns, `spiffe.httpChallengeAllowedDnsPatterns`, `spiffe.dockerSigstoreAllowedIdentities`, and RFC 9396 access-type schema `pattern`s. Write those without nested quantifiers. 1.2.0 refuses the unsafe shapes.
 
-### Security: The growing wait after a refused password counts every node's refusals
+#### The growing wait after a refused password counts every node's refusals ([#2900](https://github.com/rcbj/iya-sts/pull/2900))
 
 The wait after each refused password (ASVS 5.0.0 6.3.1) was counted in a
 row each node read, added to and wrote back. On several nodes, refusals
@@ -382,7 +343,7 @@ at every node, so many fresh names could evict the entry of a name being
 guessed. The cap now drops finished entries first, then those that counted
 least.
 
-### Security: Every token of a revoked OAuth grant reaches the list of revoked tokens
+#### Every token of a revoked OAuth grant reaches the list of revoked tokens ([#2857](https://github.com/rcbj/iya-sts/pull/2857))
 
 When an OAuth grant is revoked while another node mints a token under it,
 the grant's own cell refuses that token at once, but other cells and the
@@ -402,7 +363,7 @@ cell refuses such a token within a minute of its record arriving. Tokens
 missed before the upgrade are listed at the first run once every node in a
 cell runs this release.
 
-### Security: A token of a revoked OAuth grant can no longer be restored
+#### A token of a revoked OAuth grant can no longer be restored ([#2856](https://github.com/rcbj/iya-sts/pull/2856))
 
 The console's NON-SPEC restore of a revoked token (`/admin/tokens` and
 `/admin/logout`, and `POST /admin-api/tokens/restore` and
@@ -417,6 +378,34 @@ cell reads, so a restore served by a cell that does not hold the grant is
 refused too. A restore of a whole set (`restore-set`) that holds such a
 token is refused and restores nothing. A token of a grant that is still
 live is restored as before.
+
+### Fixes
+
+#### Federated sign-ins no longer pile up cookies in the browser ([#2832](https://github.com/rcbj/iya-sts/pull/2832))
+
+In product mode, each federated sign-in sets a cookie that binds it to the browser that started it. These cookies were never removed. A page that sent a browser to start many sign-ins could therefore grow its cookies until every request to the service was refused (HTTP 431) for up to ten minutes. Now the answer that ends a sign-in clears its cookie, whether the person is signed in or the answer is refused. A browser also holds at most eight of these cookies: a ninth sign-in, started before the others finish, clears the oldest, and that oldest sign-in's answer is then refused as coming from another browser (`STS-FED-0237`). No setting changes and no upgrade step is needed.
+
+#### A person's answer to a CIBA or device sign-in request is not lost ([#2843](https://github.com/rcbj/iya-sts/pull/2843))
+
+On a service of several nodes, a client polling at one node could undo the approval or denial the person had just given at another, and be told to keep waiting until the request expired. Now the person's answer stands. **Finish upgrading every node first.**
+
+#### A named authorization server keeps every change made to it on several nodes ([#2846](https://github.com/rcbj/iya-sts/pull/2846))
+
+Two administrators changing one named authorization server at the same moment could both be told it was changed while only one change was kept, a `fapi` security profile among them, and a change made while another node deleted the server could bring it back. Now both changes are kept, and a change that cannot be made in turn is refused with `409` or `503`. A deleted server stays deleted while clients still ask for it and for a day after the deletion: a client still asking for it does not bring it back on the **Authorization servers** page, and its URLs answer as before. A day after the last request for the name, a client's next request can create it again, with the defaults. **Finish upgrading every node before changing or deleting a named authorization server.** After upgrading, check that each still has the members you set, `fapi` first (`GET /admin-api/authorization-servers`).
+
+#### A remembered browser is recognised again ([#2913](https://github.com/rcbj/iya-sts/pull/2913))
+
+In product mode, a browser a person had chosen to remember was not recognised at their next sign-in. The service wrote the browser cookie with its `__Host-` prefix already in place, while the cookie layer took the prefix off incoming cookies before they were read. So "Remember this browser" never took effect, and a copied browser cookie was never detected (#2407). The cookie is now named the same way as every other cookie of this service. Browsers that already hold a remembered-browser cookie are recognised with nothing to do. No setting changes, and no upgrade step is needed.
+
+### Dependencies
+
+#### protobufjs 7.6.6 ([#2823](https://github.com/rcbj/iya-sts/pull/2823))
+
+protobufjs is updated from 7.6.5 to 7.6.6, which fixes two moderate advisories: GHSA-vr58-973w-rrxh (unbounded recursion in `Any.fromObject`) and GHSA-85hq-9rm8-3w8q (malformed protobuf input decoded across field and message boundaries). It decodes the gRPC messages of the SPIFFE Workload API, SPIRE Server API and Broker API. Only the lockfile changes; nothing to configure.
+
+#### node-forge 1.4.4 ([#2835](https://github.com/rcbj/iya-sts/pull/2835))
+
+node-forge is updated from 1.4.2 to 1.4.4, which fixes GHSA-w4xr-hqv8-ch44 (moderate): a TLS client built on node-forge could crash on a ServerHello naming a compression method it does not support. Nothing to configure.
 
 ## 1.1.0
 

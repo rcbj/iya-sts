@@ -801,6 +801,7 @@ function judgeScriptCall(pathWord, args, r) {
     break;
   case 'load':
   case 'tag-commit':
+  case 'in-run':
   case 'changelog':
   case 'image-version':
   case 'check-held':
@@ -1455,10 +1456,10 @@ const FIXED_STEPS = {
     'Work out the release': 'b5c9e64fd865f139'
   },
   'build-container.yml/release': {
-    'Check the release is still this run\'s': '6465cc2500562225',
+    'Check the release is still this run\'s': '2924d7d705c3369d',
     'Log in to GitHub Container Registry': '4c70401e4c1517bc',
     'Tag the release in git': '8d6019ef90607456',
-    'Publish the GitHub release': '3d40793cbe26ee57',
+    'Publish the GitHub release': 'fa40493c2ab686b5',
     'Mark the GitHub release the latest': 'eb4455d251fd9fb2'
   },
   'release-published.yml/floats': {
