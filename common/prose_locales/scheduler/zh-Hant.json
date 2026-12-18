@@ -527,6 +527,14 @@
     "en": "a07e8b16ce91dc76",
     "text": "在以單元方式部署的服務中，以相同的批次從全域層的資料庫中刪除同樣三類產生資料列；其執行在全域層中認領，因此每個時段只有一個單元執行。在只有一個資料庫的服務中關閉，由另一項清除涵蓋。"
   },
+  "sched.jobs.persistence.remote-compensate.title": {
+    "en": "c6c60486b3c16f23",
+    "text": "其他方處未記錄的變更"
+  },
+  "sched.jobs.persistence.remote-compensate.describe": {
+    "en": "1a32182edc1cfc09",
+    "text": "尋找此服務打算在合作夥伴處進行的變更（用戶端註冊、Shared Signals 串流），其結果因處理程序停止或提交失敗而從未記錄，並在對方處將其復原。"
+  },
   "sched.jobs.persistence.tombstone-purge.title": {
     "en": "1eba3997d260e28f",
     "text": "過期墓碑清理"

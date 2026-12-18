@@ -166,6 +166,7 @@ import RegisteredTargets = require('../common/registered_targets');
 // A session as the model says it means (#1579).
 import DomainClasses = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
+import writeScope = require('../persistence/write_scope');
 
 const PROTOCOL = 'GNAP';
 const STATE = store.STATE;
@@ -3262,10 +3263,11 @@ class GnapGrants {
    *
    * @param req - the request
    * @param grant - the grant
-   * @returns `{ redirect }`, `{ pushed, why }` or `{ none }`
+   * @returns `{ redirect }`, `{ pushed: null }` for a push that goes once this
+   *   has committed, or `{ none }`
    */
   async finishInteraction(req, grant) {
-    const { log, audit, store, transport, monitor } = this.deps;
+    const { log, store, monitor } = this.deps;
     log.debug("Entering GnapGrants.finishInteraction(). grant=" + grant.id);
     const interaction = grant.interaction;
     interaction.interactRef = store.mint(15);
@@ -3286,21 +3288,56 @@ class GnapGrants {
       log.debug("Leaving GnapGrants.finishInteraction(). Redirect.");
       return { redirect: target };
     }
-    const pushed = await transport.pushFinish(finish.uri, { hash: hash,
-        interact_ref: interaction.interactRef });
-    if (pushed.ok) {
-      monitor.record(grant.client.identifier, 'finish.push', {});
-    } else {
+    // THE PUSH GOES ONCE THE DECISION IS IN THE STORE (#1590; rcbj,
+    // 2026-12-16), and never if this operation is rolled back. Section 4.2.2
+    // asks for no order between the POST and what the resource owner is
+    // shown, and the client can only act on the reference it carries once
+    // the grant that holds it is stored. So the answer to the person no
+    // longer says whether the client was told: `pushed` is null, and the
+    // outcome is the monitor's and the audit log's. `setImmediate`, because
+    // with no unit open `afterCommit()` runs at once, and each caller saves
+    // the grant after this returns.
+    const message = { hash: hash, interact_ref: interaction.interactRef };
+    writeScope.afterCommit(() => {
+      setImmediate(() => {
+        writeScope.exit(() => {
+          this.sendFinish(grant, finish.uri, message);
+        });
+      });
+    });
+    log.debug("Leaving GnapGrants.finishInteraction(). Pushed once this " +
+              "has committed.");
+    return { pushed: null };
+  }
+
+  // The finish push itself, recorded. Never rejects.
+  private sendFinish(grant, uri: string, message): Promise<void> {
+    const { log, audit, transport, monitor } = this.deps;
+    log.debug("Entering GnapGrants.sendFinish(). grant=" + grant.id);
+    const failed = function (pushed): void {
+      log.debug("Entering failed().");
       monitor.record(grant.client.identifier, 'finish.push_failed', {});
       audit.failure(pushed.errorCode || 'STS-GNAP-0604',
                     { protocol: PROTOCOL, channel: 'http',
         outcome: 'error', target: grant.client.identifier,
         summary: 'A GNAP push interaction finish was not delivered',
         detail: { grant: grant.id, why: pushed.why, status: pushed.status } });
-    }
-    interaction.pushed = pushed.ok;
-    log.debug("Leaving GnapGrants.finishInteraction(). Push ok=" + pushed.ok);
-    return { pushed: pushed.ok, why: pushed.why };
+      log.debug("Leaving failed().");
+    };
+    log.debug("Leaving GnapGrants.sendFinish().");
+    return Promise.resolve().then(function () {
+      return transport.pushFinish(uri, message);
+    }).then(function (pushed) {
+      if (pushed.ok) {
+        monitor.record(grant.client.identifier, 'finish.push', {});
+      } else {
+        failed(pushed);
+      }
+    }).catch(function (e) {
+      log.debug("Caught in GnapGrants.sendFinish(): " +
+                ((e && e.message) || e));
+      failed({ status: 0, why: String((e && e.message) || e) });
+    });
   }
 
   // ---------------------------------------------------------------------------

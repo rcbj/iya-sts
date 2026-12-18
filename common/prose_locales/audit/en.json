@@ -403,6 +403,7 @@
   "audit.actions.persistence.minted-drop.label": "A minted row that could never commit was dropped",
   "audit.actions.persistence.database-certificate-changed.label": "The database client certificate was read again and changed",
   "audit.actions.persistence.unit-rolled-back.label": "An operation was rolled back and its writes undone",
+  "audit.actions.persistence.remote-compensation.label": "An unrecorded change at another party was undone or given up",
   "audit.actions.admin.aud-sub.set.label": "A person's aud_sub setting was changed by an administrator",
   "audit.actions.admin.mfa.backup-codes.cleared.label": "An administrator cleared a person's recovery codes",
   "audit.actions.admin.password.reset-keytab.label": "An administrator reset a password and handed over the person's keytab",

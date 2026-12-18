@@ -125,6 +125,7 @@ interface GnapHttpDeps {
 const log = helpers.log;
 
 import GnapProperties = require('./properties');
+import writeScope = require('../persistence/write_scope');
 const MAX_RESPONSE_BYTES = GnapProperties.MAX_RESPONSE_BYTES;
 
 // THE OUTBOUND TRANSPORT POLICY, as `common/outbound_tls.ts` takes it (#171).
@@ -353,6 +354,13 @@ class GnapHttp {
   pushFinish(url: string, message: unknown): Promise<PushResult> {
     const { log, config, errorCodes } = this.deps;
     log.debug("Entering GnapHttp.pushFinish().");
+    const open = writeScope.insideUnit('a GNAP push finish');
+    if (open) {
+      log.debug("Leaving GnapHttp.pushFinish(). Inside a unit.");
+      return Promise.resolve(errorCodes.mark({ ok: false, status: 0,
+        errorCode: 'STS-STORE-0212', why: open, url: url },
+        'STS-STORE-0212'));
+    }
     if (!config.value('gnap.pushFinish')) {
       log.debug("Leaving GnapHttp.pushFinish(). Switched off.");
       return Promise.resolve(errorCodes.mark({ ok: false, status: 0,

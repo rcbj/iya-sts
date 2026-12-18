@@ -933,7 +933,10 @@ header argues each. What a maintainer needs quickly:
   callbacks would have broken on upgrade, so the review restored it. A
   per-URL override is an application's only (`0137` for a person). Delivery is
   `federation_http.deliverJson()` under the SENDABLE attribute
-  `authzenCallbackEndpoint`, with a 300-second JWT as the Bearer. A network
+  `authzenCallbackEndpoint`, with a 300-second JWT as the Bearer. It is first
+  tried once the decision has COMMITTED (#1590, `afterCommit()` in
+  `finish()`) and never for one that rolled back; a process that stops in
+  between leaves the delivery owed on the task, and the job below sends it. A network
   error, a timeout or an HTTP 5xx is tried again by this file's
   `authzen.access-requests` job, up to `authzen.callbackAttempts` (the
   first included), the first wait `authzen.callbackBackoffS` and each
