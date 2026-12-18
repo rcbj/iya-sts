@@ -232,6 +232,7 @@ const unitCounts = { begun: 0, committed: 0, rolledBack: 0, cascaded: 0,
                      cycles: 0, timedOut: 0, pinned: 0, writesAfterEnd: 0,
                      effectsDropped: 0, afterCommitFailed: 0, independent: 0,
                      independentWrites: 0, compensated: 0,
+                     lateKept: 0, lateUndone: 0,
                      compensationsFailed: 0, handedOver: 0,
                      undoneByUnit: 0 };
 // The stores and attributes whose writes survive an abort (#1590 P2):
@@ -291,7 +292,8 @@ let committer = null;
  *   depKinds?: Map<number, string>, handedOver?: boolean,
  *   merged?: number[], released?: Function[],
  *   openedAt?: number, outside?: number,
- *   answered?: boolean }} WriteRecord
+ *   answered?: boolean, ghost?: any, ghosts?: any[], ghostOf?: any,
+ *   several?: string, toldRolledBack?: boolean }} WriteRecord
  */
 
 /**
@@ -401,7 +403,12 @@ function exit(fn) {
 // same way: it owns nothing.
 function wrote(kind, id) {
   const key = kind + '\u0000' + id;
-  const rec = scope.getStore();
+  const rec = writerRec();
+  if (rec && rec.ghostOf) {
+    unitCounts.lateUndone += 1;
+  } else if (rec && rec !== scope.getStore()) {
+    unitCounts.lateKept += 1;
+  }
   if (!rec) {
     stealOrForget(key);
     return;
@@ -649,6 +656,103 @@ function callSite() {
   return 'an unknown site';
 }
 
+// ---------------------------------------------------------------------------
+// A WRITE MADE AFTER A SAVEPOINT ENDED BELONGS TO THE OPERATION STILL OPEN
+// AROUND IT (#2934). A write's consequences run in a promise job after it
+// (`common/entry_observer.ts`, `ldap_server.js`'s rule), and that job
+// inherits the context it was queued in: the savepoint's. A savepoint ends
+// as soon as its function does, so the job ran under an ENDED record and
+// was written as no operation's — and outlived the operation's rollback
+// (`account_review.activity` filing a person a failed request had made).
+// So a late write under an ended savepoint goes to the nearest open unit
+// around it:
+//
+//   * the savepoint COMMITTED (merged into its parent): the write is the
+//     parent's, kept or undone with it, as the savepoint's own writes are;
+//   * the savepoint (or a savepoint between it and the open unit) was ROLLED
+//     BACK: the write is a consequence of something undone, so it goes into
+//     a savepoint of the open unit that is doomed from the start (one per
+//     rolled-back savepoint while it is open) and ended in the next turn,
+//     or when the open unit ends, whichever is first — undone, with no
+//     observer told.
+//
+// A write after a TOP-LEVEL unit ended is writer 0's as before: there is no
+// operation left to give it to.
+// ---------------------------------------------------------------------------
+
+/**
+ * `current()`, and for work running after its savepoint ended, the unit a
+ * write of it would go to (`lateHome()`): what `compensate()` registers
+ * with and what `insideUnit()` refuses a send inside, so the two agree with
+ * the writes about which operation the caller is in (the review of #2937).
+ * @returns the open unit, or null
+ */
+function currentOrLate() {
+  log.debug("Entering currentOrLate().");
+  const rec = writerRec();
+  log.debug("Leaving currentOrLate().");
+  return isOpen(rec) ? rec : null;
+}
+
+// Hot path: the record a write is made under. No Entering/Leaving pair.
+function writerRec() {
+  const rec = scope.getStore();
+  if (!rec || !rec.parent || !hasEnded(rec)) {
+    return rec;
+  }
+  return lateHome(rec) || rec;
+}
+
+/**
+ * Where a write made under an ended savepoint goes (above): the open unit
+ * around it, or a doomed savepoint of that unit when what it followed was
+ * rolled back. Null when no unit around it is open.
+ * @param rec - the ended savepoint
+ * @returns the unit, or null
+ */
+function lateHome(rec) {
+  log.debug("Entering lateHome(). " + rec.name);
+  let u = rec;
+  let undone = false;
+  for (let hops = 0; u && !isOpen(u) && hops < 64; hops += 1) {
+    if (u.state === 'rolledBack') {
+      undone = true;
+    }
+    u = u.parent;
+  }
+  if (!u || !isOpen(u)) {
+    log.debug("Leaving lateHome(). No unit around it is open.");
+    return null;
+  }
+  if (!undone) {
+    log.debug("Leaving lateHome(). The open unit around it.");
+    return u;
+  }
+  if (rec.ghost && isOpen(rec.ghost)) {
+    log.debug("Leaving lateHome(). Its doomed savepoint, already open.");
+    return rec.ghost;
+  }
+  const ghost = begin('what followed ' + rec.name, u);
+  // NOT A SAVEPOINT OF ITS OWN OPERATION'S MAKING (the review of #2937):
+  // left out of the unit's children, so `outside()` does not take the
+  // operation for one inside a savepoint, and out of the counts of units
+  // begun and rolled back, which count operations.
+  u.children.delete(ghost.id);
+  unitCounts.begun -= 1;
+  ghost.ghostOf = rec;
+  doom(ghost, 'aborted', 'it followed ' + rec.name +
+       ', which was rolled back');
+  rec.ghost = ghost;
+  u.ghosts = u.ghosts || [];
+  u.ghosts.push(ghost);
+  // Not a repeating timer: one end, in the next turn, for this savepoint.
+  setImmediate(function () {
+    end(ghost, 'abort', 'it followed a savepoint that was rolled back');
+  });
+  log.debug("Leaving lateHome(). A doomed savepoint of the open unit.");
+  return ghost;
+}
+
 /**
  * A write made under a unit that has already ended: writer 0's, and the
  * site is said once (#1590 P1).
@@ -676,7 +780,7 @@ function writeAfterEnd(rec) {
 // clock it was taken at: a save that read the key at or after that clock
 // committed this write, and one that read it before did not (#2483).
 function remember(kind, id, image) {
-  const rec = scope.getStore();
+  const rec = writerRec();
   if (!rec || rec.degraded || hasEnded(rec)) {
     return;
   }
@@ -767,14 +871,14 @@ function degrade(rec, which) {
 
 // Hot path: a facade asks before it clones. No Entering/Leaving pair.
 function active() {
-  const rec = scope.getStore();
+  const rec = writerRec();
   return !!rec && !hasEnded(rec);
 }
 
 // Hot path: stamped onto a journalled row. No Entering/Leaving pair. A
 // degraded record stamps 0, which is the bisect's path.
 function currentId() {
-  const rec = scope.getStore();
+  const rec = writerRec();
   return rec && rec.id && !rec.degraded && !hasEnded(rec) ? rec.id : 0;
 }
 
@@ -1481,10 +1585,18 @@ function abortUnit(u, why) {
   const told = others.concat([u]).filter(function (one) {
     // ONCE AN OPERATION (the #2767 review): a dependant still running is
     // rolled back here and again at its own end.
-    return !one.parent && !one.told && (one.ids.size > 0 || one.overflow);
+    // A SAVEPOINT IS TOLD OF TOO WHEN IT WAS AN OPERATION OF ITS OWN (the
+    // review of #2937): one `undoOperation()` doomed, and each operation of
+    // a unit that carries several (a SCIM Bulk). Before #2937 a refused
+    // single SCIM create was its request's unit and was told of; as a
+    // savepoint it was not, and an operator could no longer find it.
+    const own = !one.parent ||
+      (!one.ghostOf && (one.toldRolledBack || !!one.parent.several));
+    return own && !one.told && (one.ids.size > 0 || one.overflow);
   }).map(function (one) {
     one.told = true;
-    return { name: one.name, why: one === u ? why
+    return { name: one.parent ? topOf(one).name + ' (' + one.name + ')'
+      : one.name, why: one === u ? why
       : 'it wrote on top of ' + u.name + ', which was rolled back',
              writes: one.overflow ? -1 : one.ids.size,
              code: (one.doom && one.doom.code) || '' };
@@ -1494,7 +1606,9 @@ function abortUnit(u, why) {
     Array.prototype.push.apply(owed, (one.compensations || []).splice(0));
   });
   close(u, 'rolledBack');
-  unitCounts.rolledBack += 1;
+  if (!u.ghostOf) {
+    unitCounts.rolledBack += 1;
+  }
   runCompensations(owed.reverse(), u.name);
   tellRolledBack(told);
   log.debug("Leaving abortUnit(). " + others.length + " dependant(s).");
@@ -1720,6 +1834,11 @@ function end(u, outcome, why) {
     log.debug("Leaving end(). Already " + u.state + ".");
     return { state: u.state, doom: u.doom };
   }
+  // What followed a rolled-back savepoint is undone before the unit it was
+  // given to is decided (#2934, `lateHome()`).
+  (u.ghosts || []).splice(0).forEach(function (ghost) {
+    end(ghost, 'abort', 'it followed a savepoint that was rolled back');
+  });
   const doomed = u.doom;
   if (outcome !== 'commit' || doomed) {
     const reason = doomed ? doomed.why : String(why || 'it failed');
@@ -2186,7 +2305,7 @@ function whenReleased(fn) {
  */
 function compensate(fn, tag) {
   log.debug("Entering compensate().");
-  const u = current();
+  const u = currentOrLate();
   if (!u || typeof fn !== 'function') {
     log.debug("Leaving compensate(). No unit.");
     return false;
@@ -2303,6 +2422,7 @@ function undoOperation(why, keys, tags) {
   doom(u, 'aborted', why);
   // The rollback row says WHY, not only that it aborted itself.
   u.doom.why = 'it was refused: ' + String(why);
+  u.toldRolledBack = true;
   unitCounts.undoneByUnit += 1;
   log.debug("Leaving undoOperation(). The unit will undo it.");
   return true;
@@ -2563,7 +2683,7 @@ async function checkpoint(name, steps) {
  */
 function insideUnit(what) {
   log.debug("Entering insideUnit().");
-  const u = current();
+  const u = currentOrLate();
   if (!u) {
     log.debug("Leaving insideUnit(). No.");
     return '';

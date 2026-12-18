@@ -30,11 +30,16 @@
 //   C  a claim store that cannot be asked refuses the answer (fail closed,
 //      STS-OAUTH-1033) and records nothing
 //   D  the portal's device page does not count an already-answered code as
-//      a wrong guess
+//      a wrong guess; D2 a claim store that cannot be asked is a 503 with
+//      Retry-After there, not a 400 (the #2927 review)
+//
+// B holds each answer on its own stale copy, before and after its claim's
+// wait, so only the claim can refuse (the #2927 review).
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const HttpStatus = require('../common/http_status');
 const config = require('../common/config');
 const persistence = require('../persistence/persistence');
 const claims = require('../cluster/cluster_claims');
@@ -127,13 +132,30 @@ async function check(t, kind, shared) {
           'answered, not told it worked',
           JSON.stringify([approved.ok, atA, denied, kind.state(one)]));
   // B.
+  // EACH ANSWER ON ITS OWN STALE COPY (the #2927 review): the row is put
+  // back as it was before every answer, and again when each answer's claim
+  // returns, so every answer reads `pending` both before and after its
+  // wait, as ten nodes that had not heard of each other would. Only the
+  // claim can then refuse nine of them.
   const many = kind.make();
   const held = kind.read(many);
-  const answers = await Promise.all(Array.from({ length: 10 },
-    function (_x, i) {
+  const realClaim = shared.claimOnce;
+  shared.claimOnce = function () {
+    return realClaim.apply(shared, arguments).then(function (answer) {
       kind.put(many, held);
-      return kind.answer(many, i % 2 === 0);
-    }));
+      return answer;
+    });
+  };
+  let answers;
+  try {
+    answers = await Promise.all(Array.from({ length: 10 },
+      function (_x, i) {
+        kind.put(many, held);
+        return kind.answer(many, i % 2 === 0);
+      }));
+  } finally {
+    shared.claimOnce = realClaim;
+  }
   const won = answers.filter(function (a) {
     return a.ok;
   });
@@ -162,7 +184,7 @@ async function check(t, kind, shared) {
 }
 
 // D: the portal's device page, over the real module.
-async function portalDevice(t) {
+async function portalDevice(t, shared) {
   log.debug("Entering portalDevice().");
   const device = require('../oauth-oidc/device_authorization');
   const PortalDevice = require('../portal/portal_device');
@@ -210,6 +232,36 @@ async function portalDevice(t) {
           'D. the portal\'s device page refuses an already-answered code ' +
           'and does not count it as a wrong guess',
           JSON.stringify([refusedWith, was, now]));
+  // D2 (the #2927 review): a claim store that cannot be asked is a 503
+  // with Retry-After under STS-OAUTH-1033, not the 400 of a code that
+  // matched nothing, and is not counted as a wrong guess either.
+  const down = device.create('app', 'App', 'openid', '');
+  const headers = {};
+  const res = { set: function (name, value) {
+    headers[name] = value;
+  } };
+  refusedWith = '';
+  let status = 0;
+  ctx.refuse = function (_res, given, code) {
+    status = given;
+    refusedWith = code;
+    return null;
+  };
+  shared.failing = true;
+  try {
+    await page.answer(ctx, res, caller, { action: 'approve',
+                                          user_code: down.userCode });
+  } finally {
+    shared.failing = false;
+  }
+  t.check(status === HttpStatus.SERVICE_UNAVAILABLE &&
+          refusedWith === 'STS-OAUTH-1033' &&
+          Number(headers['Retry-After']) > 0 && counted() === 0,
+          'D2. a claim store that cannot be asked: the device page answers ' +
+          '503 with Retry-After (STS-OAUTH-1033), not a 400, and counts no ' +
+          'wrong guess', JSON.stringify({ status: status, code: refusedWith,
+                                         headers: headers,
+                                         wrong: counted() }));
   log.debug("Leaving portalDevice().");
 }
 
@@ -231,7 +283,7 @@ async function run(t) {
     for (const kind of kinds()) {
       await check(t, kind, shared);
     }
-    await portalDevice(t);
+    await portalDevice(t, shared);
   } finally {
     persistence.clusterStore = real;
     claims.reset();

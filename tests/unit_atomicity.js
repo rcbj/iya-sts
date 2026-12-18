@@ -31,6 +31,9 @@
 //      A9  `afterCommit()` runs after a commit, never after an abort, and
 //          at once with no unit;
 //      A10 a write after its unit ended is writer 0's and counted;
+//      A10b a write after a SAVEPOINT ended (a promise job's consequence)
+//          is the open operation's: kept or undone with it, and undone
+//          when the savepoint was rolled back (#2934);
 //      A11 a key a save committed while its unit was open keeps its frame:
 //          the abort still puts it back, and tells the applier the restore
 //          is owed to the store; a commit then frees it;
@@ -438,6 +441,67 @@ async function theUnits(t) {
           'A10. a write after its unit ended is no operation\'s, keeps no ' +
           'frame, and is counted (STS-STORE-0193)',
           JSON.stringify(scope.unitStats()));
+
+  // A10b. A write after a SAVEPOINT ended (#2934): a consequence run in a
+  // promise job, after the savepoint's function returned. It belongs to the
+  // operation still open around it, and is undone with the savepoint when
+  // that was rolled back.
+  s.store.set('L1', 'orig');
+  s.store.set('L2', 'orig');
+  s.store.set('L3', 'orig');
+  const a10b = scope.begin('A10b outer', null);
+  let keptInner = null;
+  let undoneInner = null;
+  scope.run(a10b, function () {
+    keptInner = scope.begin('A10b kept', a10b);
+    scope.end(keptInner, 'commit');
+    undoneInner = scope.begin('A10b undone', a10b);
+    scope.end(undoneInner, 'abort', 'the savepoint failed');
+  });
+  scope.run(keptInner, function () {
+    s.put('L1', 'after a committed savepoint');
+  });
+  scope.run(undoneInner, function () {
+    s.put('L2', 'after a rolled-back savepoint');
+  });
+  const lateUndoneAt = s.store.get('L2');
+  // The review of #2937: the doomed savepoint is not one of the
+  // operation's own (`outside()` refused on children), and a late job after
+  // a committed savepoint is IN the operation for `insideUnit()` and
+  // `compensate()` as its writes are.
+  const lateSeen = { children: a10b.children.size };
+  scope.run(keptInner, function () {
+    lateSeen.inside = scope.insideUnit('A10b test send') !== '';
+    lateSeen.compensated = scope.compensate(function () {
+      lateSeen.ran = true;
+    });
+  });
+  await new Promise(function (resolve) {
+    setImmediate(resolve);
+  });
+  t.check(lateUndoneAt === 'after a rolled-back savepoint' &&
+          s.store.get('L2') === 'orig' &&
+          s.store.get('L1') === 'after a committed savepoint',
+          'A10b. a write after a rolled-back savepoint is undone in the ' +
+          'next turn; one after a committed savepoint stands with its ' +
+          'operation', JSON.stringify([s.store.get('L1'), lateUndoneAt,
+                                       s.store.get('L2')]));
+  scope.run(undoneInner, function () {
+    s.put('L3', 'later still');
+  });
+  scope.end(a10b, 'abort', 'a test failure');
+  t.check(lateSeen.children === 0 && lateSeen.inside === true &&
+          lateSeen.compensated === true && lateSeen.ran === true,
+          'A10b. the doomed savepoint is not counted as one of the ' +
+          'operation\'s savepoints, and a late job after a committed one ' +
+          'is inside the operation for insideUnit() and compensate() (its ' +
+          'compensation ran at the rollback)', JSON.stringify(lateSeen));
+  t.check(s.store.get('L1') === 'orig' && s.store.get('L3') === 'orig',
+          'A10b. the operation\'s rollback undoes the write after its ' +
+          'committed savepoint, and the operation\'s end undoes what ' +
+          'followed a rolled-back one before it is decided (no longer no ' +
+          'operation\'s)', JSON.stringify([s.store.get('L1'),
+                                            s.store.get('L3')]));
 
   // A11. A key a save committed while the unit was open.
   s.store.set('v1', 'orig');

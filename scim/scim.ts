@@ -2271,17 +2271,17 @@ class Scim {
     // Q1). An exception half-way through a create is not that: answered
     // 500, its unit of work is rolled back.
     const claimed = this.claimedIngress(type, handler);
-    // EACH WRITE OF A BULK IS A SAVEPOINT OF THE REQUEST'S UNIT (#1590 P8,
-    // the review of #2933). A Bulk's operations are answered one by one
-    // (RFC 7644 section 3.7), so one refused after it wrote must take back
-    // only its own writes: `undoCreate()`'s `undoOperation()` dooms
-    // `current()`, which is this savepoint. A single write is the request's
-    // own unit, as before: as a savepoint, an observer's write made while
-    // the savepoint restored an entry outlived the request's rollback
-    // (`unit_atomicity.js` B, `account_review.activity`). Outside a Bulk,
-    // a unit, or with units off, it runs as it always did.
+    // EACH WRITE IS A SAVEPOINT OF THE REQUEST'S UNIT (#1590 P8, the review
+    // of #2933). A Bulk's operations are answered one by one (RFC 7644
+    // section 3.7), so one refused after it wrote must take back only its
+    // own writes: `undoCreate()`'s `undoOperation()` dooms `current()`,
+    // which is this savepoint. A single write is one too since #2934, which
+    // gave a consequence run after the savepoint ended (an
+    // `account_review.activity` filing) to the request's unit; before it,
+    // that write outlived the request's rollback (`unit_atomicity.js` B).
+    // Outside a unit, or with units off, it runs as it always did.
     const inSavepoint = (resource, data, ctx) => {
-      if (!writeScope.carriesSeveralNow()) {
+      if (!writeScope.current()) {
         return claimed(resource, data, ctx);
       }
       return writeScope.unit('a SCIM ' + type + ' write', () => {
