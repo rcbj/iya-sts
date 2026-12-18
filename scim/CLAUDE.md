@@ -1159,6 +1159,23 @@ when another failed says nothing about recovery. The pause is a persisted row
 (`scimClient.state`), so every node honours one node's verdict. A 4xx says
 nothing about the server and pauses nobody.
 
+**THE PAUSE ROW IS MERGED, NEVER WRITTEN WHOLE OVER ANOTHER NODE'S** (#2881,
+#1590). It was read, changed and written back whole, on `scimClient.state`
+and on `scimClient.pause` alike, so a success at one node could be undone by
+a failure the other counted on a copy from before it (a client left paused
+that had answered), and two nodes' failures could lose one count (a pause
+ended early). Both stores now declare `mergeRow` and `mergeOnApply` through
+`ScimClients.mergePause()`: **a success that ends the pause counts the row's
+`run` on** (a count, never a clock), the copies of the highest run stand and
+an older run's add nothing, and within a run the larger `failures`, the
+later `pausedUntil` and the probe stamped later (`probeAt`, now written in a
+service of one cell too). The last reconciliation on the state row is the
+later one, apart from the run. **Limits**: a failure counted at a node that
+had not yet heard of the success is dropped with that run (the client is
+tried again one backoff early); two nodes that begin a run at once keep the
+larger count, not the sum. Nothing here decides access; the worst is one
+backoff. `tests/scim_client_pause_nodes.js`.
+
 **WHAT IS RETRIED IS #552's LIST AND NOTHING ELSE**: a network failure, a
 timeout, 429, 500, 502, 503, 504 (`scim_client_rules.ts`'s `retryable()`).
 **408 was retried until the audit** and is not now — the ticket names the
