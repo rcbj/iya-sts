@@ -20,7 +20,9 @@
 //      a copy from before it: the cleared client is not learned again; two
 //      nodes' failures from different people both count; a clear is not
 //      undone; the merge is the same in either order and settled after one;
-//      the store is declared with it
+//      the store is declared with it; any grouping of several copies, in
+//      any order, merges to one row, a learning made on a copy that missed
+//      a clear included (#2929's review)
 //   B  the OpenID Provider Command register and `metadata`: the later
 //      recorded answer stands whichever arrives last; both stores declare it
 //   C  the two monitor lists (`saml2.mdqRefusals`, `federation.unmapped`):
@@ -31,7 +33,8 @@
 //   E  the Android recheck mark: moved again once the directory has
 //      committed what it held when the key was registered, and not before
 //   F  the emailed factor's failures: two nodes' wrong codes, each on its
-//      own copy of the entry, both count; a success clears the window
+//      own copy of the entry, both count; a success clears the window; a
+//      person made again under a deleted one's name starts at none
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -124,6 +127,56 @@ function lawful(merge, rows) {
   }
   log.debug("Leaving lawful(). " + problems.length);
   return problems;
+}
+
+// One grouping of several copies, chosen by `pick`: the copies shuffled,
+// split at a random point, each half grouped the same way, and the two
+// halves merged in a random order.
+function grouped(merge, rows, pick) {
+  log.debug("Entering grouped().");
+  const shuffled = rows.slice();
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = pick(i + 1);
+    const was = shuffled[i];
+    shuffled[i] = shuffled[j];
+    shuffled[j] = was;
+  }
+  const fold = function (list) {
+    if (list.length === 1) {
+      return copy(list[0]);
+    }
+    const at = 1 + pick(list.length - 1);
+    const left = fold(list.slice(0, at));
+    const right = fold(list.slice(at));
+    return pick(2) ? merge(left, right) : merge(right, left);
+  };
+  const out = fold(shuffled);
+  log.debug("Leaving grouped().");
+  return out;
+}
+
+// A passkey client's row as a node may hold it, drawn by `pick`: a few
+// failures, a clear or none, and a learning made on a copy that had seen
+// that clear or one that had not.
+function passkeyRow(pick) {
+  log.debug("Entering passkeyRow().");
+  const failures = [];
+  const many = pick(5);
+  for (let j = 0; j < many; j++) {
+    failures.push({ at: 1000 + pick(50), who: 'w' + pick(4) });
+  }
+  failures.sort(function (x, y) {
+    return x.at - y.at;
+  });
+  const clearedAt = pick(3) ? 0 : 1000 + pick(50);
+  const learnedAt = pick(2) ? 1000 + pick(50) : 0;
+  log.debug("Leaving passkeyRow().");
+  return { failures: failures,
+    firstAt: failures.length ? failures[0].at : 0,
+    lastAt: 1000 + pick(60), learnedAt: learnedAt,
+    learnedFailures: learnedAt ? 2 + pick(3) : 0,
+    learnedSince: learnedAt && pick(2) ? clearedAt : 0,
+    clearedAt: clearedAt };
 }
 
 // ---------------------------------------------------------------------------
@@ -244,24 +297,59 @@ function sectionA(t) {
     const pick = seeded(2903);
     const rows = [];
     for (let i = 0; i < 6; i++) {
-      const failures = [];
-      for (let j = 0; j < pick(4); j++) {
-        failures.push({ at: 1000 + pick(50), who: 'w' + pick(3) });
-      }
-      const learnedAt = pick(2) ? 1000 + pick(50) : 0;
-      rows.push({ failures: failures.sort(function (x, y) {
-        return x.at - y.at;
-      }), firstAt: failures.length ? failures[0].at : 0,
-        lastAt: 1000 + pick(60), learnedAt: learnedAt,
-        learnedFailures: learnedAt ? 2 : 0,
-        clearedAt: pick(3) ? 0 : 1000 + pick(50) });
+      rows.push(passkeyRow(pick));
     }
-    const problems = lawful(PasskeyClients.mergeEntry, rows);
-    t.check(problems.length === 0 &&
+    // The review's case (#2929): a learned on failures a clear at c
+    // removed, and later failures at b. Merged (a+c)+b it lost its
+    // learning and a+(c+b) kept it.
+    const learnedStale = { failures: [{ at: 50, who: 'p1' },
+                                      { at: 60, who: 'p2' },
+                                      { at: 70, who: 'p3' }],
+      firstAt: 50, lastAt: 110, learnedAt: 110, learnedFailures: 3,
+      learnedSince: 0, clearedAt: 0 };
+    const clearedLater = { failures: [], firstAt: 0, lastAt: 100,
+      learnedAt: 0, learnedFailures: 0, learnedSince: 0, clearedAt: 100 };
+    const failedAfter = { failures: [{ at: 120, who: 'p4' },
+                                     { at: 130, who: 'p5' },
+                                     { at: 140, who: 'p6' }],
+      firstAt: 120, lastAt: 140, learnedAt: 0, learnedFailures: 0,
+      learnedSince: 0, clearedAt: 0 };
+    const m = PasskeyClients.mergeEntry;
+    const caseLeft = m(m(copy(learnedStale), copy(clearedLater)),
+                       copy(failedAfter));
+    const caseRight = m(copy(learnedStale),
+                        m(copy(clearedLater), copy(failedAfter)));
+    const problems = lawful(m, rows.concat([learnedStale, clearedLater,
+                                            failedAfter]));
+    // Many groupings and orders of a few copies at a time: every one
+    // merges to the same row.
+    const groupings = [];
+    for (let trial = 0; trial < 300 && groupings.length < 5; trial++) {
+      const copies = [];
+      const count = 3 + pick(3);
+      for (let i = 0; i < count; i++) {
+        copies.push(passkeyRow(pick));
+      }
+      const first = canon(grouped(m, copies, pick));
+      for (let g = 0; g < 12; g++) {
+        const other = canon(grouped(m, copies, pick));
+        if (other !== first) {
+          groupings.push({ copies: copies, first: first, other: other });
+          break;
+        }
+      }
+    }
+    t.check(problems.length === 0 && groupings.length === 0 &&
+            canon(caseLeft) === canon(caseRight) && !caseLeft.learnedAt &&
+            caseLeft.failures.length === 3 &&
             declaresMerge('passkey_clients.learned'),
-            'A5. the merge is the same in either order and any grouping, ' +
-            'settled after one, and the store declares it',
-            canon(problems.slice(0, 5)));
+            'A5. the merge is the same in either order and any grouping ' +
+            '(a learning made on a copy that missed a clear included, and ' +
+            '300 random groupings of three to five copies), settled after ' +
+            'one, and the store declares it',
+            canon({ problems: problems.slice(0, 5),
+                    groupings: groupings.slice(0, 1),
+                    left: caseLeft, right: caseRight }));
   } finally {
     config.clearOverride('webauthn.clientLearning');
     config.clearOverride('webauthn.clientLearningFailures');
@@ -528,7 +616,7 @@ async function sectionE(t) {
 // ---------------------------------------------------------------------------
 // F. The emailed factor's failures.
 // ---------------------------------------------------------------------------
-function mailNode(counters) {
+function mailNode(counters, uuid) {
   log.debug("Entering mailNode().");
   const entry = { failures: 0, writes: [] };
   const factor = new MailFactor(Object.assign(MailFactor.defaultDeps(), {
@@ -547,7 +635,12 @@ function mailNode(counters) {
       return 'default';
     }
   }));
-  // The entry as this node holds it, and every write to it.
+  // The entry as this node holds it, and every write to it. Its
+  // `entryUUID` is what the shared window is keyed by.
+  factor.entryOf = function () {
+    return { uuid: uuid || 'mf-amy-uuid', mail: '', verified: '',
+             factor: 'code', failures: String(entry.failures) };
+  };
   factor.status = function () {
     return { failures: entry.failures, optedIn: 'code', verified: true };
   };
@@ -614,6 +707,18 @@ async function sectionF(t) {
           store.windows.size === 1,
           'F2. a success clears the shared window with the entry, so the ' +
           'next failure counts from one', canon({ fresh: fresh }));
+  // F3: a person deleted after seven wrong codes, and made again under the
+  // same name: a new entry, a new `entryUUID`, and none of the failures.
+  const gone = mailNode(counters, 'mf-bob-deleted');
+  for (let i = 0; i < 7; i++) {
+    await gone.factor.noteFailureShared('mf-bob');
+  }
+  const again = mailNode(counters, 'mf-bob-made-again');
+  const firstOfNew = await again.factor.noteFailureShared('mf-bob');
+  t.check(gone.entry.failures === 7 && firstOfNew.failures === 1,
+          'F3. a person made again under a deleted person\'s name inherits ' +
+          'none of their emailed-factor failures',
+          canon({ deleted: gone.entry.failures, made: firstOfNew }));
   log.debug("Leaving sectionF().");
 }
 

@@ -610,6 +610,12 @@ class AttestationRevocation {
     // stops before the commit has still said something moved. The wait
     // starts once the registration's unit has committed (and never when it
     // rolled back), in the realm it was asked in (`writeScope.afterCommit`).
+    // ON A ROLLBACK THE PROMISE RETURNED NEVER SETTLES: `afterCommit()`
+    // drops the callback, and `settled` is only ever called from inside
+    // it. That is harmless because no caller awaits it — the registration
+    // doors call this and go on; a test that awaits it does so only on a
+    // unit that commits. A caller that starts awaiting it owes a settle
+    // on the rollback path first.
     const self = this;
     let settled: (() => void) | null = null;
     const done = new Promise<void>(function (resolve) {

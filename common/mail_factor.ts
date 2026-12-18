@@ -68,6 +68,13 @@ type Kind = 'code' | 'link';
 // longer does. A window is fixed from its first count, so it is long (thirty
 // days): a run of failures longer than that, with no success between, is
 // counted by the entry alone from then on, as it was before.
+//
+// THE WINDOW IS THE ENTRY'S, NOT THE NAME'S (#2929's review, rcbj's rule
+// that a deleted object inherits nothing). It is keyed by the person's
+// `entryUUID`, so a person deleted and made again under the same name
+// starts at none, as their entry does, while the window of the one deleted
+// simply runs out. An entry that has no `entryUUID` to read (no directory
+// in this process) is counted by the entry alone.
 const SHARED_SCOPE = 'authn.mail-factor-failures';
 import CommonProperties = require('./properties');
 const SHARED_WINDOW_MS = CommonProperties.MAIL_FAILURE_WINDOW_MS;
@@ -231,6 +238,7 @@ class MailFactor {
     const opted = Classes.AuthenticationPolicy.fromEntry(attrs);
     const failures = opted.stsMailFactorFailures;
     const out = {
+      uuid: String((attrs.entryuuid || [])[0] || '').trim().toLowerCase(),
       mail: String(user.email || '').trim(),
       verified: String(record.mailVerified || '').trim(),
       factor: String(opted.stsMailFactor || '').trim().toLowerCase(),
@@ -562,9 +570,10 @@ class MailFactor {
     let counted = 0;
     try {
       const counters = this.deps.counters();
-      if (counters.sharesWindows()) {
+      const key = this.windowKey(username);
+      if (key && counters.sharesWindows()) {
         const answer = await counters.countInWindow({ scope: SHARED_SCOPE,
-          realm: this.deps.realmId(), key: String(username).toLowerCase(),
+          realm: this.deps.realmId(), key: key,
           windowMs: SHARED_WINDOW_MS });
         counted = answer && answer.ok ? Number(answer.count) || 0 : 0;
       }
@@ -578,6 +587,18 @@ class MailFactor {
     return out;
   }
 
+  // The shared window's key for a person: their entry's `entryUUID`, never
+  // their name (see SHARED_SCOPE). '' when there is none to read.
+  private windowKey(username: string): string {
+    const { log } = this.deps;
+    log.debug("Entering MailFactor.windowKey().");
+    const entry = this.entryOf(username);
+    const uuid = entry && entry.uuid ? 'uuid:' + entry.uuid : '';
+    log.debug("Leaving MailFactor.windowKey(). " +
+              (uuid ? 'Keyed.' : 'None.'));
+    return uuid;
+  }
+
   // Clears the shared window with the entry's count. Not waited for: a
   // count that lands after it is a failure after the reset, which it is.
   private forgetShared(username: string): void {
@@ -585,9 +606,10 @@ class MailFactor {
     log.debug("Entering MailFactor.forgetShared().");
     try {
       const counters = this.deps.counters();
-      if (counters.sharesWindows()) {
+      const key = this.windowKey(username);
+      if (key && counters.sharesWindows()) {
         counters.clearWindow({ scope: SHARED_SCOPE,
-          realm: this.deps.realmId(), key: String(username).toLowerCase() })
+          realm: this.deps.realmId(), key: key })
           .then(null, function (e: any) {
             log.debug("Caught in MailFactor.forgetShared(): " +
                       ((e && e.message) || e));

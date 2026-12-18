@@ -86,8 +86,9 @@
 // CLEARED ROW (`clearedAt`, no failures), because a delete is not merged:
 // a node still holding the old entry would write it back with its next
 // failure, and a client a person just made a passkey from would be learned
-// again. The merge drops every failure at or before `clearedAt`, a learning
-// older than it, and a learning the failures left no longer reach. A
+// again. The merge drops every failure at or before `clearedAt`, and every
+// learning made on a copy that had not seen that clear (`learnedSince`,
+// argued at `mergeEntry()`). A
 // cleared row is listed nowhere and counts for nothing; the sweep removes
 // it once the window has passed it, when every failure it could have
 // cleared has aged out anyway.
@@ -150,7 +151,9 @@ const CLEAR_ALL = 'clear-passkey-clients';
 
 // ---------------------------------------------------------------------------
 // THE STORE: client name → `{ failures: [{ at, who }], firstAt, lastAt,
-// learnedAt, learnedFailures }`, times in milliseconds, `who` a digest.
+// learnedAt, learnedFailures, learnedSince, clearedAt }`, times in
+// milliseconds, `who` a digest; `learnedSince` is the `clearedAt` of the
+// copy the learning was made on.
 // Declared here, per realm, and nowhere else. Every write is a NEW object,
 // never the held one changed in place: a row changed in place is never
 // journalled (#999).
@@ -508,20 +511,26 @@ class PasskeyClients {
       }).concat([{ at: now, who: who }]).slice(-MAX_FAILURES);
     // A cleared row starts again: its first failure is this one. Its
     // `clearedAt` is kept, so a node still holding what was cleared cannot
-    // merge it back.
+    // merge it back. `firstAt` is the earliest failure held, as the merge
+    // has it (`mergeEntry()`), so a row reads the same before and after.
+    const firstAt = failures.reduce(function (low: number, one: Json): number {
+      return Math.min(low, Number(one.at));
+    }, now);
     const entry = {
       failures: failures,
-      firstAt: PasskeyClients.listed(held)
-        ? Number(held.firstAt) || now : now,
+      firstAt: firstAt,
       lastAt: now,
       learnedAt: Number(held.learnedAt) || 0,
       learnedFailures: Number(held.learnedFailures) || 0,
+      learnedSince: Number(held.learnedSince) || 0,
       clearedAt: clearedAt
     };
     let out = 'counted';
     if (!entry.learnedAt && failures.length >= this.threshold()) {
       entry.learnedAt = now;
       entry.learnedFailures = failures.length;
+      // The clear this learning knew of: it stands until a later one.
+      entry.learnedSince = clearedAt;
       out = 'learned';
     }
     store.set(client, entry);
@@ -554,7 +563,7 @@ class PasskeyClients {
     const now = this.deps.now();
     log.debug("Leaving PasskeyClients.clearedRow().");
     return { failures: [], firstAt: 0, lastAt: now, learnedAt: 0,
-             learnedFailures: 0, clearedAt: now };
+             learnedFailures: 0, learnedSince: 0, clearedAt: now };
   }
 
   /**
@@ -575,8 +584,10 @@ class PasskeyClients {
   /**
    * Two nodes' copies of one client's entry, merged (#2903): the store's
    * `mergeRow`. The failures are the union, one per person (the later), and
-   * none at or before the later `clearedAt`; a learning stands unless a
-   * clear came after it. Pure, and the same whichever side is `mine`.
+   * none at or before the later `clearedAt`; a learning stands only when it
+   * was made on a copy that had seen that clear. Pure, commutative and
+   * associative: the same whichever side is `mine` and however several
+   * copies are grouped.
    *
    * @param mine - this node's copy, or null
    * @param theirs - the stored copy, or null
@@ -608,31 +619,47 @@ class PasskeyClients {
       .sort(function (a: Json, b: Json): number {
         return a.at - b.at || (a.who < b.who ? -1 : (a.who > b.who ? 1 : 0));
       }).slice(-MAX_FAILURES);
-    // The earlier learning of the two that came after the clear and still
-    // stands on the failures left: a node that learned the client on a
-    // copy holding failures a clear at the other node removed learned it
-    // from failures that no longer count. When it was first learned is
-    // what the list shows.
+    // WHICH LEARNING STANDS, AND WHY THE RULE IS THIS ONE (#2929's review).
+    // A learning stands when the copy it was made on had seen the latest
+    // clear (`learnedSince` equal to the merged `clearedAt`). That copy held
+    // only failures after the clear, every one of which the merge keeps, so
+    // such a learning is still reached by the failures left; a learning
+    // made on a copy that missed the clear was made, wholly or partly, from
+    // failures that no longer count, and is dropped (the next failure
+    // learns the client again if the failures left reach the threshold).
+    //
+    // The rule before compared a learning's count with the failures the
+    // MERGE held. That depends on which other copies were in the merge, so
+    // it was not associative: a copy learned on stale failures, merged
+    // first with the clear and then with later failures, lost its learning,
+    // and merged in the other grouping kept it. Whether a learning stands
+    // now depends only on the learning and the final `clearedAt`, and among
+    // those that stand the choice is a total order on the learning alone
+    // (the earliest, then the larger count): a merge that keeps one copy's
+    // learning keeps the one every grouping would. When it was first
+    // learned is what the list shows. A row from before `learnedSince`
+    // reads 0: it stands until the first clear, as it always did.
     const learnings = [mine, theirs].filter(function (row: Json): boolean {
-      return Number(row.learnedAt) > clearedAt &&
-        failures.length >= (Number(row.learnedFailures) || 0);
+      return Number(row.learnedAt) > 0 &&
+        (Number(row.learnedSince) || 0) >= clearedAt;
     }).sort(function (a: Json, b: Json): number {
       return Number(a.learnedAt) - Number(b.learnedAt) ||
-        Number(a.learnedFailures) - Number(b.learnedFailures);
+        Number(b.learnedFailures) - Number(a.learnedFailures);
     });
-    const firsts = [mine, theirs].map(function (row: Json): number {
-      return Number(row.firstAt) || 0;
-    }).filter(function (at: number): boolean {
-      return at > clearedAt;
-    });
+    // THE FIRST FAILURE IS THE EARLIEST ONE HELD (#2929's review). It was
+    // the earliest `firstAt` of the copies past the clear, and a merged
+    // copy's `firstAt` then stood for failures a later merge replaced with
+    // a person's later one, so the answer depended on the grouping. The
+    // earliest of the failures the merge keeps depends only on them.
     const out = {
       failures: failures,
-      firstAt: firsts.length ? Math.min.apply(null, firsts)
-        : (failures.length ? failures[0].at : 0),
+      firstAt: failures.length ? Number(failures[0].at) : 0,
       lastAt: Math.max(Number(mine.lastAt) || 0, Number(theirs.lastAt) || 0),
       learnedAt: learnings.length ? Number(learnings[0].learnedAt) : 0,
       learnedFailures: learnings.length
         ? Number(learnings[0].learnedFailures) || 0 : 0,
+      learnedSince: learnings.length
+        ? Number(learnings[0].learnedSince) || 0 : 0,
       clearedAt: clearedAt
     };
     log.debug("Leaving PasskeyClients.mergeEntry(). " + failures.length +

@@ -169,7 +169,11 @@ const deliveries = realms.map({ persist: 'oauth2.commandDeliveries',
 // older one standing (#2903). Each row is the LATER RECORDED of the two
 // copies (`updatedAt`, `learnedAt`), which is the one a node already keeps
 // when both answers reach it; a tie is broken on the row's text, so every
-// node keeps the same one.
+// node keeps the same one. The time is each node's WALL CLOCK, so a node
+// whose clock runs ahead wins against a later answer recorded at a node
+// whose clock is right, for as long as the skew lasts; nothing here
+// corrects for that, and the next answer recorded at the slow node after
+// the skew has passed replaces it.
 const accounts = realms.map({ persist: 'oauth2.commandAccounts',
   mergeRow: function (mine: Json, theirs: Json): Json {
     return ProviderCommands.laterRow(mine, theirs, 'updatedAt');

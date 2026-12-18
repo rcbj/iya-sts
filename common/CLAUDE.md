@@ -16610,7 +16610,11 @@ credential store, the portal and the console must agree on is here:
   reset of the entry) and the entry takes the larger count (#2903): the
   entry is read, added to and written back, so two nodes' wrong codes
   inside the replication lag counted once. `noteFailureShared()`, which
-  `authn/email_factor.ts` awaits.
+  `authn/email_factor.ts` awaits. **The window is keyed by the entry's
+  `entryUUID`, never the name**: a person deleted and made again under the
+  same name inherits none of the old one's failures (a deleted object
+  inherits nothing), and an entry with no `entryUUID` to read is counted
+  on the entry alone.
 
 An emailed factor is `amr ["otp"]` (RFC 8176 has no value for email, D2) and
 meets NO risk step-up (`risk_engine.satisfiedBy()`'s `kinds`, D1).
@@ -17505,9 +17509,13 @@ decision: both halves, configured and learned.
   CLEARED ROW (`clearedAt`, no failures) rather than deleting, because a
   delete is not merged and a node holding the old entry wrote it back with
   its next failure. The merge drops every failure at or before
-  `clearedAt`, a learning older than it, and a learning the failures left
-  no longer reach. A cleared row is listed nowhere, and the sweep removes
-  it once the window has passed it.
+  `clearedAt`, and every learning made on a copy that had not seen that
+  clear (`learnedSince`, the `clearedAt` the learning knew of); `firstAt`
+  is the earliest failure kept. Each of those depends on the copies, never
+  on how they were grouped, so the merge is commutative and associative
+  (#2929's review: a learning compared with the failures a merge happened
+  to hold was kept or lost by the grouping). A cleared row is listed
+  nowhere, and the sweep removes it once the window has passed it.
 * **The periodic half is a scheduler job**, `passkeys.client-learning-sweep`
   (cluster, per realm, hourly), removing entries never learned whose
   failures aged out; the window is applied at every count as well, which is
