@@ -13355,8 +13355,8 @@ the failure table; `docs/v1.2.x/branching.md` the contributor's. In short:
 * **`tests/tools/prepare-release.sh LINE`** (`main` or `M.N.x`) opens a pull
   request into LINE that sets `VERSION` (a maintenance line's next patch;
   `main`: develop's `VERSION`, develop merged in), runs `--sync-manifests`,
-  moves `tests/version.js`'s pin and writes the `## M.N.O` section of
-  `docs/vM.N.0/release-notes.md` (`tests/tools/release-prepare-notes.js`).
+  moves `tests/version.js`'s pin and writes the release's own page,
+  `docs/release-notes/vM.N.O.md` (`tests/tools/release-prepare-notes.js`).
   It publishes nothing; `--dry-run` pushes nothing.
 * **Merging it starts the release**: `build-container.yml`'s `starts` job
   (`tests/tools/release-start.js`, alone) starts one on a push to `main` or

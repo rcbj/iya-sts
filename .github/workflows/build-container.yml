@@ -84,7 +84,8 @@
 # anything is built when VERSION is not M.N.O, when a maintenance branch's
 # VERSION is not of its line or the line is not below main's (1.2.x beside a
 # main at 1.2, 3.0.x beside a main at 2.0), or when the `## M.N.O` section
-# of docs/vM.N.x/release-notes.md is missing, empty or still a Liquid loop.
+# of the release's page (docs/release-notes/vM.N.O.md) is missing, empty
+# or still a Liquid loop.
 #
 # THE FLOATING IMAGE TAGS `M.N` AND `latest` MOVE IN THE RELEASE'S OWN RUN
 # (#2806), after its images, tags and published GitHub release, by
@@ -295,9 +296,10 @@ jobs:
       #     again here, after the `starts` job, from the tags as they are);
       #   * on a maintenance branch, VERSION's M.N is not the branch's, or
       #     the line is not below the line of main's VERSION;
-      #   * the `## M.N.O` section of docs/vM.N.x/release-notes.md on the
-      #     branch (the page of the line's first release) is missing, empty
-      #     or still a Liquid loop (prepare-release.sh folds it: docs/
+      #   * the `## M.N.O` section of the release's own page,
+      #     docs/release-notes/vM.N.O.md, on the branch (rcbj 2026-12-18; a
+      #     branch without that folder keeps its line's release-notes.md)
+      #     is missing, empty or still a Liquid loop (prepare-release.sh folds it: docs/
       #     CLAUDE.md, *Release notes*). It is kept in the artifact for the
       #     `release` job's GitHub release.
       - name: Work out the release
@@ -1152,7 +1154,7 @@ jobs:
       # then). On the release tag `v<M.N.O>` (`--verify-tag`: never a tag
       # `gh` would invent), titled with the full version the service image
       # reports. Its notes are the image table, the `## M.N.O` section of
-      # the line's docs/vM.N.x/release-notes.md, which `build` read, and the
+      # the release's docs/release-notes/vM.N.O.md, which `build` read, and the
       # change log, `## What's changed in M.N.O` (rcbj, 2026-12-18;
       # publish-images.sh `changelog`, in the format
       # tests/tools/release-changelog.js argues). rcbj's wish to review

@@ -57,7 +57,10 @@ const ROOT = path.join(__dirname, '..');
 // version's page is static text and is never checked (docs/CLAUDE.md).
 const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
 const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.2.0');
-const PAGE = path.join(DOCS, 'release-notes.md');
+// Each release has a page of its own (rcbj, 2026-12-18), in one place for
+// every line: 1.2.0's is the one that gathers the notes.
+const PAGES = path.join(ROOT, 'docs', 'release-notes');
+const PAGE = path.join(PAGES, 'v1.2.0.md');
 const CONFIG = path.join(ROOT, 'docs', '_config.yml');
 
 // The kinds, in the order the page draws them, with each group's heading
@@ -236,9 +239,10 @@ function checkPage(t) {
   log.debug("Entering checkPage().");
   const lines = fs.readFileSync(PAGE, 'utf8').split('\n');
   const s = lines.indexOf('## 1.2.0');
-  const e = lines.indexOf('## 1.1.0');
-  t.check(s > 0 && e > s, 'the page has its 1.2.0 and 1.1.0 sections',
-          s + ' ' + e);
+  const e = lines.length;
+  t.check(s > 0 && lines.slice(s + 1).every(function (l) {
+    return !/^## /.test(l);
+  }), 'the page has its 1.2.0 section and no other', String(s));
   const section = lines.slice(s + 1, e);
   const text = section.join('\n');
   t.check(/site\.release_notes\s*\|\s*where_exp:[^\n]*'\/v1\.2\.0\/'/
@@ -270,7 +274,48 @@ function checkPage(t) {
     .test(text) && /replace: "<h4", "<h5"/.test(text),
   'each note\'s heading ends with its pull request, and a heading in its ' +
   'body is drawn a level down');
+  t.check(text.indexOf('replace: \'href="\', \'href="../v1.2.x/\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.2.x/http\', \'href="http\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.2.x/#\', \'href="#\'') >= 0,
+  'a note\'s relative link, written beside docs/v1.2.x/, is pointed there ' +
+  'from the release\'s own page');
   log.debug("Leaving checkPage().");
+}
+
+/**
+ * EVERY RELEASE HAS A PAGE OF ITS OWN (rcbj, 2026-12-18): each
+ * docs/release-notes/vM.N.O.md carries its release and the order the
+ * site's lists sort by in its front matter, and one `## M.N.O` section,
+ * its own. A line's old release-notes.md only sends the reader on.
+ */
+function checkReleasePages(t) {
+  log.debug("Entering checkReleasePages().");
+  const files = fs.readdirSync(PAGES).filter(function (f) {
+    return /^v.*\.md$/.test(f);
+  });
+  t.check(files.length >= 4 && fs.existsSync(path.join(PAGES, 'index.md')),
+          'docs/release-notes/ has an index and a page per release',
+          files.join(' '));
+  files.forEach(function (f) {
+    const release = f.replace(/^v/, '').replace(/\.md$/, '');
+    const text = fs.readFileSync(path.join(PAGES, f), 'utf8');
+    const skel = notesTool.skeleton(release);
+    const sections = text.split('\n').filter(function (l) {
+      return /^## /.test(l);
+    });
+    t.check(text.indexOf(skel.split('\n# ')[0]) === 0 &&
+            sections.length === 1 && sections[0] === '## ' + release,
+            f + ' carries its release, its order and its one section',
+            sections.join(' | '));
+  });
+  ['v1.2.x', 'v1.1.x', 'v1.0.0'].forEach(function (d) {
+    const old = fs.readFileSync(path.join(ROOT, 'docs', d,
+      'release-notes.md'), 'utf8');
+    t.check(old.indexOf('../release-notes/index.md') >= 0 &&
+            !/^## /m.test(old),
+            d + '/release-notes.md sends the reader to the release pages');
+  });
+  log.debug("Leaving checkReleasePages().");
 }
 
 function checkConfig(t) {
@@ -307,7 +352,7 @@ function checkFold(t) {
   log.debug("Entering checkFold().");
   const text = fs.readFileSync(PAGE, 'utf8');
   const folded = notesTool.fold(text, '1.2.0',
-    path.join(ROOT, 'docs', '_release_notes'));
+    path.join(ROOT, 'docs', '_release_notes'), '../v1.2.x/');
   const want = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
     return '#### ' + headingOf(f.fields);
   });
@@ -356,6 +401,7 @@ function run(t) {
     checkFold(t);
   }
   checkConfig(t);
+  checkReleasePages(t);
   const kind = parse('---\ntitle: "A: b"\nkind: security   # comment\n' +
                      'issue: 7\n---\nBody.\n');
   t.check(kind.fields.kind === 'security' && kind.fields.title === 'A: b' &&

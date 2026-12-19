@@ -6142,8 +6142,10 @@ workflow.
    `VERSION` (a maintenance line: the next patch after its highest `v*`
    tag; `main`: develop's `VERSION`, with develop merged in), runs
    `node common/version.js --sync-manifests`, moves the pin in
-   `tests/version.js`, writes the `## M.N.O` section of
-   `docs/vM.N.0/release-notes.md`, pushes the branch and opens a pull
+   `tests/version.js`, writes the release's own page,
+   `docs/release-notes/vM.N.O.md` (rcbj, 2026-12-18: a page per release,
+   made when it is not there; a tree without `docs/release-notes/` keeps
+   its line's `release-notes.md`), pushes the branch and opens a pull
    request into LINE. It publishes nothing. Run it with `--dry-run` first:
    that prints the diff and the pull request's body and pushes nothing.
    * **The notes of a maintenance line** are gathered from the merged pull
@@ -6158,8 +6160,8 @@ workflow.
      note` (`.github/PULL_REQUEST_TEMPLATE/port.md`); a merged
      `## M.N.P release note` for another patch refuses (#2908).
    * **A maintenance line's section also goes to develop** (#2908): a
-     second branch, `release/notes-M.N.O` from `origin/develop`, puts it on
-     develop's page of the line under `*Prerelease: not yet published.*`,
+     second branch, `release/notes-M.N.O` from `origin/develop`, puts the
+     same page on develop under `*Prerelease: not yet published.*`,
      with its own pull request into develop; develop's
      `release-notes-published.yml` (hourly, from the default branch's copy,
      so only once it is on `main`) opens the pull request that removes the

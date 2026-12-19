@@ -145,6 +145,11 @@ function makeRepo(opts) {
     "          'and it says the release this branch builds');\n");
   write(seed, 'docs/v1.1.0/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
+  if (opts.pages) {
+    // Every release's own page (rcbj, 2026-12-18), on the line too.
+    write(seed, 'docs/release-notes/v1.1.0.md', notes.skeleton('1.1.0') +
+      '\n## 1.1.0\n\nThe first.\n');
+  }
   git(seed, ['add', '-A']);
   git(seed, ['commit', '-q', '-m', 'v1.1.0'], at('2026-11-20T07:00:00Z'));
   git(seed, ['tag', 'v1.1.0']);
@@ -158,8 +163,12 @@ function makeRepo(opts) {
   // notes and a maintenance release's section goes as a prerelease (#2908).
   write(seed, 'docs/v1.1.x/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
+  if (opts.pages) {
+    write(seed, 'docs/release-notes/v1.2.0.md', notes.skeleton('1.2.0') +
+      '\n## 1.2.0\n\n' + LOOP + '\n');
+  }
   write(seed, 'docs/_release_notes/v1.2.0/2700-new-thing.md',
-    fragment(2700, 'added', 'A new thing', '', 'It is new.'));
+    fragment(2700, 'added', 'A new thing', '', 'See [it](ldap.md#it).'));
   write(seed, 'docs/_release_notes/v1.2.0/2600-changed-default.md',
     fragment(2600, 'behaviour-change', 'A default changed', '',
       'It changed.'));
@@ -557,6 +566,20 @@ function notesSections(t) {
             'docs/v1.1.x/ is taken over docs/v1.1.0/ when both are there');
     t.equal(notes.pageOf('1.3.0'), '', 'a line with no page is refused');
     t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is refused');
+    fs.mkdirSync(path.join(pages, 'docs', 'release-notes'));
+    t.equal(notes.pageOf('1.1.1'), 'docs/release-notes/v1.1.1.md',
+            'with docs/release-notes/, a release is given its own page ' +
+            '(rcbj, 2026-12-18), before it exists');
+    t.equal(notes.pageOf('1.3.0'), 'docs/release-notes/v1.3.0.md',
+            'a release of any line is');
+    t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is still refused');
+    t.check(notes.isNotesPage('docs/v1.1.0/release-notes.md',
+      'docs/release-notes/v1.1.1.md') &&
+      notes.isNotesPage('docs/release-notes/v1.1.1.md',
+        'docs/release-notes/v1.1.1.md') &&
+      !notes.isNotesPage('docs/v1.1.x/ldap.md', 'docs/release-notes/v1.1.1.md'),
+    'a port that changed a line\'s old page wrote its note, as one that ' +
+    'changed the release\'s own page did');
   } finally {
     process.chdir(cwd);
     fs.rmSync(pages, { recursive: true, force: true });
@@ -782,6 +805,34 @@ function run(t) {
   'neither owes it nor repeats it', lineOnly.out);
   nothingLeft(t, later, before3, 'the 1.1.2 dry runs');
   fs.rmSync(later.dir, { recursive: true, force: true });
+
+  t.log.info('=== every release its own page (rcbj, 2026-12-18) ===');
+  const own = makeRepo({ pages: true });
+  const before4 = refs(own);
+  const o = prepare(own, ['1.1.x', '--dry-run'], PRS);
+  t.check(o.status === 0, 'a dry run of 1.1.x with release pages succeeds',
+    o.err);
+  const oLine = o.out.indexOf(DEV) >= 0 ? o.out.slice(0, o.out.indexOf(DEV)) :
+    o.out;
+  const oDev = o.out.indexOf(DEV) >= 0 ? o.out.slice(o.out.indexOf(DEV)) : '';
+  t.check(/^\+\+\+ b\/docs\/release-notes\/v1\.1\.1\.md$/m.test(oLine) &&
+    /^new file mode/m.test(oLine) && !/docs\/v1\.1\.0\/release-notes/
+      .test(oLine) && /^\+release_order: 1001001$/m.test(oLine) &&
+    /^\+## 1\.1\.1$/m.test(oLine),
+  'the patch gets a page of its own, made with its front matter, and the ' +
+  'line\'s old page is left alone', oLine);
+  t.check(/^\+\+\+ b\/docs\/release-notes\/v1\.1\.1\.md$/m.test(oDev) &&
+    oDev.indexOf('+' + notes.PRERELEASE_MARKER) >= 0 &&
+    !/docs\/v1\.1\.x\/release-notes/.test(oDev),
+  'and develop gets the same page, marked as a prerelease', oDev);
+  const om = prepare(own, ['main', '--dry-run'], []);
+  t.check(om.status === 0 &&
+    /^\+\+\+ b\/docs\/release-notes\/v1\.2\.0\.md$/m.test(om.out) &&
+    /^\+See \[it\]\(\.\.\/v1\.2\.x\/ldap\.md#it\)\.$/m.test(om.out),
+  'main folds 1.2.0\'s own page, each note\'s link pointed at its line\'s ' +
+  'pages', om.err + om.out);
+  nothingLeft(t, own, before4, 'the release-page dry runs');
+  fs.rmSync(own.dir, { recursive: true, force: true });
   log.debug("Leaving run().");
 }
 
