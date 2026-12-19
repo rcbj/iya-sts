@@ -1421,10 +1421,10 @@ op `startOverFromPasswordChange`(`parameters/0/schema`: SignInId,
       }
     },
     `security`:#[],
-    `x-mirrors`:"GET /authn/totp, /authn/webauthn, /authn/backup-code, /authn/password-factor, /authn/mfa-setup, /authn/email-code, /authn/email-link, /authn/email-link/open, /authn/post-login, /authn/roles"
+    `x-mirrors`:"GET /authn/totp, /authn/webauthn, /authn/backup-code, /authn/password-factor, /authn/mfa-setup, /authn/email-code, /authn/email-link, /authn/email-link/open, /authn/post-login, /authn/roles, /authn/terms"
   })
 op `getStep`(`parameters/0/schema`: SignInId,
-  @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"string",`enum`:#["totp","webauthn","backup-code","password","setup","email-code","email-link","email-link-open","post-login","roles"]}]}}) `parameters/1/schema`: unknown,
+  @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"string",`enum`:#["totp","webauthn","backup-code","password","setup","email-code","email-link","email-link-open","post-login","roles","terms"]}]}}) `parameters/1/schema`: unknown,
   @js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`type`:"string",`minLength`:1,`maxLength`:4096,`pattern`:"^[A-Za-z0-9_-]+$"}]}}) `parameters/2/schema`: unknown,
   `responses/200/content/application~1json/schema`: WithOkCsrfUiLocalesEtc82,
   `responses/400/content/application~1json/schema`: WithOkCsrfUiLocalesEtc82,
@@ -2495,6 +2495,99 @@ op `chooseRoles`(`parameters/0/schema`: SignInId,
   @js(#{
     `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/429/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkNextErrorsEtc5): void;
+
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/authn-api/mfa/{id}/terms",
+  "post",
+  #{
+    `operationId`:"answerTerms",
+    `tags`:#["Sign-in"],
+    `summary`:"Accepts or declines new terms after signing in",
+    `description`:"The terms step (#1395): a person whose recorded acceptance names an older terms or privacy-notice version than the one required now is asked, after signing in and before the session starts, to accept the new one (`selfService.reacceptance`, off by default). `accept` true records the versions the step showed, when they are still the versions required; a version raised while the page was open writes nothing and draws the step again with the new one. `accept` false records nothing, starts no session, and sends the person back to the sign-in screen with a sentence saying why. An acceptance that could not be recorded leaves the step to answer again (409).\n\nThe door of the sign-in surface's `POST /authn/terms`.\n\nSent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"path",
+        `required`:true,
+        `description`:"The second-factor or emailed-factor step's id: a bearer capability, as the `mfa` its page was opened with.",
+        `schema`:null,
+        `example`:"noSuchStepExample"
+      },
+      #{
+        `name`:"X-CSRF-Token",
+        `in`:"header",
+        `required`:false,
+        `description`:"The `csrf` the page's view answered, bound to the browser's `sts_session` cookie.",
+        `schema`:null
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"Refused: `{ ok: false, errors }` — the body, the id, or the act itself.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"No Origin of this service, or no CSRF token bound to this browser's session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `409`:#{
+        `description`:"The acceptance could not be recorded; the step stays, to answer again.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `415`:#{
+        `description`:"Not a JSON body.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `429`:#{
+        `description`:"Too many attempts.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[],
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null,`example`:#{`accept`:true}}}},
+    `x-mirrors`:"POST /authn/terms"
+  })
+op `answerTerms`(`parameters/0/schema`: SignInId,
+  `parameters/1/schema`: string,
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"Whether the person accepts the versions the step showed."}) `accept`: boolean
+  },
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/200/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc13,
+  @js(#{
+    `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
+  }) `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc13,
   @js(#{
     `description`:"What the act leads to. `redirect`: go to `location` with a GET. `mfa`: the second-factor step `step`, whose page is `location`. `password-change`: the forced change, at `location`. `home-cell`: send `form` as it is. `stay`: draw the page again. `refused`: `errors` says why, in English; with `location` the sign-in screen says it, and with `end` the page ends."
   }) `responses/415/content/application~1json/schema`: WithOkErrorsErrorEtc13,

@@ -1419,9 +1419,9 @@ var config = {
 
   // --- XACML -----------------------------------------------------------
   conditionalAccess: {
-    enabled: false,          // Conditional access
-    maxPolicies: 200,        // Conditional access policies a realm may hold
-    signalTtlMinutes: 1440   // How long a shared signal counts
+    enabled: false,         // Conditional access
+    maxPolicies: 200,       // Conditional access policies a realm may hold
+    signalTtlMinutes: 1440  // How long a shared signal counts
   },
 
   // --- AuthZEN ---------------------------------------------------------
@@ -1450,8 +1450,11 @@ var config = {
     accessRequestDisplay: false,       // Display hints on access requests
     accessRequestForm: false,          // Hosted form for access requests
     accessRequestCatalogs: false,      // Catalogs for access requests
+    accessRequestCatalogItemFields: false, // Catalog item details on access requests
     accessRequestActor: false,         // Acting parties on access requests
+    accessRequestActorRouting: false,  // Route access requests by actor
     accessRequestBulk: false,          // Bulk access requests
+    accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
     accessRequestMaxBulkItems: 16,     // Items in one bulk access request
     callbackAttempts: 5,               // Access request callback attempts
     callbackBackoffS: 60,              // Access request callback backoff (seconds)
@@ -1989,6 +1992,7 @@ var config = {
     email: true,                      // Show Email
     pseudonyms: true,                 // Show Sign-in names
     claimLanguages: true,             // Show Claim languages
+    selfService: true,                // Show Self-service
     ownedRoles: true,                 // Show Roles you own
     ownedGroups: true,                // Show Groups you own
     ownedServiceAccounts: true,       // Show Service accounts you own
@@ -2041,6 +2045,7 @@ var config = {
     termsAcceptanceRequired: false,       // Terms acceptance required
     privacyConsentRequired: false,        // Privacy consent required
     marketingConsent: false,              // Offer marketing consent
+    reacceptance: false,                  // Ask again when terms change
     botProtection: false,                 // Bot protection
     accountDeletion: false,               // Account deletion
     sessionManagement: false,             // Session management

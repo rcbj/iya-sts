@@ -378,7 +378,7 @@ draws it.
 | LDAP modify, modifyDN | A bound DN holding Admin Write, in the default realm or the entry's realm. An anonymous connection never does. | `insufficientAccessRights` (50), `STS-LDAP-0309` |
 | SCIM | A caller holding ADMIN_WRITE: a provisioning application that is a member of the ADMIN_WRITE role, or a person on the roster. An unauthenticated caller never does. See [SCIM](scim.md#setting-up-a-provisioning-application). | `403`, `STS-SCIM-0093` |
 | `/admin-api` | A token carrying `admin:write` whose subject holds ADMIN_WRITE. An owner's token (`owner:write`), a Security Administrator's (`admin:security`) and development's open API never do. | `403`, `STS-API-0152` |
-| `/account-api` | The signed-in person, only while they hold ADMIN_WRITE. | `403`, `STS-SREG-0042` on the profile form |
+| `/account-api` | The signed-in person, only while they hold ADMIN_WRITE. | `403`, `STS-SREG-0048` on the profile form |
 
 Whether the principal holds the role is asked when the write is made, so a
 role taken away while a request waits is taken away for its write. Writing

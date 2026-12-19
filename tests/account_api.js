@@ -227,9 +227,13 @@ function childMain() {
             });
           new URLSearchParams(action.split('?')[1] || '')
             .forEach(function (v, n) { names.push(n); });
+          // A dotted name is one member of an object the runtime gathers
+          // (`data-object`, #1395's self-service profile): its head is the
+          // member the operation takes.
           names.forEach(function (n) {
+            const member = /data-object="/.test(head) ? n.split('.')[0] : n;
             if (!Object.prototype.hasOwnProperty.call(
-                  schema.properties || {}, n)) {
+                  schema.properties || {}, member)) {
               strays.push(page.path + ' -> ' + action + ': ' + n);
             }
           });

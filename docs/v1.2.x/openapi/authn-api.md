@@ -2004,6 +2004,13 @@ The door of the sign-in surface's `GET /authn/totp, /authn/webauthn, /authn/back
 | `view.setup.totp.secret` | string |  |  |
 | `view.setup.totp.uri` | string |  |  |
 | `view.state` | one of `ask`, `code`, `wait`, `open`, `elsewhere`, `end` |  |  |
+| `view.terms` | object |  |  |
+| `view.terms.privacy` | object, or null |  |  |
+| `view.terms.privacy.url` | string |  |  |
+| `view.terms.privacy.version` | string |  |  |
+| `view.terms.terms` | object, or null |  |  |
+| `view.terms.terms.url` | string |  |  |
+| `view.terms.terms.version` | string |  |  |
 | `view.title` | string |  |  |
 | `view.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
 | `view.titleRefusal.errors` | list | yes |  |
@@ -2204,6 +2211,13 @@ The door of the sign-in surface's `GET /authn/totp, /authn/webauthn, /authn/back
 | `view.setup.totp.secret` | string |  |  |
 | `view.setup.totp.uri` | string |  |  |
 | `view.state` | one of `ask`, `code`, `wait`, `open`, `elsewhere`, `end` |  |  |
+| `view.terms` | object |  |  |
+| `view.terms.privacy` | object, or null |  |  |
+| `view.terms.privacy.url` | string |  |  |
+| `view.terms.privacy.version` | string |  |  |
+| `view.terms.terms` | object, or null |  |  |
+| `view.terms.terms.url` | string |  |  |
+| `view.terms.terms.version` | string |  |  |
 | `view.title` | string |  |  |
 | `view.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
 | `view.titleRefusal.errors` | list | yes |  |
@@ -5641,6 +5655,281 @@ An empty object.
 | `step` | string |  |  |
 
 **403**: No Origin of this service, or no CSRF token bound to this browser's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `end` | object |  |  |
+| `end.title` | string |  |  |
+| `end.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
+| `end.titleRefusal.errors` | list | yes |  |
+| `end.titleRefusal.errors[]` | string |  |  |
+| `end.titleRefusal.messages` | list | yes | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `end.titleRefusal.messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `end.titleRefusal.messages[].key` | string | yes |  |
+| `end.titleRefusal.messages[].params` | map |  |  |
+| `end.titleRefusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `form` | object |  |  |
+| `form.action` | string |  |  |
+| `form.fields` | map |  | A request's own parameters, by name. |
+| `form.fields.{key}` | string |  |  |
+| `form.method` | one of `GET`, `POST` |  |  |
+| `id` | string |  |  |
+| `location` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `redirect`, `mfa`, `password-change`, `home-cell`, `stay`, `refused` |  |  |
+| `notice` | string |  |  |
+| `ok` | boolean |  |  |
+| `passkey` | object |  |  |
+| `passkey.autofill` | boolean |  |  |
+| `passkey.unknownCredential` | string |  |  |
+| `step` | string |  |  |
+
+**415**: Not a JSON body.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `end` | object |  |  |
+| `end.title` | string |  |  |
+| `end.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
+| `end.titleRefusal.errors` | list | yes |  |
+| `end.titleRefusal.errors[]` | string |  |  |
+| `end.titleRefusal.messages` | list | yes | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `end.titleRefusal.messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `end.titleRefusal.messages[].key` | string | yes |  |
+| `end.titleRefusal.messages[].params` | map |  |  |
+| `end.titleRefusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `form` | object |  |  |
+| `form.action` | string |  |  |
+| `form.fields` | map |  | A request's own parameters, by name. |
+| `form.fields.{key}` | string |  |  |
+| `form.method` | one of `GET`, `POST` |  |  |
+| `id` | string |  |  |
+| `location` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `redirect`, `mfa`, `password-change`, `home-cell`, `stay`, `refused` |  |  |
+| `notice` | string |  |  |
+| `ok` | boolean |  |  |
+| `passkey` | object |  |  |
+| `passkey.autofill` | boolean |  |  |
+| `passkey.unknownCredential` | string |  |  |
+| `step` | string |  |  |
+
+**429**: Too many attempts.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `end` | object |  |  |
+| `end.title` | string |  |  |
+| `end.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
+| `end.titleRefusal.errors` | list | yes |  |
+| `end.titleRefusal.errors[]` | string |  |  |
+| `end.titleRefusal.messages` | list | yes | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `end.titleRefusal.messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `end.titleRefusal.messages[].key` | string | yes |  |
+| `end.titleRefusal.messages[].params` | map |  |  |
+| `end.titleRefusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `form` | object |  |  |
+| `form.action` | string |  |  |
+| `form.fields` | map |  | A request's own parameters, by name. |
+| `form.fields.{key}` | string |  |  |
+| `form.method` | one of `GET`, `POST` |  |  |
+| `id` | string |  |  |
+| `location` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `redirect`, `mfa`, `password-change`, `home-cell`, `stay`, `refused` |  |  |
+| `notice` | string |  |  |
+| `ok` | boolean |  |  |
+| `passkey` | object |  |  |
+| `passkey.autofill` | boolean |  |  |
+| `passkey.unknownCredential` | string |  |  |
+| `step` | string |  |  |
+
+## POST /authn-api/mfa/{id}/terms
+
+`answerTerms`
+
+**Accepts or declines new terms after signing in**
+
+The terms step (#1395): a person whose recorded acceptance names an older terms or privacy-notice version than the one required now is asked, after signing in and before the session starts, to accept the new one (`selfService.reacceptance`, off by default). `accept` true records the versions the step showed, when they are still the versions required; a version raised while the page was open writes nothing and draws the step again with the new one. `accept` false records nothing, starts no session, and sends the person back to the sign-in screen with a sentence saying why. An acceptance that could not be recorded leaves the step to answer again (409).
+
+The door of the sign-in surface's `POST /authn/terms`.
+
+Sent with `Content-Type: application/json`, an `Origin` of this service and `X-CSRF-Token` — the `csrf` the page's view answered, bound to the browser's `sts_session` cookie.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `id` | path | string | yes | The second-factor or emailed-factor step's id: a bearer capability, as the `mfa` its page was opened with. |
+| `X-CSRF-Token` | header | string |  | The `csrf` the page's view answered, bound to the browser's `sts_session` cookie. |
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+| `X-Step-Id` | header | string |  | A sign-in step's id (#1454), kept out of every address: a page sends `-` in place of the id in a `/mfa/`, `/pending/`, `/password-change/` or `/consent/` path and the id here. Read only on those paths. |
+| `X-Step-Query` | header | string |  | The `authn`, `mfa` and `enrol` query values a page took off the address (#1454), as a query string. Read as if they were in the query. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `accept` | boolean | yes | Whether the person accepts the versions the step showed. |
+
+**200**: The answer.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `end` | object |  |  |
+| `end.title` | string |  |  |
+| `end.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
+| `end.titleRefusal.errors` | list | yes |  |
+| `end.titleRefusal.errors[]` | string |  |  |
+| `end.titleRefusal.messages` | list | yes | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `end.titleRefusal.messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `end.titleRefusal.messages[].key` | string | yes |  |
+| `end.titleRefusal.messages[].params` | map |  |  |
+| `end.titleRefusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `form` | object |  |  |
+| `form.action` | string |  |  |
+| `form.fields` | map |  | A request's own parameters, by name. |
+| `form.fields.{key}` | string |  |  |
+| `form.method` | one of `GET`, `POST` |  |  |
+| `id` | string |  |  |
+| `location` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `redirect`, `mfa`, `password-change`, `home-cell`, `stay`, `refused` |  |  |
+| `notice` | string |  |  |
+| `ok` | boolean |  |  |
+| `passkey` | object |  |  |
+| `passkey.autofill` | boolean |  |  |
+| `passkey.unknownCredential` | string |  |  |
+| `step` | string |  |  |
+
+**400**: Refused: `{ ok: false, errors }` — the body, the id, or the act itself.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `end` | object |  |  |
+| `end.title` | string |  |  |
+| `end.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
+| `end.titleRefusal.errors` | list | yes |  |
+| `end.titleRefusal.errors[]` | string |  |  |
+| `end.titleRefusal.messages` | list | yes | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `end.titleRefusal.messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `end.titleRefusal.messages[].key` | string | yes |  |
+| `end.titleRefusal.messages[].params` | map |  |  |
+| `end.titleRefusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `form` | object |  |  |
+| `form.action` | string |  |  |
+| `form.fields` | map |  | A request's own parameters, by name. |
+| `form.fields.{key}` | string |  |  |
+| `form.method` | one of `GET`, `POST` |  |  |
+| `id` | string |  |  |
+| `location` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `redirect`, `mfa`, `password-change`, `home-cell`, `stay`, `refused` |  |  |
+| `notice` | string |  |  |
+| `ok` | boolean |  |  |
+| `passkey` | object |  |  |
+| `passkey.autofill` | boolean |  |  |
+| `passkey.unknownCredential` | string |  |  |
+| `step` | string |  |  |
+
+**403**: No Origin of this service, or no CSRF token bound to this browser's session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `end` | object |  |  |
+| `end.title` | string |  |  |
+| `end.titleRefusal` | object, or null |  | The screen's refusal as an answer carries it (#2006): `errors` and their `messages`, where the last act's refusal left a catalog message. |
+| `end.titleRefusal.errors` | list | yes |  |
+| `end.titleRefusal.errors[]` | string |  |  |
+| `end.titleRefusal.messages` | list | yes | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `end.titleRefusal.messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `end.titleRefusal.messages[].key` | string | yes |  |
+| `end.titleRefusal.messages[].params` | map |  |  |
+| `end.titleRefusal.messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. Nested deeper than this page draws. |
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `form` | object |  |  |
+| `form.action` | string |  |  |
+| `form.fields` | map |  | A request's own parameters, by name. |
+| `form.fields.{key}` | string |  |  |
+| `form.method` | one of `GET`, `POST` |  |  |
+| `id` | string |  |  |
+| `location` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `next` | one of `redirect`, `mfa`, `password-change`, `home-cell`, `stay`, `refused` |  |  |
+| `notice` | string |  |  |
+| `ok` | boolean |  |  |
+| `passkey` | object |  |  |
+| `passkey.autofill` | boolean |  |  |
+| `passkey.unknownCredential` | string |  |  |
+| `step` | string |  |  |
+
+**409**: The acceptance could not be recorded; the step stays, to answer again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

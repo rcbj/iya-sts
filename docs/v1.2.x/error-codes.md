@@ -6190,8 +6190,9 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0157` | A bulk access request's items were not 1 to authzen.accessRequestMaxBulkItems objects (#1204). | the BULK companion's section 3.2; 400 problem+json |
 | `STS-AUTHZEN-0158` | A bulk access request carried a top-level denial, or an item without its own: this service issues no bundle denial (#1204). | the BULK companion's section 3.3; invalid_denial_binding |
 | `STS-AUTHZEN-0159` | A bulk access request's items named denials about different applications (#1204). | none — 400 problem+json |
-| `STS-AUTHZEN-0160` | A bulk access request carried a callback, which this service does not take on a bulk request (#1204). | none — 400 problem+json |
+| `STS-AUTHZEN-0160` | A bulk access request carried a callback while authzen.accessRequestBulkCallbacks is off (#1204, #2022). | none — 400 problem+json |
 | `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation, a bundle's included; the code is recorded, not sent |
+| `STS-AUTHZEN-0162` | The first attempt of a bulk access request's callback for one aggregate status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again; a claim another node holds is that node's delivery and is not this code. | logged; the callback is not sent now and is tried again by the authzen.access-requests job |
 
 ## STS-FGA
 
@@ -7477,7 +7478,13 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0039` | A native sign-up (step 1) was refused because the client address it came from already made selfService.maxSignupsPerHourPerClient of them in the last sixty minutes. Decided before the address is looked at. | HTTP 429 "Too many registrations are waiting to be finished." |
 | `STS-SREG-0040` | The work a registration door does after its uniform answer (step 1's lookup and mail, the resend's new link) failed. The answer was already sent; the person asks again. | log only |
 | `STS-SREG-0041` | Native step 2 was refused because the directory is a window onto a store whose username fold keys are still being written (persistence.username-fold-key-backfill has not finished), so a name that folds to an existing person's could not be ruled out. The link is not spent. | HTTP 503 "The directory is being indexed. Try again in a few minutes." |
-| `STS-SREG-0042` | A person's own profile edit on the portal named a protected field (#2971): a person's uid, cn and sn, which only a principal holding ADMIN_WRITE in the realm may update, in every mode. Nothing was written. | HTTP 403 naming the fields |
+| `STS-SREG-0042` | A sign-in at the sign-in screen was held, before its session started, because selfService.reacceptance is on and the person's recorded acceptance names an older terms or privacy-notice version than the one required now. Not a failure: the terms step is drawn in place of the refusal. | the terms step, /authn/terms |
+| `STS-SREG-0043` | A person declined the new terms or privacy notice at the terms step. Nothing was recorded and no session was started; the pending sign-in was put back on the sign-in screen with the reason. | HTTP 400, next "refused", the sign-in screen says why |
+| `STS-SREG-0044` | An acceptance at the terms step named a version that is no longer the one required: the setting was changed while the page was open. Nothing was written; the step is drawn again with the version required now. | HTTP 400 "The terms changed while this page was open." |
+| `STS-SREG-0045` | An acceptance at the terms step could not be recorded: the person's registration lock was held by another act or could not be asked, or the directory did not store the consent lines. The step stays, to answer again. | HTTP 409 "Your acceptance could not be recorded." |
+| `STS-SREG-0046` | A person with new terms to accept signed in through a door that cannot draw the terms step (federation, a wallet, SPNEGO, a certificate). The session started; they are asked at their next sign-in at the sign-in screen. | log only |
+| `STS-SREG-0047` | A marketing-consent change on /account-api/self-service (an opt-in or a withdrawal) could not take the person's registration lock: another act on the account held it, or the claim store could not be asked. Nothing was written. | HTTP 409 "Another change to this account is being made." |
+| `STS-SREG-0048` | A person's own profile edit on the portal named a protected field (#2971): a person's uid, cn and sn, which only a principal holding ADMIN_WRITE in the realm may update, in every mode. Nothing was written. | HTTP 403 naming the fields |
 
 ## Adding a code
 

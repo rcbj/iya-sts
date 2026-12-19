@@ -9847,6 +9847,14 @@
     "en": "5809e31e9afa317e",
     "text": "Le profil AuthZEN Access Request Catalog (#1204) : un refus demandable enregistré dont l’advice énumère des valeurs urn:sts:xacml:advice:access-request:entitlement porte request_catalogs_url, son Catalogs Document et son Catalog Endpoint répondent à l’appelant à qui le refus a été répondu, une soumission doit choisir l’un des droits dans requested_access.entitlement, et l’approbation le transmet à la politique comme fait de confiance. Désactivé, les droits de l’advice sont ignorés et les deux points de terminaison répondent 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Détails des éléments de catalogue des demandes d’accès"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Les membres Catalog Item du profil AuthZEN Access Request Catalog, section 8 (#2022) : le risk_level et l’owner d’un droit, tirés de entitlement-risk et entitlement-owner de l’advice (value|text), et granted: true lorsque le sujet détient déjà une approbation en cours de ce droit, demandée par le même appelant pour le même tuple. Informatif pour le PEP, jamais une décision. Nécessite authzen.accessRequestCatalogs. Désactivé, un élément n’est que sa valeur et son libellé."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Parties agissantes des demandes d’accès"
@@ -9855,6 +9863,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "Le profil AuthZEN Actor Delegation (#1204) : la chaîne client.actor d’une demande d’accès est vérifiée par rapport au propre justificatif de l’appelant (un maillon qui est l’appelant lui-même, ou la chaîne act de son propre jeton d’accès) et refusée sinon, et client.source est enregistré. Les deux sont montrés aux approbateurs et au journal d’audit, et aucun n’est un fait de politique. Désactivé, les deux sont acceptés et jamais lus."
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Router les demandes d’accès selon la partie agissante"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "Le routage de l’approbation selon un acteur (#2022, le profil AuthZEN Actor Delegation, section 3) : lorsque l’advice d’un refus demandable nomme approver-actor-owners, les propriétaires de chaque application ou compte de service de ce domaine que nomme la chaîne client.actor vérifiée de la demande sont aussi approbateurs : listés, avertis par courriel et habilités selon la politique de contrôle d’accès. Nécessite authzen.accessRequestActor. Désactivé, cet advice n’est routé vers personne."
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "Demandes d’accès groupées"
@@ -9862,6 +9878,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "Le profil AuthZEN Bulk Access Requests (#1204) : une soumission avec items, chacun portant son propre refus, est vérifiée élément par élément comme une soumission unique, et répond un seul Task Handle dont l’état agrège ses éléments (partial quand ils ont abouti différemment) et dont chaque élément porte son propre résultat. Chaque élément est approuvé et réévalué seul. Désactivé, items est refusé comme avant."
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Rappels des demandes d’accès groupées"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Un rappel sur une demande d’accès groupée (#2022, le profil AuthZEN Callback Notifications avec le profil Bulk Access Requests) : limité aux URL enregistrées de l’appelant comme celui d’une demande unique, et envoyé une fois qu’aucun élément n’est en attente, pour l’état agrégé (approved, denied, expired, cancelled, failed, ou partial quand les éléments ont abouti différemment), avec le Task Handle du lot et ses items. Réessayé comme tout rappel. Nécessite authzen.accessRequestBulk. Désactivé, un rappel sur une demande groupée est refusé."
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
@@ -14167,6 +14191,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Afficher Libre-service"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Afficher Les rôles dont vous êtes propriétaire"
@@ -14526,6 +14558,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Redemander quand les conditions changent"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "Une personne dont l’acceptation enregistrée nomme une version des conditions ou de l’avis de confidentialité plus ancienne que celle exigée maintenant est invitée à accepter la nouvelle après s’être connectée à l’écran de connexion, avant le début de la session. Refuser ne démarre aucune session. Une personne sans acceptation enregistrée n’est pas sollicitée. Nécessite le libre-service activé."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

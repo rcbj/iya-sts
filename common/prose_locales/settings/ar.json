@@ -9847,6 +9847,14 @@
     "en": "5809e31e9afa317e",
     "text": "ملف AuthZEN Access Request Catalog (#1204): يحمل الرفض القابل للطلب المسجَّل الذي يسرد الـ advice فيه قيم urn:sts:xacml:advice:access-request:entitlement الحقل request_catalogs_url، ويجيب Catalogs Document وCatalog Endpoint الخاصان به المستدعي الذي أُجيب بالرفض، ويجب أن يختار الطلب أحد الاستحقاقات في requested_access.entitlement، وتحمله الموافقة إلى السياسة حقيقةً موثوقة. عند الإيقاف تُتجاهل استحقاقات الـ advice ويجيب نقطتا النهاية بـ 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "تفاصيل بنود الفهرس في طلبات الوصول"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "أعضاء Catalog Item في ملف AuthZEN Access Request Catalog، القسم 8 (#2022): risk_level وowner للاستحقاق، من entitlement-risk وentitlement-owner في الـ advice (value|text)، وgranted: true حيث يحمل الموضوع بالفعل موافقة سارية عليه طلبها المستدعي نفسه للمجموعة نفسها (tuple). معلومات للـ PEP، وليست قرارًا أبدًا. يتطلب authzen.accessRequestCatalogs. عند الإيقاف يكون البند قيمته وتسميته فقط."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "الأطراف الفاعلة في طلبات الوصول"
@@ -9855,6 +9863,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "ملف AuthZEN Actor Delegation (#1204): يُتحقق من سلسلة client.actor في طلب الوصول مقابل بيانات اعتماد المستدعي نفسه (حلقة هي المستدعي نفسه، أو سلسلة act في رمز الوصول الخاص به) وتُرفض خلاف ذلك، ويُسجَّل client.source. يُعرض كلاهما على المعتمدين وفي سجل التدقيق، ولا يكون أيٌّ منهما حقيقةً في السياسة. عند الإيقاف يُقبل كلاهما ولا يُقرأ أبدًا."
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "توجيه طلبات الوصول بحسب الطرف الفاعل"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "توجيه الموافقة بحسب فاعل (#2022، ملف AuthZEN Actor Delegation، القسم 3): حيث يسمّي الـ advice في رفض قابل للطلب approver-actor-owners، يكون مالكو كل تطبيق أو حساب خدمة في نطاق الثقة هذا تسمّيه سلسلة client.actor المُتحقَّق منها في الطلب معتمدين أيضًا: يُدرَجون ويُراسَلون بالبريد ويكونون مؤهلين بموجب سياسة التحكم في الوصول. يتطلب authzen.accessRequestActor. عند الإيقاف لا يُوجَّه ذلك الـ advice إلى أحد."
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "طلبات الوصول المجمّعة"
@@ -9862,6 +9878,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "ملف AuthZEN Bulk Access Requests (#1204): يُفحص التقديم الذي يحمل items، يحمل كلٌّ منها رفضه الخاص، بندًا بندًا كما يُفحص التقديم المفرد، ويُجاب بـ Task Handle واحد تجمع حالته بنوده (partial حين تنتهي بنتائج مختلفة) ويحمل كل بند فيه نتيجته الخاصة. يُوافق على كل بند ويُعاد تقييمه وحده. عند الإيقاف يُرفض items كما كان."
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "الاستدعاءات في طلبات الوصول المجمّعة"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "استدعاء على طلب وصول مجمّع (#2022، ملف AuthZEN Callback Notifications مع ملف Bulk Access Requests): يُقيَّد بعناوين URL المسجّلة للمستدعي كما يُقيَّد استدعاء الطلب المفرد، ويُرسَل مرة واحدة حين لا يبقى بند منتظر، للحالة المجمّعة (approved أو denied أو expired أو cancelled أو failed، أو partial حين تنتهي البنود بنتائج مختلفة)، مع Task Handle الحزمة وitems الخاصة بها. يُعاد محاولته كما يُعاد أي استدعاء. يتطلب authzen.accessRequestBulk. عند الإيقاف يُرفض الاستدعاء على الطلب المجمّع."
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
@@ -14167,6 +14191,14 @@
     "en": "807b209cdd2761ef",
     "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "إظهار الخدمة الذاتية"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "عند التشغيل، وهو الافتراضي، يمكن لبوابة المستخدم عرض هذه الصفحة. عند الإيقاف، تُستبعد الصفحة من العمود ولا ترسم الزيارة المباشرة شيئًا منها. الإيقاف يغلب بيانات اعتماد يحملها الشخص بالفعل. التشغيل لا يعيد صفحة أوقفها مفتاح بروتوكول."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "إظهار الأدوار التي تملكها"
@@ -14526,6 +14558,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "السؤال مجددًا عند تغيّر الشروط"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "يُطلب من الشخص الذي يذكر قبوله المسجَّل إصدارًا من الشروط أو من إشعار الخصوصية أقدم من الإصدار المطلوب الآن أن يقبل الإصدار الجديد بعد تسجيل الدخول في شاشة تسجيل الدخول، قبل بدء الجلسة. الرفض لا يبدأ أي جلسة. لا يُسأل الشخص الذي ليس له قبول مسجَّل. يتطلب تشغيل الخدمة الذاتية."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

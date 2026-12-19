@@ -298,6 +298,9 @@ async function run(t) {
       set('uma.enabled', true);
       set('oauth2.deviceAuthorization', true);
       set('authzen.accessRequestForm', true);
+      // Self-service (#1395) is off in every realm until its master
+      // switch is on.
+      set('selfService.enabled', true);
       const probeId = 'q' + stamp;
       const probeIssuer = 'https://probe-' + stamp + '.example';
       const probeStored = providers.save({
@@ -385,7 +388,7 @@ async function run(t) {
           extra.push('pages.' + key);
         }
       });
-      t.check(column.length === 33 && missing.length === 0 &&
+      t.check(column.length === 34 && missing.length === 0 &&
         extra.length === 0,
         'D1. the column, the Portal pages settings and offers.pages ' +
         'name the same pages, and each is shown with no override (the ' +
@@ -443,7 +446,8 @@ async function run(t) {
         accessRequest: 'authzen.accessRequestForm',
         device: 'oauth2.deviceAuthorization',
         claimSources: 'oauth2.claimsAggregation',
-        connectedAccounts: 'federation.enabled'
+        connectedAccounts: 'federation.enabled',
+        selfService: 'selfService.enabled'
       };
       column.forEach(function (item) {
         const key = item.key;
@@ -541,6 +545,7 @@ async function run(t) {
       set('uma.enabled', false);
       set('oauth2.deviceAuthorization', false);
       set('authzen.accessRequestForm', false);
+      set('selfService.enabled', false);
       set('uma.enabled', true);
       set('portalPages.shared', true);
       const bothOn = Offers.decide({});
@@ -618,6 +623,7 @@ async function run(t) {
         ['delegation.enabled', 'pages', 'delegate'],
         ['oauth2.deviceAuthorization', 'pages', 'device'],
         ['federation.enabled', 'pages', 'connectedAccounts'],
+        ['selfService.enabled', 'pages', 'selfService'],
         ['authn.deviceBoundSessions', 'cards', 'deviceBound'],
         ['risc.enabled', 'cards', 'risc'],
         ['caep.enabled', 'cards', 'caep'],

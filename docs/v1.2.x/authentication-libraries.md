@@ -104,12 +104,6 @@ or detached-JWS key proof with them. The browser clients sign the proofs
 they send with the same names, except that the browser GNAP client does
 not offer Ed448 for the key it signs with.
 
-One signature a library can make is still refused by iya-sts:
-
-* An Ed448 DPoP proof
-  ([#2708](https://github.com/rcbj/iya-sts/issues/2708)). Ed25519 DPoP
-  works. An Ed448 client assertion is accepted.
-
 ### XML signatures
 
 Every SAML 2.0 and WS-Federation library verifies these SignatureMethod

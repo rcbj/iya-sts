@@ -19308,6 +19308,19 @@ const SETTINGS = [
                  'approval carries it to the policy as a trusted fact. ' +
                  'Off, the advice\'s entitlements are ignored and the two ' +
                  'endpoints answer 403.' },
+  { key: 'authzen.accessRequestCatalogItemFields', group: 'AuthZEN',
+    label: 'Catalog item details on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_CATALOG_ITEM_FIELDS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'The Catalog Item members of the AuthZEN Access Request ' +
+                 'Catalog Profile section 8 (#2022): an entitlement\'s ' +
+                 'risk_level and owner, from the advice\'s ' +
+                 'entitlement-risk and entitlement-owner (value|text), and ' +
+                 'granted: true where the subject already holds a live ' +
+                 'approval of it asked by the same caller for the same ' +
+                 'tuple. Informational for the PEP, never a decision. ' +
+                 'Needs authzen.accessRequestCatalogs. Off, an item is its ' +
+                 'value and label only.' },
   { key: 'authzen.accessRequestActor', group: 'AuthZEN',
     label: 'Acting parties on access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR', type: 'bool', dflt: false,
@@ -19320,6 +19333,19 @@ const SETTINGS = [
                  'are shown to the approvers and the audit log, and ' +
                  'neither is a policy fact. Off, both are accepted and ' +
                  'never read.' },
+  { key: 'authzen.accessRequestActorRouting', group: 'AuthZEN',
+    label: 'Route access requests by actor',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ROUTING', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Approval routing by an actor (#2022, the AuthZEN Actor ' +
+                 'Delegation Profile section 3): where a requestable ' +
+                 'denial\'s advice names approver-actor-owners, the owners ' +
+                 'of each application or service account of this realm ' +
+                 'that the request\'s verified client.actor chain names ' +
+                 'are approvers too: listed, mailed and eligible under the ' +
+                 'access-control policy. Needs ' +
+                 'authzen.accessRequestActor. Off, that advice routes to ' +
+                 'nobody.' },
   { key: 'authzen.accessRequestBulk', group: 'AuthZEN',
     label: 'Bulk access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK', type: 'bool', dflt: false,
@@ -19331,6 +19357,20 @@ const SETTINGS = [
                  'when they finished differently) and whose items each ' +
                  'carry their own result. Each item is approved and ' +
                  're-evaluated on its own. Off, items is refused as before.' },
+  { key: 'authzen.accessRequestBulkCallbacks', group: 'AuthZEN',
+    label: 'Callbacks on bulk access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK_CALLBACKS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A callback on a bulk access request (#2022, the AuthZEN ' +
+                 'Callback Notifications Profile with the Bulk Access ' +
+                 'Requests Profile): held to the caller\'s registered URLs ' +
+                 'as a single request\'s is, and sent once no item is ' +
+                 'pending, for the aggregate status (approved, denied, ' +
+                 'expired, cancelled, failed, or partial when the items ' +
+                 'finished differently), with the bundle\'s Task Handle ' +
+                 'and its items. Tried again as any callback is. Needs ' +
+                 'authzen.accessRequestBulk. Off, a callback on a bulk ' +
+                 'request is refused.' },
   { key: 'authzen.accessRequestMaxBulkItems', group: 'AuthZEN',
     label: 'Items in one bulk access request',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_MAX_BULK_ITEMS', type: 'int',
@@ -25793,6 +25833,14 @@ const SETTINGS = [
                  'visit draws none of it. Off wins over a credential the ' +
                  'person already holds. On does not bring back a page a ' +
                  'protocol switch has turned off.' },
+  { key: 'portalPages.selfService', group: 'Portal pages',
+    label: 'Show Self-service', env: 'STS_PORTAL_PAGES_SELF_SERVICE',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
   { key: 'portalPages.ownedRoles', group: 'Portal pages',
     label: 'Show Roles you own', env: 'STS_PORTAL_PAGES_OWNED_ROLES',
     type: 'bool', dflt: true, runtime: true,
@@ -26198,6 +26246,18 @@ const SETTINGS = [
     description: 'Registration may offer an optional marketing checkbox. ' +
                  'It does not deny registration. Withdrawal stays available ' +
                  'after this is turned off, while Self-service stays on.' },
+  // #1395 (rcbj, 2026-12-19): asking a person who signs in to accept a
+  // terms or privacy-notice version newer than the one they accepted.
+  { key: 'selfService.reacceptance', group: 'Self-service',
+    label: 'Ask again when terms change',
+    env: 'STS_SELF_SERVICE_REACCEPTANCE', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person whose recorded acceptance names an older terms ' +
+                 'or privacy-notice version than the one required now is ' +
+                 'asked to accept the new one after signing in at the ' +
+                 'sign-in screen, before the session starts. Declining ' +
+                 'starts no session. A person with no recorded acceptance ' +
+                 'is not asked. Needs Self-service on.' },
   { key: 'selfService.botProtection', group: 'Self-service',
     label: 'Bot protection',
     env: 'STS_SELF_SERVICE_BOT_PROTECTION', type: 'bool', dflt: false,

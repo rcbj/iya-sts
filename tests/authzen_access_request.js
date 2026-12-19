@@ -96,6 +96,21 @@
 //      approved and one denied is partial with a result only on the
 //      approved one, whose approval permits only its own tuple, and
 //      cancellation is 409 once all finished, else cancels the pending.
+//   N. ROUTING BY AN ACTOR (#2022): approver-actor-owners routes nobody
+//      while authzen.accessRequestActorRouting is off; on, the owner of the
+//      application the verified chain names is eligible, listed and may
+//      decide, a link another issuer vouched for routes to nobody, and
+//      advice naming only them with no routable actor is an
+//      administrator's.
+//   I. CATALOG ITEM FIELDS (#2022): off, an item is its value and label;
+//      on, risk_level and owner from the advice, and granted only where
+//      the subject holds a live approval of that entitlement from this
+//      caller, which a revocation takes away.
+//   J. A BULK REQUEST'S CALLBACK (#2022): refused while off (0160); on,
+//      held to the caller's registered URLs, nothing sent while an item is
+//      pending, one partial notification carrying the bundle's items once
+//      both finished, never twice; a bundle event's two deliveries merge
+//      per status, and the sweep keeps the first item for it.
 //   O. OFF: authzen.accessRequests off answers 403, the schema too, and
 //      no denial is requestable.
 // ---------------------------------------------------------------------------
@@ -172,6 +187,10 @@ const POLICY = [
   '                    "' + ADVICE + ':entitlement" = "read-only|Read only"',
   '                    "' + ADVICE + ':entitlement" = ' +
   '"read-write|Read and write"',
+  '                    "' + ADVICE + ':entitlement-risk" = ' +
+  '"read-write|high"',
+  '                    "' + ADVICE + ':entitlement-owner" = ' +
+  '"read-write|data-stewards"',
   '                }',
   '            }',
   '        }',
@@ -184,6 +203,15 @@ const POLICY = [
   '                    "' + ADVICE + ':display-title" = "Ask your manager"',
   '                    "' + ADVICE + ':display-description" = ' +
   '"Writing doc-1 needs your manager\'s approval."',
+  '                }',
+  '            }',
+  '        }',
+  '        rule actorRoutedInvoke {',
+  '            deny',
+  '            target clause act == "invoke"',
+  '            on deny {',
+  '                advice "' + ADVICE + '" {',
+  '                    "' + ADVICE + ':approver-actor-owners" = "true"',
   '                }',
   '            }',
   '        }',
@@ -2332,6 +2360,290 @@ async function childBody() {
           'Q7. cancellation cancels the pending item and leaves the ' +
           'approved one, and the bundle is partial', brief(r));
   inRealm(function () {
+    config.clearOverride('authzen.accessRequestBulk');
+  });
+
+  // -------------------------------------------------------------------------
+  // N. ROUTING BY AN ACTOR (#2022, the ACTOR companion's section 3): the
+  // advice's approver-actor-owners routes to the owners of each
+  // application or service account the verified chain names, only while
+  // authzen.accessRequestActorRouting is on.
+  // -------------------------------------------------------------------------
+  const appName = String(inRealm(function () {
+    return applications.get('azapp').dn;
+  }));
+  const ownerAdded = inRealm(function () {
+    config.setOverride('authzen.accessRequestActor', true);
+    return adminActions.applicationsAction({ action: 'add-owner',
+      application: 'azapp', owner: 'azcarol' });
+  });
+  const invoke = function () {
+    log.debug("Entering invoke().");
+    log.debug("Leaving invoke().");
+    return evaluation({ action: { name: 'invoke' } });
+  };
+  r = await request(port, 'POST', EVAL, appCred, invoke());
+  const invDenied = r.json || {};
+  r = await request(port, 'POST', SUBMIT, appCred, submission(invDenied, {
+    action: { name: 'invoke' },
+    client: { actor: { id: appName, type: 'service' } } }));
+  const routedTask = (r.json || {}).task || {};
+  const routedOff = inRealm(function () {
+    const row = requests.task(String(routedTask.id));
+    return { eligible: requests.eligible('azcarol', row),
+             approvers: requests.approversOf(row),
+             view: requests.viewOf(row) };
+  });
+  t.check(ownerAdded && ownerAdded.ok && r.status === HttpStatus.ACCEPTED &&
+          !routedOff.eligible &&
+          routedOff.approvers.indexOf('azcarol') < 0 &&
+          routedOff.view.approvers.actorOwners === true &&
+          routedOff.view.actor && !('local' in routedOff.view.actor),
+          'N1. approver-actor-owners routes nobody while routing is off, ' +
+          'and the view says the advice asked for it',
+          brief(r) + ' / ' + JSON.stringify(routedOff));
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestActorRouting', true);
+  });
+  const routedOn = inRealm(function () {
+    const row = requests.task(String(routedTask.id));
+    return { carol: requests.eligible('azcarol', row),
+             bob: requests.eligible('azbob', row),
+             approvers: requests.approversOf(row) };
+  });
+  t.check(routedOn.carol && !routedOn.bob &&
+          routedOn.approvers.indexOf('azcarol') >= 0,
+          'N2. on, the owner of the application the verified chain names is ' +
+          'eligible and listed, and nobody else is',
+          JSON.stringify(routedOn));
+  const elsewhere = inRealm(function () {
+    const row = requests.task(String(routedTask.id));
+    const foreign = Object.assign({}, row, { actor: {
+      chain: [{ id: 'azapp', issuer: 'https://agents.example.com' }],
+      verifiedBy: 'token', local: [] } });
+    const none = Object.assign({}, row, { actor: undefined });
+    return { foreign: requests.eligible('azcarol', foreign),
+             foreignAsked: requests.actorOwnersOf(foreign).asked,
+             none: requests.approversOf(none).length,
+             noneAsked: requests.actorOwnersOf(none).asked };
+  });
+  t.check(!elsewhere.foreign && !elsewhere.foreignAsked &&
+          elsewhere.none === 0 && !elsewhere.noneAsked,
+          'N3. a link another issuer vouched for, or no actor at all, ' +
+          'routes to nobody', JSON.stringify(elsewhere));
+  const routedDecided = await inRealm(function () {
+    return requests.decideOnce(String(routedTask.id), 'approve',
+                               { username: 'azcarol', door: 'portal' });
+  });
+  const routedRow = inRealm(function () {
+    return requests.task(String(routedTask.id));
+  });
+  t.check(routedDecided && routedDecided.ok &&
+          routedRow.status === 'approved' &&
+          routedRow.approval.approver === 'azcarol',
+          'N4. the actor\'s owner decides it under the built-in policy',
+          JSON.stringify(routedDecided));
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestActorRouting');
+    config.clearOverride('authzen.accessRequestActor');
+  });
+
+  // -------------------------------------------------------------------------
+  // I. CATALOG ITEM FIELDS (#2022, the CATALOG companion's section 8): off,
+  // an item is its value and label; on, the advice's risk_level and owner,
+  // and granted where the subject holds a live approval of it.
+  // -------------------------------------------------------------------------
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestCatalogs', true);
+  });
+  r = await request(port, 'POST', EVAL, pepCred, share());
+  const itemDenied = r.json || {};
+  const itemsUrl = pathOf(((itemDenied.context || {}).access_request || {})
+    .request_catalogs_url) + '/entitlements';
+  const itemOff = await request(port, 'GET', itemsUrl, pepCred);
+  const plainItems = (itemOff.json || {}).items || [];
+  t.check(itemOff.status === HttpStatus.OK && plainItems.length === 2 &&
+          plainItems.every(function (one) {
+            return Object.keys(one).sort().join() === 'label,value';
+          }),
+          'I1. by default a Catalog Item is its value and label',
+          brief(itemOff));
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestCatalogItemFields', true);
+  });
+  const itemOn = await request(port, 'GET', itemsUrl, pepCred);
+  const byValue = {};
+  ((itemOn.json || {}).items || []).forEach(function (one) {
+    byValue[one.value] = one;
+  });
+  const rw = byValue['read-write'] || {};
+  const ro = byValue['read-only'] || {};
+  t.check(itemOn.status === HttpStatus.OK && rw.risk_level === 'high' &&
+          rw.owner === 'data-stewards' && rw.granted === true &&
+          !('risk_level' in ro) && !('owner' in ro) && !('granted' in ro),
+          'I2. on, the advice\'s risk_level and owner, and granted on the ' +
+          'entitlement V9 approved, on that item only', brief(itemOn));
+  const catRevoked = inRealm(function () {
+    return requests.decide(String(catTask.id), 'revoke',
+                           { username: 'azbob', door: 'portal' });
+  });
+  const itemRevoked = await request(port, 'GET', itemsUrl, pepCred);
+  const rwAfter = (((itemRevoked.json || {}).items || []).filter(
+    function (one) {
+      return one.value === 'read-write';
+    })[0]) || {};
+  t.check(catRevoked && catRevoked.ok && rwAfter.risk_level === 'high' &&
+          !('granted' in rwAfter),
+          'I3. a revoked approval is not granted', brief(itemRevoked));
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestCatalogItemFields');
+    config.clearOverride('authzen.accessRequestCatalogs');
+  });
+
+  // -------------------------------------------------------------------------
+  // J. A BULK REQUEST'S CALLBACK (#2022, the CALLBACK companion's partial
+  // event): sent once, for the aggregate, when no item is pending.
+  // -------------------------------------------------------------------------
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestBulk', true);
+  });
+  const appItems = async function () {
+    log.debug("Entering appItems().");
+    const one = (await request(port, 'POST', EVAL, appCred,
+                               docEval('doc-1'))).json;
+    const two = (await request(port, 'POST', EVAL, appCred,
+                               docEval('doc-2'))).json;
+    log.debug("Leaving appItems().");
+    return [itemOf(one, 'doc-1'), itemOf(two, 'doc-2')];
+  };
+  const tick = function () {
+    log.debug("Entering tick().");
+    log.debug("Leaving tick().");
+    return new Promise(function (ok) {
+      setTimeout(ok, 100);
+    });
+  };
+  since = marks.length;
+  r = await request(port, 'POST', SUBMIT, appCred, bulkOf(await appItems(),
+    { callback: { endpoint: PUBLIC } }));
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          markedSince(since, 'STS-AUTHZEN-0160'),
+          'J1. while authzen.accessRequestBulkCallbacks is off, a callback ' +
+          'on a bulk request is refused (0160)', brief(r));
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestBulkCallbacks', true);
+  });
+  r = await request(port, 'POST', SUBMIT, appCred, bulkOf(await appItems(),
+    { callback: { endpoint: 'https://unregistered.example.com/cb' } }));
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          /registered/.test(r.text),
+          'J2. on, the endpoint is held to the caller\'s registered URLs',
+          brief(r));
+  const posts = [];
+  fedHttp.deliverJson = function (target, attribute, payload) {
+    posts.push({ target: target, payload: payload });
+    return Promise.resolve({ ok: true, status: HttpStatus.NO_CONTENT,
+                             kind: '', why: '' });
+  };
+  r = await request(port, 'POST', SUBMIT, appCred, bulkOf(await appItems(),
+    { callback: { endpoint: PUBLIC, state: 'bulk-state-1',
+                  events: ['partial', 'approved', 'nonsense'] } }));
+  const cbBundle = (r.json || {}).task || {};
+  const cbKids = inRealm(function () {
+    return requests.bundleOf(String(cbBundle.id)).tasks;
+  });
+  t.check(r.status === HttpStatus.ACCEPTED && cbKids.length === 2 &&
+          cbKids[0].bundleCallback &&
+          cbKids[0].bundleCallback.bundle === cbBundle.id &&
+          cbKids[0].bundleCallback.events.join() === 'partial,approved' &&
+          !cbKids[1].bundleCallback && !cbKids[0].callback,
+          'J3. the first item carries the bundle\'s callback, its events ' +
+          'the aggregate\'s', brief(r) + ' / ' +
+          JSON.stringify(cbKids[0].bundleCallback));
+  inRealm(function () {
+    requests.decide(String(cbKids[0].id), 'approve',
+                    { username: 'azbob', door: 'portal' });
+  });
+  await tick();
+  const whilePending = posts.length;
+  inRealm(function () {
+    requests.decide(String(cbKids[1].id), 'deny',
+                    { username: 'azbob', door: 'portal' });
+  });
+  await tick();
+  const bulkSent = posts[0] || { target: {}, payload: { task: {} } };
+  const sentTask = bulkSent.payload.task || {};
+  t.check(whilePending === 0 && posts.length === 1 &&
+          bulkSent.target.id === cbBundle.id &&
+          bulkSent.target.authzenCallbackEndpoint === PUBLIC &&
+          bulkSent.payload.state === 'bulk-state-1' &&
+          sentTask.id === cbBundle.id && sentTask.status === 'partial' &&
+          (sentTask.items || []).length === 2 &&
+          sentTask.items[0].status === 'approved' &&
+          sentTask.items[0].result && sentTask.items[1].status === 'denied' &&
+          !sentTask.display,
+          'J4. nothing is sent while an item is pending; once both finished, ' +
+          'one partial notification carries the bundle\'s Task Handle with ' +
+          'its items and the state', JSON.stringify(posts).slice(0, 600));
+  const again = await inRealm(function () {
+    const carrier = requests.task(String(cbKids[0].id));
+    const swept = requests.sweep();
+    return requests.notify(carrier, true).then(function (twice) {
+      return { twice: twice, swept: swept,
+               delivery: (requests.task(String(cbKids[0].id))
+                 .bundleDeliveries || {}).partial };
+    });
+  });
+  await tick();
+  t.check(again.twice === false && posts.length === 1 &&
+          again.delivery && again.delivery.state === 'delivered' &&
+          again.delivery.attempts.length === 1,
+          'J5. a delivered bundle event is never sent again, by the job or ' +
+          'by another notify', JSON.stringify(again));
+  const mineCopy = { id: 'arq_x', status: 'approved', bundleDeliveries: {
+    partial: { forStatus: 'partial', state: 'pending',
+               attempts: [{ at: 1 }] } } };
+  const theirCopy = { id: 'arq_x', status: 'approved', bundleDeliveries: {
+    partial: { forStatus: 'partial', state: 'delivered',
+               attempts: [{ at: 1 }, { at: 2 }] },
+    denied: { forStatus: 'denied', state: 'pending', attempts: [] } } };
+  const mergedAB = requests.mergeTasks(mineCopy, theirCopy);
+  const mergedBA = requests.mergeTasks(theirCopy, mineCopy);
+  t.check(mergedAB.bundleDeliveries.partial.state === 'delivered' &&
+          mergedAB.bundleDeliveries.denied &&
+          requests.canonical(mergedAB) === requests.canonical(mergedBA),
+          'J6. two nodes\' copies of a bundle\'s deliveries merge per ' +
+          'status, the one that went further, in either order',
+          JSON.stringify(mergedAB));
+  r = await request(port, 'POST', SUBMIT, appCred, bulkOf(await appItems(),
+    { callback: { endpoint: PUBLIC, events: ['approved'] } }));
+  const keptBundle = (r.json || {}).task || {};
+  const keptKids = inRealm(function () {
+    return requests.bundleOf(String(keptBundle.id)).tasks;
+  });
+  const carrierKept = inRealm(function () {
+    requests.decide(String(keptKids[0].id), 'deny',
+                    { username: 'azbob', door: 'portal' });
+    requests.task(String(keptKids[0].id)).keepUntil = 1;
+    requests.sweep();
+    return !!requests.task(String(keptKids[0].id));
+  });
+  const released = inRealm(function () {
+    requests.decide(String(keptKids[1].id), 'approve',
+                    { username: 'azbob', door: 'portal' });
+    requests.sweep();
+    return !requests.task(String(keptKids[0].id));
+  });
+  await tick();
+  t.check(carrierKept && released && posts.length === 1,
+          'J7. the first item is kept past its retention while its bundle ' +
+          'is pending, and released once the bundle finished with an event ' +
+          'it did not ask for (partial), which sends nothing',
+          JSON.stringify({ kept: carrierKept, released: released,
+                           posts: posts.length }));
+  fedHttp.deliverJson = realDeliver;
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestBulkCallbacks');
     config.clearOverride('authzen.accessRequestBulk');
   });
 

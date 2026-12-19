@@ -218,6 +218,8 @@ const PAGES = [
   stepRow('/authn/post-login', 'post-login', WebAuthnMfa.postLogin),
   // THE ROLE STEP (#1072).
   stepRow('/authn/roles', 'roles', WebAuthnMfa.roles),
+  // THE TERMS STEP (#1395).
+  stepRow('/authn/terms', 'terms', WebAuthnMfa.terms),
   emailRow('/authn/email-code', 'email-code'),
   emailRow('/authn/email-link', 'email-link'),
   emailRow('/authn/email-link/open', 'email-link-open'),

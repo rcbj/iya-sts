@@ -26,7 +26,7 @@ draws it.
   development open API no longer change memberships (`403`,
   `STS-API-0152`).
 - **The user portal**: a person can no longer change their own `cn` or `sn`
-  (`403`, `STS-SREG-0042`).
+  (`403`, `STS-SREG-0048`).
 
 Creating and deleting entries keep each door's existing rule.
 

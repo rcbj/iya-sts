@@ -309,6 +309,8 @@ const MFA_SETUP_PATH = '/authn/mfa-setup';
 const POST_LOGIN_PATH = '/authn/post-login';
 // The role step (#1072): the dynamic roles a sign-in may choose.
 const ROLES_PATH = '/authn/roles';
+// The terms step (#1395): new terms or a new privacy notice to accept.
+const TERMS_PATH = '/authn/terms';
 // ---------------------------------------------------------------------------
 // THE SIGN-IN SCREEN AS A STATIC SURFACE (#571, 2026-10-12).
 //
@@ -873,6 +875,8 @@ const ARRIVAL_PATHS = [
   '/authn/post-login',
   // AND THE ROLE STEP'S (#1072), for the same reason.
   '/authn/roles',
+  // AND THE TERMS STEP'S (#1395), for the same reason.
+  '/authn/terms',
   '/authn/webauthn',
   '/authn/totp',
   '/authn/backup-code',
@@ -1233,7 +1237,8 @@ const STEP_PAGES: Record<string, string> = {
   password: PASSWORD_FACTOR_PATH,
   setup: MFA_SETUP_PATH,
   'post-login': POST_LOGIN_PATH,
-  roles: ROLES_PATH
+  roles: ROLES_PATH,
+  terms: TERMS_PATH
 };
 
 const MFA_STEP_QUERY = vz.object({
@@ -9398,6 +9403,51 @@ class Authn {
     }
 
     // -------------------------------------------------------------------------
+    // NEW TERMS OR A NEW PRIVACY NOTICE TO ACCEPT (#1395, rcbj 2026-12-19),
+    // asked after the roles are settled and before a post-login activity,
+    // on the role step's pattern and for its reason: HELD, so a person
+    // cannot take a session to the application without answering, and a
+    // decline starts nothing. `terms_reacceptance.ts` decides who is due
+    // (`selfService.reacceptance`, off by default).
+    //
+    // A DOOR THAT CANNOT DRAW THE STEP (federation, a wallet, SPNEGO, a
+    // certificate) is NOT refused: the person is asked at their next
+    // sign-in at the screen (STS-SREG-0046, logged). Refusing there would
+    // shut out, for as long as the versions differ, a person who only ever
+    // signs in through a partner and so never reaches the screen.
+    //
+    // Never for a keyed caller, an unauthenticated session, a call with no
+    // request, or the session the step itself starts (`termsSettled`).
+    // -------------------------------------------------------------------------
+    const termsAsked = !(extra.authenticated === false || extra.key ||
+      extra.termsSettled === true || !extra.request || !username);
+    const termsDue = termsAsked
+      ? require('./terms_reacceptance').dueFor(String(username))
+      : null;
+    if (termsDue && extra.postLoginHold === true) {
+      extra.termsAcceptance = { due: termsDue, amr: (amr || []).slice(),
+                                acr: String(acr || ''),
+                                via: String(via || '') };
+      extra.refusedWith = 'STS-SREG-0042';
+      extra.refusedWhy = Sentence.say('refusals.authn.termsAfterSignIn');
+      log.info('authn: the session for "' + username + '" is HELD at the ' +
+               (via || 'sign-in') + ' door: ' +
+               (termsDue.terms ? 'terms ' + termsDue.terms.version : '') +
+               (termsDue.terms && termsDue.privacy ? ' and ' : '') +
+               (termsDue.privacy ? 'privacy notice ' +
+                                   termsDue.privacy.version : '') +
+               ' to accept.');
+      log.debug("Leaving Authn.startSessionHere(). Held for the terms step.");
+      return null;
+    }
+    if (termsDue) {
+      log.info(errorCodes.tag('STS-SREG-0046') + 'authn: "' + username +
+               '" has new terms to accept, and the ' + (via || 'sign-in') +
+               ' door cannot ask; the session starts and they are asked at ' +
+               'their next sign-in at the screen.');
+    }
+
+    // -------------------------------------------------------------------------
     // A POST-LOGIN ACTIVITY (#1096), asked LAST of the questions that may
     // refuse, so a sign-in held for one is a sign-in that would otherwise
     // have started: every rule above has already said yes.
@@ -12779,7 +12829,9 @@ class Authn {
         // and whether one of them could be skipped.
         postLoginAsked: Array.isArray(said.postLoginAsked)
           ? said.postLoginAsked.map(String) : [],
-        postLoginSkippableAsked: said.postLoginSkippableAsked === true },
+        postLoginSkippableAsked: said.postLoginSkippableAsked === true,
+        // The terms step's answer (#1395), given before this step.
+        termsSettled: said.termsSettled === true },
       risk: said.risk, riskDecision: said.riskDecision,
       expires: Date.now() + this.mfaStepTtlMs()
     });
@@ -12844,6 +12896,8 @@ class Authn {
       .concat(due.activity ? [String(due.activity)] : []);
     const said: any = { request: req, postLoginHold: true,
                         rolesSettled: true,
+                        // The terms step (#1395) is asked before this one.
+                        termsSettled: held.termsSettled === true,
                         postLoginAsked: asked,
                         postLoginSkippableAsked:
                           held.postLoginSkippableAsked === true ||
@@ -13150,6 +13204,211 @@ class Authn {
                 }) } });
     this.finishRoles(req, res, base, step, checked.rows);
     log.debug("Leaving Authn.rolesAct(). Chosen.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE TERMS STEP (#1395, rcbj 2026-12-19): new terms or a new privacy
+  // notice to accept, asked after the roles and before a post-login
+  // activity. The step holds the VERSIONS it shows, so an acceptance is
+  // never of a version the person did not see (`terms_reacceptance.ts`).
+  // ---------------------------------------------------------------------------
+  /**
+   * Draws the terms step for a session `startSessionHere()` held.
+   *
+   * @param res - the response
+   * @param record - the pending sign-in
+   * @param username - the person
+   * @param said - what the door handed `startSessionHere()`
+   * @returns whether the step was drawn
+   */
+  private termsStep(res: any, record: any, username: string,
+                    said: any): boolean {
+    const { log, randomId, stsCrypto } = this.deps;
+    log.debug("Entering Authn.termsStep().");
+    const hold = said.termsAcceptance || {};
+    const due = hold.due;
+    if (!due || (!due.terms && !due.privacy)) {
+      log.debug("Leaving Authn.termsStep(). Nothing held.");
+      return false;
+    }
+    const stepId = randomId(24);
+    pendingMfa.set(stepId, {
+      authn: record, username: username,
+      challenge: stsCrypto.randomBytes(32).toString('base64url'),
+      factor: 'terms', alternate: '', backup: false,
+      passwordless: false, proved: true,
+      terms: Authn.termsShown(due),
+      held: {
+        amr: Array.isArray(hold.amr) ? hold.amr : [],
+        acr: String(hold.acr || ''), via: String(hold.via || ''),
+        application: String(said.application || ''),
+        credential: said.credential || null, gated: said.gated === true,
+        method: said.method ? String(said.method) : '',
+        // The role step's choice (#1072), made before this step was asked.
+        rolesDone: said.rolesDone === true,
+        selectedRoles: Array.isArray(said.selectedRoles)
+          ? said.selectedRoles : [],
+        postLoginAsked: Array.isArray(said.postLoginAsked)
+          ? said.postLoginAsked.map(String) : [],
+        postLoginSkippableAsked: said.postLoginSkippableAsked === true },
+      risk: said.risk, riskDecision: said.riskDecision,
+      expires: Date.now() + this.mfaStepTtlMs()
+    });
+    this.stepAnswer(res, 'mfa', 'terms', stepId, TERMS_PATH, 'mfa');
+    log.debug("Leaving Authn.termsStep(). To the step.");
+    return true;
+  }
+
+  /**
+   * What a terms step holds: each document's version and address.
+   *
+   * @param due - what `terms_reacceptance.ts` answered
+   * @returns `{ terms, privacy }`, each `{ version, url }` or null
+   */
+  static termsShown(due: any): any {
+    helpers.log.debug("Entering Authn.termsShown().");
+    const one = function (doc: any): any {
+      return doc ? { version: String(doc.version || ''),
+                     url: String(doc.url || '') } : null;
+    };
+    const out = { terms: one(due && due.terms),
+                  privacy: one(due && due.privacy) };
+    helpers.log.debug("Leaving Authn.termsShown().");
+    return out;
+  }
+
+  // THE SESSION THE TERMS STEP HELD, STARTED, marked `termsSettled` so it is
+  // not held again, and `rolesSettled` because the roles were settled before
+  // the step was asked. Still `postLoginHold`: a post-login activity due is
+  // asked on it next.
+  private finishTerms(req: any, res: any, base: string, step: any): void {
+    const { log } = this.deps;
+    log.debug("Entering Authn.finishTerms().");
+    const held = step.held || {};
+    const said: any = { request: req, termsSettled: true,
+                        rolesSettled: true, postLoginHold: true,
+                        postLoginAsked: Array.isArray(held.postLoginAsked)
+                          ? held.postLoginAsked : [],
+                        postLoginSkippableAsked:
+                          held.postLoginSkippableAsked === true,
+                        rolesDone: held.rolesDone === true,
+                        selectedRoles: Array.isArray(held.selectedRoles)
+                          ? held.selectedRoles : [],
+                        gated: held.gated === true,
+                        application: String(held.application || ''),
+                        credential: held.credential || { kind: 'password' },
+                        risk: step.risk, riskDecision: step.riskDecision };
+    if (held.method) {
+      said.method = String(held.method);
+    }
+    const started = this.startSession(res, step.username,
+      Array.isArray(held.amr) ? held.amr : [], String(held.acr || '1'),
+      String(held.via || (step.authn && step.authn.protocol) || ''), said);
+    if (this.refusedSession(res, base, step.authn, step.username, started,
+                            said)) {
+      log.debug("Leaving Authn.finishTerms(). Refused or held again.");
+      return;
+    }
+    this.returnToCaller(res, step.authn, null, null);
+    log.debug("Leaving Authn.finishTerms(). Signed in.");
+  }
+
+  /**
+   * `POST /authn-api/mfa/{id}/terms`: the terms step's answer. Accepted,
+   * the versions shown are recorded — when they are still the versions due
+   * (a version raised meanwhile draws the step again with it) — and the
+   * held session starts. Declined, nothing is recorded, no session starts,
+   * and the sign-in screen says why.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @param stepId - the step's id
+   * @param accept - whether the person accepted
+   * @returns nothing; the answer is sent
+   */
+  async termsAct(req: any, res: IyaApi.AuthnAnswering<'answerTerms'>,
+                 stepId: string, accept: boolean): Promise<void> {
+    const { log, baseUrlOf, audit, errorCodes } = this.deps;
+    log.debug("Entering Authn.termsAct(). " + accept);
+    const base = baseUrlOf(req);
+    const found = this.stepProblem('terms', stepId);
+    if (found.problem) {
+      errorCodes.mark(res, found.problem.code);
+      this.stepRefused(res, found.problem.why);
+      log.debug("Leaving Authn.termsAct(). No step.");
+      return;
+    }
+    const step = found.step;
+    const username = String(step.username);
+    const shown = step.terms || {};
+    const versions = { terms: shown.terms ? shown.terms.version : '',
+                       privacy: shown.privacy ? shown.privacy.version : '' };
+    if (!accept) {
+      pendingMfa.delete(String(stepId));
+      audit.audit({
+        action: 'registration.refuse', outcome: 'refused',
+        actor: username, target: username, channel: 'http',
+        errorCode: 'STS-SREG-0043',
+        protocol: step.authn && step.authn.protocol,
+        summary: username + ' declined the new terms after signing in; ' +
+                 'no session was started',
+        detail: versions });
+      log.info(errorCodes.tag('STS-SREG-0043') + 'authn: "' + username +
+               '" declined the new terms; no session was started.');
+      const record = step.authn;
+      if (record && record.id) {
+        record.expires = Date.now() + this.pendingTtlMs();
+      }
+      errorCodes.mark(res, 'STS-SREG-0043');
+      this.screenRefused(res, record,
+                         Sentence.say('refusals.authn.termsDeclined'));
+      log.debug("Leaving Authn.termsAct(). Declined.");
+      return;
+    }
+    let written: any = null;
+    try {
+      written = await require('./terms_reacceptance').record(username,
+                                                             shown);
+    } catch (e) {
+      log.debug("Caught in Authn.termsAct(): " + ((e && e.message) || e));
+      written = { ok: false, stored: false };
+    }
+    if (written && written.changed) {
+      // A VERSION RAISED WHILE THE PAGE WAS OPEN: nothing written, and the
+      // step drawn again with what is due now.
+      step.terms = Authn.termsShown(written.due);
+      pendingMfa.set(String(stepId), step);
+      errorCodes.mark(res, 'STS-SREG-0044');
+      log.info(errorCodes.tag('STS-SREG-0044') + 'authn: the terms "' +
+               username + '" accepted were replaced while the page was ' +
+               'open; asked again.');
+      this.stepRefused(res, Sentence.say('refusals.authn.termsChanged'));
+      log.debug("Leaving Authn.termsAct(). Changed.");
+      return;
+    }
+    if (!written || written.ok !== true) {
+      // Not taken (the lock) or not stored: the step stays, to try again.
+      errorCodes.mark(res, 'STS-SREG-0045');
+      log.warn(errorCodes.tag('STS-SREG-0045') + 'authn: the acceptance ' +
+               'of new terms by "' + username + '" was not recorded (' +
+               (written && written.locked ? 'busy: ' + written.locked
+                                          : 'not stored') + ').');
+      this.stepRefused(res, Sentence.say('refusals.authn.termsNotStored'),
+                       HttpStatus.CONFLICT);
+      log.debug("Leaving Authn.termsAct(). Not recorded.");
+      return;
+    }
+    pendingMfa.delete(String(stepId));
+    audit.audit({
+      action: 'registration.consent', outcome: 'success',
+      actor: username, target: username, channel: 'http',
+      protocol: step.authn && step.authn.protocol,
+      summary: username + ' accepted the new terms after signing in',
+      detail: Object.assign({ kind: 'reaccepted',
+                              recorded: Number(written.wrote) || 0 },
+                            versions) });
+    this.finishTerms(req, res, base, step);
+    log.debug("Leaving Authn.termsAct(). Accepted.");
   }
 
   // ---------------------------------------------------------------------------
@@ -13555,6 +13814,13 @@ class Authn {
     if (said.roleSelection && record &&
         this.roleStep(res, base, record, username, said)) {
       log.debug("Leaving Authn.refusedSession(). To the role step.");
+      return true;
+    }
+    // A SESSION HELD FOR NEW TERMS (#1395): their step, in place of the
+    // refusal.
+    if (said.termsAcceptance && record &&
+        this.termsStep(res, record, username, said)) {
+      log.debug("Leaving Authn.refusedSession(). To the terms step.");
       return true;
     }
     // A SESSION HELD FOR A POST-LOGIN ACTIVITY (#1096): its step, in place
@@ -14175,6 +14441,13 @@ class Authn {
                 (accepts || 'this act') + ".");
       return null;
     }
+    // A TERMS STEP (#1395) likewise: only its own answer ends it, or a code
+    // posted to its id would start the held session with nothing accepted.
+    if (step.terms && accepts !== 'any' && accepts !== 'terms') {
+      log.debug("Leaving Authn.mfaStepFor(). A terms step, not answered " +
+                "to " + (accepts || 'this act') + ".");
+      return null;
+    }
     if (step.postLogin && accepts !== 'any' && accepts !== 'post-login' &&
         !(accepts === 'webauthn' && step.factor === 'webauthn')) {
       log.debug("Leaving Authn.mfaStepFor(). A post-login step, not " +
@@ -14714,6 +14987,15 @@ class Authn {
       log.debug("Leaving Authn.stepProblem(). The role step.");
       return { step: step };
     }
+    if (page === 'terms') {
+      if (!step || step.factor !== 'terms' || !step.terms) {
+        log.debug("Leaving Authn.stepProblem(). No terms step.");
+        return { problem: { code: 'STS-AUTHN-0019',
+          why: Sentence.say('refusals.authn.afterStepGone') } };
+      }
+      log.debug("Leaving Authn.stepProblem(). The terms step.");
+      return { step: step };
+    }
     if (page === 'post-login') {
       if (!step || step.factor !== 'post-login' || !step.postLogin) {
         log.debug("Leaving Authn.stepProblem(). No post-login step.");
@@ -14962,6 +15244,14 @@ class Authn {
                      required: one.selection === 'required',
                      exclusiveGroup: String(one.exclusiveGroup || '') };
           }) };
+        break;
+      }
+      case 'terms': {
+        // WHAT IS ASKED (#1395): each document's version and address, as
+        // the step holds them — what an acceptance records.
+        const shown = step.terms || {};
+        view.terms = { terms: shown.terms || null,
+                       privacy: shown.privacy || null };
         break;
       }
       case 'post-login': {
@@ -23028,6 +23318,7 @@ export = {
   MFA_SETUP_PATH: MFA_SETUP_PATH,
   POST_LOGIN_PATH: POST_LOGIN_PATH,
   ROLES_PATH: ROLES_PATH,
+  TERMS_PATH: TERMS_PATH,
   // WHICH ENROLLED KEY AN ASSERTION IS CHECKED AGAINST, exported for
   // `tests/webauthn_policy.js` and for no caller. The state that makes it
   // worth asserting — one person, two keys — cannot be built through any door
@@ -23289,6 +23580,7 @@ export = {
   // Dynamic selectable roles (#1072): the role step's act, and whether the
   // sign-in screen draws its box.
   rolesAct: slot.forward('rolesAct'),
+  termsAct: slot.forward('termsAct'),
   roleBoxOffered: slot.forward('roleBoxOffered'),
   roleChoiceOwed: slot.forward('roleChoiceOwed'),
   screenProblem: slot.forward('screenProblem'),

@@ -2111,6 +2111,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Schritt für dynamische Rollen"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Schritt für neue Bedingungen"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Schritt des zweiten Faktors per Einmalcode"
@@ -2314,6 +2318,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "Die dynamischen Rollen dieser Anmeldung wählen"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Neue Bedingungen nach der Anmeldung annehmen oder ablehnen"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

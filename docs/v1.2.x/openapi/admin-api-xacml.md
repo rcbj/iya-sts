@@ -2248,6 +2248,7 @@ Scope: `admin:read`.
 | `accessRequests.rows[].approval.id` | string |  |  |
 | `accessRequests.rows[].approval.revoked` | boolean |  |  |
 | `accessRequests.rows[].approvers` | object |  |  |
+| `accessRequests.rows[].approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `accessRequests.rows[].approvers.groups` | list |  |  |
 | `accessRequests.rows[].approvers.groups[]` | string |  |  |
 | `accessRequests.rows[].approvers.owners` | boolean |  |  |
@@ -2468,6 +2469,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2531,6 +2533,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2619,6 +2622,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2682,6 +2686,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2770,6 +2775,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2833,6 +2839,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2989,6 +2996,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -3052,6 +3060,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |

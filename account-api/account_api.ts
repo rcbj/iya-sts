@@ -492,7 +492,7 @@ class AccountApi {
   // `@protectedField` (their uid, cn or sn) needs to hold ADMIN_WRITE in the
   // realm, asked when the write is made; `account:manage` is not
   // `admin:write`. The portal's own profile form refuses it in so many words
-  // first (`portal/portal_registration.ts`, STS-SREG-0042). Read through a
+  // first (`portal/portal_registration.ts`, STS-SREG-0048). Read through a
   // require at the call: the console's roster module is far heavier than
   // this API, and nothing here may move its load.
   // ---------------------------------------------------------------------------

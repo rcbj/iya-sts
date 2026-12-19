@@ -215,6 +215,9 @@ const RETENTION_S = AuthzenProperties.RETENTION_S;
 
 // The scope of a task's one decision claim (#1590).
 const DECISION_CLAIM_SCOPE = 'authzen.access-request';
+// The claim on a bulk request's callback's first attempt for one aggregate
+// status (#2022): the bundle id and the event.
+const BUNDLE_CALLBACK_CLAIM_SCOPE = 'authzen.bundle-callback';
 
 // The clock skew a submission's freshness tolerates (the profile's typical
 // 30 seconds).
@@ -324,7 +327,11 @@ interface Terms {
   // The entitlements the advice lists (#1204, the CATALOG companion),
   // `{ value, label }`. Present only when the advice names any, so a
   // binding_token's terms are unchanged otherwise.
-  entitlements?: { value: string; label: string }[];
+  entitlements?: { value: string; label: string; risk?: string;
+                   owner?: string }[];
+  // The advice asked that the owners of a verified actor be approvers too
+  // (#2022, the ACTOR companion's routing). Present only when it does.
+  actorOwners?: boolean;
 }
 
 // An approver, as the two doors name one.
@@ -457,6 +464,7 @@ class AccessRequests {
     delete out.revokedApprovals;
     delete out.otherDeliveries;
     delete out.callbackDelivery;
+    delete out.bundleDeliveries;
     // Revocations, by approval id: the earliest.
     const revoked: Json = {};
     const forgotten = [mine, theirs].map(function (t: Json): number {
@@ -594,6 +602,30 @@ class AccessRequests {
     if (Object.keys(otherDeliveries).length) {
       out.otherDeliveries = otherDeliveries;
     }
+    // A BULK REQUEST'S DELIVERIES (#2022), on its first item's row: per
+    // aggregate status, the one that went further.
+    const bundled: Json = {};
+    [mine, theirs].forEach(function (t: Json): void {
+      const more = t.bundleDeliveries;
+      if (more && typeof more === 'object') {
+        Object.keys(more).forEach(function (status: string): void {
+          const d = more[status];
+          if (d && typeof d === 'object' &&
+              (!bundled[status] || AccessRequests.deliveryRank(d) >
+                                   AccessRequests.deliveryRank(
+                                     bundled[status]))) {
+            bundled[status] = d;
+          }
+        });
+      }
+    });
+    if (Object.keys(bundled).length) {
+      const ordered: Json = {};
+      Object.keys(bundled).sort().forEach(function (status: string): void {
+        ordered[status] = bundled[status];
+      });
+      out.bundleDeliveries = ordered;
+    }
     return AccessRequests.canonical(out) === AccessRequests.canonical(base)
       ? base : out;
   }
@@ -625,6 +657,7 @@ class AccessRequests {
     delete identity.revokedApprovals;
     delete identity.otherDeliveries;
     delete identity.callbackDelivery;
+    delete identity.bundleDeliveries;
     delete identity.subjectForgottenAt;
     delete identity.approvalStates;
     if (identity.approval && typeof identity.approval === 'object') {
@@ -1033,6 +1066,11 @@ class AccessRequests {
     const out: Terms = { roles: [], groups: [], owners: false,
                          maxSeconds: 0, emergency: false,
                          contextMembers: [], template: '', reason: '' };
+    // An entitlement's `risk_level` and `owner` (#2022), by its value: the
+    // assignments may come in any order, so they are joined to the list
+    // once it is whole.
+    const risks: Json = {};
+    const itemOwners: Json = {};
     found.forEach(function (one: Json) {
       (one.assignments || []).forEach(function (a: Json) {
         const id = String(a.attributeId || '');
@@ -1064,6 +1102,13 @@ class AccessRequests {
             break;
           case 'approver-owners':
             out.owners = out.owners || text === 'true';
+            break;
+          case 'approver-actor-owners':
+            // Routing by an actor (#2022): present only when true, so a
+            // binding_token's terms are unchanged otherwise.
+            if (text === 'true') {
+              out.actorOwners = true;
+            }
             break;
           case 'max-approval-seconds': {
             const n = Math.floor(Number(text));
@@ -1110,8 +1155,33 @@ class AccessRequests {
             out.entitlements = list;
             break;
           }
+          case 'entitlement-risk':
+          case 'entitlement-owner': {
+            // `value|text` (#2022, the CATALOG companion's section 8): the
+            // item's risk classification or its owner. The first given for
+            // a value is kept.
+            const cut = text.indexOf('|');
+            const value = cut < 0 ? '' : text.slice(0, cut).trim()
+              .slice(0, MAX_ID);
+            const said = cut < 0 ? '' : text.slice(cut + 1).trim();
+            const into = name === 'entitlement-risk' ? risks : itemOwners;
+            if (value && said &&
+                !Object.prototype.hasOwnProperty.call(into, value)) {
+              into[value] = said.slice(0, name === 'entitlement-risk'
+                ? 64 : 256);
+            }
+            break;
+          }
         }
       });
+    });
+    (out.entitlements || []).forEach(function (one) {
+      if (Object.prototype.hasOwnProperty.call(risks, one.value)) {
+        one.risk = String(risks[one.value]);
+      }
+      if (Object.prototype.hasOwnProperty.call(itemOwners, one.value)) {
+        one.owner = String(itemOwners[one.value]);
+      }
     });
     log.debug("Leaving AccessRequests.termsOf(). " + out.roles.length +
               " role(s), " + out.groups.length + " group(s), owners " +
@@ -1898,6 +1968,11 @@ class AccessRequests {
     // in between leaves a finished task with no delivery row, which the
     // delivery job takes for outstanding (`deliveryOutstanding()`).
     writeScope.afterCommit(function () {
+      // An item of a bulk request may be its last to finish (#2022): the
+      // bundle's callback, which its first item carries, is tried too.
+      if (task.bundle) {
+        self.notifyBundleOf(String(task.bundle));
+      }
       return self.notify(task);
     });
     log.debug("Leaving AccessRequests.finish().");
@@ -2294,9 +2369,15 @@ class AccessRequests {
       task.actor = spec.acting;
     }
     // ONE ITEM OF A BULK REQUEST (#1204): its bundle and its position.
+    // The first item CARRIES the bundle's callback (#2022): its spec and
+    // its deliveries, per aggregate status, ride on that row, so they are
+    // merged, retried and kept by the machinery every task's are.
     if (spec.bundle) {
       task.bundle = String(spec.bundle);
       task.position = Number(spec.position) || 0;
+      if (spec.bundleCallback) {
+        task.bundleCallback = spec.bundleCallback;
+      }
     }
     if (spec.source) {
       task.source = spec.source;
@@ -2388,8 +2469,10 @@ class AccessRequests {
   // decide it alone, and its approval verifies alone (section 3.6). The
   // bundle is an index row holding the items' ids in order; its Task
   // Handle is built from them whenever it is read (section 3.4). A
-  // callback on a bulk submission is refused: the CALLBACK companion's
-  // `partial` event is not built.
+  // callback on a bulk submission (#2022), while
+  // `authzen.accessRequestBulkCallbacks` is on, is carried by the first
+  // item's row and sent once for the aggregate, `partial` included
+  // (`notify()`); off, it is refused as before.
   // -------------------------------------------------------------------------
   /**
    * Whether `items` is read (`authzen.accessRequestBulk`).
@@ -2402,6 +2485,20 @@ class AccessRequests {
     log.debug("Leaving AccessRequests.bulkOn().");
     return this.enabled() &&
       config.value('authzen.accessRequestBulk') === true;
+  }
+
+  /**
+   * Whether a bulk submission may carry a callback
+   * (`authzen.accessRequestBulkCallbacks`, #2022).
+   *
+   * @returns true when it and the bulk companion are on
+   */
+  bulkCallbacksOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.bulkCallbacksOn().");
+    log.debug("Leaving AccessRequests.bulkCallbacksOn().");
+    return this.bulkOn() &&
+      config.value('authzen.accessRequestBulkCallbacks') === true;
   }
 
   /**
@@ -2447,11 +2544,28 @@ class AccessRequests {
       log.debug("Leaving AccessRequests.submitBulk(). A bundle denial.");
       return;
     }
-    if (given.callback !== undefined) {
+    // A CALLBACK ON A BULK REQUEST (#2022): only while
+    // `authzen.accessRequestBulkCallbacks` is on, held to the caller's
+    // registered URLs as a single submission's is. Off, refused as before.
+    let bundleCallback: Json = null;
+    if (given.callback !== undefined && !self.bulkCallbacksOn()) {
       self.problem(res, 400, '', 'STS-AUTHZEN-0160', 'A bulk submission ' +
-                   'takes no callback; poll the bundle\'s status endpoint.');
+                   'takes no callback in this realm ' +
+                   '(authzen.accessRequestBulkCallbacks); poll the ' +
+                   'bundle\'s status endpoint.');
       log.debug("Leaving AccessRequests.submitBulk(). A callback.");
       return;
+    }
+    if (given.callback !== undefined) {
+      const read = self.callbackOf(given.callback, caller, true);
+      if (read.problem) {
+        self.problem(res, 400, '', read.code || 'STS-AUTHZEN-0079',
+                     read.problem);
+        log.debug("Leaving AccessRequests.submitBulk(). A callback " +
+                  "refused.");
+        return;
+      }
+      bundleCallback = read.value;
     }
     // IDEMPOTENCY OVER THE WHOLE BODY (section 3.1), per caller, first: a
     // retry finds its bundle before its items' denials read as used.
@@ -2558,7 +2672,9 @@ class AccessRequests {
         bound: one.bound, asked: one.asked, callback: null, key: '',
         fingerprint: fingerprint, actor: caller.name, origin: 'pep',
         formSubmittedBy: '', acting: acting.actor, source: acting.source,
-        bundle: id, position: i }).id);
+        bundle: id, position: i,
+        bundleCallback: i === 0 && bundleCallback
+          ? Object.assign({ bundle: id }, bundleCallback) : null }).id);
     });
     const now = self.nowS();
     const until = now + self.seconds('authzen.accessRequestLifetimeS') +
@@ -2608,28 +2724,51 @@ class AccessRequests {
     return { row: row, tasks: tasks };
   }
 
+  // Each item's status, in order: a row that is gone reads as expired.
+  private static itemStatuses(tasks: Json[]): string[] {
+    log.debug("Entering AccessRequests.itemStatuses().");
+    log.debug("Leaving AccessRequests.itemStatuses().");
+    return (tasks || []).map(function (one: Json): string {
+      return one ? String(one.status) : 'expired';
+    });
+  }
+
+  /**
+   * A bundle's aggregate status (the BULK companion's section 3.4):
+   * pending while any item is, the one status all items share, or
+   * `partial` when they finished differently.
+   *
+   * @param tasks - the bundle's items, in order (null where one is gone)
+   * @returns the aggregate
+   */
+  static aggregateOf(tasks: Json[]): string {
+    log.debug("Entering AccessRequests.aggregateOf().");
+    const statuses = AccessRequests.itemStatuses(tasks);
+    const distinct = statuses.filter(function (one: string, i: number) {
+      return statuses.indexOf(one) === i;
+    });
+    log.debug("Leaving AccessRequests.aggregateOf().");
+    return statuses.indexOf('pending') >= 0 ? 'pending'
+      : distinct.length === 1 ? distinct[0] : 'partial';
+  }
+
   /**
    * A bundle's Task Handle and body (section 3.4): the aggregate status,
    * and each item's resource, action, status and, once approved, its own
    * result. No top-level result.
    *
    * @param bundle - `bundleOf()`'s answer
-   * @param languages - the caller's languages
+   * @param languages - the caller's languages; null for a handle built for
+   *   nobody (a callback's, #2022), which carries no display
    * @returns `{ task }`
    */
-  bundleBody(bundle: Json, languages: string[]): Json {
+  bundleBody(bundle: Json, languages: string[] | null): Json {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.bundleBody().");
     const tasks: Json[] = bundle.tasks;
-    const statuses = tasks.map(function (one: Json): string {
-      return one ? String(one.status) : 'expired';
-    });
-    const distinct = statuses.filter(function (one: string, i: number) {
-      return statuses.indexOf(one) === i;
-    });
-    const status = statuses.indexOf('pending') >= 0 ? 'pending'
-      : distinct.length === 1 ? distinct[0] : 'partial';
+    const statuses = AccessRequests.itemStatuses(tasks);
+    const status = AccessRequests.aggregateOf(tasks);
     const items = tasks.map(function (one: Json, i: number): Json {
       if (!one) {
         return { resource: {}, action: {}, status: statuses[i] };
@@ -2656,7 +2795,7 @@ class AccessRequests {
     if (status === 'pending') {
       handle.links = { cancel: endpoint + '/cancel' };
     }
-    const display = self.taskDisplay(status, languages || []);
+    const display = languages ? self.taskDisplay(status, languages) : null;
     if (display) {
       handle.display = display;
     }
@@ -2875,6 +3014,84 @@ class AccessRequests {
   }
 
   /**
+   * Whether approval is routed by an actor (`authzen.accessRequestActorRouting`,
+   * #2022): it, and the verified chain it reads, are on.
+   *
+   * @returns true when it and `authzen.accessRequestActor` are on
+   */
+  actorRoutingOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.actorRoutingOn().");
+    log.debug("Leaving AccessRequests.actorRoutingOn().");
+    return this.actorOn() &&
+      config.value('authzen.accessRequestActorRouting') === true;
+  }
+
+  /**
+   * The owners of the actors a task's verified chain names in this
+   * directory, as stored DNs: the ACTOR companion's section 3 lets routing
+   * consider any identity in the chain, and this service routes to the
+   * owners of each link that is one of this realm's applications or
+   * service accounts (#2022). Only when the advice asked for it
+   * (`approver-actor-owners`), routing is on, and the chain was verified;
+   * a link another issuer vouched for names nothing here.
+   *
+   * @param task - the row
+   * @returns `{ asked, owners }`: whether the advice and the switch ask
+   *   for it at all, and the owner DNs found (none when nothing resolves)
+   */
+  actorOwnersOf(task: Json): { asked: boolean; owners: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.actorOwnersOf().");
+    const terms: Json = (task && task.terms) || {};
+    const actor: Json = task && task.actor;
+    const chain: Json[] = actor && Array.isArray(actor.chain)
+      ? actor.chain : [];
+    const local: number[] = actor && Array.isArray(actor.local)
+      ? actor.local : [];
+    if (!terms.actorOwners || !this.actorRoutingOn() || !chain.length ||
+        !local.length) {
+      log.debug("Leaving AccessRequests.actorOwnersOf(). Not asked.");
+      return { asked: false, owners: [] };
+    }
+    const self = this;
+    const ownership = this.deps.loadOwnership();
+    const owners: string[] = [];
+    local.forEach(function (i: number) {
+      const link = chain[i];
+      if (!link || !link.id) {
+        return;
+      }
+      // THE ENTRY THE LINK NAMES, by identifier, username or DN, as the
+      // AuthZEN tab resolves a caller: an application or a service account,
+      // the two kinds a workload or an agent is. A person has no owners.
+      let entry: Json = null;
+      try {
+        entry = self.deps.loadAdmin().callerOf(String(link.id));
+      } catch (e) {
+        // A register that cannot be read routes to nobody: the safe
+        // direction, as `eligible()` reads it.
+        log.debug("Caught in AccessRequests.actorOwnersOf(): " +
+                  ((e && e.message) || e));
+        entry = null;
+      }
+      if (!entry || (entry.kind !== 'application' &&
+                     entry.kind !== 'service-account')) {
+        return;
+      }
+      const facts = ownership.objectOf(entry.kind, String(entry.name));
+      ((facts && facts.found && facts.owners) || []).forEach(
+        function (dn: string) {
+          if (dn && owners.indexOf(dn) < 0) {
+            owners.push(dn);
+          }
+        });
+    });
+    log.debug("Leaving AccessRequests.actorOwnersOf(). " + owners.length);
+    return { asked: true, owners: owners };
+  }
+
+  /**
    * Reads and verifies `client.actor`, and reads `client.source` (the
    * ACTOR companion's sections 3.1 and 3.2).
    *
@@ -2964,10 +3181,21 @@ class AccessRequests {
                         'actor chain in client.actor.',
                code: 'STS-AUTHZEN-0154' };
     }
+    // THE LINKS THIS REALM NAMES (#2022, routing by an actor): no issuer,
+    // or one of this realm's own. A link another issuer vouched for is
+    // verified as a claim of the token, but its id is that issuer's, so
+    // it never names an entry of this directory.
+    const local: number[] = [];
+    links.forEach(function (link: Json, i: number) {
+      if (!link.issuer || issuers.indexOf(String(link.issuer)) >= 0) {
+        local.push(i);
+      }
+    });
     log.debug("Leaving AccessRequests.actorOf(). " + links.length +
               " link(s), " + (itself ? 'the caller itself' : 'its token'));
     return { actor: { chain: links,
-                      verifiedBy: itself ? 'caller' : 'token' },
+                      verifiedBy: itself ? 'caller' : 'token',
+                      local: local },
              source: source };
   }
 
@@ -2991,6 +3219,68 @@ class AccessRequests {
     log.debug("Leaving AccessRequests.catalogsOn().");
     return this.enabled() &&
       config.value('authzen.accessRequestCatalogs') === true;
+  }
+
+  /**
+   * Whether a Catalog Item carries the well-known members beside its value
+   * and label (`authzen.accessRequestCatalogItemFields`, #2022).
+   *
+   * @returns true when it and the catalogs are on
+   */
+  catalogItemFieldsOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.catalogItemFieldsOn().");
+    log.debug("Leaving AccessRequests.catalogItemFieldsOn().");
+    return this.catalogsOn() &&
+      config.value('authzen.accessRequestCatalogItemFields') === true;
+  }
+
+  /**
+   * The entitlements of a recorded denial the subject already holds: a
+   * task of the same subject, asked by the same caller about the same
+   * application and the same tuple, approved for that entitlement, whose
+   * approval is live — what `verify()` would accept from this caller
+   * (#2022, the CATALOG companion's `granted`). Found through the subject
+   * index, never a walk of the store. Informational: the draft forbids a
+   * PEP to take it for a decision, and nothing here does either.
+   *
+   * @param row - the denial record
+   * @returns the values held
+   */
+  grantedValues(row: Json): string[] {
+    const self = this;
+    const { log, index } = this.deps;
+    log.debug("Entering AccessRequests.grantedValues().");
+    const subject = String(((row && row.subject) || {}).id || '').trim();
+    const held: string[] = [];
+    if (!subject) {
+      log.debug("Leaving AccessRequests.grantedValues(). No subject.");
+      return held;
+    }
+    const noted = index.get(AccessRequests.subjectKey(subject));
+    const ids: string[] = noted && Array.isArray(noted.tasks)
+      ? noted.tasks : [];
+    const now = self.nowS();
+    const asked: Json = { subject: row.subject, resource: row.resource,
+                          action: row.action, context: row.context };
+    ids.forEach(function (id: string) {
+      const task = self.task(String(id));
+      if (!task || task.status !== 'approved' || !task.entitlement ||
+          !task.approval || task.approval.revokedAt ||
+          Number(task.approval.approvedUntil) <= now ||
+          String(task.requester) !== String(row.caller) ||
+          String(task.application) !== String(row.application) ||
+          !AccessRequests.sameTuple(task, asked,
+                                    task.contextMembers || [])) {
+        return;
+      }
+      const value = String(task.entitlement);
+      if (held.indexOf(value) < 0) {
+        held.push(value);
+      }
+    });
+    log.debug("Leaving AccessRequests.grantedValues(). " + held.length);
+    return held;
   }
 
   /**
@@ -3123,9 +3413,26 @@ class AccessRequests {
         return !q || String(one.value).toLowerCase().indexOf(q) >= 0 ||
           String(one.label).toLowerCase().indexOf(q) >= 0;
       });
+    // THE WELL-KNOWN MEMBERS (#2022, section 8), while they are on: the
+    // advice's risk and owner as it gave them, and `granted` only where it
+    // is true. The owner is the policy's to disclose (section 12): it is
+    // here only because the advice the denial was signed over names it.
+    const fields = self.catalogItemFieldsOn();
+    const granted = fields ? self.grantedValues(row) : [];
     const page = matching.slice(offset, offset + limit).map(
       function (one: Json) {
-        return { value: String(one.value), label: String(one.label) };
+        const item: Json = { value: String(one.value),
+                             label: String(one.label) };
+        if (fields && one.risk) {
+          item.risk_level = String(one.risk);
+        }
+        if (fields && one.owner) {
+          item.owner = String(one.owner);
+        }
+        if (fields && granted.indexOf(String(one.value)) >= 0) {
+          item.granted = true;
+        }
+        return item;
       });
     const body: Json = { items: page, total: matching.length };
     if (offset + limit < matching.length) {
@@ -3885,11 +4192,11 @@ class AccessRequests {
   // An old task recorded the endpoint and not the bound. The first attempt
   // snapshots the settings then in force, so a later change does not
   // rewrite an in-flight delivery.
-  private ensurePolicy(task: Json): void {
+  private ensurePolicy(task: Json, bundle?: boolean): void {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.ensurePolicy().");
-    const callback = task.callback || {};
+    const callback = (bundle ? task.bundleCallback : task.callback) || {};
     if (!callback.attempts) {
       callback.attempts = self.clampAttempts(
         self.seconds('authzen.callbackAttempts'));
@@ -3898,13 +4205,34 @@ class AccessRequests {
       callback.backoffS = self.clampBackoff(
         self.seconds('authzen.callbackBackoffS'));
     }
-    task.callback = callback;
+    if (bundle) {
+      task.bundleCallback = callback;
+    } else {
+      task.callback = callback;
+    }
     log.debug("Leaving AccessRequests.ensurePolicy().");
   }
 
-  private ensureDelivery(task: Json): Json {
+  private ensureDelivery(task: Json, bundle?: boolean, event?: string):
+    Json {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.ensureDelivery().");
+    if (bundle) {
+      // A BULK REQUEST'S DELIVERIES (#2022), one per aggregate status in a
+      // map: the carrying row's own status is not the event, so there is
+      // no standing one, and the merge keeps each status's furthest.
+      const spec: Json = task.bundleCallback || {};
+      const key = String(event || '');
+      const all: Json = Object.assign({}, task.bundleDeliveries || {});
+      if (!all[key]) {
+        all[key] = { forStatus: key, state: 'pending', attempts: [],
+                     nextAt: 0, inflightUntil: 0, bound: spec.attempts,
+                     backoffS: spec.backoffS, since: this.nowS() };
+      }
+      task.bundleDeliveries = all;
+      log.debug("Leaving AccessRequests.ensureDelivery(). The bundle's.");
+      return all[key];
+    }
     // A DELIVERY IS OF ONE STATUS (#1590): one recorded for another status
     // than the task's (a merge took the other node's decision) is not this
     // one's; it is kept aside, and this status gets its own.
@@ -3929,11 +4257,12 @@ class AccessRequests {
     return task.callbackDelivery;
   }
 
-  private flightKey(task: Json): string {
+  private flightKey(task: Json, bundle?: boolean): string {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.flightKey().");
     log.debug("Leaving AccessRequests.flightKey().");
-    return String(task.realm || '') + '\n' + String(task.id || '');
+    return String(task.realm || '') + '\n' + String(task.id || '') +
+      (bundle ? '\nbundle' : '');
   }
 
   // A network error, a timeout, an unresolved name or an HTTP 5xx can
@@ -3979,9 +4308,11 @@ class AccessRequests {
    *
    * @param given - the submission's `callback`
    * @param caller - the caller
+   * @param bulk - a bulk submission's (#2022), whose events include the
+   *   BULK companion's `partial`
    * @returns `{ value }` (null for none) or `{ problem }`
    */
-  callbackOf(given: unknown, caller: Json): Json {
+  callbackOf(given: unknown, caller: Json, bulk?: boolean): Json {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.callbackOf().");
@@ -4012,7 +4343,11 @@ class AccessRequests {
       log.debug("Leaving AccessRequests.callbackOf(). Bad events.");
       return { problem: listed.message };
     }
-    const events: string[] = asked.events === undefined ? EVENTS.slice(0)
+    // A BULK REQUEST'S EVENTS (#2022) are its aggregate's: the terminal
+    // statuses and `partial`, the one an item never has.
+    const known: string[] = bulk ? EVENTS.concat(['partial'])
+                                 : EVENTS.slice(0);
+    const events: string[] = asked.events === undefined ? known.slice(0)
       : asked.events.map(String);
     const state = asked.state === undefined ? undefined
       : String(asked.state).slice(0, MAX_TEXT);
@@ -4023,7 +4358,7 @@ class AccessRequests {
     return { value: { endpoint: endpoint, state: state,
                       attempts: policy.attempts, backoffS: policy.backoffS,
                       events: events.filter(function (one: string) {
-                        return EVENTS.indexOf(one) >= 0;
+                        return known.indexOf(one) >= 0;
                       }) } };
   }
 
@@ -4035,48 +4370,124 @@ class AccessRequests {
    * authenticated by a short JWT this realm signs, audienced to the
    * endpoint, as the Bearer — verifiable with the realm's JWKS.
    *
+   * A BULK REQUEST'S CALLBACK (#2022) is sent the same way, from the row of
+   * its first item, which carries it: its event is the bundle's aggregate
+   * status (`partial` included) once no item is pending, and the
+   * notification is the bundle's Task Handle with its items. Its FIRST
+   * attempt for an event is taken under a cluster claim
+   * (`authzen.bundle-callback`, the bundle and the event), because two
+   * nodes can finish its last two items at once and each see the bundle
+   * finished; a later attempt is ordered by the delivery record, as a
+   * single task's is.
+   *
    * @param task - the finished row
+   * @param bundle - send the bundle callback this row carries (#2022)
    * @returns a promise of whether it was sent, for a test
    */
-  notify(task: Json): Promise<boolean> {
+  notify(task: Json, bundle?: boolean): Promise<boolean> {
     const self = this;
     const { log } = this.deps;
-    log.debug("Entering AccessRequests.notify(). " + task.id);
+    log.debug("Entering AccessRequests.notify(). " + task.id +
+              (bundle ? ' (its bundle)' : ''));
     // THE ROW AS IT IS NOW, never one a caller captured earlier (#1202):
     // the sweep walks rows it read before this, and another process may
     // have written since. Only the delivery record is written here.
     const row = self.currentOf(task) || task;
-    const callback = row.callback;
-    if (!callback || !Array.isArray(callback.events) ||
-        callback.events.indexOf(row.status) < 0) {
+    const callback = bundle ? row.bundleCallback : row.callback;
+    const event = bundle ? self.bundleEvent(row) : String(row.status);
+    if (!callback || !Array.isArray(callback.events) || !event ||
+        event === 'pending' || callback.events.indexOf(event) < 0) {
       log.debug("Leaving AccessRequests.notify(). Not asked for.");
       return Promise.resolve(false);
     }
-    const key = self.flightKey(row);
+    const key = self.flightKey(row, bundle);
     const flying = flights.get(key);
     if (flying) {
       log.debug("Leaving AccessRequests.notify(). Already sending.");
       return flying;
     }
-    self.ensurePolicy(row);
-    const delivery = self.ensureDelivery(row);
+    const held = bundle ? (row.bundleDeliveries || {})[event] : null;
+    if (bundle && !held) {
+      log.debug("Leaving AccessRequests.notify(). Its first attempt is " +
+                "claimed first.");
+      return self.claimBundleEvent(row, event).then(function (won) {
+        return won ? self.deliver(row, bundle, event) : false;
+      });
+    }
+    log.debug("Leaving AccessRequests.notify().");
+    return self.deliver(row, bundle, event);
+  }
+
+  // The claim on a bundle event's first attempt (#2022): true when this
+  // process may make it. A claim another node holds is its delivery; a
+  // claim store that cannot be asked sends nothing now, and the job asks
+  // again.
+  private async claimBundleEvent(row: Json, event: string):
+    Promise<boolean> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AccessRequests.claimBundleEvent(). " + event);
+    const id = String((row.bundleCallback || {}).bundle || '');
+    let won: Json = null;
+    try {
+      won = await self.deps.loadClaims().claim({
+        scope: BUNDLE_CALLBACK_CLAIM_SCOPE, value: id + '#' + event,
+        ttlMs: Math.max(INFLIGHT_MIN_S,
+                        Number((row.bundleCallback || {}).backoffS) || 0) *
+          2 * 1000 });
+    } catch (e) {
+      log.debug("Caught in AccessRequests.claimBundleEvent(): " +
+                ((e && (e as Json).message) || e));
+      won = { ok: false, reason: 'error', why: String(
+        (e && (e as Json).message) || e) };
+    }
+    if (won && won.ok) {
+      log.debug("Leaving AccessRequests.claimBundleEvent(). Won.");
+      return true;
+    }
+    if (!won || won.reason !== 'used') {
+      log.warn(errorCodes.tag('STS-AUTHZEN-0162') + 'authzen: the ' +
+               event + ' callback of the bulk access request ' + id +
+               ' could not be claimed (' + String((won && (won.why ||
+               won.reason)) || 'no answer') + '); the job tries again.');
+    }
+    log.debug("Leaving AccessRequests.claimBundleEvent(). Not ours.");
+    return false;
+  }
+
+  // One attempt of a delivery `notify()` found due: the delivery record
+  // written in flight first, then the POST, then its outcome.
+  private deliver(row: Json, bundle: boolean | undefined, event: string):
+    Promise<boolean> {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.deliver(). " + event);
+    const key = self.flightKey(row, bundle);
+    const flying = flights.get(key);
+    if (flying) {
+      log.debug("Leaving AccessRequests.deliver(). Already sending.");
+      return flying;
+    }
+    self.ensurePolicy(row, bundle);
+    const callback = bundle ? row.bundleCallback : row.callback;
+    const delivery = self.ensureDelivery(row, bundle, event);
     if (delivery.state === 'delivered' || delivery.state === 'failed') {
-      log.debug("Leaving AccessRequests.notify(). Already " +
+      log.debug("Leaving AccessRequests.deliver(). Already " +
                 delivery.state + ".");
       return Promise.resolve(false);
     }
     const now = self.nowS();
     if (Number(delivery.inflightUntil) > now ||
         (delivery.attempts.length > 0 && Number(delivery.nextAt) > now)) {
-      log.debug("Leaving AccessRequests.notify(). Not due.");
+      log.debug("Leaving AccessRequests.deliver(). Not due.");
       return Promise.resolve(false);
     }
     const hold = Math.max(Number(delivery.backoffS) || 60, INFLIGHT_MIN_S);
     delivery.inflightUntil = now + hold;
     delivery.nextAt = now + hold;
     delivery.state = 'pending';
-    delivery.bound = row.callback.attempts;
-    delivery.backoffS = row.callback.backoffS;
+    delivery.bound = callback.attempts;
+    delivery.backoffS = callback.backoffS;
     self.save(row);
     let settle: (value: boolean) => void = function () {
       return undefined;
@@ -4090,26 +4501,99 @@ class AccessRequests {
         flights.delete(key);
       }
     };
-    self.sendCallback(row).then(function (result: Json) {
-      const sent = self.settleDelivery(row, result);
+    self.sendCallback(row, bundle, event).then(function (result: Json) {
+      const sent = self.settleDelivery(row, result, bundle, event);
       clear();
       settle(sent);
       return sent;
     }, function (e: Json) {
       // The POST rejected rather than answering. Recorded as a retryable
       // attempt, the same as a network error with no policy kind.
-      log.debug("Caught in AccessRequests.notify(): " +
+      log.debug("Caught in AccessRequests.deliver(): " +
                 ((e && e.message) || e));
       const sent = self.settleDelivery(row, {
         ok: false, status: 0, kind: '',
         why: String((e && e.message) || e)
-      });
+      }, bundle, event);
       clear();
       settle(sent);
       return sent;
     });
-    log.debug("Leaving AccessRequests.notify(). Sending.");
+    log.debug("Leaving AccessRequests.deliver(). Sending.");
     return promise;
+  }
+
+  /**
+   * The aggregate status of the bundle a row carries the callback of
+   * (#2022): `pending` while any item is, a terminal status or `partial`
+   * after, and '' when the row carries none or the bundle is gone.
+   *
+   * @param row - the carrying row
+   * @returns the event
+   */
+  bundleEvent(row: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.bundleEvent().");
+    const spec = row && row.bundleCallback;
+    const bundle = spec ? this.bundleOf(String(spec.bundle || '')) : null;
+    const out = bundle ? AccessRequests.aggregateOf(bundle.tasks) : '';
+    log.debug("Leaving AccessRequests.bundleEvent(). " + (out || 'none'));
+    return out;
+  }
+
+  // The bundle callback of a finished item's bundle, tried now (#2022):
+  // the item that finished may be the last, and the row of the first item
+  // carries the callback.
+  private notifyBundleOf(id: string): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.notifyBundleOf().");
+    const bundle = this.bundleOf(id);
+    const carrier = bundle && bundle.tasks.length ? bundle.tasks[0] : null;
+    if (!carrier || !carrier.bundleCallback) {
+      log.debug("Leaving AccessRequests.notifyBundleOf(). None asked.");
+      return Promise.resolve(false);
+    }
+    log.debug("Leaving AccessRequests.notifyBundleOf().");
+    return this.notify(carrier, true);
+  }
+
+  // Whether a carrying row's bundle callback is still owed (#2022): its
+  // bundle still pending, or finished with an event it asked for whose
+  // delivery is neither delivered nor failed. `event` is the aggregate.
+  private bundleOutstanding(row: Json): { open: boolean; event: string } {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.bundleOutstanding().");
+    const spec = row && row.bundleCallback;
+    if (!spec) {
+      log.debug("Leaving AccessRequests.bundleOutstanding(). None.");
+      return { open: false, event: '' };
+    }
+    const event = this.bundleEvent(row);
+    let open = event === 'pending';
+    if (event && event !== 'pending' && Array.isArray(spec.events) &&
+        spec.events.indexOf(event) >= 0) {
+      const d = (row.bundleDeliveries || {})[event];
+      open = !(d && (d.state === 'delivered' || d.state === 'failed'));
+    }
+    log.debug("Leaving AccessRequests.bundleOutstanding(). " + open);
+    return { open: open, event: event };
+  }
+
+  // Whether a carrying row past its keepUntil is still kept for its
+  // bundle's callback (#2022): while the bundle is pending (the bundle
+  // row's own lifetime bounds that), and then until every attempt the
+  // bound allows has been made, counted from the delivery's first.
+  private bundleHoldOpen(row: Json, event: string, now: number): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.bundleHoldOpen().");
+    if (event === 'pending') {
+      log.debug("Leaving AccessRequests.bundleHoldOpen(). Pending.");
+      return true;
+    }
+    const d = (row.bundleDeliveries || {})[event];
+    const since = d && Number(d.since) > 0 ? Number(d.since) : now;
+    log.debug("Leaving AccessRequests.bundleHoldOpen().");
+    return now < since + this.horizonS(row, true);
   }
 
   // The stored row of a task, re-read by id: what a write after an await
@@ -4122,6 +4606,9 @@ class AccessRequests {
     const row = task && task.id ? tasks.get(String(task.id)) : null;
     if (row && row !== task && !row.callback && task.callback) {
       row.callback = task.callback;
+    }
+    if (row && row !== task && !row.bundleCallback && task.bundleCallback) {
+      row.bundleCallback = task.bundleCallback;
     }
     log.debug("Leaving AccessRequests.currentOf(). " + !!row);
     return row || null;
@@ -4143,10 +4630,11 @@ class AccessRequests {
 
   // The longest a delivery can still be tried after a task finished: each
   // wait of the bound, each attempt's flight, and a run of the job.
-  private horizonS(row: Json): number {
+  private horizonS(row: Json, bundle?: boolean): number {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.horizonS().");
-    const callback = (row && row.callback) || {};
+    const callback = (row && (bundle ? row.bundleCallback : row.callback)) ||
+      {};
     const bound = this.clampAttempts(Number(callback.attempts) ||
       this.seconds('authzen.callbackAttempts'));
     const backoff = this.clampBackoff(Number(callback.backoffS) ||
@@ -4184,12 +4672,30 @@ class AccessRequests {
   // The bearer is signed off the event loop for a realm key in the HSM
   // (#1955 P8 follow-up): `signPublishedDocumentAsync()`, which signs a
   // software key in place.
-  private async sendCallback(task: Json): Promise<Json> {
+  private async sendCallback(task: Json, bundle?: boolean,
+                             event?: string): Promise<Json> {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.sendCallback().");
-    const callback = task.callback;
-    const payload: Json = { task: self.handleOf(task) };
+    const callback = bundle ? task.bundleCallback : task.callback;
+    const id = bundle ? String(callback.bundle) : String(task.id);
+    let handle: Json = null;
+    if (bundle) {
+      // THE BUNDLE'S TASK HANDLE (#2022), its items each with their own
+      // status and, once approved, result, as its status endpoint answers
+      // it, and built for nobody: no display.
+      const held = self.bundleOf(id);
+      if (!held) {
+        log.debug("Leaving AccessRequests.sendCallback(). The bundle is " +
+                  "gone.");
+        return { ok: false, status: 0, kind: 'gone',
+                 why: 'the bulk access request is gone' };
+      }
+      handle = self.bundleBody(held, null).task;
+    } else {
+      handle = self.handleOf(task);
+    }
+    const payload: Json = { task: handle };
     if (callback.state !== undefined) {
       payload.state = callback.state;
     }
@@ -4198,8 +4704,8 @@ class AccessRequests {
       bearer = String(await self.deps.loadOauth2().signPublishedDocumentAsync(
         { aud: callback.endpoint, sub: task.requester,
           jti: self.deps.helpers.randomId(18),
-          typ: 'authzen-access-request-callback', task_id: task.id,
-          status: task.status },
+          typ: 'authzen-access-request-callback', task_id: id,
+          status: bundle ? String(event || handle.status) : task.status },
         task.base, 300, 'oauth-signed-metadata') || '');
     } catch (e) {
       log.debug("Caught in AccessRequests.sendCallback(): " +
@@ -4218,7 +4724,7 @@ class AccessRequests {
     let sent: Promise<Json>;
     try {
       sent = self.deps.loadFedHttp().deliverJson(
-        { id: task.id, authzenCallbackEndpoint: callback.endpoint },
+        { id: id, authzenCallbackEndpoint: callback.endpoint },
         'authzenCallbackEndpoint', payload,
         { Authorization: 'Bearer ' + bearer }, {});
     } catch (e) {
@@ -4248,7 +4754,8 @@ class AccessRequests {
   // would be lost by saving it whole. Only `callbackDelivery` is written
   // onto the row as it is now, and a row the sweep has removed is not
   // brought back.
-  private settleDelivery(task: Json, result: Json): boolean {
+  private settleDelivery(task: Json, result: Json, bundle?: boolean,
+                         event?: string): boolean {
     const self = this;
     const { log, audit, errorCodes } = this.deps;
     log.debug("Entering AccessRequests.settleDelivery().");
@@ -4257,7 +4764,15 @@ class AccessRequests {
     if (!row.callback) {
       row.callback = task.callback;
     }
-    const delivery = self.ensureDelivery(row);
+    if (bundle && !row.bundleCallback) {
+      row.bundleCallback = task.bundleCallback;
+    }
+    // What the audit rows name (#2022): the bundle and its aggregate for a
+    // bulk request's callback.
+    const what = bundle ? String(event) : String(task.status);
+    const named = bundle ? 'the bulk access request ' +
+      String(row.bundleCallback.bundle) : String(task.id);
+    const delivery = self.ensureDelivery(row, bundle, event);
     const store = function (): void {
       log.debug("Entering store().");
       if (current) {
@@ -4286,8 +4801,8 @@ class AccessRequests {
       store();
       audit.audit({ action: 'authzen.access-request.callback',
                     actor: 'the access request service', protocol: 'AuthZEN',
-                    detail: 'The ' + task.status + ' callback for ' +
-                            task.id + ' was delivered (' + status + ').' });
+                    detail: 'The ' + what + ' callback for ' +
+                            named + ' was delivered (' + status + ').' });
       log.debug("Leaving AccessRequests.settleDelivery(). Delivered.");
       return true;
     }
@@ -4297,10 +4812,10 @@ class AccessRequests {
     audit.audit({ action: 'authzen.access-request.callback',
                   actor: 'the access request service', protocol: 'AuthZEN',
                   errorCode: 'STS-AUTHZEN-0091',
-                  detail: 'The ' + task.status + ' callback for ' + task.id +
+                  detail: 'The ' + what + ' callback for ' + named +
                           ' was not delivered: ' + why + '.' });
     log.warn(errorCodes.tag('STS-AUTHZEN-0091') + 'authzen: the callback ' +
-             'for the access request ' + task.id + ' was not delivered: ' +
+             'for the access request ' + named + ' was not delivered: ' +
              why);
     if (retry) {
       delivery.state = 'pending';
@@ -4312,7 +4827,7 @@ class AccessRequests {
                 delivery.nextAt + ".");
       return false;
     }
-    self.giveUp(row, task.status, bound, 'will not be tried again');
+    self.giveUp(row, what, bound, 'will not be tried again', bundle);
     store();
     log.debug("Leaving AccessRequests.settleDelivery(). Given up.");
     return false;
@@ -4321,22 +4836,24 @@ class AccessRequests {
   // Marks a delivery failed, with the final STS-AUTHZEN-0135 audit row.
   // The caller stores the row.
   private giveUp(row: Json, event: string, bound: number,
-                 why: string): void {
+                 why: string, bundle?: boolean): void {
     const { log, audit, errorCodes } = this.deps;
     log.debug("Entering AccessRequests.giveUp().");
-    const delivery = this.ensureDelivery(row);
+    const delivery = this.ensureDelivery(row, bundle, event);
     delivery.state = 'failed';
     delivery.nextAt = 0;
     delivery.inflightUntil = 0;
+    const named = bundle ? 'the bulk access request ' +
+      String((row.bundleCallback || {}).bundle || '') : String(row.id);
     audit.audit({ action: 'authzen.access-request.callback',
                   actor: 'the access request service', protocol: 'AuthZEN',
                   errorCode: 'STS-AUTHZEN-0135',
-                  detail: 'The ' + event + ' callback for ' + row.id +
+                  detail: 'The ' + event + ' callback for ' + named +
                           ' ' + why + ' (' + delivery.attempts.length +
                           ' of ' + bound + '). The task status is ' +
                           'unchanged.' });
     log.warn(errorCodes.tag('STS-AUTHZEN-0135') + 'authzen: the callback ' +
-             'for the access request ' + row.id + ' ' + why + '.');
+             'for the access request ' + named + ' ' + why + '.');
     log.debug("Leaving AccessRequests.giveUp().");
   }
 
@@ -4582,6 +5099,19 @@ class AccessRequests {
             return (who.keys || []).indexOf(
               ownership.Ownership.dnKey(dn)) >= 0;
           });
+      }
+      if (!out && terms.actorOwners) {
+        // ROUTING BY AN ACTOR (#2022): an owner of an actor the verified
+        // chain names in this directory.
+        const routed = this.actorOwnersOf(task);
+        if (routed.owners.length) {
+          const ownership = this.deps.loadOwnership();
+          const who = ownership.identityOf(username) || { keys: [] };
+          out = routed.owners.some(function (dn: string) {
+            return (who.keys || []).indexOf(
+              ownership.Ownership.dnKey(dn)) >= 0;
+          });
+        }
       }
     } catch (e) {
       // A register that cannot be read makes nobody an approver: the safe
@@ -5182,7 +5712,9 @@ class AccessRequests {
     }
     // Who acted, and where it came from (#1204, the ACTOR companion).
     if (task.actor) {
-      form.actor = task.actor;
+      // `local` (#2022) is routing's, not the approver's.
+      form.actor = { chain: task.actor.chain || [],
+                     verifiedBy: task.actor.verifiedBy };
     }
     if (task.source) {
       form.source = task.source;
@@ -5202,7 +5734,8 @@ class AccessRequests {
                              revoked: !!approval.revokedAt } : null,
       approvers: { roles: (task.terms || {}).roles || [],
                    groups: (task.terms || {}).groups || [],
-                   owners: !!(task.terms || {}).owners },
+                   owners: !!(task.terms || {}).owners,
+                   actorOwners: !!(task.terms || {}).actorOwners },
       callbackDelivery: task.callbackDelivery ? {
         state: String(task.callbackDelivery.state || 'pending'),
         bound: Number(task.callbackDelivery.bound) || 0,
@@ -5370,6 +5903,8 @@ class AccessRequests {
     const terms: Json = task.terms || {};
     const out: string[] = [];
     let certain = true;
+    let routed: { asked: boolean; owners: string[] } =
+      { asked: false, owners: [] };
     let hooks: Json = null;
     try {
       hooks = this.deps.loadAdmin().directoryHooks();
@@ -5422,6 +5957,10 @@ class AccessRequests {
           addDn(dn, 0);
         });
       }
+      routed = this.actorOwnersOf(task);
+      routed.owners.forEach(function (dn: string) {
+        addDn(dn, 0);
+      });
     } catch (e) {
       log.debug("Caught in AccessRequests.approverWalk(): " +
                 ((e && e.message) || e));
@@ -5433,8 +5972,12 @@ class AccessRequests {
     });
     // NAMED NOBODY IS NOT NOBODY: advice that named no approver at all is
     // decided by an administrator, so it is never "certainly nobody".
+    // An actor's owners count as named only where routing found an actor
+    // to route by (#2022): advice asking for them on a request with no
+    // routable actor named nobody, and an administrator decides it.
     const named = (terms.roles || []).length + (terms.groups || []).length +
-                  (terms.owners ? 1 : 0);
+                  (terms.owners ? 1 : 0) +
+                  (routed.asked && routed.owners.length ? 1 : 0);
     log.debug("Leaving AccessRequests.approverWalk(). " + names.length);
     return { names: names, certain: certain && named > 0 };
   }
@@ -5765,13 +6308,20 @@ class AccessRequests {
             failed += 1;
           }
         } else if (Number(row.keepUntil) <= now &&
-                   self.deliveryOutstanding(row) &&
-                   now < Number(row.keepUntil) + self.horizonS(row)) {
+                   ((self.deliveryOutstanding(row) &&
+                     now < Number(row.keepUntil) + self.horizonS(row)) ||
+                    self.bundleHeld(row, now))) {
           // KEPT WHILE ITS CALLBACK IS STILL BEING TRIED (#1202), never
-          // past the bound's last attempt.
+          // past the bound's last attempt — or, for the first item of a
+          // bulk request, while its BUNDLE's callback is still owed
+          // (#2022): the bundle pending, or its delivery still tried.
           held += 1;
           if (self.callbackDue(row, now)) {
             self.notify(row);
+            retried += 1;
+          }
+          if (row.bundleCallback && self.callbackDue(row, now, true)) {
+            self.notify(row, true);
             retried += 1;
           }
         } else if (Number(row.keepUntil) <= now) {
@@ -5782,6 +6332,14 @@ class AccessRequests {
               Number((row.callback || {}).attempts) || 1;
             self.giveUp(row, String(row.status), bound,
                         'was not delivered before the task was removed');
+          }
+          const owed = self.bundleOutstanding(row);
+          if (owed.open && owed.event !== 'pending') {
+            const bound = Number(((row.bundleDeliveries || {})[owed.event] ||
+                                  {}).bound) ||
+              Number((row.bundleCallback || {}).attempts) || 1;
+            self.giveUp(row, owed.event, bound, 'was not delivered before ' +
+                        'the item carrying it was removed', true);
           }
           tasks.delete(row.id);
           self.unnoteSubject(row);
@@ -5798,9 +6356,18 @@ class AccessRequests {
             index.delete(row.idempotency.key);
           }
           removed += 1;
-        } else if (self.callbackDue(row, now)) {
-          self.notify(row);
-          retried += 1;
+        } else {
+          if (self.callbackDue(row, now)) {
+            self.notify(row);
+            retried += 1;
+          }
+          // A bulk request's callback (#2022), on the row of its first
+          // item: due once its bundle finished, which may have been on
+          // another node, or between two items that finished at once.
+          if (row.bundleCallback && self.callbackDue(row, now, true)) {
+            self.notify(row, true);
+            retried += 1;
+          }
         }
       }
       // THE PENDING LIST, repaired: every task still pending, whether this
@@ -5954,19 +6521,35 @@ class AccessRequests {
     log.debug("Leaving AccessRequests.resetForTests().");
   }
 
+  // Whether a row past its keepUntil is kept for the bundle callback it
+  // carries (#2022).
+  private bundleHeld(row: Json, now: number): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.bundleHeld().");
+    const owed = row && row.bundleCallback ? this.bundleOutstanding(row)
+                                           : { open: false, event: '' };
+    const out = owed.open && this.bundleHoldOpen(row, owed.event, now);
+    log.debug("Leaving AccessRequests.bundleHeld(). " + out);
+    return out;
+  }
+
   // A finished task whose callback event includes this status, and whose
   // delivery is not already done, in flight, or waiting for its backoff.
   // A task that finished before the delivery record existed is due too:
   // the process can stop between finish()'s save and notify().
-  private callbackDue(row: Json, now: number): boolean {
+  private callbackDue(row: Json, now: number, bundle?: boolean): boolean {
     const { log } = this.deps;
     log.debug("Entering AccessRequests.callbackDue().");
-    const callback = row && row.callback;
+    const callback = row && (bundle ? row.bundleCallback : row.callback);
+    // A bulk request's event is its aggregate (#2022).
+    const event = !callback ? '' : bundle ? this.bundleEvent(row)
+                                          : String(row.status);
     let due = false;
-    if (row && row.status !== 'pending' && callback &&
+    if (row && event && event !== 'pending' && callback &&
         Array.isArray(callback.events) &&
-        callback.events.indexOf(row.status) >= 0) {
-      const delivery = row.callbackDelivery;
+        callback.events.indexOf(event) >= 0) {
+      const delivery = bundle ? (row.bundleDeliveries || {})[event]
+                              : row.callbackDelivery;
       const done = delivery && (delivery.state === 'delivered' ||
                                 delivery.state === 'failed');
       const inflight = delivery && Number(delivery.inflightUntil) > now;
@@ -5974,7 +6557,7 @@ class AccessRequests {
                       delivery.attempts.length > 0 &&
                       Number(delivery.nextAt) > now;
       due = !done && !inflight && !waiting &&
-            !flights.has(this.flightKey(row));
+            !flights.has(this.flightKey(row, bundle));
     }
     log.debug("Leaving AccessRequests.callbackDue(). " + due);
     return due;
@@ -6039,6 +6622,16 @@ export = {
   bulkOn: slot.forward('bulkOn'),
   bundleOf: slot.forward('bundleOf'),
   actorOf: slot.forward('actorOf'),
+  // #2022: routing by an actor, a bulk request's callback, and the catalog
+  // items' well-known members.
+  actorRoutingOn: slot.forward('actorRoutingOn'),
+  actorOwnersOf: slot.forward('actorOwnersOf'),
+  bulkCallbacksOn: slot.forward('bulkCallbacksOn'),
+  bundleEvent: slot.forward('bundleEvent'),
+  aggregateOf: AccessRequests.aggregateOf,
+  mergeTasks: AccessRequests.mergeTasks,
+  catalogItemFieldsOn: slot.forward('catalogItemFieldsOn'),
+  grantedValues: slot.forward('grantedValues'),
   CATALOGS_PATH: CATALOGS_PATH,
   catalogsOn: slot.forward('catalogsOn'),
   catalogsDocument: slot.forward('catalogsDocument'),

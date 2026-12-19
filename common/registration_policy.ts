@@ -248,6 +248,11 @@ class RegistrationPolicy {
                operation === 'withdrawMarketing' ||
                operation === 'export') {
       allowed = on;
+    } else if (operation === 'acceptMarketing') {
+      // The opt-in after registration (#1395, rcbj 2026-12-19): offered
+      // only while the realm offers marketing consent at all; withdrawing
+      // stays open after it is turned off.
+      allowed = on && switches.marketingConsent === true;
     } else if (operation === 'linkStart' || operation === 'linkFinish' ||
                operation === 'unlink') {
       allowed = on && switches.identityLinking === true;
