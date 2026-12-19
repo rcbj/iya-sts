@@ -23,6 +23,7 @@
     - { title: Overview, url: / }
     - { title: Getting started, url: /getting-started.html }
     - { title: Release notes, url: /release-notes/, root: true }
+    - { title: Support policy, url: /support-policy.html }
     - { title: Certifications, url: /certifications.html }
     - { title: Architecture, url: /architecture.html }
     - { title: Where a request waits, url: /request-path.html }
@@ -72,6 +73,7 @@
   items:
     - { title: Specifications, url: /specifications.html }
     - { title: Departures from the specifications, url: /spec-departures.html }
+    - { title: "What is not built yet, and the roadmap", url: /spec-compliance-roadmap.html }
     - { title: Conformance suites, url: /conformance.html }
     - { title: Endpoints, url: /endpoints.html }
     - { title: Accepted tokens, url: /accepted-tokens.html }

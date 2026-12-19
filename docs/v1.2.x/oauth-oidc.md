@@ -2464,7 +2464,9 @@ endpoints on this page:
   requirements met by the session or by a sign-in, people sent to sign in
   again, both refusals and resource-server challenges, per client.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#oauth). OpenID Connect's are under [OpenID Connect](spec-compliance-roadmap.md#openid-connect).
 
 * A Self-Issued OP (#129).
 * Enforcing `value`/`values` or `essential` in a claims request, other than

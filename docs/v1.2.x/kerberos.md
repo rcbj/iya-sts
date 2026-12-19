@@ -975,7 +975,9 @@ a runtime setting, per realm), every ticket this KDC builds carries one
 * Device claims (type 15) are decoded when they arrive and never produced:
   they need compound identity (FAST armor naming a computer).
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#kerberos).
 
 PKINIT's RSA key transport and DH key reuse, anonymous tickets in the TGS
 exchange, OTP PIN change and hashed OTP values, kpasswd, request signatures, device info and device

@@ -937,6 +937,17 @@ Every LDAP failure is recorded under an `STS-LDAP-NNNN` code on the audit row
 and the log line, and never sent to a client. See [error codes](error-codes.md).
 
 
+## What is not built yet, and why
+
+* **StartTLS** and every other extended operation: TLS is LDAPS on 636.
+* SASL mechanisms other than EXTERNAL, controls (paged results, sorting) and
+  referrals.
+* **Schema enforcement**: the directory is schemaless.
+* LDIF change records: LDIF is the on-disk snapshot format only.
+
+The record of each item, with why it is missing and whether it is coming, is
+[What is not built yet](spec-compliance-roadmap.md#ldap).
+
 ## Post-quantum support
 
 **Through TLS.** LDAPS on 636 uses the service's TLS listener settings, so

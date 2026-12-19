@@ -408,7 +408,9 @@ issued only for its own entry, and a host name must be registered.
   post-quantum algorithm is `badSignatureAlgorithm` and an account opened
   with one can no longer sign.
 
-## What is not implemented
+## What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#acme).
 
 * The `http-01`, `dns-01`, `tls-alpn-01`, `email-reply-00` and
   `device-attest-01` challenges — ownership comes from the directory.

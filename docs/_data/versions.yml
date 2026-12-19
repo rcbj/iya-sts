@@ -25,6 +25,12 @@
 # .github/scripts/renamed-version-redirects.sh writes a redirect page at
 # every old address, to the same page under `folder`, when the site is
 # built. Keep it: search engines and bookmarks hold those addresses.
-- { folder: v1.2.x, nav: v1-2-x, label: "1.2.x", note: "latest", status: "Prerelease", was: v1.2.0 }
+#
+# `lts: true` marks a long-term support line (rcbj, 2026-12-19: 1.2.x is the
+# first, from its first release; docs/v1.2.x/support-policy.md is the
+# policy). The switcher, the landing list, the release-notes list and a
+# release's own notes page draw LTS beside the line. A row without it is a
+# standard line. The release tooling does not read it yet (#2992).
+- { folder: v1.2.x, nav: v1-2-x, label: "1.2.x", note: "latest", status: "Prerelease", lts: true, was: v1.2.0 }
 - { folder: v1.1.x, nav: v1-1-x, label: "1.1.x", note: "release line", ref: v1.1.0, was: v1.1.0 }
 - { folder: v1.0.0, nav: v1-0-0, label: "1.0.0", note: "release", ref: v1.0.0 }

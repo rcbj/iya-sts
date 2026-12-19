@@ -706,7 +706,9 @@ specifications, and are honoured in both modes.
 | `risc.omitEventTimestamp` | the same, on `credential-compromise` |
 | `risc.googleSubjectType` | spells the subject discriminator `subject_type` instead of `format`, as the RISC specification's own section 3.1 records one production transmitter doing |
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#shared-signals).
 
 * **Subjects are not checked.** A stream may name somebody who has never been
   here, which is what a receiver's *I do not know this subject* path needs.

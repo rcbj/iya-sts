@@ -64,6 +64,11 @@ the versions.
   read, and each other one linked to the same page when it has it and to
   its overview when it does not. A row's `status`, when it has one, is
   drawn beside that version in the switcher (`_data/versions.yml`). A
+  row's `lts: true` marks a long-term support line (rcbj, 2026-12-19,
+  #2992; `v1.2.x/support-policy.md` is the policy): the switcher, the
+  landing list, `release-notes/index.md` and the layout's line on a
+  release's own notes page draw **LTS** beside it. Unlike `status`, it
+  stays on the row when the version ships. A
   page of an older version opens with a line naming the latest
   (`_layouts/default.html`).
 
@@ -430,6 +435,26 @@ cover) were not copied: this directory is for somebody using the service.
 **A bump of `DEBUGGER_IMAGE` owes a refresh of the copies**, or the guides
 describe a debugger the image no longer carries; the release named in
 `index.md`, in each page's note and in the GitHub links is the one to move.
+
+## `spec-compliance-roadmap.md` is the official record of what is not built (rcbj, 2026-12-19)
+
+**What this service deliberately does not implement, or not yet, in a
+specification it claims — what, why and the roadmap — is recorded on ONE
+page, `spec-compliance-roadmap.md`, and that page is the official record.**
+One section per protocol family, each a heading whose kramdown id is the
+family (`#authzen`, `#asvs`, `#gnap`, `#kerberos`, `#acme`, ...), each row
+*what / why / roadmap* with a roadmap value from the page's legend (in
+progress, waiting on the specification, parked, not scheduled, not
+planned) and the ticket where there is one. **A new gap or decision is
+recorded there first**, in the change that makes it, and the family's
+protocol page lists it in one line in its `What is not built yet, and why`
+section, which links to the family's section there; closing a gap removes
+its row in the same change. The page links to, and does not copy, the live
+coverage notes (`/admin/sts-metadata`), `spec-departures.md` (defaults that
+are weaker, stricter or different) and `what-is-not-checked.md`
+(development mode). A protocol page's section heading is exactly `What is
+not built yet, and why`, so every link to it is
+`<page>.md#what-is-not-built-yet-and-why`.
 
 ## `sessions.md` and `caep-events.md`, and the line between them
 

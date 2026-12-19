@@ -9,6 +9,11 @@ For contributors. More than one release can be active at a time: the next one
 is being written while an earlier one still gets fixes. Each has a branch of
 its own.
 
+Which release lines get fixes, of what kind and until when is the
+[support policy](support-policy.md): a line is **Active**, **Security only**
+or at its **End of life**, and 1.2.x is the first long-term support (LTS)
+line. This page is how a fix reaches each line the policy says takes it.
+
 ## The branches
 
 | Branch | What it holds | What is merged into it |
@@ -27,14 +32,17 @@ main         ●  v1.1.0
 
 A maintenance branch is cut from its release's tag, so `1.1.x` began as exactly
 `v1.1.0`. It is made when that release needs its first patch, and lives for as
-long as the release gets fixes. It is never merged back into `develop` or
-`main`.
+long as the line gets fixes under the [support policy](support-policy.md). It
+is never merged back into `develop` or `main`.
 
 ## Where a change goes
 
 * **A new feature** goes into `develop` only.
-* **A fix** goes into `develop`, and into the maintenance branch of each
-  active release that has the fault.
+* **A fix** goes into `develop` first, and then into the maintenance branch
+  of each line that has the fault and is in a phase that takes it: an
+  **Active** line takes every fix, a **Security only** line takes security
+  fixes and fixes for critical defects
+  ([support policy](support-policy.md#phases)).
 * **A fix for a fault that only an old release has** goes into that release's
   branch only.
 
@@ -76,8 +84,8 @@ Each branch has its own release notes:
 
 ## Security fixes and older releases
 
-Every security fix is checked against each release that still gets patches,
-when the fix is made. Nobody searches the history for them when a patch
+Every security fix is checked against each line that still takes security
+fixes under the [support policy](support-policy.md), when the fix is made. Nobody searches the history for them when a patch
 release is being put together.
 
 * **The release note says which releases need the fix.** A note of kind
@@ -134,7 +142,11 @@ release is being put together.
   release carries a note for an older patch (`## 1.1.1 release note` while
   preparing 1.1.2): change it to `## 1.1.x release note` and prepare
   again.
-* **A fix that is not a security fix** is ported only when it is asked for.
+* **A fix that is not a security fix** is ported to each line in its
+  **Active** phase that has the fault, and to a **Security only** line only
+  when it fixes a critical defect
+  ([support policy](support-policy.md#phases)). It is ported the same way: its
+  own pull request, its own release note.
 * **Dependencies:** a security advisory for a package that a maintained
   release uses is fixed on that release's branch as well.
 
@@ -363,5 +375,6 @@ It waits for the approval like any other release.
 
 ## Related
 
+* [Support policy](support-policy.md)
 * [Repository layout](layout.md)
 * [Release notes](../release-notes/index.md)

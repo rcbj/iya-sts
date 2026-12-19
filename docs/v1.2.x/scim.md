@@ -380,7 +380,9 @@ certificate continues an authentication already recorded elsewhere.
 | send an email of type `home` | `400 invalidValue` |
 | ask for a path under `/scim/v2` that is no endpoint | `404`, as a SCIM Error |
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#scim).
 
 * **ETag** versioning. A version built over a one-second timestamp would be a
   concurrency control a client trusts and that is wrong. Responses carry no

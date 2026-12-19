@@ -423,6 +423,11 @@ material as it can (ASVS 5.0.0 11.7.2):
 | **CA keys sealed between uses** | The certificate authority's private keys (the Root, each Intermediate and Issuing CA, and their post-quantum alternative keys) are held **sealed**: encrypted with AES-256-GCM under a key each process makes at random for itself and holds as a `KeyObject`, never written or sent. A key is unsealed for the certificate, CRL or OCSP answer that needs it: into a `KeyObject` for an RSA, EC or EdDSA key, into raw bytes for an ML-DSA or composite key, which are zeroed once the signature is made. An unsealed key is kept for `keys.caKeyIdleS` after its last use, so an OCSP responder answering many requests unseals once, then sealed again (bytes zeroed, a `KeyObject` released) by the per-process `keys.memory-residency` job or at its next use. **No PEM text of a CA key is made to issue a certificate or sign a CRL or OCSP answer**; the hierarchy's row is written to the store from bytes into a buffer that is zeroed once sealed, and a copy sent to another thread of the process carries the keys as bytes that both ends zero. A PEM is made only when something asks for the key's text: the Certificate Workbench, an export, a row merged with another node's copy, and a hierarchy read from the store at start. A key whose stored text its bytes would not give back exactly (this service writes none) stays text. A CA key in an HSM stays there; the process holds only its reference. | `keys.caKeyIdleS` (60 s; 0 unseals for every signature) |
 | **Idle keys dropped** | A decrypted signing key is dropped after `keys.plaintextTtlS` unused (`keys.plaintextRetention`). A data key is dropped after `keys.dataKeyIdleS` unused and unwrapped again at its next use; a key in steady use stays. Raw key bytes a library needs (post-quantum, BBS, refresh-token secrets) are zeroed when their record is dropped. | `keys.dataKeyIdleS` (300 s; 0 keeps them), `keys.plaintextRetention`, `keys.plaintextTtlS` |
 
+**The private keys are held in the request-handling processes**, the front
+process and the request workers, unless an HSM holds them. That is ASVS
+5.0.0 13.3.3's known gap, and the decision and the design recorded for
+closing it are on [What is not built yet](spec-compliance-roadmap.md#asvs).
+
 ### The secure heap's state
 
 The start log, Monitoring → Encryption and `GET /admin-api/encryption`

@@ -415,7 +415,9 @@ in front of them. Approving is a separate click. See
 | keep the authorization request out of the browser | `oauth2.requirePushedAuthorizationRequests` | [PAR](configure-oidc-flows.md#pushed-authorization-requests) |
 | tell people about an unusual sign-in | `mail.signInAlerts`, with a mail transport | [Risk scoring](risk-scoring.md#the-person-is-told-of-an-unusual-sign-in) |
 
-## What is not implemented
+## What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#sign-in-factors).
 
 * **A smart card never earns `phrh`**, even an attested YubiKey. Only a
   WebAuthn assertion earns it, because nothing a TLS handshake carries says
