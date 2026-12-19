@@ -415,5 +415,12 @@
   "caKeyInHsm": "in the HSM",
   "caKeyInSoftware": "in software",
   "rekeyIntoHsm": "Re-key into the HSM",
-  "rekeyIntoHsmTip": "Give this CA a new key made in the HSM, non-extractable, by its ordinary re-key: an Issuing CA is reissued, an Intermediate's branch is rebuilt, the Root is replaced with every branch under it. The old key is not copied; what it signed still verifies against the old certificate."
+  "rekeyIntoHsmTip": "Give this CA a new key made in the HSM, non-extractable, by its ordinary re-key: an Issuing CA is reissued, an Intermediate's branch is rebuilt, the Root is replaced with every branch under it. The old key is not copied; what it signed still verifies against the old certificate.",
+  "caKeysPendingHeading": "Superseded CA keys still in the HSM",
+  "caKeysPendingNote": "No CA holds these keys any more. The daily pki.hsm-key-destroy job destroys each one in the token once {days} days have passed since it was superseded and the last certificate over it has expired. Destruction is irreversible and audited.",
+  "caKeysPendingOff": "No CA holds these keys any more, and they stay in the token: pki.hsmKeyDestroyGraceDays is 0. Remove them with the HSM's own tool, or set a grace period.",
+  "thObjectLabel": "Object label",
+  "thSupersededAt": "Superseded",
+  "thCertifiedUntil": "Certified until",
+  "thDestroyAfter": "Destroyed from"
 }

@@ -567,6 +567,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Nire-renew ang Root, pagkatapos ang bawat Intermediate, pagkatapos ang bawat Issuing CA na nasa loob ng lead nito (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) gamit ang parehong key at subject, kaya nabe-verify pa rin ang lahat ng pinirmahan nito. Ang na-renew na Root ay naka-publish sa tabi ng pinalitan nito hanggang mag-expire iyon. Ang operator ang nagre-renew ng na-import na CA."
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Pagsira ng mga napalitang CA key sa HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Sinisira ang isang CA key sa HSM na wala nang CA na humahawak (isang muling inilabas na Issuing CA, isang muling binuong sangay, isang napalitang Root, isang inalis na trust realm) kapag lumipas na ang pki.hsmKeyDestroyGraceDays at nag-expire na ang huling certificate sa ibabaw ng key, para hindi mapuno ang token. Naka-audit ang bawat pagsira at hindi na maibabalik."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Audit ng mga naka-pin na certificate"

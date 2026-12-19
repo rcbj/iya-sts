@@ -415,5 +415,12 @@
   "caKeyInHsm": "dans le HSM",
   "caKeyInSoftware": "en logiciel",
   "rekeyIntoHsm": "Nouvelle clé dans le HSM",
-  "rekeyIntoHsmTip": "Donne à cette AC une nouvelle clé générée dans le HSM, non extractible, par son renouvellement de clé ordinaire : une AC émettrice est réémise, la branche d’une intermédiaire est reconstruite, la racine est remplacée avec chaque branche en dessous. L’ancienne clé n’est pas copiée ; ce qu’elle a signé se vérifie toujours avec l’ancien certificat."
+  "rekeyIntoHsmTip": "Donne à cette AC une nouvelle clé générée dans le HSM, non extractible, par son renouvellement de clé ordinaire : une AC émettrice est réémise, la branche d’une intermédiaire est reconstruite, la racine est remplacée avec chaque branche en dessous. L’ancienne clé n’est pas copiée ; ce qu’elle a signé se vérifie toujours avec l’ancien certificat.",
+  "caKeysPendingHeading": "Clés d’AC remplacées encore présentes dans le HSM",
+  "caKeysPendingNote": "Aucune AC ne détient plus ces clés. La tâche quotidienne pki.hsm-key-destroy détruit chacune d’elles dans le jeton une fois que {days} jours se sont écoulés depuis son remplacement et que le dernier certificat portant sur elle a expiré. La destruction est irréversible et journalisée.",
+  "caKeysPendingOff": "Aucune AC ne détient plus ces clés, et elles restent dans le jeton : pki.hsmKeyDestroyGraceDays vaut 0. Supprimez-les avec l’outil du HSM, ou fixez un délai de grâce.",
+  "thObjectLabel": "Libellé de l’objet",
+  "thSupersededAt": "Remplacée",
+  "thCertifiedUntil": "Certifiée jusqu’au",
+  "thDestroyAfter": "Détruite à partir du"
 }

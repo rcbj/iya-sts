@@ -1586,9 +1586,38 @@ function caKeysReport(scopeIds) {
       add(String(scopeId), row.issuing[useCaseId]);
     });
   });
+  // THE SUPERSEDED KEYS STILL IN THE TOKEN, AND WHEN EACH GOES (#2354):
+  // those of the Root and of the scopes asked for, and a removed realm's
+  // only where every realm was asked for (a realm's administrator sees
+  // their own).
+  const asked = (scopeIds || []).map(String);
+  const everyRealm = knownScopes().every(function (id) {
+    return asked.indexOf(id) >= 0;
+  });
+  const held = (typeof keystore.pkiAll === 'function' ? keystore.pkiAll()
+                                                      : []) || [];
+  const stillHeld = held.map(function (one) {
+    return String(one && one.realm !== undefined ? one.realm : '');
+  });
+  const plan = hsmCaKeyPlan();
+  const pending = plan.keys.filter(function (one) {
+    if (one.state !== 'waiting' && one.state !== 'due') {
+      return false;
+    }
+    return one.scope === SERVICE_SCOPE || asked.indexOf(one.scope) >= 0 ||
+      (everyRealm && one.scope !== PROCESS_SCOPE &&
+       stillHeld.indexOf(one.scope) < 0 && !realms.get(one.scope));
+  }).map(function (one) {
+    return { scope: one.scope, tier: one.tier, useCase: one.useCase,
+             label: one.label, objectLabel: one.objectLabel,
+             supersededAt: one.supersededAt, notAfter: one.notAfter,
+             destroyAfter: one.destroyAfter, lastError: one.lastError };
+  });
   log.debug("Leaving caKeysReport(). " + tiers.length + " tier(s).");
   return { setting: where.setting, inHsm: where.inHsm, token: where.token,
-           why: where.why, tiers: tiers };
+           why: where.why, tiers: tiers,
+           destroyGraceDays: plan.graceDays,
+           pendingDestruction: pending };
 }
 
 // A re-key's refusal, in the shape a build answers.
@@ -1659,6 +1688,466 @@ function rekeyIntoHsmProblem(scopeId, tierName, useCaseId) {
   return null;
 }
 
+// ===========================================================================
+// A SUPERSEDED CA KEY IN THE HSM IS DESTROYED AFTER A GRACE PERIOD (#2354,
+// the follow-up of #2351).
+//
+// A CA key made in the token (above) stays there after the CA stops using
+// it: a reissued Issuing CA, a rebuilt branch, a replaced Root, a re-key
+// into the HSM and a removed realm each drop the reference from the row and
+// leave both halves of the pair in the token, and a token with a small
+// object store fills (a YubiHSM 2 holds about 256 objects). So every CA key
+// this service makes in a token is entered in a REGISTER, and the daily
+// `pki.hsm-key-destroy` job (`common/key_renewal.ts`) destroys one — its
+// private and public half, both pairs of a composite (`crypto.js`'s
+// `destroyHsmKeyAsync()`) — once NOTHING NEEDS IT:
+//
+//   * **no CA holds it.** "Current" is asked of every row this process
+//     holds — the Root, every scope's Intermediate and Issuing CAs and the
+//     SSH user CAs, a removed realm's row included while it is still held —
+//     at every run and again immediately before the destruction, which is
+//     refused (STS-PKI-0332) for a key a CA holds. A key that comes back (an
+//     operation rolled back, a row another node had not yet replicated) is
+//     current again and its clock starts over;
+//   * **the grace period has passed** since the run that first found it held
+//     by no CA (`pki.hsmKeyDestroyGraceDays`, 30; 0 destroys nothing). The
+//     clock starts at the job's notice, never at an instant a caller
+//     claims, so it can only be later than the supersession;
+//   * **no certificate it signed is still inside its validity.** Nothing
+//     this CA signed can outlive the CA's own certificate (`issueCaTier()`
+//     clamps every child to its parent), so the register keeps the latest
+//     `notAfter` of the certificates the key was certified by — a renewal
+//     over the same key moves it on — and the key waits for it. That bound
+//     is what keeps it available to sign a CRL or an OCSP answer about
+//     anything it issued for as long as one could be asked.
+//
+// **THE REGISTER IS THE SERVICE ROW'S `hsmCaKeys`**, keyed by the key's
+// CKA_ID: the row is global, sealed, replicated and outlives every realm,
+// which a removed realm's own row does not. It holds the reference (a
+// token URI and a CKA_ID, never key material), where the key served, the
+// latest `notAfter`, and the job's notes. A key is entered when it is MADE
+// (`issueCaTier()`, before its certificate exists, so a build that fails
+// afterwards leaves a key the register still knows), outside the caller's
+// unit of work (#1590): the object exists in the token whether or not the
+// operation that made it is rolled back. And every run enters each key a
+// CA holds, so a key made before this register existed is known from the
+// first run. **A KEY THE REGISTER KNOWS IS NEVER FORGOTTEN UNTIL IT IS
+// DESTROYED** (`pki_merge.js`, `mergeHsmCaKeys()`): a stale copy or a
+// rolled-back row that lacks an entry cannot take it away, so the worst a
+// race can do is keep a key longer.
+//
+// **DUAL CONTROL IS RESPECTED BY CONSTRUCTION**: a re-key held for a second
+// administrator (`admin-core/dual_control.ts`) has replaced nothing, so the
+// key it would supersede is still held by its CA, and the clock starts only
+// once the approved act has run. The job is scheduled and destroys only
+// what no CA holds; it has no Run now.
+//
+// What it does not touch: a key it did not make (an imported CA's is the
+// operator's), a realm's signing keys, and any object it has no entry for.
+// ===========================================================================
+const HSM_CA_KEYS_MEMBER = 'hsmCaKeys';
+
+// The register's key for an HSM reference: its CKA_ID ('' for anything
+// else).
+function hsmCaKeyIdOf(text) {
+  log.debug("Entering hsmCaKeyIdOf().");
+  const ref = stsCrypto.isHsmKey(text) ? stsCrypto.hsmRefOf(text) : null;
+  const out = ref && ref.id ? String(ref.id) : '';
+  log.debug("Leaving hsmCaKeyIdOf(). " + (out ? 'A key.' : 'None.'));
+  return out;
+}
+
+// The register as this process holds it, by CKA_ID.
+function hsmCaKeyRegister() {
+  log.debug("Entering hsmCaKeyRegister().");
+  const row = serviceRow();
+  const held = (row && row[HSM_CA_KEYS_MEMBER]) || {};
+  log.debug("Leaving hsmCaKeyRegister().");
+  return held;
+}
+
+// ONE CHANGE TO THE REGISTER, made on the service row AS IT IS NOW and
+// saved in the same turn (nothing awaits between the read and the write,
+// so no other change in this process can be lost between them), outside
+// any unit of work. `change(register)` edits a copy and answers whether it
+// changed anything.
+function changeHsmCaKeyRegister(change) {
+  log.debug("Entering changeHsmCaKeyRegister().");
+  let changed = false;
+  writeScope.independent(function () {
+    const row = serviceRow() || {};
+    const register = {};
+    Object.keys(row[HSM_CA_KEYS_MEMBER] || {}).forEach(function (id) {
+      register[id] = Object.assign({}, row[HSM_CA_KEYS_MEMBER][id]);
+    });
+    changed = !!change(register);
+    if (changed) {
+      const next = Object.assign({}, row);
+      next[HSM_CA_KEYS_MEMBER] = register;
+      if (!next.scope) {
+        next.scope = SERVICE_SCOPE;
+      }
+      keystore.attachPki(SERVICE_SCOPE, next);
+    }
+  });
+  log.debug("Leaving changeHsmCaKeyRegister(). " + changed);
+  return changed;
+}
+
+// The later of two instants written as ISO text; '' for neither.
+function laterInstant(a, b) {
+  log.debug("Entering laterInstant().");
+  const ta = a ? new Date(a).getTime() : NaN;
+  const tb = b ? new Date(b).getTime() : NaN;
+  let out = '';
+  if (isFinite(ta) && (!isFinite(tb) || ta >= tb)) {
+    out = new Date(ta).toISOString();
+  } else if (isFinite(tb)) {
+    out = new Date(tb).toISOString();
+  }
+  log.debug("Leaving laterInstant().");
+  return out;
+}
+
+/**
+ * Enters one CA key made in the HSM in the register, or moves its
+ * `notAfter` on: what `issueCaTier()` and a renewal call. Does nothing for
+ * a key in software.
+ *
+ * @param ref - the key's reference
+ * @param where - `{ scope, tier, useCase, label, notAfter }`
+ * @returns whether the register changed
+ */
+function rememberHsmCaKey(ref, where) {
+  log.debug("Entering rememberHsmCaKey().");
+  const id = hsmCaKeyIdOf(ref);
+  if (!id) {
+    log.debug("Leaving rememberHsmCaKey(). Not an HSM key.");
+    return false;
+  }
+  const w = where || {};
+  let out = false;
+  try {
+    out = changeHsmCaKeyRegister(function (register) {
+      const held = register[id];
+      const notAfter = laterInstant(held && held.notAfter, w.notAfter);
+      if (held && held.notAfter === notAfter) {
+        return false;
+      }
+      register[id] = Object.assign({
+        ref: String(ref), scope: String(w.scope || ''),
+        tier: String(w.tier || ''), useCase: w.useCase || null,
+        label: String(w.label || ''),
+        objectLabel: String(w.objectLabel || ''), seenAt: Date.now(),
+        currentAt: 0, supersededAt: 0, destroyedAt: 0, checkedAt: 0,
+        failures: 0, lastError: ''
+      }, held || {}, { notAfter: notAfter });
+      return true;
+    });
+  } catch (e) {
+    // The key is made and its CA goes on being built: an entry missing
+    // here is entered by the job's next run while a CA holds the key, and
+    // the worst case is a key kept, never one destroyed.
+    log.warn(errorCodes.tag('STS-PKI-0333') + 'pki: the HSM CA key ' + id +
+             ' (' + String(w.label || '') + ') could not be entered in the ' +
+             'register of keys to destroy once superseded: ' +
+             ((e && e.message) || e));
+  }
+  log.debug("Leaving rememberHsmCaKey(). " + out);
+  return out;
+}
+
+/**
+ * Every CA key in an HSM a CA holds now, in every row this process holds
+ * (a removed realm's included while it is still held), by CKA_ID.
+ *
+ * @returns a Map of CKA_ID to `{ ref, scope, tier, useCase, label,
+ *   notAfter }`
+ */
+function currentHsmCaKeys() {
+  log.debug("Entering currentHsmCaKeys().");
+  const out = new Map();
+  const add = function (scopeId, one, name) {
+    log.debug("Entering add().");
+    if (!one || !keystore.tierKeyPresent(one, name) ||
+        !caKeyInHsm(one, name)) {
+      log.debug("Leaving add(). Not in the HSM.");
+      return;
+    }
+    const ref = one[name];
+    const id = hsmCaKeyIdOf(ref);
+    if (!id) {
+      log.debug("Leaving add(). No CKA_ID.");
+      return;
+    }
+    const held = out.get(id);
+    out.set(id, { ref: String(ref), scope: String(scopeId),
+                  tier: String(one.tier || ''),
+                  useCase: one.useCase || null,
+                  label: String(one.label || one.tier || ''),
+                  objectLabel: caKeyLabel({ scope: scopeId,
+                                            tier: one.tier,
+                                            useCase: one.useCase }) +
+                               (name === 'altPrivateKeyPem' ? ' (alt)' : ''),
+                  notAfter: laterInstant(held && held.notAfter,
+                                         one.notAfter) });
+    log.debug("Leaving add().");
+  };
+  const rows = (typeof keystore.pkiAll === 'function' ? keystore.pkiAll()
+                                                      : []) || [];
+  const seen = new Set();
+  const scan = function (scopeId, row) {
+    log.debug("Entering scan().");
+    if (!row || seen.has(scopeId)) {
+      log.debug("Leaving scan(). Nothing new.");
+      return;
+    }
+    seen.add(scopeId);
+    ['root', 'intermediate', 'sshUserCa', 'sshUserCaPqc']
+      .forEach(function (member) {
+        add(scopeId, row[member], 'privateKeyPem');
+        add(scopeId, row[member], 'altPrivateKeyPem');
+      });
+    Object.keys(row.issuing || {}).forEach(function (useCaseId) {
+      add(scopeId, row.issuing[useCaseId], 'privateKeyPem');
+      add(scopeId, row.issuing[useCaseId], 'altPrivateKeyPem');
+    });
+    log.debug("Leaving scan().");
+  };
+  scan(SERVICE_SCOPE, serviceRow());
+  rows.forEach(function (one) {
+    const scopeId = String(one && one.realm !== undefined ? one.realm : '');
+    scan(scopeId, keystore.pkiFor(scopeId));
+  });
+  log.debug("Leaving currentHsmCaKeys(). " + out.size + " key(s).");
+  return out;
+}
+
+// The grace a superseded key waits, in milliseconds; 0 destroys nothing.
+function hsmKeyDestroyGraceMs() {
+  log.debug("Entering hsmKeyDestroyGraceMs().");
+  const days = Number(config.value('pki.hsmKeyDestroyGraceDays'));
+  log.debug("Leaving hsmKeyDestroyGraceMs().");
+  return days > 0 ? days * CommonProperties.CA_RENEW_DAY_MS : 0;
+}
+
+// When one superseded entry may be destroyed: the grace after the run that
+// first found it held by no CA, and never before the certificate it was
+// certified by has expired. 0 while it is current or the grace is off.
+function hsmCaKeyDestroyAfter(entry, graceMs) {
+  log.debug("Entering hsmCaKeyDestroyAfter().");
+  if (!entry || !(Number(entry.supersededAt) > 0) || !(graceMs > 0)) {
+    log.debug("Leaving hsmCaKeyDestroyAfter(). Not superseded, or off.");
+    return 0;
+  }
+  const certified = entry.notAfter ? new Date(entry.notAfter).getTime() : 0;
+  const out = Math.max(Number(entry.supersededAt) + graceMs,
+                       isFinite(certified) ? certified : 0);
+  log.debug("Leaving hsmCaKeyDestroyAfter().");
+  return out;
+}
+
+/**
+ * The register's entries as they stand at `nowMs`, each with its state:
+ * `current` (a CA holds it), `waiting` (superseded, inside its grace or
+ * its certificate's validity), `due`, or `destroyed`. Pure: it writes
+ * nothing.
+ *
+ * @param nowMs - the time; now when omitted
+ * @returns `{ graceDays, keys: [{ id, scope, tier, useCase, label, state,
+ *   supersededAt, notAfter, destroyAfter, destroyedAt, lastError }] }`
+ */
+function hsmCaKeyPlan(nowMs) {
+  log.debug("Entering hsmCaKeyPlan().");
+  const now = Number(nowMs) || Date.now();
+  const graceMs = hsmKeyDestroyGraceMs();
+  const current = currentHsmCaKeys();
+  const register = hsmCaKeyRegister();
+  const iso = function (ms) {
+    log.debug("Entering iso().");
+    log.debug("Leaving iso().");
+    return Number(ms) > 0 ? new Date(Number(ms)).toISOString() : '';
+  };
+  const keys = Object.keys(register).map(function (id) {
+    const one = register[id];
+    let state = 'waiting';
+    let after = 0;
+    if (Number(one.destroyedAt) > 0) {
+      state = 'destroyed';
+    } else if (current.has(id) || !(Number(one.supersededAt) > 0)) {
+      state = 'current';
+    } else {
+      after = hsmCaKeyDestroyAfter(one, graceMs);
+      state = after > 0 && after <= now ? 'due' : 'waiting';
+    }
+    return { id: id, scope: String(one.scope || ''),
+             tier: String(one.tier || ''), useCase: one.useCase || null,
+             label: String(one.label || ''),
+             objectLabel: String(one.objectLabel || ''), state: state,
+             supersededAt: state === 'current' ? '' : iso(one.supersededAt),
+             notAfter: String(one.notAfter || ''),
+             destroyAfter: iso(after), destroyedAt: iso(one.destroyedAt),
+             lastError: String(one.lastError || '') };
+  }).sort(function (a, b) {
+    return a.label < b.label ? -1 : (a.label > b.label ? 1 : 0);
+  });
+  log.debug("Leaving hsmCaKeyPlan(). " + keys.length + " key(s).");
+  return { graceDays: Math.round(graceMs / CommonProperties.CA_RENEW_DAY_MS),
+           keys: keys };
+}
+
+/**
+ * The job's first half: enters every key a CA holds now, starts the clock
+ * of every entry no CA holds any more (and stops it for one that is held
+ * again), forgets entries destroyed long ago, and answers the CKA_IDs due
+ * for destruction.
+ *
+ * @param nowMs - the time; now when omitted
+ * @returns `{ due: [id], superseded, current, entered }`
+ */
+function sweepHsmCaKeys(nowMs) {
+  log.debug("Entering sweepHsmCaKeys().");
+  const now = Number(nowMs) || Date.now();
+  const graceMs = hsmKeyDestroyGraceMs();
+  const kept = CommonProperties.HSM_CA_KEY_DESTROYED_KEPT_DAYS *
+               CommonProperties.CA_RENEW_DAY_MS;
+  const current = currentHsmCaKeys();
+  const counts = { superseded: 0, current: 0, entered: 0 };
+  const due = [];
+  changeHsmCaKeyRegister(function (register) {
+    let changed = false;
+    current.forEach(function (held, id) {
+      const one = register[id];
+      if (!one) {
+        register[id] = Object.assign({}, held, {
+          seenAt: now, currentAt: now, supersededAt: 0, destroyedAt: 0,
+          checkedAt: now, failures: 0, lastError: '' });
+        counts.entered++;
+        changed = true;
+        return;
+      }
+      const notAfter = laterInstant(one.notAfter, held.notAfter);
+      if (one.notAfter !== notAfter || Number(one.supersededAt) > 0 ||
+          Number(one.currentAt) !== now) {
+        register[id] = Object.assign({}, one, {
+          scope: held.scope, tier: held.tier, useCase: held.useCase,
+          label: held.label, objectLabel: held.objectLabel,
+          notAfter: notAfter, currentAt: now,
+          supersededAt: 0, checkedAt: now });
+        changed = true;
+      }
+    });
+    Object.keys(register).forEach(function (id) {
+      const one = register[id];
+      if (Number(one.destroyedAt) > 0) {
+        if (now - Number(one.destroyedAt) > kept) {
+          delete register[id];
+          changed = true;
+        }
+        return;
+      }
+      if (current.has(id)) {
+        counts.current++;
+        return;
+      }
+      counts.superseded++;
+      if (!(Number(one.supersededAt) > 0)) {
+        register[id] = Object.assign({}, one, { supersededAt: now,
+                                                checkedAt: now });
+        changed = true;
+        return;
+      }
+      const after = hsmCaKeyDestroyAfter(one, graceMs);
+      if (after > 0 && after <= now) {
+        due.push(id);
+      }
+    });
+    return changed;
+  });
+  log.debug("Leaving sweepHsmCaKeys(). " + due.length + " due.");
+  return { due: due, superseded: counts.superseded,
+           current: counts.current, entered: counts.entered };
+}
+
+/**
+ * The job's second half, for one entry: refuses a key a CA holds now
+ * (STS-PKI-0332) or one not due, else destroys it in its token and records
+ * that; a failure is recorded on the entry and answered (STS-PKI-0331), and
+ * the next run tries again.
+ *
+ * @param id - the key's CKA_ID
+ * @param nowMs - the time; now when omitted
+ * @returns a promise of `{ ok, id, label, scope, tier, useCase, objects }`
+ *   or `{ ok: false, id, errors }` marked STS-PKI-0331 or STS-PKI-0332
+ */
+async function destroySupersededHsmCaKey(id, nowMs) {
+  log.debug("Entering destroySupersededHsmCaKey(). " + id);
+  const now = Number(nowMs) || Date.now();
+  const entry = hsmCaKeyRegister()[id];
+  const named = entry ? { id: id, label: String(entry.label || ''),
+                          scope: String(entry.scope || ''),
+                          tier: String(entry.tier || ''),
+                          useCase: entry.useCase || null }
+                      : { id: id };
+  if (!entry || Number(entry.destroyedAt) > 0) {
+    log.debug("Leaving destroySupersededHsmCaKey(). Nothing to do.");
+    return Object.assign({ ok: true, objects: 0, already: true }, named);
+  }
+  // ASKED AGAIN, NOW: a CA that took the key back since the sweep (a
+  // rollback, a row another node wrote) keeps it.
+  if (currentHsmCaKeys().has(id)) {
+    log.warn(errorCodes.tag('STS-PKI-0332') + 'pki: the HSM key of the ' +
+             named.label + ' was due for destruction and a certificate ' +
+             'authority holds it again; it is kept.');
+    log.debug("Leaving destroySupersededHsmCaKey(). Current.");
+    return errorCodes.mark(Object.assign({ ok: false, errors: ['A ' +
+      'certificate authority holds that key: it is not destroyed.'] },
+      named), 'STS-PKI-0332');
+  }
+  const after = hsmCaKeyDestroyAfter(entry, hsmKeyDestroyGraceMs());
+  if (!(after > 0) || after > now) {
+    log.debug("Leaving destroySupersededHsmCaKey(). Not due.");
+    return errorCodes.mark(Object.assign({ ok: false, errors: ['That key ' +
+      'is not due for destruction' + (after > 0 ? ' until ' +
+      new Date(after).toISOString() : '') + '.'] }, named), 'STS-PKI-0332');
+  }
+  let objects = 0;
+  try {
+    objects = await stsCrypto.destroyHsmKeyAsync(entry.ref);
+  } catch (e) {
+    const why = String((e && e.message) || e);
+    log.error(errorCodes.tag('STS-PKI-0331') + 'pki: the superseded HSM ' +
+              'key of the ' + named.label + ' (CKA_ID ' + id + ') could not ' +
+              'be destroyed: ' + why + '. It stays in the token, and the ' +
+              'next run tries again.');
+    changeHsmCaKeyRegister(function (register) {
+      if (!register[id]) {
+        return false;
+      }
+      register[id] = Object.assign({}, register[id], {
+        failures: (Number(register[id].failures) || 0) + 1,
+        lastError: why.slice(0, 300), checkedAt: Date.now() });
+      return true;
+    });
+    log.debug("Leaving destroySupersededHsmCaKey(). Failed.");
+    return errorCodes.mark(Object.assign({ ok: false, errors: ['The key ' +
+      'could not be destroyed: ' + why] }, named), 'STS-PKI-0331');
+  }
+  changeHsmCaKeyRegister(function (register) {
+    if (!register[id]) {
+      return false;
+    }
+    register[id] = Object.assign({}, register[id], {
+      destroyedAt: Date.now(), lastError: '', checkedAt: Date.now() });
+    return true;
+  });
+  log.info('pki: the superseded HSM key of the ' + named.label + ' (CKA_ID ' +
+           id + ') was destroyed in its token: ' + objects + ' object(s)' +
+           (objects ? '' : ', none left there') + '.');
+  log.debug("Leaving destroySupersededHsmCaKey(). " + objects + ".");
+  return Object.assign({ ok: true, objects: objects }, named);
+}
+
 // ---------------------------------------------------------------------------
 // A CA TIER'S PRIVATE KEYS ARE NOT ENUMERABLE (#2361, ASVS 5.0.0 11.7.2).
 // `keystore.js` holds every tier with `privateKeyPem` and `altPrivateKeyPem`
@@ -1724,6 +2213,13 @@ async function issueCaTier(spec) {
                                        : profile.years;
   // In the HSM where `pki.caKeysInHsm` resolves on (ASVS 5.0.0 13.3.3).
   const pair = await caKeyPair(keyAlgId, caKeyLabel(spec));
+  // A KEY MADE IN THE TOKEN IS ENTERED AT ONCE (#2354), before anything
+  // below can fail: whatever becomes of this build, the object exists.
+  const hsmWhere = { scope: spec.scope || '', tier: spec.tier,
+                     useCase: spec.useCase || null,
+                     label: String(spec.label || spec.tier),
+                     objectLabel: caKeyLabel(spec), notAfter: '' };
+  rememberHsmCaKey(pair.privatePem, hsmWhere);
   // THE ALTERNATIVE KEY (#68). `spec.altKeyAlg` is null for a classical tier;
   // absent, it is the setting — so a caller that predates the field (a reissue
   // of a tier built before it) still gets the service's choice.
@@ -1805,6 +2301,9 @@ async function issueCaTier(spec) {
                                 spec.parent.useCase || spec.parent.tier)
       : {})
   });
+  // And the validity it was certified for: nothing it signs outlives it.
+  rememberHsmCaKey(pair.privatePem, Object.assign({}, hsmWhere,
+    { notAfter: notAfter.toISOString() }));
   log.debug('Leaving issueCaTier(). ' + issued.subject +
             (altPair ? ' (hybrid, ' + altKeyAlg + ')' : ''));
   return {
@@ -12885,6 +13384,16 @@ function renewCaCertificate(scopeId, tierName, useCaseId, nowMs) {
       delete now.tiers;
       saveRow(id, now);
     }
+    // THE KEY'S CERTIFIED VALIDITY MOVES ON (#2354): a key in the HSM is
+    // kept until the last certificate over it has expired.
+    if (caKeyInHsm(renewed, 'privateKeyPem')) {
+      rememberHsmCaKey(renewed.privateKeyPem, {
+        scope: id, tier: tierName, useCase: useCaseId || null,
+        label: String(tier.label || tierName),
+        objectLabel: caKeyLabel({ scope: id, tier: tierName,
+                                  useCase: useCaseId }),
+        notAfter: renewed.notAfter });
+    }
     log.info('pki: the ' + (tier.label || tierName) + ' of "' +
              (tierName === 'root' ? 'the service' : (id || 'default')) +
              '" was renewed over the same key and subject: serial ' +
@@ -19120,6 +19629,9 @@ module.exports = {
   useCasesFor: useCasesFor,
   scopeKindOf: scopeKindOf,
   serviceRoot: serviceRoot,
+  // The service row as held, as `rawRowFor()` answers a scope's — for the
+  // register of CA keys in the HSM (#2354) and its test.
+  serviceRow: serviceRow,
   hasRoot: hasRoot,
   // Whether a scope's Intermediate carries the current Root's signature, for
   // `tls_server.js`'s reconcile (2026-09-13): the front process of a dispatched
@@ -19138,6 +19650,11 @@ module.exports = {
   caKeyPair: caKeyPair,
   caKeyLocation: caKeyLocation,
   caKeysReport: caKeysReport,
+  // Superseded CA keys in the HSM, destroyed after a grace (#2354).
+  hsmCaKeyPlan: hsmCaKeyPlan,
+  sweepHsmCaKeys: sweepHsmCaKeys,
+  destroySupersededHsmCaKey: destroySupersededHsmCaKey,
+  currentHsmCaKeys: currentHsmCaKeys,
   rekeyIntoHsmProblem: rekeyIntoHsmProblem,
   describeTier: describeTier,
   // The certificate register.

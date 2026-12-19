@@ -415,5 +415,12 @@
   "caKeyInHsm": "im HSM",
   "caKeyInSoftware": "in Software",
   "rekeyIntoHsm": "Neuen Schlüssel im HSM erzeugen",
-  "rekeyIntoHsmTip": "Gibt dieser CA einen neuen, im HSM erzeugten, nicht exportierbaren Schlüssel über ihre gewöhnliche Neuverschlüsselung: Eine Issuing-CA wird neu ausgestellt, der Zweig einer Intermediate neu aufgebaut, die Root mit jedem Zweig darunter ersetzt. Der alte Schlüssel wird nicht kopiert; was er signiert hat, lässt sich weiter gegen das alte Zertifikat prüfen."
+  "rekeyIntoHsmTip": "Gibt dieser CA einen neuen, im HSM erzeugten, nicht exportierbaren Schlüssel über ihre gewöhnliche Neuverschlüsselung: Eine Issuing-CA wird neu ausgestellt, der Zweig einer Intermediate neu aufgebaut, die Root mit jedem Zweig darunter ersetzt. Der alte Schlüssel wird nicht kopiert; was er signiert hat, lässt sich weiter gegen das alte Zertifikat prüfen.",
+  "caKeysPendingHeading": "Abgelöste CA-Schlüssel, die noch im HSM liegen",
+  "caKeysPendingNote": "Keine CA verwendet diese Schlüssel mehr. Der tägliche Job pki.hsm-key-destroy vernichtet jeden im Token, sobald {days} Tage seit seiner Ablösung vergangen sind und das letzte Zertifikat über ihn abgelaufen ist. Die Vernichtung ist unwiderruflich und wird protokolliert.",
+  "caKeysPendingOff": "Keine CA verwendet diese Schlüssel mehr, und sie bleiben im Token: pki.hsmKeyDestroyGraceDays ist 0. Entfernen Sie sie mit dem Werkzeug des HSM oder legen Sie eine Frist fest.",
+  "thObjectLabel": "Objektbezeichnung",
+  "thSupersededAt": "Abgelöst",
+  "thCertifiedUntil": "Zertifiziert bis",
+  "thDestroyAfter": "Vernichtet ab"
 }

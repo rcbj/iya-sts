@@ -567,6 +567,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Förnyar roten, sedan varje mellanliggande CA, sedan varje utfärdande CA inom dess framförhållning (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) med samma nyckel och subjekt, så allt den signerat verifieras fortfarande. En förnyad rot publiceras bredvid den den ersätter tills den går ut. En importerad CA förnyas av operatören."
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Förstörelse av ersatta CA-nycklar i HSM:en"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Förstör en CA-nyckel i HSM:en som ingen CA längre håller (en återutfärdad utfärdande CA, en återuppbyggd gren, en ersatt rot, en borttagen förtroendedomän) när pki.hsmKeyDestroyGraceDays har gått och det sista certifikatet över nyckeln har gått ut, så att token inte blir full. Varje förstörelse loggas och går inte att ångra."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Granskning av fästa certifikat"

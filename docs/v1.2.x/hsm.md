@@ -347,12 +347,47 @@ must be a volume that outlives the container.
 
 ## Removing old key objects
 
-iya-sts never destroys a key object in the token. A rotated realm signing key,
-a CA re-keyed into the HSM, a reissued Issuing CA, a rebuilt branch, a
-replaced Root and a deleted realm each leave the old key pair in the token. A
-token with a small object limit fills over time: a YubiHSM 2 holds about 256
+A token with a small object limit fills over time: a YubiHSM 2 holds about 256
 objects. When it is full, no new key can be made and the build or rotation
-fails.
+fails. A re-keyed CA, a reissued Issuing CA, a rebuilt branch, a replaced
+Root and a deleted realm each leave the old CA key pair in the token, and a
+rotated realm signing key leaves its pair too.
+
+### Superseded CA keys are destroyed for you
+
+The daily `pki.hsm-key-destroy` job destroys a **certificate authority** key
+in the token once nothing needs it (#2354):
+
+* **no CA holds it any more.** The job asks every CA this service holds, at
+  every run and again just before it destroys anything. A key a CA holds is
+  never destroyed (`STS-PKI-0332`). A re-key that is waiting for a second
+  administrator's approval has not replaced anything yet, so the key it would
+  replace is still held;
+* **the grace period has passed** since the job first found the key held by
+  no CA: `pki.hsmKeyDestroyGraceDays`, 30 days by default;
+* **the last certificate over the key has expired.** Nothing a CA signs
+  outlives the CA's own certificate, so this is when no certificate the key
+  signed is still inside its validity, and no CRL or OCSP answer can still be
+  asked of it.
+
+It destroys both halves of the pair, and both pairs of a composite key, and
+records each destruction in the audit log (`pki.ca.hsm-key-destroy`). A key it
+could not destroy is kept and tried again at the next run (`STS-PKI-0331`).
+Destruction cannot be undone. Set `pki.hsmKeyDestroyGraceDays` to `0` to keep
+every superseded key in the token, as before.
+
+The PKI page (*Superseded CA keys still in the HSM*) and `GET /admin-api/pki`
+(`tree.caKeys.pendingDestruction`) list the keys waiting to be destroyed, each
+with its object label, when it was superseded, when its certificate expires
+and the day it may be destroyed.
+
+The job knows only the CA keys this service made, from the build that made
+them or from its first run while a CA held them. It never touches a realm's
+signing keys, an imported CA's key, or an object it did not make. A CA key
+superseded before you upgraded to a version with this job is not known to it;
+remove that one yourself.
+
+### Removing a key yourself
 
 Remove a pair only when nothing it signed is still in use, such as an
 unexpired certificate or CRL. A CA key's label is

@@ -415,5 +415,12 @@
   "caKeyInHsm": "en el HSM",
   "caKeyInSoftware": "en software",
   "rekeyIntoHsm": "Nueva clave en el HSM",
-  "rekeyIntoHsmTip": "Da a esta CA una clave nueva generada en el HSM, no extraíble, mediante su cambio de clave habitual: una CA emisora se vuelve a emitir, la rama de una intermedia se reconstruye y la raíz se sustituye con todas las ramas que cuelgan de ella. La clave antigua no se copia; lo que firmó se sigue verificando con el certificado antiguo."
+  "rekeyIntoHsmTip": "Da a esta CA una clave nueva generada en el HSM, no extraíble, mediante su cambio de clave habitual: una CA emisora se vuelve a emitir, la rama de una intermedia se reconstruye y la raíz se sustituye con todas las ramas que cuelgan de ella. La clave antigua no se copia; lo que firmó se sigue verificando con el certificado antiguo.",
+  "caKeysPendingHeading": "Claves de CA sustituidas que siguen en el HSM",
+  "caKeysPendingNote": "Ninguna CA usa ya estas claves. La tarea diaria pki.hsm-key-destroy destruye cada una en el token cuando han pasado {days} días desde que fue sustituida y el último certificado sobre ella ha caducado. La destrucción es irreversible y queda auditada.",
+  "caKeysPendingOff": "Ninguna CA usa ya estas claves, y permanecen en el token: pki.hsmKeyDestroyGraceDays es 0. Elimínelas con la herramienta del propio HSM o fije un plazo de gracia.",
+  "thObjectLabel": "Etiqueta del objeto",
+  "thSupersededAt": "Sustituida",
+  "thCertifiedUntil": "Certificada hasta",
+  "thDestroyAfter": "Destruida a partir de"
 }

@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "憑證授權單位的憑證已在其自身金鑰上續期"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "已在 HSM 中銷毀一個已被取代的憑證授權單位金鑰"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "監聽器憑證已續期"
