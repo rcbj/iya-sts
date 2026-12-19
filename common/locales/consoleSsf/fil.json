@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "ang payload ng event, bilang JSON",
   "card.subjectPlaceholder": "sub_id, bilang JSON — opsyonal",
   "card.transmit": "I-transmit",
-  "card.delete": "Burahin ang stream na ito"
+  "card.delete": "Burahin ang stream na ito",
+  "list.note": "Bawat stream ay bumubukas sa sarili nitong pahina, kasama ang mga subject nito, ang queue nito, ang mga dead letter nito, ang kasaysayan nito at ang mga kontrol na kumikilos dito.",
+  "list.stream": "Stream",
+  "list.eventTypes": "Mga uri ng event",
+  "list.waiting": "Naghihintay",
+  "list.deadLetters": "Mga dead letter",
+  "stream.missing": "Walang stream na <code>{id}</code> sa realm na ito. Maaaring ito ay nabura na.",
+  "overview.intro": "Ang ginawa ng Shared Signals transmitter ng realm na ito, binilang. Ang mga stream mismo, ang mga kontrol nito at ang mga setting ay nasa",
+  "overview.configure": "Mga protocol &rarr; Shared Signals"
 }

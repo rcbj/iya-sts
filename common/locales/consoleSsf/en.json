@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "the event payload, as JSON",
   "card.subjectPlaceholder": "sub_id, as JSON — optional",
   "card.transmit": "Transmit",
-  "card.delete": "Delete this stream"
+  "card.delete": "Delete this stream",
+  "list.note": "Each stream opens on a page of its own, with its subjects, its queue, its dead letters, its history and the controls that act on it.",
+  "list.stream": "Stream",
+  "list.eventTypes": "Event types",
+  "list.waiting": "Waiting",
+  "list.deadLetters": "Dead letters",
+  "stream.missing": "There is no stream <code>{id}</code> in this realm. It may have been deleted.",
+  "overview.intro": "What this realm’s Shared Signals transmitter has done, counted. The streams themselves, their controls and the settings are at",
+  "overview.configure": "Protocols &rarr; Shared Signals"
 }

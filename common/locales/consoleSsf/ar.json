@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "حمولة الحدث، بصيغة JSON",
   "card.subjectPlaceholder": "sub_id، بصيغة JSON — اختياري",
   "card.transmit": "إرسال",
-  "card.delete": "حذف هذا التدفق"
+  "card.delete": "حذف هذا التدفق",
+  "list.note": "يُفتح كل تدفق في صفحة خاصة به، مع مواضيعه وقائمة انتظاره ورسائله الميتة وسجله وعناصر التحكم التي تعمل عليه.",
+  "list.stream": "تدفق",
+  "list.eventTypes": "أنواع الأحداث",
+  "list.waiting": "قيد الانتظار",
+  "list.deadLetters": "رسائل ميتة",
+  "stream.missing": "لا يوجد تدفق <code>{id}</code> في هذا النطاق. ربما حُذف.",
+  "overview.intro": "ما فعله مُرسِل الإشارات المشتركة في هذا النطاق، معدودًا. التدفقات نفسها وعناصر التحكم فيها والإعدادات موجودة في",
+  "overview.configure": "البروتوكولات &rarr; الإشارات المشتركة"
 }

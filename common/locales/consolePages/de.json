@@ -164,5 +164,7 @@
   "title.devices-new": "Gerät registrieren",
   "title.attribute-sources-new": "Attributquelle hinzufügen",
   "title.secret-destinations-new": "Geheimnisziel hinzufügen",
-  "title.policies-new": "Neue Richtlinie"
+  "title.policies-new": "Neue Richtlinie",
+  "title.ssf-overview": "Shared Signals – Übersicht",
+  "title.ssf-stream": "Shared-Signals-Stream"
 }

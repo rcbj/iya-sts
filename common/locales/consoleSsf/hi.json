@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "घटना पेलोड, JSON के रूप में",
   "card.subjectPlaceholder": "sub_id, JSON के रूप में — वैकल्पिक",
   "card.transmit": "प्रेषित करें",
-  "card.delete": "इस स्ट्रीम को हटाएँ"
+  "card.delete": "इस स्ट्रीम को हटाएँ",
+  "list.note": "हर स्ट्रीम अपने अलग पृष्ठ पर खुलती है, अपने विषयों, अपनी कतार, अपने मृत पत्रों, अपने इतिहास और उस पर काम करने वाले नियंत्रणों के साथ।",
+  "list.stream": "स्ट्रीम",
+  "list.eventTypes": "इवेंट प्रकार",
+  "list.waiting": "प्रतीक्षा में",
+  "list.deadLetters": "मृत पत्र",
+  "stream.missing": "इस realm में कोई स्ट्रीम <code>{id}</code> नहीं है। हो सकता है वह हटा दी गई हो।",
+  "overview.intro": "इस realm के साझा संकेत ट्रांसमीटर ने क्या किया है, गिनती में। स्ट्रीम स्वयं, उनके नियंत्रण और सेटिंग्स यहाँ हैं:",
+  "overview.configure": "प्रोटोकॉल &rarr; साझा संकेत"
 }
