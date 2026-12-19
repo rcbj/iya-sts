@@ -964,13 +964,6 @@ class Dpop {
                                     'key material (' +
                   privateMembers.join(', ') + '), which RFC 9449 forbids.');
     }
-    if (jwk.kty !== spec.kty || (spec.crv && jwk.crv !== spec.crv)) {
-      log.debug("Leaving Dpop.verifyProof().");
-      return fail('STS-OAUTH-0102',
-                  'The DPoP proof header key (' + jwk.kty +
-                  (jwk.crv ? '/' + jwk.crv : '') +
-                  ') does not match its alg ' + header.alg + '.');
-    }
     // RFC 9964: an AKP key names its one algorithm, and it is a thumbprint
     // member, so a key for another parameter set is another key (#150).
     if (jwk.kty === 'AKP' && jwk.alg !== header.alg) {
@@ -979,6 +972,19 @@ class Dpop {
                   'The DPoP proof header key is an AKP key for ' +
                   String(jwk.alg) + ', which does not match its alg ' +
                   header.alg + '.');
+    }
+    // Whether the key can make this alg is common/crypto.js's question,
+    // answered from the key (`jwsAlgorithmsForKey()`), and not this file's.
+    // It was `kty` and `crv` compared with the JOSE table's row, and that
+    // row names ONE curve for EdDSA, Ed25519, although RFC 8037 section 3.1
+    // lets the key's curve choose: an Ed448 proof under the advertised
+    // EdDSA was refused here and nowhere else (#2708).
+    if (stsCrypto.jwsAlgorithmsForKey(jwk).indexOf(header.alg) === -1) {
+      log.debug("Leaving Dpop.verifyProof().");
+      return fail('STS-OAUTH-0102',
+                  'The DPoP proof header key (' + jwk.kty +
+                  (jwk.crv ? '/' + jwk.crv : '') +
+                  ') does not match its alg ' + header.alg + '.');
     }
 
     // Check 3: all required claims. Named individually so the client is told
