@@ -3304,9 +3304,10 @@ calling `common/branding.ts` in the AMBIENT realm:
   parser's Buffer, an `image/*` type the text parser's string with the
   BYTES kept in `req.rawBody` — the string is not the image. The
   `branding.logoMaxBytes` cap (2 MiB at most) is then the core's.
-* `POST /admin-api/branding/:action`, `save` (`saveBranding`, the twelve
-  realm-carried `branding.*` keys — the eight of #717 plus the four dark
-  colours of #1324 — `additionalProperties: false`, no colour `pattern` so
+* `POST /admin-api/branding/:action`, `save` (`saveBranding`, the thirteen
+  realm-carried `branding.*` keys — the eight of #717, the four dark
+  colours of #1324 and `hideProduct` of #3010 —
+  `additionalProperties: false`, no colour `pattern` so
   the core's `color` type is the one judge and its code is the one
   recorded) and `remove-logo` (`removeBrandingLogo`). `action` and the
   gate's `actor` are taken out of the body before `saveSettings()`, which

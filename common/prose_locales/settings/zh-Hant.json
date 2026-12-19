@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "點選標誌時前往的位置，必須是絕對 https URL（否則為 STS-AUTHN-0551）。留空時標誌不是連結，這是預設值：沒有可向外跳轉之處的登入頁面較安全。"
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "隱藏產品"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "此領域的任何頁面都不說明這是哪個身分提供者。每個頁面都不繪製頁尾（沒有文件、聯絡或關於連結，沒有社群媒體圖示，沒有版權行，也沒有版本），位於 / 的首頁回傳一個空白頁面。關閉（每種模式下的預設值）時，每個頁面都帶有頁尾，/ 是服務的首頁。在繪製下一個頁面時生效。"
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "最大標誌（位元組）"

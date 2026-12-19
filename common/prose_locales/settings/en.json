@@ -326,6 +326,8 @@
   "branding.logoAlt|description": "What a screen reader reads in place of this realm's logo, usually the organisation's name. Required while the realm has a logo: a logo cannot be uploaded without it, and it cannot be emptied while a logo is held (STS-AUTHN-0548). At most 160 characters.",
   "branding.logoLinkUrl|label": "Logo link",
   "branding.logoLinkUrl|description": "Where the logo leads when it is followed, an absolute https URL (STS-AUTHN-0551 otherwise). Empty, the logo is not a link, which is the default: a sign-in page with nothing to follow off it is the safer one.",
+  "branding.hideProduct|label": "Hide the product",
+  "branding.hideProduct|description": "Say nowhere on this realm's pages which identity provider this is. Every page is drawn without its footer (no Documentation, Contact or About links, no social media icons, no copyright line and no version), and the front page at / answers a blank white page. Off, the default in every mode, every page carries the footer and / is the service's front page. Takes effect at the next page drawn.",
   "branding.logoMaxBytes|label": "Largest logo (bytes)",
   "branding.logoMaxBytes|description": "The largest logo an upload may carry, for every realm. A larger one is refused (STS-AUTHN-0546). The logo is kept in the store and replicated to every process, so it is kept small: 256 KiB by default, 2 MiB at most.",
   "profilePhoto.selfService|label": "People may set their own photo",

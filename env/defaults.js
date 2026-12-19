@@ -549,6 +549,7 @@ var config = {
     displayName: "",            // Display name
     logoAlt: "",                // Logo alternative text
     logoLinkUrl: "",            // Logo link
+    hideProduct: false,         // Hide the product
     logoMaxBytes: 262144        // Largest logo (bytes)
   },
 

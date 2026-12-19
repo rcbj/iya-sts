@@ -665,11 +665,12 @@ setting does is on [Sign-in appearance](sign-in-appearance.md).
 | `POST /admin-api/branding/logo` | `admin:write` | The body is the image. The optional `alt` query parameter sets its alternative text |
 | `POST /admin-api/branding/remove-logo` | `admin:write` | Removes the logo. The alternative text stays |
 
-A save takes these twelve members: `branding.layout`, `branding.accentColor`,
-`branding.pageColor`, `branding.cardColor`, `branding.textColor`,
-`branding.darkAccentColor`, `branding.darkPageColor`,
+A save takes these thirteen members: `branding.layout`,
+`branding.accentColor`, `branding.pageColor`, `branding.cardColor`,
+`branding.textColor`, `branding.darkAccentColor`, `branding.darkPageColor`,
 `branding.darkCardColor`, `branding.darkTextColor`, `branding.displayName`,
-`branding.logoAlt` and `branding.logoLinkUrl`. The light colours are judged
+`branding.logoAlt`, `branding.logoLinkUrl` and
+`branding.hideProduct`. The light colours are judged
 against the light card and the dark colours against the dark card.
 `branding.logoMaxBytes` applies to the whole service. Set it with
 `POST /admin-api/config/set` in the default realm.

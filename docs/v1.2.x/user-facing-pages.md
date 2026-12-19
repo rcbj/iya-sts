@@ -101,7 +101,8 @@ how the answer reaches the application are unchanged.
 pages to become one: the browser draws it, in its own language, from
 `GET /home-api/front` — a JSON view of the version, the mode and the six
 links — so it needs JavaScript; with scripts blocked it says so and links
-the documentation.
+the documentation. In a realm with `branding.hideProduct` on, `/` is a
+blank white page instead ([The footer on every page](#the-footer-on-every-page)).
 
 ## The user portal
 
@@ -441,6 +442,14 @@ WS-Federation, `form_post` and SAML POST bindings, the OpenID Connect session
 iframe at `/oauth2/check_session`, the fragment page a federation relationship
 uses, and the Kerberos exchange at `/authn/spnego`. Neither does the embedded
 protocol debugger, which is a separate application.
+
+**A realm can hide the product.** With `branding.hideProduct` on, the
+realm's pages carry no footer at all — no links, icons, copyright or
+version — and its front page at `/` is a blank white page answered with
+`200`, so they do not say which identity provider is behind them. The front
+page's own script, stylesheet, view (`/home-api/front`) and logo
+(`/logo.png`) are then not there. It is off by default in every mode; see
+[Sign-in appearance](sign-in-appearance.md#the-settings).
 
 The page that ends a browser flow ("This request could not be completed", and
 the other refusals drawn that way) is for the person, in the chosen language

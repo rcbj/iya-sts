@@ -3604,6 +3604,28 @@ const SETTINGS = [
                  'not a link, which is the default: a sign-in page with ' +
                  'nothing to follow off it is the safer one.' },
 
+  // THE PAGES WITHOUT THE PRODUCT (rcbj, 2026-12-19, #3010): a deployment
+  // that would rather not tell whoever opens its sign-in page which identity
+  // provider it runs. Off by default in EVERY mode (rcbj's decision), and
+  // per realm, like the rest of the appearance. On, no footer is drawn at
+  // all — not an empty one — so neither the markup nor its stylesheet link
+  // names the product (`common/page_footer.ts`); and the front door, which
+  // is the product's page through and through, answers a blank white page
+  // with 200, its view, script, stylesheet and logo nothing at all
+  // (`home/home.ts`).
+  { key: 'branding.hideProduct', group: 'Sign-in appearance',
+    label: 'Hide the product',
+    env: 'STS_BRANDING_HIDE_PRODUCT', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Say nowhere on this realm\'s pages which identity ' +
+                 'provider this is. Every page is drawn without its footer ' +
+                 '(no Documentation, Contact or About links, no social ' +
+                 'media icons, no copyright line and no version), and the ' +
+                 'front page at / answers a blank white page. Off, the ' +
+                 'default in every mode, every page carries the footer and ' +
+                 '/ is the service\'s front page. Takes effect at the next ' +
+                 'page drawn.' },
+
   { key: 'branding.logoMaxBytes', group: 'Sign-in appearance',
     label: 'Largest logo (bytes)',
     env: 'STS_BRANDING_LOGO_MAX_BYTES', type: 'int', dflt: 262144,

@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "Vart logotypen leder när den följs, en absolut https-URL (annars STS-AUTHN-0551). Tom är logotypen ingen länk, vilket är standardvärdet: en inloggningssida utan något att följa ut från är den säkrare."
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "Dölj produkten"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "Ingen sida i denna realm säger vilken identitetsleverantör detta är. Varje sida ritas utan sin sidfot (inga länkar till Dokumentation, Kontakt eller Om, inga ikoner för sociala medier, ingen copyrightrad och ingen version), och startsidan på / svarar med en tom vit sida. Av, standard i alla lägen, bär varje sida sidfoten och / är tjänstens startsida. Gäller från nästa sida som ritas."
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "Största logotyp (byte)"

@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "Où mène le logo quand on le suit, une URL https absolue (STS-AUTHN-0551 sinon). Vide, le logo n’est pas un lien, ce qui est la valeur par défaut : une page de connexion sans rien à suivre vers l’extérieur est la plus sûre."
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "Masquer le produit"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "Aucune page de ce domaine n'indique quel fournisseur d'identité est utilisé. Chaque page est dessinée sans son pied de page (pas de liens Documentation, Contact ou À propos, pas d'icônes de réseaux sociaux, pas de ligne de copyright ni de version), et la page d'accueil à / répond par une page blanche vide. Désactivé, la valeur par défaut dans tous les modes, chaque page porte le pied de page et / est la page d'accueil du service. Prend effet à la prochaine page dessinée."
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "Logo le plus grand (octets)"
