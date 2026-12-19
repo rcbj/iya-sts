@@ -263,7 +263,8 @@ EOF
 
 A modify that mixes an allowed attribute with one that is not (`mail`, say)
 is refused 50 as a whole, and nothing in it is applied. `memberOf` is never
-writable this way, because it grants console roles.
+writable by a client in any mode (`STS-LDAP-0076`, since 1.1.1); it used to
+grant console roles, and grants nothing now.
 
 **To change the list:**
 

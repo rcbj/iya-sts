@@ -207,6 +207,14 @@
     "en": "76f7213ce5e8a506",
     "text": "Löscht die gespiegelten LDAP-Verbindungen von Knoten, die keine Mitglieder mehr sind, sowie Abmeldeanweisungen, deren Lebensdauer überschritten ist."
   },
+  "sched.jobs.ldap.memberof-drop.title": {
+    "en": "6da9e30886fea250",
+    "text": "Entfernen selbst geschriebener memberOf-Werte"
+  },
+  "sched.jobs.ldap.memberof-drop.describe": {
+    "en": "7674d0a70121f983",
+    "text": "Entfernt jeden memberOf-Wert eines Eintrags, den keine Heimatzelle geschrieben hat: Ein solcher Wert gewährte bis #1622 seine Gruppe und gewährt jetzt nichts, und kein Client darf einen schreiben. Jeder Wert, den die Gruppe nicht aufführte, wird im Audit-Log festgehalten, damit eine echte Mitgliedschaft wieder hinzugefügt werden kann."
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "Zustellung des Mail-Postausgangs"

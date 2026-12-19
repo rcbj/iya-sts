@@ -9392,12 +9392,12 @@
     "text": "Om varje värde är gruppens common name (`developers`) eller hela dess DN (`cn=developers,ou=groups,dc=example,dc=com`). Båda är vad någons verkliga identitetsleverantör gör — en OIDC-leverantör skickar vanligen namn och Active Directory skickar DN — och en klient som bara har tolkat det ena har aldrig kört den andra vägen."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Tro på en posts egen memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Tro på en posts egen memberOf (pensionerad, ignoreras)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Om en grupp som anges av PERSONENS egen `memberOf` räknas som medlemskap när gruppposten inte listar personen tillbaka. Inget i den här katalogen underhåller memberOf — det är inte ens ett standardattribut — så en klient som skriver det skapar precis den oenigheten, och /admin/groups finns delvis för att VISA den. Den här inställningen avgör vilken sida av den en token tror på. På som standard, eftersom en klient som skrev memberOf och inte fick något anspråk inte har fått veta något om varför; av är hur gruppposten förblir den enda auktoriteten. I båda fallen måste gruppen FINNAS här — en memberOf som inte anger någonting hittar inte på en grupp att lägga i en token."
+    "en": "6e45c5d28251c4a3",
+    "text": "PENSIONERAD 2026-12-19 OCH IGNORERAS. En persons egen memberOf tros aldrig: ingen klient får skriva den, och ett gruppanspråk bär de grupper som listar en person och inget annat. Inställningen accepteras fortfarande, så en konfiguration som nämner den startar ändå; påslagen ändrar den ingenting och loggas en gång per process (STS-REG-0381). Ta bort den."
   },
   "roles.claim|label": {
     "en": "0cccb2ed17abf5e3",

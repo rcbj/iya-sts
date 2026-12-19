@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "直到目录以索引无法合并的方式被写入；之后的下一次查找会重建它。每个领域一个索引。"
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf 声明（按组）"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "对于每个组，其自身 memberOf 指向该组的条目，这样组页面和名册页面不必为每个组遍历一次领域（#352）。"
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "结构性：每个领域一个索引，每个 memberOf 值一行。"
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "直到目录下一次被写入，无论写在何处。"
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "人员（排序后的键）"

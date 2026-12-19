@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Tills katalogen skrivs på ett sätt som indexet inte kan ta in; nästa uppslagning bygger då om det. Ett index per sfär."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf-anspråk, per grupp"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "För varje grupp, de poster vars egen memberOf anger den, så att grupp- och förteckningssidorna inte går igenom sfären en gång per grupp (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Strukturell: ett index per sfär, en rad per memberOf-värde."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Tills katalogen nästa gång skrivs, var som helst."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Personer, som sorterade nycklar"

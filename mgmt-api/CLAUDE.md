@@ -1125,9 +1125,10 @@ knowing before calling either:
   `memberUid` together, which is how `/admin/groups` and the groups claim ask
   it.
 * **Nothing is ever written onto the PERSON.** `memberOf` is maintained by
-  nothing in this service and is not even a standard attribute; a value written
-  there is one no other door here can take away, which is why `admin_rbac.js`
-  REFUSES a revoke of a membership held that way.
+  nothing in this service on 1.1.x, no client may write it, and since #1622 it
+  grants nothing, so a console role is held and revoked through the group
+  alone (`STS-ADMIN-0586`, the refused revoke of a `memberOf` grant, is
+  retired).
 
 **REMOVING a member and DELETING a group are deliberately not here.** Both doors
 exist — an `ldapmodify` or a SCIM `PATCH` for a membership, an `ldapdelete` or a

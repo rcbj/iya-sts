@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "إلى أن يُكتب الدليل على نحو لا يستطيع الفهرس دمجه؛ ثم يعيد البحث التالي بناءه. فهرس واحد لكل نطاق ثقة."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "مطالبات memberOf، حسب المجموعة"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "لكل مجموعة، المداخل التي يسمّي memberOf الخاص بها تلك المجموعة، بحيث لا تمر صفحتا المجموعات والكشوف على نطاق الثقة مرة لكل مجموعة (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "بنيوي: فهرس واحد لكل نطاق ثقة، وصف واحد لكل قيمة memberOf."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "إلى الكتابة التالية للدليل، في أي مكان."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "الأشخاص، كمفاتيح مرتَّبة"

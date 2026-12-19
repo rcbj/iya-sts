@@ -4662,10 +4662,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    `uniqueMember` and `memberUid` exactly as the console's member list does —
    `memberUid` holds a bare name and the other two hold a DN, and treating them
    alike is how every `posixGroup` membership silently stops reaching a token.
-   It reports BOTH directions (`via` for the group's own attributes,
-   `viaMemberOf` for the person's claim) and applies neither, because which one
-   a token believes is `groups.claimFromMemberOf` and that is a policy. Same
-   split as `oauth2_bcp.js` and `oauth2.js`. **An entry is not required**: a
+   It reports the groups that LIST the person (`via`, the group's own
+   attributes) and nothing else: a person's own `memberOf` is never believed
+   since #1622 (rcbj, 2026-12-19, ported to 1.1.x), except a projection's,
+   which its home cell wrote. `groups.claimFromMemberOf`, which chose whether
+   such a value counted, is retired and ignored (STS-REG-0381). **An entry is not required**: a
    group listing a DN nothing is stored at is a dangling member from the group's
    side and is still the group saying so.
 

@@ -341,8 +341,8 @@ from `listen()`* is the rule this is an instance of.
    argument in full and it is the same one: refusing would make the dangling
    state `/admin/groups` exists to report impossible to produce from this door.
    It does not write `memberOf` onto the person — nothing here maintains that
-   attribute and `admin_rbac.js` refuses a revoke of a membership held that
-   way, so this would be the one door creating a fact no other door can undo.
+   attribute, no client may write it and it grants nothing (#1622), so this
+   would be the one door creating a fact nothing reads.
    And it does not nest-expand, because nothing in this service walks a group
    tree and a function that flattened on the way in would claim a feature that
    is not here. **It is idempotent**, which is `admin_rbac.js`'s `grant()`
@@ -371,9 +371,10 @@ from `listen()`* is the rule this is an instance of.
    do referential integrity before 2026-11-10, so an older store may hold one;
    since then a write may not add one and a delete takes its DN out of every
    group), a member that is
-   itself a **group** (nesting is shown, never expanded — nothing here walks it),
-   and an entry whose own `memberOf` names a group that does not list it back
-   (nothing here maintains `memberOf`; it is not even a standard attribute). Note
+   and itself a **group** (nesting is shown, never expanded — nothing here walks
+   it). (An entry whose own `memberOf` named a group that did not list it back
+   was a third, the Claimed column, until #1622: such a value grants nothing
+   now and is dropped, so there is nothing to report.) Note
    also that `memberUid` holds a bare name where `member` and `uniqueMember` hold a
    DN — resolving the three alike is how every `posixGroup` member gets reported as
    dangling.
@@ -710,7 +711,7 @@ ldif or multi-cell service is unchanged.
     lookups, the group index, the listings and a search answer as a whole
     directory does (rcbj, 2026-09-29; `tests/directory_window.js` section J
     compares the two modes).
-  - `memberOfClaims()` (#352's claims index), `holdingAny()` and
+  - `dropSelfWrittenMemberOf()` (the `ldap.memberof-drop` job), `holdingAny()` and
     `holdersWithValues()` visit the holders only (`eachHolderOfAny()`);
     `personRows()` pages `ou=users` read-only; `batchHasChildren()` asks
     `hasChildren()`; `countDeviceEntries()` and `personCount()` are
@@ -1735,8 +1736,8 @@ The fix is the same shape as the username index's and rests on **a narrow
 invariant that has to be stated, because it is the only thing making it safe**:
 `buildGroupIndex()` calls `groupRuleFor()` on every entry and returns early on a
 falsy one, so a non-group entry contributes to neither half of that index — and
-a person's own `memberOf` is not in there either, because `groupsOfUser()` reads
-it live off the entry and looks the value up in `byDn`. So a write of an entry
+a person's own `memberOf` is not in there either: `groupsOfUser()` reads it
+live off a PROJECTION only (#1622) and looks the value up in `byDn`. So a write of an entry
 that is not a group by placement or by object class **cannot have changed the
 index**, and `putEntry()` stamps the cache forward instead of leaving it to
 rebuild. A group write — every membership change — still rebuilds, which is the
@@ -1956,11 +1957,10 @@ one statement; the function's own comment names the statement.
   `rdnPage` of the direct children of `ou=users` and drops projections and
   entries with no `uid`. The order is the RDN's, which for `uid=<name>` is
   that name, and the cursor answered in `next` is that RDN.
-* **`memberOfClaims()`**: who claims each group through their own `memberOf`,
-  one walk for every group, kept on `directoryVersion` (a `memberOf` can be on
-  any entry, the base included, which no container clock covers).
-  `claimedMembersOf()` was a walk of the realm per group, and `/admin/groups`
-  and the roster asked it once per group and per role. The list's member
+* **The claims index went with #1622** (`memberOfClaims()`,
+  `claimedMembersOf()`, the `ldap.memberof-claims` cache): a person's own
+  `memberOf` grants nothing, so `/admin/groups` and the roster have no second
+  list to draw. The list's member
   counts are a Map lookup per value (`memberPresenceOf()`), not a resolution.
 * **`/admin/ldap/directory`** sorts `{ dn, origin }` with one collator and
   copies the attributes of the shown rows only (`directoryRowOf()`); a `q`
@@ -3748,8 +3748,7 @@ an unchanged hash written back, are handled before any of that. A refusal is
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
 Write rule: an entry under a Directory → Policies container, the role's
 group (`admin.securityGroup`), a policy reference attribute on an add or a
-modify, a `memberOf` naming that group (a grant, since `admin_rbac.ts`
-honours both directions), and a holder's entry other than the bound DN's
+modify, and a holder's entry other than the bound DN's
 own need the Security Administrator's role (`rolesGrant(roles,
 'security')`), held through the default realm's roster or the operation's
 realm's — Admin Write or not; anybody else is refused `STS-LDAP-0203`.
@@ -3765,9 +3764,10 @@ any realm — `ou=trustAnchors` (the client-certificate truststore),
 `ou=federations` (whose signing certificates decide whose assertions this service
 believes), `ou=policies`, `ou=roles` and every person. **One write was an
 escalation rather than vandalism**: `admin-ui/admin_rbac.ts` reads a person's OWN
-`memberOf` when it decides whether they hold a console role, so
+`memberOf` when it decided whether they held a console role (until #1622), so
 `memberOf: cn=admin-write,…` written on your own entry made you an administrator
-of the service.
+of the service. Since #1622 that value grants nothing and no client may write
+it in either mode (`ALWAYS_PROTECTED_OPERATIONAL`).
 
 `directoryWriteRefusal()` is called at the top of the add, delete, modify and
 modifyDN handlers — BEFORE the target's existence is checked, so a refusal teaches
@@ -3801,7 +3801,7 @@ Every refusal is `insufficientAccessRights` (50). Four decisions are in it:
   connection an administrator of the directory on exactly the deployment nobody
   has set up.
 * **AN ALLOWLIST, BECAUSE THE DIRECTORY IS SCHEMALESS** and the names that matter
-  look ordinary: `memberOf` grants the console roles, `employeeType` is what the
+  look ordinary: `memberOf` granted the console roles until #1622, `employeeType` is what the
   seeded XACML policy decides on, `mail` and `cn` are asserted in tokens, and every
   `sts*` attribute is a credential. The default is contact details plus
   `userPassword`, which still meets the password policy in
@@ -4413,8 +4413,8 @@ Three things here are this directory's.
   credential catalogue's that are on neither (`schacDateOfBirth`, `c`,
   `employeeStatus`), computed per call. So a row added to either list is
   editable with nothing else to change. It is an ALLOWLIST for the reason
-  the socket's write authorization is one. `memberOf` grants console roles,
-  and every `sts*` attribute is a credential. A name on neither list is
+  the socket's write authorization is one. `memberOf` granted console roles
+  until #1622, and every `sts*` attribute is a credential. A name on neither list is
   refused by name (`STS-LDAP-0103`).
 * **FOUR KINDS ARE WITHHELD, EACH WITH THE DOOR TO USE.**
   * `userPassword` (secret): `set-password` hashes it.

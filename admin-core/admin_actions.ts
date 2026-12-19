@@ -4507,7 +4507,8 @@ class AdminActions {
   // or '' (STS-ADMIN-0944). Admin Write and the Security Administrator only:
   // each can grant its role again, and Admin Read implies neither. A member
   // counts when the roster resolves them to an entry that is there
-  // (`present`), by the group's own list or by their own `memberOf`.
+  // (`present`), by the group's own list (their own `memberOf` grants
+  // nothing since #1622).
   private lastRoleHolder(username: string, dn: string): string {
     const { log, rbac, realms } = this.deps;
     log.debug("Entering AdminActions.lastRoleHolder().");

@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Jusqu’à ce que l’annuaire soit écrit d’une manière que l’index ne peut pas intégrer ; la recherche suivante le reconstruit alors. Un index par domaine."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "Déclarations memberOf, par groupe"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Pour chaque groupe, les entrées dont le propre memberOf le nomme, afin que les pages des groupes et des listes d’administrateurs ne parcourent pas le domaine une fois par groupe (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Structurelle : un index par domaine, une ligne par valeur memberOf."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Jusqu’à la prochaine écriture dans l’annuaire, où que ce soit."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Personnes, sous forme de clés triées"

@@ -2810,8 +2810,8 @@ owns the store, and reimplementing any of it here is how the console and an
 * **A group in the directory now reaches a token, and still grants nothing.**
   `groups.claim` (ON by default) puts a claim naming somebody's group membership
   in every access token, ID Token and both SAML assertions; `groups.claimName`,
-  `groups.claimValue` (`cn` or the whole DN) and `groups.claimFromMemberOf`
-  shape it. It is the one feature here that reads `ou=groups` back out. Nothing
+  `groups.claimValue` (`cn` or the whole DN) shape it
+  (`groups.claimFromMemberOf` is retired and ignored since #1622). It is the one feature here that reads `ou=groups` back out. Nothing
   reads the claim: no endpoint checks it and nothing decides anything on it, so
   the two sentences are kept apart everywhere they appear. It is defensible as
   ON by default only because the claim is OMITTED ENTIRELY for somebody in no

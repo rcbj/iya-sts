@@ -1175,17 +1175,15 @@ async function reportCandidates(lookups: Lookup[], ldap: any,
 // The names of the groups that LIST this person, from the directory's own
 // group index (`groupsOfUser()`, what every token's groups claim reads)
 // rather than from a pass over every group: a candidate's row needs its
-// groups, not the realm's. A group the person only claims through their
-// own `memberOf` is left out, as the walk's index leaves it out.
+// groups, not the realm's. Every row it answers is a membership: since
+// #1622 a person's own `memberOf` is never believed there.
 function reportGroupNamesOf(ldap: any, username: string): string[] {
   log.debug("Entering reportGroupNamesOf().");
   const names: string[] = [];
   if (username && typeof ldap.groupsOfUser === 'function') {
     const answer = ldap.groupsOfUser(username) || {};
     (answer.groups || []).forEach(function (group: any): void {
-      const listed = Array.isArray(group.via) ? group.via.length > 0 :
-        !group.viaMemberOf;
-      if (listed && group.cn && names.indexOf(group.cn) < 0) {
+      if (group.cn && names.indexOf(group.cn) < 0) {
         names.push(group.cn);
       }
     });

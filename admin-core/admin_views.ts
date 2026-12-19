@@ -9486,15 +9486,14 @@ class AdminViews {
           you: { username: state.username, roles: state.roles,
                  read: state.read, write: state.write,
                  viaEmptyRoster: state.open },
-          // THE ROLES WITHOUT THEIR MEMBER LISTS (2026-09-13). `members` and
-          // `claimed` were every membership value of each role, unpaged, and
+          // THE ROLES WITHOUT THEIR MEMBER LISTS (2026-09-13). `members` was
+          // every membership value of each role, unpaged, and
           // they are the same rows `grants` carries — paged, and narrowed to
           // one role by `?role=`. So a role here is what it is and how many
           // hold it; who holds it is `grants`.
           roles: info.roles.map(function (role) {
             const out = Object.assign({}, role);
             delete out.members;
-            delete out.claimed;
             return out;
           }),
           grants: shown,
@@ -9762,7 +9761,6 @@ class AdminViews {
         roles: info.roles.map(function (role) {
           const out = Object.assign({}, role);
           delete out.members;
-          delete out.claimed;
           return out;
         }),
         grants: shown,
@@ -10936,12 +10934,10 @@ class AdminViews {
     const group = info.group;
     const known = this.knownUserKeys();
 
-    // Two lists on this page and a page parameter each, sharing `per` — the
-    // same arrangement the users drill-down has, and for the same reason: one
-    // `page` would move both, and the two disagreements this page exists to
-    // show are read against each other, so advancing the members while the
-    // claimants jumped with them would be the one navigation that makes the
-    // page harder to read than no navigation.
+    // ONE list on this page since #1622: the "claimed" list beside it, the
+    // entries whose own `memberOf` named the group while it did not list
+    // them, went when such a value stopped granting anything. Its page
+    // parameter, `claimedPage`, is still accepted and ignored.
     //
     // The counts above the tables — memberCount, presentCount, danglingCount —
     // stay counts of the WHOLE list and are read off the directory rather than
@@ -10950,21 +10946,19 @@ class AdminViews {
     const params = this.pageParamsOf(req.query);
     const memberPage = this.pagedRows(req.query, group.members,
                                       { name: 'members', noun: 'members' });
-    const claimedPage = this.pagedRows(req.query, group.claimed,
-                                       { name: 'claimed', noun: 'entries' });
 
     // THE GROUP AS THIS PAGE OF IT, which the page used to build after its own
     // row markup — so the first pass of this split returned a name nothing
     // here declared. Recovered from the committed file rather than retyped.
     const pagedGroup = Object.assign({}, group, {
-      members: memberPage.shown, claimed: claimedPage.shown
+      members: memberPage.shown
     });
     // WHO OF THIS PAGE HAS AUTHENTICATED HERE (#446): the users-page links
     // are drawn only for them, and the page is drawn from this answer. Only
     // the names on this page, because the register is every person who ever
     // signed in and the page needs a dozen of them.
     const knownHere: Record<string, boolean> = {};
-    memberPage.shown.concat(claimedPage.shown).forEach(function (one) {
+    memberPage.shown.forEach(function (one) {
       if (one.userKey && known[one.userKey]) {
         knownHere[one.userKey] = true;
       }
@@ -10972,7 +10966,7 @@ class AdminViews {
     log.debug("Leaving AdminViews.groupDetailJson().");
     return {
       info: info, group: group, known: known, params: params,
-      memberPage: memberPage, claimedPage: claimedPage, pagedGroup: pagedGroup,
+      memberPage: memberPage, pagedGroup: pagedGroup,
       json: Object.assign({ found: true }, info, {
         canWrite: !!groupWriter,
         group: pagedGroup,
@@ -10983,7 +10977,6 @@ class AdminViews {
         // Closed to its owners, and why (#607).
         ownership: this.ownershipOf('group', group.dn),
         membersPaging: this.pagingJson(memberPage.paging),
-        claimedPaging: this.pagingJson(claimedPage.paging),
         known: knownHere,
         adminGroups: { read: config.value('admin.readGroup'),
                        write: config.value('admin.writeGroup') }

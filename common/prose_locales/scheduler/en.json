@@ -51,6 +51,8 @@
   "sched.jobs.krb5.krbtgt-rotate-now.describe": "Rotates the realm's krbtgt key now. With invalidate, keeps no previous version: every TGT issued before it is refused and a Shared Signals event says so.",
   "sched.jobs.ldap.connection-mirror-maintenance.title": "LDAP connection mirror maintenance",
   "sched.jobs.ldap.connection-mirror-maintenance.describe": "Deletes the mirrored LDAP connections of nodes that are no longer members, and sign-out instructions past their lifetime.",
+  "sched.jobs.ldap.memberof-drop.title": "Self-written memberOf drop",
+  "sched.jobs.ldap.memberof-drop.describe": "Takes out every memberOf value an entry carries that a home cell did not write: such a value granted its group until #1622 and grants nothing now, and no client may write one. Each value the group did not list is recorded in the audit log so a real membership can be added back.",
   "sched.jobs.mail.deliver.title": "Mail outbox delivery",
   "sched.jobs.mail.deliver.describe": "Sends every queued message that is due — a retry whose backoff has passed, a lease that lapsed, a row restored after a restart — dead-letters any still pending past mail.retentionS, and removes finished rows past it.",
   "sched.jobs.oauth2.backchannel-logout-sweep.title": "Back-channel logout sweep",

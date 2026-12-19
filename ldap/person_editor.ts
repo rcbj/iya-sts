@@ -33,8 +33,8 @@
 //
 // **IT IS AN ALLOWLIST FOR `inetorgperson.ts`'s REASON**: an entry here
 // carries whatever anybody put on it, including this service's own `sts*`
-// credentials, `memberOf` (which grants the console roles — see
-// `ldap_server.js`'s write authorization) and the sighting attributes a
+// credentials, `memberOf` (which granted the console roles until #1622, and
+// which no client may write) and the sighting attributes a
 // sign-in records. An attribute that is on neither list is not offered and is
 // refused by name, so a new credential attribute cannot become editable by
 // accident.

@@ -332,8 +332,7 @@ var config = {
   groups: {
     claim: true,
     claimName: "groups",
-    claimValue: "cn",       // "cn" or "dn"
-    claimFromMemberOf: true
+    claimValue: "cn"        // "cn" or "dn"
   },
 
   // --- Audit log ---------------------------------------------------------

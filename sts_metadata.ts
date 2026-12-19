@@ -1317,9 +1317,8 @@ const SPECS: Spec[] = [
               'or matching rules is checked. memberOf is NOT from this ' +
               'document or any other — it is Microsoft\'s and OpenLDAP\'s, ' +
               'maintained by the server in the directories that have it and ' +
-              'maintained by nothing here, so a client can write it onto an ' +
-              'entry and disagree with the group. /admin/groups reports that ' +
-              'disagreement rather than hiding it. Its applicationProcess ' +
+              'by nothing here, and since #1622 no client may write it and ' +
+              'it grants nothing. Its applicationProcess ' +
               'class is the one REGISTERED class an application entry under ' +
               'ou=applications carries: it brings cn and description, and ' +
               'there is nothing standard anywhere for a client_id, a set of ' +
@@ -6022,8 +6021,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'either direction, and refusing here would make the dangling state ' +
           '/admin/groups exists to report impossible to produce from this ' +
           'door. Nothing is written onto the PERSON: memberOf is maintained ' +
-          'by nothing here and a value written there is one no other door ' +
-          'can take away. REMOVING a member is not here — it is an ' +
+          'by nothing here, no client may write it, and it grants nothing ' +
+          '(#1622). REMOVING a member is not here — it is an ' +
           'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',

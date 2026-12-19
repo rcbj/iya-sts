@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "जब तक निर्देशिका ऐसे रूप में न लिखी जाए जिसे सूचकांक समेट न सके; अगला लुकअप तब उसे फिर बनाता है। प्रति क्षेत्र एक सूचकांक।"
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf क्लेम, समूह के अनुसार"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "प्रत्येक समूह के लिए वे प्रविष्टियाँ जिनका अपना memberOf उसे नामित करता है, ताकि समूह और रोस्टर पृष्ठ प्रति समूह एक बार क्षेत्र पर न चलें (#352)।"
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "संरचनात्मक: प्रति क्षेत्र एक सूचकांक, प्रति memberOf मान एक पंक्ति।"
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "जब तक निर्देशिका अगली बार कहीं भी न लिखी जाए।"
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "लोग, क्रमबद्ध कुंजियों के रूप में"

@@ -579,6 +579,10 @@
     "en": "df3057c73cc1b56c",
     "text": "एक bind"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "memberOf अपग्रेड ने वह मान हटा दिया जो किसी प्रविष्टि ने स्वयं के लिए लिखा था और जिसे उसका समूह सूचीबद्ध नहीं करता था"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "एक अनुप्रयोग पहली बार देखा गया"

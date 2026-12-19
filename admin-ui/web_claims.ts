@@ -522,28 +522,16 @@ class ClaimsPage {
     const state = groups;
     const answer = groups.preview;
     const rows = answer.groups.map(function (group) {
-      // WHY this group is in the list, which is the whole of the memberOf
-      // disagreement in one cell: `member` and its two siblings are the GROUP
-      // saying so, memberOf is the PERSON saying so, and this directory
-      // maintains neither from the other.
-      const how = group.via.length
-        ? group.via.map(function (name) {
-          return '<code>' + kit.esc(name) + '</code>';
-        }).join(', ')
-        : '';
-      const counted = group.via.length || state.memberOfCounts;
+      // WHY this group is in the list: the attribute of the group that
+      // names the person (`member` and its two siblings), or `memberOf` for
+      // a person homed in another cell, whose home listed them. Their own
+      // memberOf grants nothing since #1622, so every row here counts.
+      const how = group.via.map(function (name) {
+        return '<code>' + kit.esc(name) + '</code>';
+      }).join(', ');
       return '<tr><td><code>' + kit.esc(group.dn) + '</code></td>' +
         '<td>' + kit.esc(group.cn) + '</td>' +
-        '<td>' + (how || '&mdash;') +
-        (group.viaMemberOf
-          ? (how ? ', ' : '') + t.html('consoleClaims.ownMemberOf') +
-            (state.memberOfCounts ? ''
-                                  : ' <em>' +
-                                    t.html('consoleClaims.notCounted') +
-                                    '</em>')
-          : '') + '</td>' +
-        '<td>' + (counted ? t.html('consoleClaims.yes')
-                          : t.html('consoleClaims.no')) + '</td></tr>';
+        '<td>' + (how || '&mdash;') + '</td></tr>';
     }).join('');
 
     // The reason a person gets no claim is the view's sentence, drawn as it
@@ -573,8 +561,7 @@ class ClaimsPage {
               kit.esc(state.problem)
             : t.html('consoleClaims.groupsOn',
                      { claim: state.claim,
-                       form: state.valueForm === 'dn' ? 'dn' : 'cn',
-                       counts: state.memberOfCounts ? 'yes' : 'no' }))
+                       form: state.valueForm === 'dn' ? 'dn' : 'cn' }))
         : t.html('consoleClaims.groupsOff')) +
       t.html('consoleClaims.groupsChangeA') +
       '<a href="/admin/groups">' + t.html('consoleClaims.linkGroupsPage') +
@@ -596,7 +583,7 @@ class ClaimsPage {
       (answer.groups.length
         ? '<table><tr><th>' + t.html('consoleClaims.colGroup') +
           '</th><th>cn</th><th>' + t.html('consoleClaims.colNamedBy') +
-          '</th><th>' + t.html('consoleClaims.colCounted') + '</th></tr>' +
+          '</th></tr>' +
           rows + '</table>'
         : kit.note(t.html('consoleClaims.noGroup',
                           { user: previewUser,
