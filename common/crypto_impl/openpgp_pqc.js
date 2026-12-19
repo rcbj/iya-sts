@@ -46,10 +46,11 @@
 // RFC 9980 section 4.3.1) in front of a v2 SEIPD (RFC 9580 section
 // 5.13.2, AES-256 with OCB). The obsolete SEIPD type 9 is never written.
 //
-// A leaf: node `crypto`, and `@noble/curves` plus `pqc.js` only when a
-// signature or an encapsulation is actually checked. `@noble/curves`
-// VERIFIES (public values only); the encryption's X25519/X448 is node's
-// OpenSSL since 2026-11-30 (`ephemeralShare()`).
+// A leaf: node `crypto`, and `pqc.js` only when a signature or an
+// encapsulation is actually checked. The EdDSA half is VERIFIED by node's
+// OpenSSL since #3042 (`verifyEddsa()`; @noble/curves until then), and the
+// encryption's X25519/X448 is node's OpenSSL since 2026-11-30
+// (`ephemeralShare()`).
 // ---------------------------------------------------------------------------
 
 'use strict';
@@ -540,13 +541,17 @@ function splitSignature(params, spec) {
 function verifyEddsa(spec, eccPub, eccSig, digest) {
   log.debug("Entering verifyEddsa().");
   let ok = false;
+  // Node's OpenSSL since #3042 (ASVS 5.0.0 11.2.1), under RFC 8032's
+  // rule; @noble/curves 1.4.0 verified it until then, under ZIP-215, which
+  // also accepts a non-canonical point. Pure EdDSA with an empty context.
+  const crv = { ed25519: 'Ed25519', ed448: 'Ed448' }[spec.ecc];
   try {
-    if (spec.ecc === 'ed25519') {
-      const ed25519 = require('@noble/curves/ed25519').ed25519;
-      ok = ed25519.verify(eccSig, digest, eccPub);
-    } else if (spec.ecc === 'ed448') {
-      const ed448 = require('@noble/curves/ed448').ed448;
-      ok = ed448.verify(eccSig, digest, eccPub);
+    if (crv) {
+      const key = crypto.createPublicKey({ format: 'jwk', key: {
+        kty: 'OKP', crv: crv,
+        x: Buffer.from(eccPub).toString('base64url') } });
+      ok = crypto.verify(null, Buffer.from(digest), key,
+                         Buffer.from(eccSig));
     }
   } catch (e) {
     // A point that does not decode is a signature that does not verify.

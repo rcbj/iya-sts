@@ -533,6 +533,14 @@ session cookie) needs Admin Read to read and Admin Write to write.
   which run in JavaScript because OpenSSL has none. No JWE algorithm this
   service offers uses them. See
   [Cryptographic inventory](crypto-inventory.md#what-is-still-computed-in-javascript).
+* **Composite ML-DSA signatures** (ML-DSA with ECDSA, EdDSA or RSA, in JOSE,
+  COSE, X.509, CMS, XML and OpenPGP) are signed and verified by node's
+  OpenSSL from end to end: both halves, the classical keys, and the SHA-2
+  or SHAKE256 pre-hash of the message. No JavaScript cryptography library
+  remains on that path. Keys, signatures and algorithm identifiers are
+  unchanged. One verdict is stricter than before: an EdDSA half whose
+  signature or public key is not canonically encoded is refused, as
+  RFC 8032 requires; no conforming signer writes one.
 * **XML encryption** selects and accepts AES-GCM only. AES-CBC is refused when
   decrypting, and cannot be chosen in `saml2.encryptionAlgorithm`.
 * **secp256k1.** ES256K is not offered in discovery, its key is not in

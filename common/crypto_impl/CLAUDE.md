@@ -230,12 +230,16 @@ there was no seam for a disagreement to show at.
 
 ### What it cost to install
 
-**`@noble/curves` and `@noble/hashes`, pinned EXACTLY at `1.4.0`.** `pqc.js`
-requires `@noble/curves/p256` and five more v1 subpaths, which v2 does not
-export — and the pins match the parent's and `tests/package.json`'s, which are
-exact for a reason that now applies here too: a second opinion that floats to a
-different version of the curve library than the opinion it is being compared
-with is not a second opinion.
+**`@noble/hashes`, pinned EXACTLY at `1.4.0`; `@noble/curves` is no longer a
+dependency of the service (#3042, 2026-12-19).** No service file requires
+`@noble/curves` since the composite signatures' classical halves are verified
+by OpenSSL (below); `tests/package.json` still pins it at `1.4.0`, because the
+tests are now where the second reading lives (`tests/composite_openssl_paths.js`,
+`tests/composite_legacy_keys.js`, `tests/secret_ops_openssl.js`). The pins
+match the parent's, which are exact for a reason that applies here too: a
+second opinion that floats to a different version of the curve library than
+the opinion it is being compared with is not a second opinion.
+`@noble/hashes` stays for `crypto.js`'s TurboSHAKE, which OpenSSL 3.5 lacks.
 
 **1.4.0 cannot write or read a P-521 ECDSA signature in DER (#445).** Its
 codec puts the SEQUENCE length in one byte, and a P-521 Ecdsa-Sig-Value is
@@ -258,10 +262,12 @@ pool, for the key pair (`generateTradKey()`), the public key
 (`tradPublicBytes()`) and the signature (`signTrad()`: ECDSA over the
 section's hash as a DER Ecdsa-Sig-Value, `dsaEncoding: 'der'`, so P-521's
 long form is OpenSSL's; EdDSA pure). The stored forms are unchanged, so a
-key made before signs as it did. **Verifying stays on `@noble/curves`**:
-public values only, and it is the second reading
-`tests/composite_ecdsa_der.js` holds every OpenSSL half to (and OpenSSL
-verifies each half in the other direction).
+key made before signs as it did. **Verifying moved to OpenSSL too on
+2026-12-19 (#3042, ASVS 5.0.0 11.2.1)**, after the same strict DER reading
+(`verifyEcdsaOnNode()` on every curve, `verifyEddsaOnNode()`), and so did
+the composite pre-hash (`HASHES`). The second reading is `@noble/curves` in
+the tests: `tests/composite_openssl_paths.js` signs with each and verifies
+with the other on fresh keys for every composite.
 
 `@noble/post-quantum` was already a dependency (`common/pq_jose.js`) and its own
 nested `@noble/hashes` is unaffected.
@@ -281,9 +287,15 @@ are the bytes they were; an ECDSA half is written with the low `s` (not
 because noble asks for it: 1.4.0 sets `lowS: false` for P-256 and P-384,
 so it neither wrote nor refused a high one), and it is no longer
 deterministic (OpenSSL's random k where noble used RFC 6979).
-`@noble/curves` is left for verifying, `@noble/hashes` for the pre-hash
-of the message, and `crypto_inventory.js`'s `IN_JAVASCRIPT` lists every
-operation still computed in JavaScript and why. `openpgp_pqc.js`'s
+**The verifying and the pre-hash followed on 2026-12-19 (#3042)**: every
+composite signature path, JOSE, COSE, X.509 and OpenPGP, is OpenSSL end to
+end (the RSA half is node's Web Crypto, which is OpenSSL too), and
+`pqc.js` holds the curve orders for the low `s` itself. One verdict can
+differ from the old one, deliberately: an EdDSA signature or key in a
+non-canonical encoding, which @noble/curves' default (ZIP-215) accepted and
+OpenSSL (RFC 8032) refuses; no RFC 8032 signer writes one.
+`crypto_inventory.js`'s `IN_JAVASCRIPT` lists every operation still
+computed in JavaScript and why. `openpgp_pqc.js`'s
 ephemeral X25519/X448 is OpenSSL's too (`ephemeralShare()`).
 `tests/secret_ops_openssl.js`.
 
@@ -410,9 +422,9 @@ defined them, and `pqc.js`'s SPECS cites them to an `-03` entry.
 ones (OIDs .47 and .50) were recorded as missing, "in no library in this
 dependency tree", which stopped being true when the classical half moved to
 node's OpenSSL (#2321): OpenSSL has both RFC 5639 curves. They SIGN and
-VERIFY on node (`verifyEcdsaOnNode()`), because @noble/curves has no
-brainpool, so they lack the second, independent verifier the NIST curves
-have; node also writes no JWK for a brainpool key, which is why the scalar
+VERIFY on node (`verifyEcdsaOnNode()`), as every curve does since #3042;
+@noble/curves has no brainpool, so they lack the second, independent
+reading the NIST curves get in the tests; node also writes no JWK for a brainpool key, which is why the scalar
 and the point are read out of SEC 1 and the SPKI instead.
 
 **WHAT IS STILL NOT OFFERED, AND WHY.** XML Signature has no composite

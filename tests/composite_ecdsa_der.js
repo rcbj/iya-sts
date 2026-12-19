@@ -24,13 +24,13 @@
 // visible on an HTTP endpoint that the protocol suite could drive without
 // reimplementing the split.
 //
-// SINCE 2026-11-30 (ASVS 5.0.0 11.2.4) OPENSSL MAKES THE HALF, AND THIS FILE
-// HOLDS IT TO THE OTHER READING. pqc_x509.js signs the ECDSA and EdDSA
-// halves, and makes and derives their keys, with node's OpenSSL rather than
-// @noble/curves; it still verifies with @noble/curves. So every case here is
-// a signature OpenSSL made that the JavaScript verifier must accept, and the
-// EdDSA cases (Ed25519 and Ed448) that OpenSSL must verify against the
-// public key the composite carries.
+// SINCE 2026-11-30 (ASVS 5.0.0 11.2.4) OPENSSL MAKES THE HALF, AND SINCE
+// #3042 (2026-12-19) OPENSSL VERIFIES IT TOO. pqc_x509.js signs, makes and
+// derives the ECDSA and EdDSA halves with node's OpenSSL, and verifies them
+// there after its own strict DER reading. So every case here is a signature
+// OpenSSL made, in DER, that the module and a separate OpenSSL verification
+// must accept; tests/composite_openssl_paths.js holds the same halves to
+// @noble/curves, the independent reading.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
