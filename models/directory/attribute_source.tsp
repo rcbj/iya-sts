@@ -33,6 +33,7 @@ namespace IyaSts.Directory;
   ]
 })
 model AttributeSource {
+  @protectedField(#{why: "It names the entry: the source's name."})
   @attr(#{what: "The source id, the RDN."})
   cn?: (string)[];
   @attr(#{kind: "single", jsonBlob: true, what: "The whole definition as one JSON value. No password."})

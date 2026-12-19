@@ -146,6 +146,15 @@ function childMain() {
     };
 
     await realms.run(realms.DEFAULT_REALM, async function () {
+      // A RENAME CHANGES A PROTECTED FIELD (#2971): a person's uid, which an
+      // LDAP connection changes only bound as somebody holding Admin Write,
+      // in development too. The renames below are this operator's.
+      ldap.createUser('ss-operator', { invent: false, origin: 'test',
+        attributes: { cn: 'Op', givenName: 'Op', sn: 'Op',
+                      mail: 'ss-operator@example.test' } });
+      require(ROOT + '/admin-ui/admin_rbac').grant('ss-operator', 'write',
+        { via: 'test', actor: 'test' });
+      const OPERATOR = 'uid=ss-operator,' + ldap.usersDn();
       // ====================================================================
       // A. THE DIRECTORY
       // ====================================================================
@@ -207,7 +216,7 @@ function childMain() {
            asked.slice(0, 200));
 
       ldap.performOperation('modifyDN', {
-        dn: bobDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=ss-robert',
+        dn: bobDn, boundDn: OPERATOR, channel: 'ldaps', newRdn: 'uid=ss-robert',
         newSuperior: '', deleteOldRdn: true });
       const robert = ldap.objectFor('ss-robert');
       const robertEntry = robert && robert.entry ? ldap.entries.get(
@@ -472,7 +481,7 @@ function childMain() {
            'D2. two refresh tokens to spend', first.text.slice(0, 160));
 
       ldap.performOperation('modifyDN', {
-        dn: ldap.objectFor('ss-frank').entry.dn, boundDn: '', channel: 'ldaps',
+        dn: ldap.objectFor('ss-frank').entry.dn, boundDn: OPERATOR, channel: 'ldaps',
         newRdn: 'uid=ss-francis', newSuperior: '', deleteOldRdn: true });
       r = await request(port, 'POST', '/oauth2/token', { form: Object.assign({
         grant_type: 'refresh_token',
@@ -598,7 +607,7 @@ function childMain() {
                      after: { entryuuid: [louUuid],
                               mail: ['ss-lou@new.example'] } });
       ldap.performOperation('modifyDN', {
-        dn: ldap.objectFor('ss-lou').entry.dn, boundDn: '', channel: 'ldaps',
+        dn: ldap.objectFor('ss-lou').entry.dn, boundDn: OPERATOR, channel: 'ldaps',
         newRdn: 'uid=ss-louis', newSuperior: '', deleteOldRdn: true });
       const louRows = stats.userRows().filter(function (row) {
         return row.key === 'ss-lou' || row.key === 'ss-louis';
@@ -633,7 +642,7 @@ function childMain() {
       ldap.createUser('ss-kim', { invent: false });
       const kimOpaque = gnapSubject.opaqueIdFor('ss-kim', GNAP_CLIENT);
       ldap.performOperation('modifyDN', {
-        dn: ldap.objectFor('ss-kim').entry.dn, boundDn: '', channel: 'ldaps',
+        dn: ldap.objectFor('ss-kim').entry.dn, boundDn: OPERATOR, channel: 'ldaps',
         newRdn: 'uid=ss-kimberly', newSuperior: '', deleteOldRdn: true });
       const kimByRef = gnapSubject.resolveUser({ reference: kimOpaque },
                                                { client: GNAP_CLIENT });

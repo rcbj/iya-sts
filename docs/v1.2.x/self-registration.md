@@ -136,6 +136,13 @@ registration's `mail` is the address its link was sent to; a social one
 may give `mail`; a profile change may not (an address changes through the
 portal's verified address change).
 
+**A profile change may not change a person's name** (`cn` or `sn`, since
+1.2.0): they are protected fields of the directory, so the change is
+refused with a 403 unless the person holds ADMIN_WRITE. A person's name is
+changed by an administrator, on the console or through `/admin-api`, or by a
+provisioning application over SCIM. See
+[LDAP, Protected fields](ldap.md#protected-fields).
+
 Anything else is refused with a 400, not silently dropped. That includes
 `title`, `employeeType`, `employeeNumber`, `departmentNumber`, `o`, `ou`
 and `uid`: applications authorize on those, so they are an administrator's

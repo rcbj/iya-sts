@@ -19009,6 +19009,21 @@ const CODES = [
       'the group; add the person to the group where the membership was ' +
       'real.',
     spec: 'none — a logged warning' },
+  { code: 'STS-LDAP-0308',
+    summary: 'The directory refused a write that would change a protected ' +
+      'field of an existing entry (#2971): an attribute the model marks ' +
+      '@protectedField — a group\'s or a role\'s members, a person\'s uid, ' +
+      'cn or sn, the name of an entry — written for a door (SCIM, the ' +
+      'management API, the account API) whose caller does not hold ' +
+      'ADMIN_WRITE in the realm, in every mode. Nothing was written.',
+    spec: 'the door\'s own refusal (SCIM 403, a management API 403, an ' +
+      'account API 403)' },
+  { code: 'STS-LDAP-0309',
+    summary: 'An LDAP modify or modifyDN would change a protected field of ' +
+      'an existing entry (#2971) and the bound DN does not hold Admin Write ' +
+      '— an anonymous connection included, in every mode. The changes were ' +
+      'applied to none of the entry.',
+    spec: 'RFC 4511 resultCode insufficientAccessRights (50)' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -19687,6 +19702,14 @@ const CODES = [
       'escape characters (backslashes and line feeds together), which ' +
       'the library\'s filter tokeniser is slow on.',
     spec: 'SCIM invalidFilter (HTTP 400)' },
+  { code: 'STS-SCIM-0093',
+    summary: 'A SCIM write would change a protected field of an existing ' +
+      'resource (#2971): a Group\'s members or displayName, a User\'s ' +
+      'userName or name, which only a caller holding ADMIN_WRITE may ' +
+      'update. A provisioning application holds it as a member of the ' +
+      'realm\'s ADMIN_WRITE role; an unauthenticated caller never does. ' +
+      'Nothing was written.',
+    spec: 'SCIM HTTP 403' },
   { code: 'STS-SPIFFE-0001',
     summary: 'A SPIFFE gRPC handler failed with something that was not a ' +
       'gRPC status, which is a defect in this service (or the request ' +
@@ -32609,6 +32632,15 @@ const CODES = [
       'Also said once if one of those schemas would not compile, after ' +
       'which the process does not hold values to it.',
     spec: 'none: the answer is sent' },
+  { code: 'STS-API-0152',
+    summary: 'A management API write would change a protected field of an ' +
+      'existing entry (#2971) — a group\'s or a role\'s members, a ' +
+      'person\'s uid, cn or sn, the name of an entry — and the token does ' +
+      'not carry admin:write with a subject holding ADMIN_WRITE: an ' +
+      'owner\'s token, development\'s open API, or a Security ' +
+      'Administrator\'s on anything but who holds SECURITY_ADMIN. The ' +
+      'directory refused the write (STS-LDAP-0308).',
+    spec: 'HTTP 403 { error: "forbidden" }' },
   { code: 'STS-API-0153',
     summary: 'A management API WS-Federation action was refused ' +
       '(including an unknown action) and the action layer attached no ' +
@@ -35544,7 +35576,13 @@ const CODES = [
       '(an opt-in or a withdrawal) could not take the person\'s ' +
       'registration lock: another act on the account held it, or the ' +
       'claim store could not be asked. Nothing was written.',
-    spec: 'HTTP 409 "Another change to this account is being made."' }
+    spec: 'HTTP 409 "Another change to this account is being made."' },
+  { code: 'STS-SREG-0048',
+    summary: 'A person\'s own profile edit on the portal named a protected ' +
+      'field (#2971): a person\'s uid, cn and sn, which only a principal ' +
+      'holding ADMIN_WRITE in the realm may update, in every mode. Nothing ' +
+      'was written.',
+    spec: 'HTTP 403 naming the fields' }
   // ===== END ===============================================================
 ];
 

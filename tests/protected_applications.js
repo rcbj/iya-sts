@@ -171,9 +171,19 @@ async function run(t) {
             JSON.stringify({ ok: deleted && deleted.ok,
                              errorName: deleted && deleted.errorName,
                              error: deleted && deleted.error }));
+    // Bound as an administrator: an application's cn is a protected field
+    // (#2971), so an anonymous rename is refused for that first, and this
+    // asks for the protected application's own refusal, which an
+    // administrator meets too.
+    ldap.createUser('pa-operator', { invent: false,
+      attributes: { cn: 'Op', givenName: 'Op', sn: 'Op',
+                    mail: 'pa-operator@example.test' } });
+    require('../admin-ui/admin_rbac').grant('pa-operator', 'write',
+      { via: 'test', actor: 'test' });
     const sinceRename = Date.now();
     const renamed = ldap.performOperation('modifyDN', {
-      dn: consoleDn, boundDn: '', channel: 'ldaps',
+      dn: consoleDn, boundDn: ldap.objectFor('pa-operator').entry.dn,
+      channel: 'ldaps',
       newRdn: 'cn=not-the-console', newSuperior: '', deleteOldRdn: true });
     t.check(renamed && renamed.ok === false &&
             renamed.errorName === 'UnwillingToPerformError' &&

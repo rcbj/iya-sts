@@ -139,6 +139,7 @@ model FederationRelationship {
     what: "THE KEY: a short name an operator chose, unique across both roles. It is the RDN as well, unlike an application's, because this register is CONFIGURED rather than observed — nobody has to accept whatever a protocol presented, so the id can simply be required to be RDN-safe and short."
   })
   fedId?: string;
+  @protectedField(#{why: "It names the entry: the relationship's id."})
   @attr(#{
     kind: "single",
     role: "both",

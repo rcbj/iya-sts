@@ -127,6 +127,9 @@ const config = require('./config');
 // request reads it back with `errorCodes.codeOf()`, and no serialisation of the
 // result can carry it to a client.
 const errorCodes = require('./error_codes');
+// THE PROTECTED FIELDS (#2971): a role's membership is one, and a delete's or
+// a rename's consequence for it is the directory's own write.
+const ProtectedFields = require('./protected_fields');
 
 // ---------------------------------------------------------------------------
 // THE SCHEMA. Published on `/admin/ldap/roles` the way every other container's
@@ -1499,13 +1502,22 @@ function write(name, record) {
   // `{ ok: false }` is truthy. putEntry() answers it for a description
   // that carries an operator code and writes nothing (#1416). The role
   // answer's field is `why`, and it must not be the raw refusal: that
-  // object has no `why`, so the door would report a blank sentence.
+  // object has no `why`, so the door would report a blank sentence. A
+  // change to the role's protected fields (its members, #2971) by a
+  // principal that may not make it keeps the directory's code and reason,
+  // so `/admin-api` answers it as the protected field's 403.
   if (written && written.ok === false) {
-    log.debug('Leaving write(). A description carries an operator code.');
-    return errorCodes.mark({ ok: false,
-             why: (written.errors && written.errors[0]) ||
-                  'A description cannot carry an operator error code.' },
-             written.reason === 'nul' ? 'STS-LDAP-0008' : 'STS-LDAP-0211');
+    log.debug('Leaving write(). The directory refused: ' + written.reason);
+    const refusedFor = written.reason === 'protected-field'
+      ? { ok: false, reason: 'protected-field',
+          why: (written.errors && written.errors[0]) || '' }
+      : { ok: false,
+          why: (written.errors && written.errors[0]) ||
+               'A description cannot carry an operator error code.' };
+    return errorCodes.mark(refusedFor,
+             written.reason === 'protected-field' ? 'STS-LDAP-0308'
+               : (written.reason === 'nul' ? 'STS-LDAP-0008'
+                                           : 'STS-LDAP-0211'));
   }
   if (!written) {
     log.debug('Leaving write(). The directory refused.');
@@ -2345,6 +2357,17 @@ function prose() {
 // write() REPLACES an entry. A console role's people are the roster's, so its
 // `users` never names anybody to take out.
 // ---------------------------------------------------------------------------
+// A CONSEQUENCE OF A DELETE OR A RENAME (#2971), so the directory's own
+// write: run with no principal (`ProtectedFields.asDirectory()`).
+function forgetMember(field, name) {
+  log.debug('Entering forgetMember().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return forgetMemberNow(field, name);
+  });
+  log.debug('Leaving forgetMember().');
+  return answer;
+}
+
 /**
  * Takes a deleted member's name out of every configured role in the ambient
  * realm.
@@ -2353,11 +2376,11 @@ function prose() {
  * @param name - the deleted member's username, group name or identifier
  * @returns the names of the roles it was taken out of
  */
-function forgetMember(field, name) {
-  log.debug('Entering forgetMember(). field=' + field);
+function forgetMemberNow(field, name) {
+  log.debug('Entering forgetMemberNow(). field=' + field);
   const wanted = String(name || '').toLowerCase();
   if (!wanted || MEMBER_FIELDS.indexOf(field) < 0) {
-    log.debug('Leaving forgetMember(). Nothing to forget.');
+    log.debug('Leaving forgetMemberNow(). Nothing to forget.');
     return [];
   }
   const changed = [];
@@ -2396,7 +2419,7 @@ function forgetMember(field, name) {
     log.info('roles: the deleted ' + field.replace(/s$/, '') + ' "' + name +
              '" was taken out of ' + changed.join(', ') + '.');
   }
-  log.debug('Leaving forgetMember(). ' + changed.length + ' role(s).');
+  log.debug('Leaving forgetMemberNow(). ' + changed.length + ' role(s).');
   return changed;
 }
 
@@ -2406,6 +2429,17 @@ function forgetMember(field, name) {
 // name on every role that listed it, so the renamed member holds what it held
 // and nothing is left naming the old name for whatever is made under it next.
 // ---------------------------------------------------------------------------
+// A CONSEQUENCE OF A DELETE OR A RENAME (#2971), so the directory's own
+// write: run with no principal (`ProtectedFields.asDirectory()`).
+function renameMember(field, from, to) {
+  log.debug('Entering renameMember().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return renameMemberNow(field, from, to);
+  });
+  log.debug('Leaving renameMember().');
+  return answer;
+}
+
 /**
  * Renames a member in every configured role in the ambient realm.
  *
@@ -2414,13 +2448,13 @@ function forgetMember(field, name) {
  * @param to - the name it has now
  * @returns the names of the roles changed
  */
-function renameMember(field, from, to) {
-  log.debug('Entering renameMember(). field=' + field);
+function renameMemberNow(field, from, to) {
+  log.debug('Entering renameMemberNow(). field=' + field);
   const was = String(from || '').toLowerCase();
   const now = String(to || '');
   if (!was || !now || was === now.toLowerCase() ||
       MEMBER_FIELDS.indexOf(field) < 0) {
-    log.debug('Leaving renameMember(). Nothing to rename.');
+    log.debug('Leaving renameMemberNow(). Nothing to rename.');
     return [];
   }
   const changed = [];
@@ -2457,7 +2491,7 @@ function renameMember(field, from, to) {
                 row.name + '": ' + result.why);
     }
   });
-  log.debug('Leaving renameMember(). ' + changed.length + ' role(s).');
+  log.debug('Leaving renameMemberNow(). ' + changed.length + ' role(s).');
   return changed;
 }
 
@@ -2543,6 +2577,17 @@ function forgetConferrer(identifier) {
 // directory. A role remove() refuses (a native or built-in name, which no
 // application's role can be) is logged and kept.
 // ---------------------------------------------------------------------------
+// A CONSEQUENCE OF A DELETE OR A RENAME (#2971), so the directory's own
+// write: run with no principal (`ProtectedFields.asDirectory()`).
+function forgetApplicationRoles(identifier) {
+  log.debug('Entering forgetApplicationRoles().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return forgetApplicationRolesNow(identifier);
+  });
+  log.debug('Leaving forgetApplicationRoles().');
+  return answer;
+}
+
 /**
  * Deletes every configured role in the ambient realm that a deleted
  * application owns (its `roleApplication` names the application).
@@ -2550,11 +2595,11 @@ function forgetConferrer(identifier) {
  * @param identifier - the deleted application's identifier
  * @returns the names of the roles deleted
  */
-function forgetApplicationRoles(identifier) {
-  log.debug('Entering forgetApplicationRoles().');
+function forgetApplicationRolesNow(identifier) {
+  log.debug('Entering forgetApplicationRolesNow().');
   const wanted = String(identifier || '').toLowerCase();
   if (!wanted) {
-    log.debug('Leaving forgetApplicationRoles(). Nothing to forget.');
+    log.debug('Leaving forgetApplicationRolesNow(). Nothing to forget.');
     return [];
   }
   const owned = all().filter(function (row) {
@@ -2577,7 +2622,7 @@ function forgetApplicationRoles(identifier) {
     log.info('roles: the deleted application "' + identifier + '" took ' +
              'its roles with it: ' + deleted.join(', ') + '.');
   }
-  log.debug('Leaving forgetApplicationRoles(). ' + deleted.length +
+  log.debug('Leaving forgetApplicationRolesNow(). ' + deleted.length +
             ' role(s).');
   return deleted;
 }

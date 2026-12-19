@@ -48,10 +48,13 @@ namespace IyaSts.Directory;
   ]
 })
 model Person {
+  @protectedField(#{why: "It names the entry and is what every sign-in finds the person by."})
   @attr(#{what: "The username, which names the entry (uid=<username>) and which every sign-in finds the person by, released as the preferred_username claim. Written when the entry is created; a rename is not an attribute edit."})
   uid?: (string)[];
+  @protectedField(#{why: "On person's MUST list (RFC 4519), and released as the name claim."})
   @attr(#{what: "The person's common name, released as the name claim. On person's MUST list, so it cannot be emptied. An administrator, the person on /portal, SCIM or a federated sign-in writes it; in development an entry this service creates gets an invented one."})
   cn?: (string)[];
+  @protectedField(#{why: "On person's MUST list (RFC 4519), and released as the family_name claim."})
   @attr(#{what: "The person's surname. On person's MUST list, so it cannot be emptied. Written as cn is, and released as the family_name claim."})
   sn?: (string)[];
   @attr(#{what: "The person's given name, released as the given_name claim. Written as cn is."})

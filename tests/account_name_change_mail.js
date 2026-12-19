@@ -79,6 +79,17 @@ function childMain() {
         return;
       }
       const bobDn = ldap.objectFor('nc-bob').entry.dn;
+      // A RENAME CHANGES A PROTECTED FIELD (#2971): a person's uid, which an
+      // LDAP connection changes only bound as somebody holding Admin Write,
+      // in development too. The renames that are not the person's own are
+      // this operator's; the person's own (3c) are made as an administrator
+      // of their own, granted before it.
+      ldap.createUser('nc-operator', { invent: false,
+        attributes: { cn: 'Op', givenName: 'Op', sn: 'Op',
+                      mail: 'nc-operator@example.test' } });
+      const adminRbac = require(ROOT + '/admin-ui/admin_rbac');
+      adminRbac.grant('nc-operator', 'write', { via: 'test', actor: 'test' });
+      const OPERATOR = ldap.objectFor('nc-operator').entry.dn;
       let r = ldap.performOperation('modify', {
         dn: bobDn, boundDn: '', channel: 'ldaps',
         changes: [{ operation: 'replace', modification: {
@@ -88,7 +99,7 @@ function childMain() {
 
       // 1. A rename, the old name gone.
       r = ldap.performOperation('modifyDN', {
-        dn: bobDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=nc-robert',
+        dn: bobDn, boundDn: OPERATOR, channel: 'ldaps', newRdn: 'uid=nc-robert',
         newSuperior: '', deleteOldRdn: true });
       let lines = tell('username');
       note(r.ok !== false && lines.length === 1 &&
@@ -104,7 +115,7 @@ function childMain() {
       // 2. A rename keeping the old uid.
       told.length = 0;
       r = ldap.performOperation('modifyDN', {
-        dn: robertDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=nc-rob',
+        dn: robertDn, boundDn: OPERATOR, channel: 'ldaps', newRdn: 'uid=nc-rob',
         newSuperior: '', deleteOldRdn: false });
       lines = tell('username');
       note(r.ok !== false && lines.length === 1 &&
@@ -121,7 +132,7 @@ function childMain() {
         changes: [{ operation: 'replace', modification: {
           type: 'title', values: ['Foreman'] } }] });
       ldap.performOperation('modify', {
-        dn: robDn, boundDn: '', channel: 'ldaps',
+        dn: robDn, boundDn: OPERATOR, channel: 'ldaps',
         changes: [{ operation: 'add', modification: {
           type: 'uid', values: ['nc-another'] } }] });
       note(tell('username').length === 0,
@@ -129,7 +140,7 @@ function childMain() {
            'nothing of a username', JSON.stringify(told));
       told.length = 0;
       ldap.performOperation('modify', {
-        dn: robDn, boundDn: '', channel: 'ldaps',
+        dn: robDn, boundDn: OPERATOR, channel: 'ldaps',
         changes: [{ operation: 'delete', modification: {
           type: 'uid', values: ['nc-another'] } }] });
       lines = tell('username');
@@ -156,11 +167,13 @@ function childMain() {
            'by you', JSON.stringify(told));
       told.length = 0;
       ldap.performOperation('modifyDN', {
-        dn: robDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=nc-self',
+        dn: robDn, boundDn: OPERATOR, channel: 'ldaps', newRdn: 'uid=nc-self',
         newSuperior: '', deleteOldRdn: true });
       const selfDn = ldap.objectFor('nc-self').entry.dn;
       // Over LDAP the writer is the DN the connection bound as, which is
-      // the entry's DN before the rename.
+      // the entry's DN before the rename. An administrator renaming
+      // themselves, since a uid is a protected field (#2971).
+      adminRbac.grant('nc-self', 'write', { via: 'test', actor: 'test' });
       told.length = 0;
       ldap.performOperation('modifyDN', {
         dn: selfDn, boundDn: selfDn, channel: 'ldaps', newRdn: 'uid=nc-rob',
@@ -172,7 +185,7 @@ function childMain() {
       told.length = 0;
       ldap.performOperation('modifyDN', {
         dn: ldap.objectFor('nc-rob').entry.dn,
-        boundDn: 'uid=nc-somebody-else,' + ldap.usersDn(),
+        boundDn: OPERATOR,
         channel: 'ldaps', newRdn: 'uid=nc-rob2', newSuperior: '',
         deleteOldRdn: true });
       lines = tell('username');
@@ -182,7 +195,7 @@ function childMain() {
            JSON.stringify(told));
       told.length = 0;
       ldap.performOperation('modifyDN', {
-        dn: ldap.objectFor('nc-rob2').entry.dn, boundDn: '',
+        dn: ldap.objectFor('nc-rob2').entry.dn, boundDn: OPERATOR,
         channel: 'ldaps', newRdn: 'uid=nc-rob', newSuperior: '',
         deleteOldRdn: true });
 
@@ -214,7 +227,8 @@ function childMain() {
         const available = mail.available();
         note(available, '5. the capturing transport is available');
         ldap.performOperation('modifyDN', {
-          dn: robDn, boundDn: '', channel: 'ldaps', newRdn: 'uid=nc-roberta',
+          dn: robDn, boundDn: OPERATOR, channel: 'ldaps',
+          newRdn: 'uid=nc-roberta',
           newSuperior: '', deleteOldRdn: true });
         const ours = mail.list().filter(function (row) {
           return row.template === 'credential-changed' &&
@@ -245,7 +259,7 @@ function childMain() {
         const queued = mail.list().length;
         try {
           ldap.performOperation('modifyDN', {
-            dn: ldap.objectFor('nc-roberta').entry.dn, boundDn: '',
+            dn: ldap.objectFor('nc-roberta').entry.dn, boundDn: OPERATOR,
             channel: 'ldaps', newRdn: 'uid=nc-bobbie', newSuperior: '',
             deleteOldRdn: true });
         } finally {

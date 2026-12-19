@@ -529,6 +529,16 @@ async function windowedWorker(t) {
   }
 
   // B9. A RENAME onto a DN another worker created, remembered absent here.
+  // A rename changes a person's `uid`, a protected field (#2971) refused to
+  // an anonymous connection in every mode, and this is about the barrier,
+  // not authorization: the rename is bound as an operator holding Admin
+  // Write.
+  const operatorUid = 'p000049';
+  const granted = require('../admin-ui/admin_rbac').grant(operatorUid,
+    'write', { via: 'test', actor: 'test', realm: 'default' });
+  t.check(!!granted && granted.ok !== false,
+          'B9. the operator ' + operatorUid + ' holds Admin Write',
+          JSON.stringify(granted));
   for (const which of ['stale', 'fresh']) {
     const from = which === 'stale' ? 'p000041' : 'p000043';
     const to = 'renamed-' + which;
@@ -538,7 +548,8 @@ async function windowedWorker(t) {
       await apply([keyOf(to)]);
     }
     const renamed = await op('modifyDN', { dn: 'uid=' + from + ',' + users,
-      newRdn: 'uid=' + to, newSuperior: '', deleteOldRdn: true });
+      newRdn: 'uid=' + to, newSuperior: '', deleteOldRdn: true,
+      boundDn: 'uid=' + operatorUid + ',' + users });
     if (which === 'stale') {
       t.check(renamed.ok === true,
               'B9. THE HAZARD (modifyDN): with nothing applied, a rename ' +

@@ -175,6 +175,23 @@ function rename(boundDn, dn, newRdn) {
 }
 
 // The code the most recent refusal naming this target was recorded under.
+// AN OPERATOR WHO HOLDS ADMIN WRITE IN THE AMBIENT REALM (#2971): a group's
+// members and an entry's name are protected fields, changed over LDAP only
+// by a bind holding Admin Write, in development too. Somebody of their own,
+// so nobody whose back-links a section counts gains the Admin Write group.
+function operator(t, uid) {
+  log.debug("Entering operator(). " + uid);
+  const dn = person(t, uid);
+  const granted = adminRbac.grant(uid, 'write',
+                                  { via: 'test', actor: 'test',
+                                    realm: realms.currentId() });
+  t.check(!!granted && granted.ok !== false,
+          'the operator ' + uid + ' holds Admin Write',
+          JSON.stringify(granted));
+  log.debug("Leaving operator().");
+  return dn;
+}
+
 function lastCodeFor(target) {
   log.debug("Entering lastCodeFor().");
   const row = audit.list().filter(function (event) {
@@ -207,6 +224,7 @@ async function sectionA(t) {
   await withRealm(t, 'dbl-groups', async function () {
     const ann = person(t, 'dbl-ann');
     const ben = person(t, 'dbl-ben');
+    const op = operator(t, 'dbl-op');
     ldap.createGroup('dbl-team', { origin: 'test' });
     ldap.createGroup('dbl-other', { origin: 'test' });
 
@@ -220,7 +238,7 @@ async function sectionA(t) {
     t.check(same(links(ben, 'memberOf'), []),
             'A2. and onto nobody else');
 
-    const removed = await modify(ann, groupDn('dbl-team'),
+    const removed = await modify(op, groupDn('dbl-team'),
       [['delete', 'member', ann], ['add', 'member', ben]]);
     t.check(removed.ok !== false, 'A3. an LDAP modify takes ann out of the ' +
             'group and puts ben in', JSON.stringify(removed));
@@ -229,14 +247,14 @@ async function sectionA(t) {
             'A4. and the two back-links follow it in the same operation',
             JSON.stringify([links(ann, 'memberOf'), links(ben, 'memberOf')]));
 
-    const moved = await rename(ann, groupDn('dbl-team'), 'cn=dbl-renamed');
+    const moved = await rename(op, groupDn('dbl-team'), 'cn=dbl-renamed');
     t.check(moved.ok !== false, 'A5. a modifyDN renames the group',
             JSON.stringify(moved));
     t.check(same(links(ben, 'memberOf'), [groupDn('dbl-renamed')]),
             'A6. and the member\'s memberOf names the NEW DN, not the old',
             JSON.stringify(links(ben, 'memberOf')));
 
-    const benMoved = await rename(ann, ben, 'uid=dbl-ben2');
+    const benMoved = await rename(op, ben, 'uid=dbl-ben2');
     t.check(benMoved.ok !== false, 'A7. the member is renamed',
             JSON.stringify(benMoved));
     t.check(same(links(personDn('dbl-ben2'), 'memberOf'),
@@ -274,6 +292,7 @@ async function sectionB(t) {
   await withRealm(t, 'dbl-roles', async function () {
     const cat = person(t, 'dbl-cat');
     const dan = person(t, 'dbl-dan');
+    const op = operator(t, 'dbl-op');
     ldap.createGroup('dbl-crew', { origin: 'test' });
 
     const wrote = roles.write('dbl-auditor', { users: ['dbl-cat'],
@@ -298,7 +317,7 @@ async function sectionB(t) {
             JSON.stringify([links(cat, 'stsMemberOfRole'),
                             links(dan, 'stsMemberOfRole')]));
 
-    const moved = await rename(cat, dan, 'uid=dbl-dan2');
+    const moved = await rename(op, dan, 'uid=dbl-dan2');
     t.check(moved.ok !== false, 'B5. the holder is renamed',
             JSON.stringify(moved));
     t.check(same(links(personDn('dbl-dan2'), 'stsMemberOfRole'),

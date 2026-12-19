@@ -863,10 +863,24 @@ function checkTheRemainingShapes(t) {
   });
   t.check(made.ok === true, 'an entry to rename was created', made.error || '');
 
+  // A RENAME CHANGES A PROTECTED FIELD (#2971): the entry's uid, which an
+  // LDAP connection changes only when it is bound as somebody holding Admin
+  // Write, in development too. So the two renames below are an operator's.
+  ldapServer.createUser('rename-operator', { invent: false, origin: 'test',
+    attributes: { cn: 'Rename Operator', givenName: 'Rename',
+                  sn: 'Operator', mail: 'rename-operator@example.test' } });
+  const granted = require('../admin-ui/admin_rbac').grant('rename-operator',
+    'write', { via: 'test', actor: 'test' });
+  t.check(!!granted && granted.ok !== false,
+          'the operator who renames holds Admin Write',
+          JSON.stringify(granted));
+  const OPERATOR = 'uid=rename-operator,' + USERS;
+
   // AN EMPTY newSuperior MEANS "KEEP THE PARENT", which is what a plain
   // `ldapmodrdn` sends.
   const moved = dispatched('modifyDN', { dn: src, newRdn: 'uid=renamed-probe',
-                                         newSuperior: '' });
+                                         newSuperior: '',
+                                         boundDn: OPERATOR });
   t.check(moved.ok === true, 'modifyDN succeeds through the codec',
           moved.error || '');
 
@@ -900,7 +914,8 @@ function checkTheRemainingShapes(t) {
   const GROUPS = 'ou=groups,' + BASE;
   const moveTo = 'uid=renamed-probe,' + GROUPS;
   const moved2 = dispatched('modifyDN', { dn: dst, newRdn: 'uid=renamed-probe',
-                                          newSuperior: GROUPS });
+                                          newSuperior: GROUPS,
+                                          boundDn: OPERATOR });
   t.check(moved2.ok === true,
           'a modifyDN naming a new parent succeeds',
           moved2.error || '');

@@ -47,6 +47,7 @@ import authn = require('../authn/authn');
 import realms = require('../common/realms');
 import i18n = require('../common/i18n');
 import PageLocale = require('../common/page_locale');
+import ProtectedFields = require('../common/protected_fields');
 import stats = require('../common/admin_stats');
 import applications = require('../common/applications');
 import gate = require('../common/issuance_gate');
@@ -469,7 +470,13 @@ class AccountOverview {
     const schema = inetOrgPerson.attribute(lower);
     const definition = schema ? null : this.definitionOf(lower);
     const shown = !!schema || !!(definition && definition.portalVisible);
-    if (lower === 'uid' || lower === 'dn' || lower === 'cn') {
+    // A PERSON'S PROTECTED FIELDS (#2971: `uid`, `cn`, `sn`, the model's
+    // `@protectedField` marks) are never offered: the directory refuses
+    // their change to anybody without ADMIN_WRITE, and rcbj decided on
+    // #2978 (2026-12-19) that a person's name is changed by an
+    // administrator or by provisioning, never by the person.
+    if (lower === 'uid' || lower === 'dn' || lower === 'cn' ||
+        ProtectedFields.namesOfObject('person').indexOf(lower) >= 0) {
       out = 'locked';
     } else if (!shown) {
       out = 'none';

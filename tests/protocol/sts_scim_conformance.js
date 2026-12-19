@@ -318,6 +318,14 @@ async function setUp(product) {
                attribute: "oauthAllowedScope", value: scope },
              "declared " + scope + " on " + client.client_id);
   }
+  // A PROVISIONING APPLICATION HOLDS ADMIN_WRITE BY ROLE (#2971): the
+  // harnesses change Group members and User names, which are protected
+  // fields, so the client is made a member of the realm's ADMIN_WRITE role
+  // as docs/v1.2.x/scim.md's *Setting up a provisioning application* says.
+  await ok(realmBase + "/admin-api/roles/add-member",
+           { role: "ADMIN_WRITE", kind: "application",
+             member: client.client_id },
+           "made " + client.client_id + " a member of ADMIN_WRITE");
   const token = await call("POST", realmBase + "/oauth2/token", {
     headers: { Authorization: "Basic " + Buffer.from(client.client_id + ":" +
       client.client_secret).toString("base64") },

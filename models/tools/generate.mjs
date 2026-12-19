@@ -34,7 +34,8 @@ import { checkSpiffe, describeProtos, readSpiffe }
 import { createRequire } from 'module';
 import { checkSaml, readSaml, unclaimed } from '../lib/saml_lib.mjs';
 import { checkFacts, factsOf, fieldsOf, linksIn, readDirectory, readPersistence,
-  readSpellings, renderScript, schemaOf } from '../lib/model_lib.mjs';
+  readProtected, readSpellings, renderScript, schemaOf }
+  from '../lib/model_lib.mjs';
 
 const log = bunyan.createLogger({
   name: 'sts-model-generate',
@@ -110,6 +111,10 @@ async function generate() {
     JSON.stringify(names));
   fs.writeFileSync(path.join(out, 'directory.facts.json'),
     JSON.stringify(factsOf(objects)));
+  // The protected fields of each object (#2971), which
+  // `common/protected_fields.ts` reads at every write door.
+  fs.writeFileSync(path.join(out, 'directory.protected.json'),
+    JSON.stringify(readProtected(program)));
   fs.writeFileSync(path.join(out, 'directory.links.json'),
     JSON.stringify(linksIn(objects)));
   const concepts = readDomains(program);
