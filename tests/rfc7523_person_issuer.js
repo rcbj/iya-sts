@@ -216,11 +216,12 @@ async function run(t) {
           'twice is a configuration step with no decision in it — which is ' +
           'the rule issuerEntry() already follows for an application\'s ' +
           'client_id');
-  t.check(/BEGIN (RSA )?PRIVATE KEY/.test(
-            (held.keys.jwt[0] || {}).privateKeyPem || ''),
-          'the private half comes back through this module OPENED, whatever ' +
-          'the store holds — the seal protects the store rather than the ' +
-          'caller that owns the register');
+  t.check(held.keys.jwt[0] && held.keys.jwt[0].privateKeyHeld &&
+          !('privateKeyPem' in held.keys.jwt[0]),
+          'the record says the private half is HELD and does not carry it: ' +
+          'no reader of a person\'s record is handed a private key, opened ' +
+          'or sealed (#3038; tests/rfc7523_person_record_opens_nothing.js ' +
+          'holds it with the keys sealed)');
   t.equal(personAssertions.SEALED_ATTRIBUTES.join(','),
           'stsAssertionPrivateKey,stsSamlAssertionPrivateKey',
           'and exactly one attribute PER PROFILE is private key material — ' +
