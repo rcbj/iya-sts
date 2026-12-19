@@ -2,6 +2,7 @@
 title: "A GNAP key proof by a post-quantum key is accepted"
 kind: fixed
 issue: 2709
+pr: 2953
 ---
 
 A GNAP client key given as a post-quantum `AKP` JWK was refused by every
