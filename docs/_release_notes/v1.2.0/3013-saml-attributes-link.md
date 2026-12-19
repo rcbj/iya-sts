@@ -2,6 +2,7 @@
 title: "The claims pages' Custom SAML attributes links open the SAML page's Attributes tab"
 kind: fixed
 issue: 3013
+pr: 3014
 ---
 
 On the custom claims and UserInfo claims pages, the links to the custom SAML
