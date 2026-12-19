@@ -48,6 +48,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
+const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({ name: 'wsfed_token_encryption',
   level: process.env.LOG_LEVEL || 'info' });
@@ -200,7 +201,7 @@ function childMain() {
       '';
     const idpSigning = ((/<md:KeyDescriptor[^>]*use="signing"[\s\S]*?X509Certificate>([^<]+)</
       .exec(idpMeta.text) || [])[1] || '').replace(/\s+/g, '');
-    note(idpMeta.status === 200 && idpEntity && idpSigning,
+    note(idpMeta.status === HttpStatus.OK && idpEntity && idpSigning,
          'a0. (the identity provider\'s metadata names its issuer and ' +
          'signing certificate)', idpMeta.status + ' ' + idpEntity);
 
@@ -291,7 +292,7 @@ function childMain() {
                               password: 'anything' } });
     const back = String((posted.headers || {}).location || '')
       .replace(/^https?:\/\/[^/]+/, '');
-    note(first.status === 303 && back.indexOf('/wsfed?') === 0,
+    note(first.status === HttpStatus.SEE_OTHER && back.indexOf('/wsfed?') === 0,
          'a2. (the person signs in at the identity provider and returns to ' +
          'the sign-in request)', first.status + ' ' + back);
 
@@ -305,8 +306,10 @@ function childMain() {
     // relationship with no return address of its own) or a redirect onward
     // with a session cookie; a refusal is an error page.
     const signedIn = function (r) {
-      return (r.status === 200 && /<title>Signed in<\/title>/.test(r.text)) ||
-        (r.status >= 300 && r.status < 400 &&
+      return (r.status === HttpStatus.OK &&
+          /<title>Signed in<\/title>/.test(r.text)) ||
+        (r.status >= HttpStatus.MULTIPLE_CHOICES &&
+         r.status < HttpStatus.BAD_REQUEST &&
          (r.headers['set-cookie'] || []).length > 0);
     };
     for (const rp of [devRp, prodRp]) {
@@ -319,7 +322,7 @@ function childMain() {
         const wanted = kind === 'SAML 2.0'
           ? /<saml:EncryptedAssertion[\s>][\s\S]*<xenc:EncryptedData/
           : /<t:RequestedSecurityToken><xenc:EncryptedData /;
-        note(r.status === 200 && form.action === rp.acs &&
+        note(r.status === HttpStatus.OK && form.action === rp.acs &&
              wanted.test(token) &&
              token.indexOf('Algorithm="' + XENC11 + 'aes256-gcm"') >= 0 &&
              token.indexOf('Algorithm="' + XENC11 + 'rsa-oaep"') >= 0 &&
@@ -350,7 +353,7 @@ function childMain() {
       const r = await alice.go('GET', signInUrl(rp));
       const form = formOf(r);
       const token = String(form.wresult || '');
-      note(r.status === 200 && /<saml:Assertion[\s>]/.test(token) &&
+      note(r.status === HttpStatus.OK && /<saml:Assertion[\s>]/.test(token) &&
            token.indexOf('EncryptedData') < 0,
            'c1. with no certificate registered the token goes in clear (' +
            (rp.product ? 'PRODUCT' : 'development') + ' relying party)',
@@ -358,7 +361,8 @@ function childMain() {
       const before = await codeCount('STS-FED-0140', rp.realm);
       const answered = await deliver(rp, form);
       if (rp.product) {
-        note(answered.status === 401 && !signedIn(answered) &&
+        note(answered.status === HttpStatus.UNAUTHORIZED &&
+             !signedIn(answered) &&
              await codeCount('STS-FED-0140', rp.realm) > before,
              'c2. the PRODUCT relying party refuses the plaintext token ' +
              '(STS-FED-0140)', answered.status + ' ' + bodyOf(answered));
@@ -374,7 +378,7 @@ function childMain() {
       const r = await alice.go('GET', signInUrl(ecRp, { tokenType: 'saml2' }));
       const form = formOf(r);
       const token = String(form.wresult || '');
-      note(r.status === 200 && /EncryptedAssertion/.test(token) &&
+      note(r.status === HttpStatus.OK && /EncryptedAssertion/.test(token) &&
            token.indexOf('Algorithm="' + XENC11 + 'ECDH-ES"') >= 0,
            'd1. to an EC P-256 relationship key the content key is agreed ' +
            'by ECDH-ES', r.status + ' ' + token.slice(0, 400));
@@ -408,7 +412,7 @@ function childMain() {
     {
       const r = await alice.go('GET', signInUrl(RP_ED));
       const token = String(formOf(r).wresult || '');
-      note(r.status === 200 && /<saml:Assertion[\s>]/.test(token) &&
+      note(r.status === HttpStatus.OK && /<saml:Assertion[\s>]/.test(token) &&
            token.indexOf('EncryptedData') < 0,
            'e1. DEVELOPMENT: a certificate with an Ed25519 key cannot be ' +
            'encrypted to, and the token goes in clear (logged, ' +
@@ -420,7 +424,8 @@ function childMain() {
     try {
       const before = await codeCount('STS-WSFED-0033');
       const r = await alice.go('GET', signInUrl(RP_SIGNS));
-      note(r.status === 500 && !/name="wresult"/.test(r.text) &&
+      note(r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+           !/name="wresult"/.test(r.text) &&
            await codeCount('STS-WSFED-0033') > before,
            'f1. under paranoid PKI mode a registered certificate that may ' +
            'not encipher refuses the sign-in in development too, and no ' +
@@ -457,13 +462,15 @@ function childMain() {
         .replace(/^https?:\/\/[^/]+/, '');
       const issued = returned ? await paula.go('GET', returned) : signed;
       const plainToken = String(formOf(issued).wresult || '');
-      note(issued.status === 200 && /<saml:Assertion[\s>]/.test(plainToken),
+      note(issued.status === HttpStatus.OK &&
+           /<saml:Assertion[\s>]/.test(plainToken),
            'g0 (product). (signed in with the real password; a relying ' +
            'party with no certificate still gets its token as it is)',
            signed.next + ' ' + issued.status);
       const before = await codeCount('STS-WSFED-0034');
       const r = await paula.go('GET', signInUrl(RP_ED));
-      note(r.status === 500 && !/name="wresult"/.test(r.text) &&
+      note(r.status === HttpStatus.INTERNAL_SERVER_ERROR &&
+           !/name="wresult"/.test(r.text) &&
            await codeCount('STS-WSFED-0034') > before,
            'g1 (product). the Ed25519 certificate REFUSES the sign-in ' +
            '(500, STS-WSFED-0034) rather than sending the token in clear',
