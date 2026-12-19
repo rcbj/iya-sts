@@ -6950,18 +6950,28 @@ class FederationSp {
       // to match — which is why fedAllowUnsolicited is forced on for this
       // protocol.
       //
-      // AND `shire` BESIDE IT, WHICH IS NOT DECORATION. Shibboleth's parameter
-      // for the assertion consumer service — where the <Response> is POSTed, as
-      // distinct from where the person goes afterwards. Without it a partner
-      // decides the destination for itself, and one that has this service
-      // REGISTERED posts to the registered address: the same path with the
-      // `fedctx` query STRIPPED, because a registration holds a URL and not a
-      // per-flow handle. The assertion then verifies, the sign-in completes,
-      // and the person lands on this service's "signed in" page instead of
-      // going back to the application that started the flow — a federation that
-      // works perfectly and never returns. Sending both is what a real SAML 1.1
-      // service provider does, and it makes the flow independent of what is
-      // registered at the far end.
+      // AND `shire` BESIDE IT: THE PLAIN ASSERTION CONSUMER SERVICE URL
+      // (#2979). Shibboleth's parameter for where the <Response> is POSTed,
+      // as distinct from where the person goes afterwards; without it a
+      // partner decides the destination for itself. It is the ADDRESS and
+      // nothing else — the SAML 1.1 Browser/POST profile (sstc-saml-bindings
+      // -1.1 section 4.1.1) carries state in TARGET, which the identity
+      // provider returns unchanged beside the SAMLResponse. Until #2979 the
+      // shire carried the `?fedctx=` handle as well, so that a partner which
+      // ignored TARGET would still return it on the query; but a partner in
+      // product mode compares the shire EXACTLY against the address it has
+      // registered (this service's own SAML 1.1 identity provider does), and
+      // no registration can hold a per-flow handle, so every SP-initiated
+      // sign-in to such a partner was refused. The handle now travels only
+      // in TARGET, and saml11HandleOf() reads it back from the posted form.
+      //
+      // TARGET STAYS A URL: this relationship's own ACS address with the
+      // handle on its query. The profile calls TARGET the desired resource
+      // at the destination site, and a URL here is what a partner expects —
+      // one that names no providerId guesses the audience from TARGET's
+      // origin — and the ACS address is the one resource the flow resumes
+      // at. A TARGET that is not that address (an identity-provider-initiated
+      // response's resource, say) names no flow and is served unsolicited.
       //
       // AND `providerId` WHEN THE CONFIGURED URL DOES NOT ALREADY CARRY ONE
       // (2026-09-12). It is Shibboleth's parameter for the relying party naming
@@ -6980,7 +6990,7 @@ class FederationSp {
       const namesProvider = /[?&]providerId=/.test(String(record.fedSsoUrl));
       const url = record.fedSsoUrl + joiner + 'TARGET=' +
         encodeURIComponent(target) +
-        '&shire=' + encodeURIComponent(target) +
+        '&shire=' + encodeURIComponent(this.acsUrl(base, record)) +
         (namesProvider ? '' :
          '&providerId=' + encodeURIComponent(this.ourEntityId(base, record)));
       if (!this.redirectAway(res, HttpStatus.FOUND, url)) {
@@ -8763,6 +8773,57 @@ class FederationSp {
     });
   }
 
+  // THE FLOW HANDLE A SAML 1.1 RESPONSE CARRIES BACK IN TARGET (#2979).
+  // The sign-in request sends TARGET as this relationship's ACS address with
+  // `?fedctx=<handle>` and the shire as the plain address, and the Browser/
+  // POST profile has the identity provider return TARGET unchanged beside
+  // the SAMLResponse — so the handle is on the posted TARGET and no longer on
+  // the query of the address the form was posted to.
+  //
+  // ONLY A TARGET THAT IS THIS RELATIONSHIP'S OWN ACS PATH NAMES A FLOW. An
+  // identity-provider-initiated response's TARGET is whatever resource the
+  // partner was asked to send the person to; it is not parsed for a handle,
+  // and the response is served as the unsolicited one it is. The path, not
+  // the whole URL, is compared: the host the browser used at the start is
+  // the one it posts back to, and a cell relay or a proxy may present the
+  // same path under another base. The handle found is still only a name —
+  // takeContext() and flowIsThisBrowsers() decide whether it is a flow, and
+  // this browser's.
+  //
+  // `fedctx` on the query is still read after this (the callers' fallback):
+  // a sign-in started before #2979 sent it on the shire, and one in flight
+  // across the upgrade comes back that way.
+  private saml11HandleOf(base, record, params) {
+    const { log } = this.deps;
+    log.debug("Entering FederationSp.saml11HandleOf().");
+    if (!record || record.fedProtocol !== 'saml11' || !params ||
+        typeof params.TARGET !== 'string' || !params.TARGET) {
+      log.debug("Leaving FederationSp.saml11HandleOf(). No TARGET.");
+      return '';
+    }
+    let target;
+    let ours;
+    try {
+      target = new URL(params.TARGET);
+      ours = new URL(this.acsUrl(base, record));
+    } catch (e) {
+      // A TARGET that is not an absolute URL is a partner's opaque value,
+      // not one this service wrote; it names no flow here.
+      log.debug("Caught in FederationSp.saml11HandleOf(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving FederationSp.saml11HandleOf(). Not a URL.");
+      return '';
+    }
+    if (target.pathname !== ours.pathname) {
+      log.debug("Leaving FederationSp.saml11HandleOf(). Another resource.");
+      return '';
+    }
+    const handle = target.searchParams.get('fedctx') || '';
+    log.debug("Leaving FederationSp.saml11HandleOf(). " +
+              (handle ? 'A handle.' : 'No handle.'));
+    return handle;
+  }
+
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering FederationSp.paramsOf(). method=" + req.method);
@@ -9388,7 +9449,9 @@ class FederationSp {
     // InResponseTo. SAML 2.0 only — 1.1 has no request for anything to be in
     // response to — and only where the relationship has not opted out.
     let context = null;
-    const handle = String(params.RelayState || params.fedctx || '');
+    const handle = String(params.RelayState ||
+      this.saml11HandleOf(baseUrlOf(req), record, params) ||
+      params.fedctx || '');
     if (handle) context = this.takeContext(handle);
     if (context && !this.flowIsThisBrowsers(req, context)) {
       log.debug("Leaving FederationSp.consumeSamlResponse(). Another browser.");
@@ -11364,7 +11427,7 @@ class FederationSp {
   // the method.
   // ---------------------------------------------------------------------------
   private consume(req, res, opened?) {
-    const { federation, errorCodes, log, xmlEscape } = this.deps;
+    const { federation, errorCodes, log, xmlEscape, baseUrlOf } = this.deps;
     log.debug("Entering the federation assertion consumer service. id=" +
               req.params.id);
     if (!this.enabled()) {
@@ -11442,14 +11505,16 @@ class FederationSp {
     const params = opened || this.paramsOf(req);
     // THE FLOW'S CELL (#98 D10), before the response is verified or anything
     // in it spent: a partner's answer names the context this service stored
-    // when the flow began — RelayState, SAML 1.1's fedctx, wctx or state —
+    // when the flow began — RelayState, the fedctx on SAML 1.1's TARGET
+    // (#2979; on the query, from a flow begun before it), wctx or state —
     // and that context is held only by the cell that stamped it. A
     // browser pinned elsewhere was placed at the edge already; this is the
     // one that was not. An unsolicited response names nothing and is served
     // here.
     const named: any = params;
-    const flowHandle = String(named.RelayState || named.fedctx ||
-                              named.wctx || named.state || '');
+    const flowHandle = String(named.RelayState ||
+      this.saml11HandleOf(baseUrlOf(req), record, named) ||
+      named.fedctx || named.wctx || named.state || '');
     if (cellPlacement.relayIfElsewhere(req, res, flowHandle,
                                        'a federation partner\'s response')) {
       log.debug("Leaving FederationSp.consume(). Relayed to the cell that " +

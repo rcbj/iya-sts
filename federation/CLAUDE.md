@@ -1412,6 +1412,18 @@ carrying a `TARGET`, the handle rides on that, and `fedAllowUnsolicited` is
 forced ON at creation — written onto the entry rather than special-cased at the
 endpoint, because a reader of the entry should not have to know that.
 
+**THE `shire` IS THE PLAIN ACS URL, AND THE HANDLE RIDES ONLY IN `TARGET`
+(#2979).** Until #2979 the shire carried `?fedctx=<handle>` too, so that a
+partner ignoring TARGET still returned it on the query; a product-mode partner
+compares the shire EXACTLY against the address it registered (this service's
+own SAML 1.1 IdP does), no registration holds a per-flow handle, and realm-to-
+realm SAML 1.1 was refused. `TARGET` stays a URL — this relationship's ACS
+address with `?fedctx=` — and `saml11HandleOf()` reads the handle from the
+posted TARGET only when its PATH is that address, for both the cell relay and
+`consumeSamlResponse()`; any other TARGET (a partner-initiated sign-in's
+resource) names no flow and is served unsolicited. `fedctx` on the query is
+still read after it, for a flow started before the upgrade.
+
 **WS-Federation** wraps a SAML 1.1 **or** SAML 2.0 assertion in an RSTR, and
 which one decides the id attribute the signature reference resolves through. See
 the trap above.
@@ -2277,7 +2289,8 @@ OASIS schemas (`tests/CLAUDE.md`, *The published XML Schemas*).
 `^fed-[A-Za-z0-9_-]{1,64}$` pattern the three readers hold and SAML's 80-byte
 RelayState). So `/federation/link/{handle}` is an `artifact` row the edge
 places by its path segment, and the ACS (`consume()`) relays a partner's
-answer whose RelayState, fedctx, wctx or state names another cell, before the
+answer whose RelayState, fedctx (on SAML 1.1's TARGET since #2979), wctx or
+state names another cell, before the
 response is verified or anything in it spent. A browser pinned elsewhere was
 placed at the edge already.
 
