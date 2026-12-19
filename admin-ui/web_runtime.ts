@@ -2047,8 +2047,8 @@ class ConsoleRuntime extends SpaClient {
     const moved = path
       ? WebPages.movedTo(path, this.env.location.hash) : null;
     if (moved) {
-      this.env.history.replaceState(null, '', this.prefix + moved +
-                                    this.env.location.search);
+      this.env.history.replaceState(null, '', this.prefix +
+        WebPages.movedAddress(moved, this.env.location.search));
       await this.route();
       return;
     }
@@ -3534,7 +3534,7 @@ class ConsoleRuntime extends SpaClient {
     // would otherwise only change the fragment.
     const moved = WebPages.movedTo(page, url.hash);
     if (moved) {
-      this.go(moved + url.search);
+      this.go(WebPages.movedAddress(moved, url.search));
       return;
     }
     if (url.pathname === this.env.location.pathname &&
