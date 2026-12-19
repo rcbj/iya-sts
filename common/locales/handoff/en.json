@@ -28,6 +28,7 @@
   "saml2.idpLogout.spHeader": "Service provider",
   "saml2.idpLogout.send": "send a LogoutRequest",
   "saml2.idpLogout.nowhere": "nowhere to send one",
+  "saml2.idpLogout.notSigned": "its LogoutRequest could not be signed, so none is offered",
   "saml2.idpLogout.linksNote": "These are LINKS rather than an automatic fan-out, and that is deliberate. WS-Federation's <code>wsignoutcleanup1.0</code> is an idempotent GET that works as a one-pixel image; a SAML LogoutRequest is a signed message that a service provider ANSWERS, and firing those into hidden frames would produce a page claiming a federation-wide logout it cannot observe.",
   "saml2.idpLogout.none": "This session had signed into no service provider through this profile, so there is nothing to log out of.",
   "saml11.signingIn.title": "Signing in — SAML 1.1",

@@ -68,6 +68,8 @@ import authnContext = require('./authn_context');
 // The vocabularies and the assertion's order are the model's (#1579):
 // `models/saml/saml2.tsp`. A leaf.
 import SamlModel = require('./saml_model');
+// What a signature that could not be made is thrown as (#1865). A leaf.
+import SigningFailure = require('./signing_failure');
 /**
  * The XML Encryption content ciphers, `common/crypto.js`'s table.
  */
@@ -334,7 +336,7 @@ class Saml2Assertions {
    */
   buildSamlAssertion(subject: string, audience?: string | null,
                      lifetimeMin?: number, opts?: BuildOptions): string {
-    const { authnContext, config, errorCodes, stats } = this.deps;
+    const { authnContext, config, stats } = this.deps;
     const { genId, iso, log, xmlEscape } = this.deps.helpers;
     log.debug("Entering Saml2Assertions.buildSamlAssertion().");
     opts = opts || {};
@@ -532,15 +534,23 @@ class Saml2Assertions {
       log.debug("Caught in Saml2Assertions.buildSamlAssertion(): " +
                 ((e && e.message) || e));
       // The record is corrected rather than left as it was, because the console
-      // now SHOWS whether an assertion was signed and an unsigned one is the
-      // single most useful thing that column can say. Counting it as signed
-      // because it was counted before the attempt would be a page that agrees
-      // with itself and not with what went out.
+      // SHOWS whether an assertion was signed: one counted as signed because it
+      // was counted before the attempt would be a page that agrees with itself
+      // and not with what happened.
       record.signed = false;
-      log.error(errorCodes.tag('STS-SAML-0023') + 'sign failed, returning ' +
-                                                  'unsigned: ' + e.message);
-      log.debug("Leaving Saml2Assertions.buildSamlAssertion().");
-      return xml;
+      // THE ASSERTION IS NOT RETURNED (#1865). Until #1865 it went out
+      // unsigned in every mode, on the argument that a relying party would
+      // reject it; the profiles require the signature exactly because one may
+      // not, so the builder throws, in every mode, and each caller's door
+      // answers in its own protocol (`saml/CLAUDE.md`, *A SIGNATURE THAT
+      // FAILED IS NOT A SIGNATURE SWITCHED OFF*). `sign: false` stays the one
+      // way to an unsigned assertion.
+      const failure = SigningFailure.refuse('STS-SAML-0023',
+        'SAML 2.0 assertion', e,
+        { protocol: 'SAML 2.0', target: audience || '' });
+      log.debug("Leaving Saml2Assertions.buildSamlAssertion(). Not signed, " +
+                "so not returned.");
+      throw failure;
     }
   }
 

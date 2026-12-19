@@ -110,6 +110,8 @@ import IssuerNames = require('../common/issuer_names');
 import saml2 = require('../saml/saml2');
 // #487: the SAML 1.1 assertion builder SAML 1.1 SSO uses. A library.
 import saml11 = require('../saml/saml11');
+// What the assertion builders throw when a token cannot be signed (#1865).
+import SigningFailure = require('../saml/signing_failure');
 import stats = require('../common/admin_stats');
 // The application registry (ou=applications in the embedded directory). A
 // library that registers no route, so it cannot move anything in the require
@@ -5537,13 +5539,22 @@ class WsTrust {
       log.debug("Leaving the WS-Trust STS endpoint. HTTP " + result.status +
                 ".");
     } catch (e) {
-      log.error(errorCodes.tag('STS-WSTRUST-0015') + 'STS error: ' +
-                (e && e.stack ? e.stack : e));
+      // A TOKEN THAT COULD NOT BE SIGNED (#1865) arrives here too: the SAML
+      // builders sent it unsigned inside the RSTR until #1865 and throw now,
+      // in every mode. It is the same soap:Receiver fault, under the code
+      // the builder logged and audited it with (STS-SAML-0023 or 0024)
+      // rather than this endpoint's catch-all.
+      const notSigned = SigningFailure.of(e);
+      if (!notSigned) {
+        log.error(errorCodes.tag('STS-WSTRUST-0015') + 'STS error: ' +
+                  (e && e.stack ? e.stack : e));
+      }
       // A failure of this service, not a refusal: soap:Receiver (soap:Server
       // on 1.1), in the version the request was sent in — it was always
       // SOAP 1.2 until #183. See receiverFault().
       const failedVersion = this.detectSoapVersion(null, contentType);
-      errorCodes.mark(res, 'STS-WSTRUST-0015');
+      errorCodes.mark(res, notSigned ? notSigned.errorCode
+                                     : 'STS-WSTRUST-0015');
       res.status(500)
          .type(failedVersion === '1.1' ? 'text/xml; charset=utf-8'
                                        : 'application/soap+xml; charset=utf-8')

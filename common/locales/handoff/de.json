@@ -28,6 +28,7 @@
   "saml2.idpLogout.spHeader": "Service Provider",
   "saml2.idpLogout.send": "eine LogoutRequest senden",
   "saml2.idpLogout.nowhere": "kein Ziel, an das eine gesendet werden kann",
+  "saml2.idpLogout.notSigned": "seine LogoutRequest konnte nicht signiert werden, daher wird keine angeboten",
   "saml2.idpLogout.linksNote": "Das sind LINKS und keine automatische Verteilung, und das ist Absicht. Das <code>wsignoutcleanup1.0</code> von WS-Federation ist ein idempotentes GET, das als Ein-Pixel-Bild funktioniert; eine SAML-LogoutRequest ist eine signierte Nachricht, die ein Service Provider BEANTWORTET, und sie in verborgene Frames zu schicken ergäbe eine Seite, die eine verbundweite Abmeldung behauptet, die sie nicht beobachten kann.",
   "saml2.idpLogout.none": "Diese Sitzung war über dieses Profil bei keinem Service Provider angemeldet, daher gibt es nichts abzumelden.",
   "saml11.signingIn.title": "Anmeldung — SAML 1.1",

@@ -100,6 +100,8 @@ import cellLocator = require('../common/cell_locator');
 // SAML 1.1's vocabularies and the assertion's order are the model's (#1579):
 // `models/saml/saml11.tsp`. A leaf.
 import SamlModel = require('./saml_model');
+// What a signature that could not be made is thrown as (#1865). A leaf.
+import SigningFailure = require('./signing_failure');
 /**
  * The SAML 1.1 assertion namespace.
  */
@@ -374,7 +376,7 @@ class Saml11Assertions {
    * @returns the assertion's XML
    */
   buildSaml11Assertion(opts) {
-    const { authnContext, config, errorCodes, stats } = this.deps;
+    const { authnContext, config, stats } = this.deps;
     const { genId, iso, log, xmlEscape } = this.deps.helpers;
     const self = this;
     log.debug("Entering Saml11Assertions.buildSaml11Assertion(). subject=" +
@@ -564,18 +566,22 @@ class Saml11Assertions {
     } catch (e) {
       log.debug("Caught in Saml11Assertions.buildSaml11Assertion(): " +
                 ((e && e.message) || e));
-      // Returned unsigned rather than not at all, exactly as saml2.ts does: an
-      // unsigned assertion in the response is something a relying party can
-      // look at and reject for the right reason, where a 500 here would say
-      // nothing about what failed. The log line is the record of which it was —
-      // and so, now, is the console's Signed column, which is why the record is
-      // corrected here.
+      // The console's Signed column is corrected: the record was made before
+      // the attempt.
       record.signed = false;
-      log.error(errorCodes.tag('STS-SAML-0024') + 'SAML 1.1 signing failed, ' +
-                                                  'returning the assertion ' +
-                                                  'unsigned: ' + e.message);
-      log.debug("Leaving Saml11Assertions.buildSaml11Assertion(). Unsigned.");
-      return xml;
+      // THE ASSERTION IS NOT RETURNED (#1865). Until #1865 it went out
+      // unsigned in every mode, as saml2.ts's did, on the argument that a
+      // relying party would look at it and reject it; SAML 1.1 Browser/POST
+      // says the Response MUST be signed exactly because one may not. So the
+      // builder throws, in every mode, and each caller's door answers in its
+      // own protocol (`saml/CLAUDE.md`, *A SIGNATURE THAT FAILED IS NOT A
+      // SIGNATURE SWITCHED OFF*).
+      const failure = SigningFailure.refuse('STS-SAML-0024',
+        'SAML 1.1 assertion', e,
+        { protocol: 'SAML 1.1', target: opts.audience || '' });
+      log.debug("Leaving Saml11Assertions.buildSaml11Assertion(). Not " +
+                "signed, so not returned.");
+      throw failure;
     }
   }
 }

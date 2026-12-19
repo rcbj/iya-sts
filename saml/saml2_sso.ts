@@ -194,6 +194,8 @@ import requestSignature = require('./request_signature');
 // The audit log, for the one row per checked request signature (#37). A leaf
 // that requires nothing that reaches back here.
 import audit = require('../common/audit');
+// What a signature that could not be made is thrown as (#1865). A leaf.
+import SigningFailure = require('./signing_failure');
 // WHERE A BACK-CHANNEL REQUEST IS ANSWERED IN A SERVICE DEPLOYED AS CELLS
 // (#98 D10): the artifact's tag, the cell holding a query's session, and the
 // relay. Libraries that register no route.
@@ -721,11 +723,28 @@ class Saml2Sso {
   registerRoutes(app: typeof import('../common/app')): void {
     const { baseUrlOf, iso, log, xmlEscape } = this.deps.helpers;
     const self = this;
-    const serveMetadata = this.serveMetadata.bind(this);
-    const singleSignOn = this.singleSignOn.bind(this);
-    const resolveArtifact = this.resolveArtifact.bind(this);
-    const singleLogout = this.singleLogout.bind(this);
     log.debug("Entering Saml2Sso.registerRoutes().");
+    // A SIGNATURE THAT COULD NOT BE MADE (#1865) is answered by the route it
+    // happened under, never sent unsigned: an error page on a browser route,
+    // a 500 on metadata, an unsigned Responder status with nothing in it on
+    // the SOAP attribute authority. `SigningFailure.guard()` passes every
+    // other error on untouched, and a synchronous answer stays synchronous.
+    const toPage = function (req, res, failure) {
+      log.debug("Entering Saml2Sso.registerRoutes.toPage().");
+      log.debug("Leaving Saml2Sso.registerRoutes.toPage().");
+      return self.signingFailedPage(res, failure, {});
+    };
+    const serveMetadata = SigningFailure.guard(this.serveMetadata.bind(this),
+      function (req, res, failure) {
+        log.debug("Entering Saml2Sso.registerRoutes.metadataFailed().");
+        log.debug("Leaving Saml2Sso.registerRoutes.metadataFailed().");
+        return self.metadataSigningFailed(res, failure);
+      });
+    const singleSignOn = SigningFailure.guard(this.singleSignOn.bind(this),
+                                              toPage);
+    const resolveArtifact = this.resolveArtifact.bind(this);
+    const singleLogout = SigningFailure.guard(this.singleLogout.bind(this),
+                                              toPage);
     // **THIS IS THE FIFTH SCRIPTED PAGE IN THIS SERVICE AND THE ARGUMENT IS
     // MADE AGAIN RATHER THAN BY ANALOGY**, which is what the root CLAUDE.md
     // asks for. `app.js` sets `script-src 'none'` on every response, and the
@@ -797,12 +816,18 @@ class Saml2Sso {
 
     // IDENTITY-PROVIDER-INITIATED SSO (#189): a GET a link on this service,
     // or a portal, sends a browser to; see unsolicitedSignOn().
-    const unsolicitedSignOn = this.unsolicitedSignOn.bind(this);
+    const unsolicitedSignOn = SigningFailure.guard(
+      this.unsolicitedSignOn.bind(this), toPage);
     app.get(UNSOLICITED_PATH, unsolicitedSignOn);
     app.get(UNSOLICITED_PATH + '/:sp', unsolicitedSignOn);
 
     // THE ATTRIBUTE AUTHORITY (#189), SOAP like the resolver below.
-    const attributeQuery = this.attributeQuery.bind(this);
+    const attributeQuery = SigningFailure.guard(
+      this.attributeQuery.bind(this), function (req, res, failure) {
+        log.debug("Entering Saml2Sso.registerRoutes.queryFailed().");
+        log.debug("Leaving Saml2Sso.registerRoutes.queryFailed().");
+        return self.soapSigningFailed(req, res, failure);
+      });
     app.post(AA_PATH, attributeQuery);
     app.post(AA_PATH + '/:sp', attributeQuery);
 
@@ -1614,7 +1639,7 @@ class Saml2Sso {
   //
   // `background` is a key under `samlErrors.background.` the caller names for
   // a case with something more to explain; `diag` is `{ sp, acs, binding,
-  // relayState, pageKey }`, each optional.
+  // relayState, pageKey, caseBackgroundOnly }`, each optional.
   // error-code: none — the helper's definition, not a call to it
   private samlError(res, status, title, detail, background?, diag?) {
     const { errorCodes } = this.deps;
@@ -1660,8 +1685,11 @@ class Saml2Sso {
         known.pageKey ? 'samlErrors.refusal.' + known.pageKey : '',
         code ? 'samlErrors.refusal.' + code : '',
         'samlErrors.refusal.general']),
-      // Why a page: the profile's reason always, and the case's own after it.
-      background: '<p>' + t.html('samlErrors.background.saml2') + '</p>' +
+      // Why a page: the profile's reason, and the case's own after it — or
+      // the case's alone where the profile's ("the request never named
+      // somewhere to send one") is not why (`caseBackgroundOnly`, #1865).
+      background: (known.caseBackgroundOnly && background ? ''
+        : '<p>' + t.html('samlErrors.background.saml2') + '</p>') +
         (background
           ? '<p>' + ErrorPage.sentence(t,
               ['samlErrors.background.' + background]) + '</p>'
@@ -1682,6 +1710,145 @@ class Saml2Sso {
     // error-code: none — the helper's own debug line; each caller marks its
     // code
     log.debug("Leaving Saml2Sso.samlError().");
+  }
+
+  // ---------------------------------------------------------------------------
+  // A SIGNATURE THAT COULD NOT BE MADE (#1865). Every signer in this file
+  // and the assertion builder throw `SigningFailure` rather than send a
+  // document unsigned; these are the answers, chosen per door from what the
+  // specification asks of it and what can still be said. `saml/CLAUDE.md`,
+  // *A SIGNATURE THAT FAILED IS NOT A SIGNATURE SWITCHED OFF*, argues each.
+  // Every one is in every mode: no mode predicate weakens it. The failure
+  // was logged and audited where it was detected (`SigningFailure.refuse()`)
+  // and its code is marked on the response by the guard or the caller.
+  // ---------------------------------------------------------------------------
+
+  // A browser route: the error page, and nothing posted or redirected to the
+  // service provider. 500, because nothing about the request was wrong.
+  private signingFailedPage(res, failure, diag) {
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.signingFailedPage(). " + failure.errorCode);
+    // error-code: none — the caller marked the failure's own code on `res`
+    this.samlError(res, 500,
+                   'The ' + failure.what + ' could not be signed',
+                   'This identity provider could not sign the ' +
+                   failure.what + ', so it sent nothing to the service ' +
+                   'provider. Why is in the log, under the code the ' +
+                   'failure was recorded with.',
+                   'signingFailed',
+                   Object.assign({ pageKey: 'signingFailed',
+                                   caseBackgroundOnly: true }, diag || {}));
+    log.debug("Leaving Saml2Sso.signingFailedPage().");
+  }
+
+  // The metadata routes (`/saml2/metadata`, `/saml11/metadata`, the
+  // WS-Federation views): a 500 and no document — never the unsigned one in
+  // its place. A consumer polling it keeps the copy it holds.
+  /**
+   * Answers a metadata request whose document could not be signed (#1865):
+   * a 500 with no document, under the failure's code.
+   *
+   * @param res - the response
+   * @param failure - the signing failure
+   */
+  metadataSigningFailed(res, failure) {
+    const { errorCodes } = this.deps;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.metadataSigningFailed().");
+    errorCodes.mark(res, failure.errorCode);
+    // error-code: none — the failure's own code (STS-SAML-0014) is marked on
+    // the line above
+    res.status(500)
+       .type('text/plain; charset=utf-8')
+       .set('Cache-Control', 'no-store')
+       .send('The identity provider metadata could not be signed, so it is ' +
+             'not served.\n');
+    log.debug("Leaving Saml2Sso.metadataSigningFailed().");
+  }
+
+  // The SOAP attribute authority: a <samlp:Response> carrying Responder and
+  // NO assertion, UNSIGNED — the one unsigned document a signing failure
+  // produces, and it says only that this provider could not answer. The SOAP
+  // binding's channel is the caller's TLS connection to this service
+  // (saml-bindings-2.0-os section 3.2.2.2), the caller was authenticated
+  // before anything was built, and a Response with nothing in it carries
+  // nothing a signature would protect. Signing it would fail the same way.
+  private soapSigningFailed(req, res, failure) {
+    const { validation } = this.deps;
+    const { firstByLocal, log, logArtifact, textByLocal } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.soapSigningFailed().");
+    let inResponseTo = '';
+    let spEntityId = '';
+    const read = validation.parseXml(
+      typeof req.body === 'string' ? req.body : '', 'AttributeQuery');
+    const query = read.ok ? firstByLocal(read.value, 'AttributeQuery') : null;
+    if (query) {
+      inResponseTo = query.getAttribute('ID') || '';
+      spEntityId = textByLocal(query, 'Issuer') || '';
+    }
+    const draft = this.responseXml({
+      issuer: this.idpEntityId(), sp: spEntityId, destination: '',
+      // error-code: none — the SigningFailure's code is on the response
+      inResponseTo: inResponseTo, status: STATUS_RESPONDER,
+      statusMessage: 'the identity provider could not sign its answer, so ' +
+                     'none is given' });
+    const envelope = this.soapEnvelope(
+      SamlModel.hold('saml2.Response', draft.xml, 'SAML 2.0 Response'));
+    logArtifact('SAML 2.0 attribute query Response', 'as returned over ' +
+                'SOAP after a signing failure', envelope);
+    res.status(200)
+       .type('text/xml; charset=utf-8')
+       .set('Cache-Control', 'no-store')
+       .send(envelope);
+    log.debug("Leaving Saml2Sso.soapSigningFailed(). " + failure.errorCode);
+  }
+
+  // A sign-in whose assertion or Response could not be signed, once the
+  // assertion consumer service is known: what saml-core-2.0-os section 3.2.2
+  // gives an identity provider that cannot do what was asked, a Response
+  // carrying Responder and NO assertion — signed where `saml2.signResponse`
+  // holds for the service provider, as every Response is. If THAT cannot be
+  // signed either (the usual case: one key signs both), the error page, and
+  // nothing goes to the service provider.
+  private signingFailedAnswer(res, ctx, failure) {
+    const { errorCodes } = this.deps;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.signingFailedAnswer(). " +
+              failure.errorCode);
+    errorCodes.mark(res, failure.errorCode);
+    let refusal;
+    try {
+      refusal = this.buildResponse({
+        issuer: ctx.idpEntityId, sp: ctx.spEntityId,
+        destination: ctx.acsUrl, inResponseTo: ctx.request.id,
+        // error-code: none — the SigningFailure's code is on the response
+        status: STATUS_RESPONDER,
+        statusMessage: 'The identity provider could not sign the ' +
+                       failure.what + ', so none was sent.'
+      });
+    } catch (e) {
+      log.debug("Caught in Saml2Sso.signingFailedAnswer(): " +
+                ((e && e.message) || e));
+      if (!SigningFailure.of(e)) {
+        log.debug("Leaving Saml2Sso.signingFailedAnswer(). Another failure.");
+        throw e;
+      }
+      this.signingFailedPage(res, failure, {
+        sp: ctx.spEntityId, acs: ctx.acsUrl, binding: ctx.binding,
+        relayState: ctx.relayState });
+      log.debug("Leaving Saml2Sso.signingFailedAnswer(). The page.");
+      return;
+    }
+    this.deliver(res, {
+      binding: ctx.binding, destination: ctx.acsUrl, field: 'SAMLResponse',
+      xml: refusal.xml, relayState: ctx.relayState, issuer: ctx.idpEntityId,
+      spEntityId: ctx.spEntityId, inResponseTo: ctx.request.id,
+      note: { title: 'Refused — SAML 2.0',
+              sub: 'A <samlp:Response> carrying Responder and no ' +
+                   'assertion: the ' + failure.what + ' could not be ' +
+                   'signed.' }
+    });
+    log.debug("Leaving Saml2Sso.signingFailedAnswer(). Responder.");
   }
 
   // --- signing ---------------------------------------------------------------
@@ -2286,9 +2453,48 @@ class Saml2Sso {
   // service provider). Passing the issuer here would find no application
   // entry under it, and silently use the service-wide default every time.
   private buildResponse(opts) {
-    const { errorCodes } = this.deps;
-    const { genId, iso, log, logArtifact, xmlEscape } = this.deps.helpers;
+    const { log, logArtifact } = this.deps.helpers;
     log.debug("Entering Saml2Sso.buildResponse(). status=" + opts.status);
+    const { id, xml } = this.responseXml(opts);
+    logArtifact('SAML 2.0 Response', 'before signing', xml);
+    if (!this.settingFor(opts.sp || '', 'saml2.signResponse')) {
+      log.debug("Leaving Saml2Sso.buildResponse(). Unsigned: " +
+                "saml2.signResponse is off.");
+      return { xml: SamlModel.hold('saml2.Response', xml,
+                                   'SAML 2.0 Response'),
+               id: id, signed: false };
+    }
+    let signed;
+    try {
+      signed = this.signDocument(xml, 'Response', id, 'after-issuer');
+    } catch (e) {
+      log.debug("Caught in Saml2Sso.buildResponse(): " +
+                ((e && e.message) || e));
+      // THROWN, NOT SENT UNSIGNED (#1865). It was returned unsigned until
+      // #1865, as the assertion was, on the argument that a service
+      // provider would reject it; saml-profiles-2.0-os section 4.1.3.5
+      // requires the signature exactly because one may not. The door the
+      // request came through answers instead (`SigningFailure.guard()`,
+      // `signingFailedAnswer()`), in every mode.
+      const failure = SigningFailure.refuse('STS-SAML-0013',
+        'SAML 2.0 Response', e,
+        { protocol: 'SAML 2.0', target: opts.sp || '' });
+      log.debug("Leaving Saml2Sso.buildResponse(). Not signed, so not " +
+                "sent.");
+      throw failure;
+    }
+    logArtifact('SAML 2.0 Response', 'after signing', signed);
+    log.debug("Leaving Saml2Sso.buildResponse(). Signed.");
+    return { xml: SamlModel.hold('saml2.Response', signed,
+                                 'SAML 2.0 Response'),
+             id: id, signed: true };
+  }
+
+  // The Response's document before any signature (#1865: the SOAP answer to
+  // a signing failure is this, unsigned).
+  private responseXml(opts) {
+    const { genId, iso, log, xmlEscape } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.responseXml().");
     const id = genId();
     // The attributes and children in the model's order (#1579).
     const xml =
@@ -2303,38 +2509,8 @@ class Saml2Sso {
                                      opts.statusMessage),
           assertion: opts.assertion || '' }) +
       '</samlp:Response>';
-    logArtifact('SAML 2.0 Response', 'before signing', xml);
-    if (!this.settingFor(opts.sp || '', 'saml2.signResponse')) {
-      log.debug("Leaving Saml2Sso.buildResponse(). Unsigned: " +
-                "saml2.signResponse is off.");
-      return { xml: SamlModel.hold('saml2.Response', xml,
-                                   'SAML 2.0 Response'),
-               id: id, signed: false };
-    }
-    try {
-      const signed = this.signDocument(xml, 'Response', id, 'after-issuer');
-      logArtifact('SAML 2.0 Response', 'after signing', signed);
-      log.debug("Leaving Saml2Sso.buildResponse(). Signed.");
-      return { xml: SamlModel.hold('saml2.Response', signed,
-                                   'SAML 2.0 Response'),
-               id: id, signed: true };
-    } catch (e) {
-      log.debug("Caught in Saml2Sso.buildResponse(): " +
-                ((e && e.message) || e));
-      // Reported and returned unsigned rather than thrown, exactly as
-      // buildSamlAssertion() does: an unsigned response that a service provider
-      // rejects is a diagnosable failure, and an exception here is a 500 that
-      // says nothing about SAML at all.
-      log.error(errorCodes.tag('STS-SAML-0013') + 'the SAML 2.0 Response ' +
-                                                  'could not be signed, ' +
-                                                  'sending it unsigned: ' +
-                                                    e.message);
-      log.debug("Leaving Saml2Sso.buildResponse(). Unsigned after a signing " +
-                "failure.");
-      return { xml: SamlModel.hold('saml2.Response', xml,
-                                   'SAML 2.0 Response'),
-               id: id, signed: false };
-    }
+    log.debug("Leaving Saml2Sso.responseXml().");
+    return { id: id, xml: xml };
   }
 
   // The assertion, from the one builder. Everything the Web Browser SSO profile
@@ -4552,9 +4728,44 @@ class Saml2Sso {
    *   why }` — `policy` true for the issuance policy's refusal
    */
   pepProxyResponse(opts: any): any {
-    const { mode } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.pepProxyResponse(). sp=" + opts.spEntityId);
+    let answer;
+    try {
+      answer = this.pepProxyResponseNow(opts);
+    } catch (e) {
+      log.debug("Caught in Saml2Sso.pepProxyResponse(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving Saml2Sso.pepProxyResponse(). Not signed.");
+      return this.pepProxyNotSigned(e);
+    }
+    log.debug("Leaving Saml2Sso.pepProxyResponse().");
+    return answer;
+  }
+
+  // A PEP proxy Response that could not be signed (#1865): the proxy's own
+  // refusal, `{ ok: false, policy: false }` as for an encryption that could
+  // not be made, and nothing for it to post. Any other error is rethrown.
+  private pepProxyNotSigned(e: any): any {
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.pepProxyNotSigned().");
+    const failure = SigningFailure.of(e);
+    if (!failure) {
+      log.debug("Leaving Saml2Sso.pepProxyNotSigned(). Rethrown.");
+      throw e;
+    }
+    log.debug("Leaving Saml2Sso.pepProxyNotSigned(). " + failure.errorCode);
+    return { ok: false, policy: false, errorCode: failure.errorCode,
+             why: 'the ' + failure.what + ' could not be signed, so none ' +
+                  'was built' };
+  }
+
+  // `pepProxyResponse()`'s work: the policy, the assertion, its encryption
+  // and the Response.
+  private pepProxyResponseNow(opts: any): any {
+    const { mode } = this.deps;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.pepProxyResponseNow(). sp=" + opts.spEntityId);
     const session = opts.session;
     const spEntityId = String(opts.spEntityId || '');
     const acsUrl = String(opts.acsUrl || '');
@@ -4570,7 +4781,7 @@ class Saml2Sso {
       session: session
     });
     if (!roleAnswer.allowed) {
-      log.debug("Leaving Saml2Sso.pepProxyResponse(). Refused by policy.");
+      log.debug("Leaving Saml2Sso.pepProxyResponseNow(). Refused by policy.");
       return { ok: false, policy: true, why: roleAnswer.why };
     }
     const built = this.buildAssertionFor({ id: '', requestedAuthnContexts: [] },
@@ -4587,7 +4798,7 @@ class Saml2Sso {
       : { xml: built, encrypted: false };
     if (wantsEncryption && !sealed.encrypted &&
         (sealed.refused || !mode.sendsWeakerThanAsked())) {
-      log.debug("Leaving Saml2Sso.pepProxyResponse(). Encryption required " +
+      log.debug("Leaving Saml2Sso.pepProxyResponseNow(). Encryption required " +
                 "and not possible.");
       return { ok: false, policy: false,
                why: 'the assertion for "' + spEntityId + '" is configured ' +
@@ -4598,16 +4809,45 @@ class Saml2Sso {
       issuer: idpEntityId, sp: spEntityId, destination: acsUrl,
       inResponseTo: '', status: STATUS_SUCCESS, assertion: sealed.xml
     });
-    log.debug("Leaving Saml2Sso.pepProxyResponse(). Built.");
+    log.debug("Leaving Saml2Sso.pepProxyResponseNow(). Built.");
     return { ok: true, xml: response.xml,
              notOnOrAfter: expiry ? expiry[1] : '' };
   }
 
+  // A SIGNATURE THAT COULD NOT BE MADE (#1865) is answered here rather than
+  // by the route's guard, because only here is the assertion consumer
+  // service known: `signingFailedAnswer()` sends a Responder status there
+  // where it can be signed, and draws the page where it cannot. Nothing in
+  // `issueSignInResponseNow()` is recorded on the session before both
+  // signatures exist, so a failure leaves no trace of a sign-in that did not
+  // happen.
   private issueSignInResponse(res, ctx) {
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.issueSignInResponse(). sp=" + ctx.spEntityId);
+    try {
+      this.issueSignInResponseNow(res, ctx);
+    } catch (e) {
+      log.debug("Caught in Saml2Sso.issueSignInResponse(): " +
+                ((e && e.message) || e));
+      const failure = SigningFailure.of(e);
+      if (!failure || res.headersSent) {
+        log.debug("Leaving Saml2Sso.issueSignInResponse(). Rethrown.");
+        throw e;
+      }
+      this.signingFailedAnswer(res, ctx, failure);
+      log.debug("Leaving Saml2Sso.issueSignInResponse(). Not signed.");
+      return;
+    }
+    log.debug("Leaving Saml2Sso.issueSignInResponse().");
+  }
+
+  // `issueSignInResponse()`'s work: the assertion, its encryption, the
+  // Response, the session's record of the service provider, the delivery.
+  private issueSignInResponseNow(res, ctx) {
     const { errorCodes, mode } = this.deps;
     const { noteSessionChanged } = this.deps.authn;
     const { log } = this.deps.helpers;
-    log.debug("Entering Saml2Sso.issueSignInResponse(). sp=" + ctx.spEntityId);
+    log.debug("Entering Saml2Sso.issueSignInResponseNow(). sp=" + ctx.spEntityId);
     const session = ctx.session;
     const built = this.buildAssertionFor(ctx.request, session, ctx.spEntityId,
                                         ctx.idpEntityId, ctx.acsUrl);
@@ -4678,7 +4918,7 @@ class Saml2Sso {
                           'assertion: encryption was required and could not ' +
                           'be performed.' }
       });
-      log.debug("Leaving Saml2Sso.issueSignInResponse(). Encryption required " +
+      log.debug("Leaving Saml2Sso.issueSignInResponseNow(). Encryption required " +
                 "and not possible.");
       return;
     }
@@ -4743,7 +4983,7 @@ class Saml2Sso {
                       sub: t.html('handoff.saml2.signingIn.sub') };
            } }
     });
-    log.debug("Leaving Saml2Sso.issueSignInResponse(). " +
+    log.debug("Leaving Saml2Sso.issueSignInResponseNow(). " +
               ((session.user && session.user.username) || '?') +
               " signed in to " + ctx.spEntityId + ".");
   }
@@ -5257,13 +5497,16 @@ class Saml2Sso {
     } catch (e) {
       log.debug("Caught in Saml2Sso.buildLogoutResponse(): " +
                 ((e && e.message) || e));
-      log.error(errorCodes.tag('STS-SAML-0013') + 'the LogoutResponse could ' +
-                                                  'not be signed, sending it ' +
-                                                  'unsigned: ' + e.message);
-      log.debug("Leaving Saml2Sso.buildLogoutResponse(). Unsigned after a " +
-                "signing failure.");
-      return SamlModel.hold('saml2.LogoutResponse', xml,
-                            'SAML 2.0 LogoutResponse');
+      // THROWN, NOT SENT UNSIGNED (#1865): an unsigned front-channel logout
+      // message is what saml-profiles-2.0-os section 4.4 forbids, and an
+      // unsigned "Success" would be worse than none. `/saml2/slo`'s guard
+      // draws the error page.
+      const failure = SigningFailure.refuse('STS-SAML-0013',
+        'SAML 2.0 LogoutResponse', e,
+        { protocol: 'SAML 2.0', target: sp || '' });
+      log.debug("Leaving Saml2Sso.buildLogoutResponse(). Not signed, so " +
+                "not sent.");
+      throw failure;
     }
   }
 
@@ -5338,13 +5581,14 @@ class Saml2Sso {
     } catch (e) {
       log.debug("Caught in Saml2Sso.buildLogoutRequest(): " +
                 ((e && e.message) || e));
-      log.error(errorCodes.tag('STS-SAML-0013') + 'the LogoutRequest could ' +
-                                                  'not be signed, sending it ' +
-                                                  'unsigned: ' + e.message);
-      log.debug("Leaving Saml2Sso.buildLogoutRequest(). Unsigned after a " +
-                "signing failure.");
-      return SamlModel.hold('saml2.LogoutRequest', xml,
-                            'SAML 2.0 LogoutRequest');
+      // THROWN, NOT SENT UNSIGNED (#1865); `logoutTargetsFor()` keeps the
+      // service provider's row with no link.
+      const failure = SigningFailure.refuse('STS-SAML-0013',
+        'SAML 2.0 LogoutRequest', e,
+        { protocol: 'SAML 2.0', target: sp || '' });
+      log.debug("Leaving Saml2Sso.buildLogoutRequest(). Not signed, so " +
+                "not sent.");
+      throw failure;
     }
   }
 
@@ -5812,11 +6056,18 @@ class Saml2Sso {
       // session recorded one; the username in the configured format for a
       // session from before that was recorded.
       const given = signedInto[name] || {};
-      const request = self.buildLogoutRequest(idpEntityId, back.url,
-        given.nameId !== undefined ? given.nameId : username,
-        String(given.nameIdFormat ||
-               self.settingFor(name, 'saml2.nameIdFormat')),
-        (session && session.id) || '', name);
+      let request;
+      try {
+        request = self.buildLogoutRequest(idpEntityId, back.url,
+          given.nameId !== undefined ? given.nameId : username,
+          String(given.nameIdFormat ||
+                 self.settingFor(name, 'saml2.nameIdFormat')),
+          (session && session.id) || '', name);
+      } catch (e) {
+        log.debug("Caught in Saml2Sso.logoutTargetsFor(): " +
+                  ((e && e.message) || e));
+        return self.unsignedLogoutTarget(name, back, e);
+      }
       // THROUGH redirectUrlFor() (#192), so it is signed on the query
       // string as the binding requires, rather than carrying only the
       // enveloped signature the Redirect binding removes.
@@ -5833,6 +6084,24 @@ class Saml2Sso {
               " service " +
         "provider(s).");
     return out;
+  }
+
+  // A service provider whose LogoutRequest could not be signed (#1865): the
+  // row is kept, so the page and `/logout` still name it, with NO link — an
+  // unsigned LogoutRequest is not offered in its place. `notSigned` carries
+  // the code it was logged and audited under. Any other error is rethrown.
+  private unsignedLogoutTarget(name, back, e): any {
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.unsignedLogoutTarget().");
+    const failure = SigningFailure.of(e);
+    if (!failure) {
+      log.debug("Leaving Saml2Sso.unsignedLogoutTarget(). Rethrown.");
+      throw e;
+    }
+    log.debug("Leaving Saml2Sso.unsignedLogoutTarget(). " +
+              failure.errorCode);
+    return { entityId: name, from: back.from, destination: back.url,
+             url: '', notSigned: failure.errorCode };
   }
 
   // Identity-provider-initiated logout. The session ends and every service
@@ -5864,7 +6133,9 @@ class Saml2Sso {
           ? '<a href="' + xmlEscape(target.url) + '">' +
             t.html('handoff.saml2.idpLogout.send') + '</a><br><span ' +
             'class="sub">' + xmlEscape(target.from) + '</span>'
-          : '<span class="fail">' + t.html('handoff.saml2.idpLogout.nowhere') +
+          : '<span class="fail">' + t.html(target.notSigned
+              ? 'handoff.saml2.idpLogout.notSigned'
+              : 'handoff.saml2.idpLogout.nowhere') +
             '</span>') + '</td></tr>';
     }).join('');
     const inner = '<h1>' + t.html('handoff.common.signedOut') + '</h1>' +
@@ -6159,13 +6430,14 @@ class Saml2Sso {
     } catch (e) {
       log.debug("Caught in Saml2Sso.metadataFor(): " +
                 ((e && e.message) || e));
-      log.error(errorCodes.tag('STS-SAML-0014') + 'the SAML 2.0 metadata ' +
-                                                  'could not be signed, ' +
-                                                  'serving it unsigned: ' +
-                                                    e.message);
-      log.debug("Leaving Saml2Sso.metadataFor(). Unsigned.");
-      return SamlModel.hold('md.EntityDescriptor', xml,
-                            'SAML identity provider metadata');
+      // THROWN, NOT SERVED UNSIGNED (#1865): an unsigned document in place
+      // of the signed one is one nothing vouches for. Every metadata route
+      // answers 500 (`metadataSigningFailed()`).
+      const failure = SigningFailure.refuse('STS-SAML-0014',
+        'SAML identity provider metadata', e,
+        { protocol: 'SAML 2.0', target: spEntityId || '' });
+      log.debug("Leaving Saml2Sso.metadataFor(). Not signed, so not served.");
+      throw failure;
     }
   }
 
@@ -6411,6 +6683,7 @@ export = {
   artifactCount: slot.forward('artifactCount'),
   pendingRequestCount: slot.forward('pendingRequestCount'),
   metadataFor: slot.forward('metadataFor'),
+  metadataSigningFailed: slot.forward('metadataSigningFailed'),
   // The LogoutRequests one session is owed. Read by ../logout/logout.ts so that
   // a global sign-out names exactly what Single Logout names — see the block
   // above logoutTargetsFor().
