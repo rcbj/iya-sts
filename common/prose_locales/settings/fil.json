@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "Kung saan humahantong ang logo kapag sinundan, isang absolute na https URL (STS-AUTHN-0551 kung hindi). Kapag walang laman, hindi link ang logo, na siyang default: mas ligtas ang pahina ng pag-sign in na walang masusundan palabas."
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "Itago ang produkto"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "Walang pahina ng realm na ito ang nagsasabi kung aling identity provider ito. Ang bawat pahina ay iginuguhit nang walang footer (walang link sa Dokumentasyon, Makipag-ugnayan o Tungkol, walang icon ng social media, walang linya ng copyright at walang bersyon), at ang front page sa / ay sumasagot ng blangkong puting pahina. Kapag naka-off, ang default sa bawat mode, bawat pahina ay may footer at ang / ay ang front page ng serbisyo. Magkakabisa sa susunod na pahinang iguguhit."
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "Pinakamalaking logo (bytes)"

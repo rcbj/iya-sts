@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "Adónde lleva el logotipo cuando se sigue, una URL https absoluta (STS-AUTHN-0551 en caso contrario). Vacío, el logotipo no es un enlace, que es el valor predeterminado: una página de inicio de sesión sin nada que seguir hacia fuera es la más segura."
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "Ocultar el producto"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "Ninguna página de este reino dice qué proveedor de identidad es este. Cada página se dibuja sin su pie de página (sin enlaces de Documentación, Contacto o Acerca de, sin iconos de redes sociales, sin línea de copyright y sin versión), y la página principal en / responde con una página en blanco. Desactivado, el valor predeterminado en todos los modos, cada página lleva el pie de página y / es la página principal del servicio. Surte efecto en la siguiente página que se dibuje."
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "Logotipo más grande (bytes)"

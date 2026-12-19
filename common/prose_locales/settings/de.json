@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "Wohin das Logo führt, wenn man ihm folgt, eine absolute https-URL (sonst STS-AUTHN-0551). Leer ist das Logo kein Link, und das ist der Standard: eine Anmeldeseite, von der nichts wegführt, ist die sicherere."
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "Produkt verbergen"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "Auf keiner Seite dieses Realms steht, welcher Identitätsanbieter dies ist. Jede Seite wird ohne ihre Fußzeile gezeichnet (keine Links zu Dokumentation, Kontakt oder Info, keine Symbole sozialer Medien, keine Copyright-Zeile und keine Version), und die Startseite unter / antwortet mit einer leeren weißen Seite. Aus, der Standard in jedem Modus, trägt jede Seite die Fußzeile und / ist die Startseite des Dienstes. Wirkt ab der nächsten gezeichneten Seite."
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "Größtes Logo (Bytes)"

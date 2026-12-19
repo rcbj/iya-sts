@@ -1307,6 +1307,14 @@
     "en": "3cd6daaebb2a7ea6",
     "text": "点击徽标时前往的位置，必须是绝对 https URL（否则为 STS-AUTHN-0551）。为空时徽标不是链接，这是默认值：没有可向外跳转之处的登录页面更安全。"
   },
+  "branding.hideProduct|label": {
+    "en": "216bc4171ea49628",
+    "text": "隐藏产品"
+  },
+  "branding.hideProduct|description": {
+    "en": "8527fed0b4fc1e36",
+    "text": "此领域的任何页面都不说明这是哪个身份提供者。每个页面都不绘制页脚（没有文档、联系或关于链接，没有社交媒体图标，没有版权行，也没有版本），位于 / 的首页返回一个空白页面。关闭（每种模式下的默认值）时，每个页面都带有页脚，/ 是服务的首页。在绘制下一个页面时生效。"
+  },
   "branding.logoMaxBytes|label": {
     "en": "26a97375a1800d8b",
     "text": "最大徽标（字节）"
