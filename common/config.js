@@ -2163,6 +2163,29 @@ const SETTINGS = [
                  'headers is sent on either way, and an address on this ' +
                  'service does not ask. Product mode defaults to on.' },
 
+  // A CONTINUE CAN BE REMEMBERED (#2982, rcbj 2026-12-19: "Remember this
+  // decision for each user / session"). Both notices offer a box, never
+  // ticked by default, that keeps one destination ORIGIN for the person
+  // and the session: the browser notice in the tab's sessionStorage under
+  // the signed-in subject (`common/web_leaving.ts`), the protocol notice
+  // on the sign-on session (`common/redirect_notice.ts`). Only a Continue
+  // is kept, never a Cancel. On in both modes, as rcbj asked: the address
+  // has been shown once and the person chose to go on. Off, no box is
+  // drawn and nothing kept is honoured, so turning it off asks again at
+  // once.
+  { key: 'security.leavingNoticeRemember', group: 'Web security',
+    label: 'Let a person skip the leaving notice for a site they chose',
+    env: 'STS_SECURITY_LEAVING_NOTICE_REMEMBER', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the notice shown before a link or a protocol ' +
+                 'redirect leaves this service has a box, not ticked, ' +
+                 'that skips the notice for that site for the rest of the ' +
+                 'session once the person continues with it ticked. It is ' +
+                 'kept for the site (its scheme, host and port), for the ' +
+                 'person signed in and for this sign-on session only, and ' +
+                 'it is forgotten at sign-out. Cancel is never kept. Off, ' +
+                 'no box is drawn and every notice asks again.' },
+
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
   // evidence or a custom attribute a realm marked masked as dots with a

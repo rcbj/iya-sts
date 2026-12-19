@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "متابعة إشعار المغادرة"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "ما هو سطح XACML"

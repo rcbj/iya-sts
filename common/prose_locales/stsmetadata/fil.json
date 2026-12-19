@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "ANG MAGPATULOY NG ISANG NAKAHINTONG PROTOCOL HOP (#2982, ASVS 5.0.0 3.7.3). Ang pahinang hinihintuan ng isang hop habang naka-on ang security.protocolLeavingNotice ay nagpapadala rito ng ticket na nilagyan ng serbisyong ito ng MAC sa realm, sa session at sa address; ang naka-tsek na kahong \"huwag nang magtanong muli\" ay nagtatago ng origin ng address para hindi na ito itanong muli sa session na ito (security.leavingNoticeRemember). Tinatanggihan mula sa ibang site (STS-AUTHN-0643), nang walang naka-sign in na session (STS-AUTHN-0644) at may ticket na hindi sa session na ito (STS-AUTHN-0645). Hindi ito tumatanggap ng address na ibinibigay ng tumatawag, kaya hindi ito redirector."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "nagtatago ng origin ng destinasyon sa sign-on session kapag naka-tsek ang kahon, at ipinapadala ang browser gamit ang 303 (o 307 para sa form ng isang partner)"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full para sa kailangan ng management API, na halos buong dokumento at wala sa mahihirap na bahagi: mga path, operation, query parameter, JSON request body na may mga halimbawa, component schema, tag at isang walang lamang security requirement — ang huli ang paraan ng OpenAPI para sabihing \"hindi ito nangangailangan ng credential\", na totoo sa bawat operation dito. WALANG securitySchemes, walang callback, walang webhook, walang link, walang discriminated union. BINUBUO ang dokumento mula sa route table na nagpaparehistro ng mga route, kaya serializer ang inilalarawan ng row na ito at hindi isang file na isinulat ng kamay."

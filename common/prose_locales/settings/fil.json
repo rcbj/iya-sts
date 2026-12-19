@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "Naka-on, humihinto ang pag-navigate ng browser na aalis patungo sa rehistradong relying party o kasosyo sa federation sa isang pahina na nagpapakita ng address, na may Magpatuloy at Kanselahin. Saklaw nito ang isang authorization redirect, isang form post, isang sagot na SAML o WS-Federation, isang federation hand-off at isang redirect pagkatapos mag-sign out. Naka-off, umaalis agad ang mga iyon, na siyang default sa development. Ang programang hindi nagpapadala ng navigation header ng browser ay ipinapadala pa rin, at ang address sa serbisyong ito ay hindi nagtatanong. Naka-on ang default sa product mode."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "Hayaang laktawan ng isang tao ang abiso sa pag-alis para sa isang site na pinili nila"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "Kapag naka-on, ang abisong ipinapakita bago umalis sa serbisyong ito ang isang link o isang protocol redirect ay may kahon, hindi naka-tsek, na lumalaktaw sa abiso para sa site na iyon sa natitirang bahagi ng session kapag nagpatuloy ang tao nang naka-tsek ito. Itinatago ito para sa site (ang scheme, host at port nito), para sa taong naka-sign in at para lamang sa sign-on session na ito, at nakakalimutan ito sa pag-sign out. Hindi kailanman itinatago ang Kanselahin. Kapag naka-off, walang kahong ipinapakita at nagtatanong muli ang bawat abiso."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "I-mask ang mga sensitibong halaga sa console at sa portal"

@@ -33,6 +33,7 @@
   "leaving.newTab": "Il s’ouvre dans un nouvel onglet.",
   "leaving.continue": "Continuer",
   "leaving.cancel": "Annuler",
+  "leaving.remember": "Ne plus demander pour {origin} pendant cette session",
   "mask.show": "Afficher",
   "mask.hide": "Masquer",
   "mask.showLabel": "Afficher la valeur de {name}",

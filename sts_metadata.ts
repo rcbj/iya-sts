@@ -10025,6 +10025,22 @@ const ENDPOINTS: EndpointEntry[] = [
           'too, because it outranks the cookie. A page\'s language is ' +
           'ui_locales, then preferredLanguage, then this cookie, then ' +
           'Accept-Language, then the locale policy\'s default.' },
+  { path: '/authn/leaving', group: 'Authentication',
+    name: 'Leaving notice Continue',
+    specs: ['oidc'],
+    effect: 'keeps a destination origin on the sign-on session when the ' +
+            'box was ticked, and sends the browser on with a 303 (or a 307 ' +
+            'for a partner\'s form)',
+    what: 'A HELD PROTOCOL HOP\'S CONTINUE (#2982, ASVS 5.0.0 3.7.3). The ' +
+          'page a hop stops on while security.protocolLeavingNotice is on ' +
+          'posts here with a ticket this service MACed over the realm, the ' +
+          'session and the address; a ticked "do not ask again" box keeps ' +
+          'the address\'s origin so this session is not asked about it ' +
+          'again (security.leavingNoticeRemember). Refused from another ' +
+          'site (STS-AUTHN-0643), without a signed-in session ' +
+          '(STS-AUTHN-0644) and with a ticket that is not this session\'s ' +
+          '(STS-AUTHN-0645). It takes no address a caller names, so it is ' +
+          'not a redirector.' },
   { path: '/authn/password-change', group: 'Authentication',
     name: 'Forced password change step',
     specs: ['oidc'],

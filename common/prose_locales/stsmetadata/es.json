@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "LA CONTINUACIÓN DE UN SALTO DE PROTOCOLO RETENIDO (#2982, ASVS 5.0.0 3.7.3). La página en la que se detiene un salto mientras security.protocolLeavingNotice está activado envía aquí un ticket que este servicio protegió con un MAC sobre el realm, la sesión y la dirección; una casilla \"no volver a preguntar\" marcada guarda el origen de la dirección para que esta sesión no vuelva a preguntar por él (security.leavingNoticeRemember). Se rechaza desde otro sitio (STS-AUTHN-0643), sin una sesión iniciada (STS-AUTHN-0644) y con un ticket que no es de esta sesión (STS-AUTHN-0645). No acepta ninguna dirección que indique quien llama, así que no es un redirector."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "guarda un origen de destino en la sesión de inicio de sesión cuando la casilla estaba marcada, y envía el navegador con un 303 (o un 307 para el formulario de un socio)"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full para lo que necesita la API de administración, que es la mayor parte de un documento y ninguna de las partes difíciles: rutas, operaciones, parámetros de consulta, cuerpos de solicitud JSON con ejemplos, esquemas de componentes, etiquetas y un requisito de seguridad vacío — esto último es cómo OpenAPI expresa \"esto no necesita credencial\", lo cual es cierto para cada operación aquí. NO hay securitySchemes, ni callbacks, ni webhooks, ni links, ni uniones discriminadas. El documento se GENERA a partir de la tabla de rutas que registra las rutas, así que esta fila describe un serializador en lugar de un archivo escrito a mano."

@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Magpatuloy ng abiso sa pag-alis"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Kung ano ang XACML surface"

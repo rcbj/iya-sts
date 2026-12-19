@@ -41,6 +41,7 @@
 // ---------------------------------------------------------------------------
 
 import WebSurface = require('../common/web_surface');
+import WebLeaving = require('../common/web_leaving');
 import SignoutPages = require('./web_signout_pages');
 import WebTransactions = require('../common/web_transactions');
 import HttpStatus = require('../common/http_status');
@@ -449,6 +450,11 @@ class SignoutSurface extends WebSurface {
    */
   async signedOut(answer: Json): Promise<void> {
     const json = answer.json;
+    // A SIGN-OUT FORGETS EVERY "DON'T ASK AGAIN" THIS TAB KEPT (#2982), for
+    // every realm and subject: the decisions were the session's.
+    if (json && json.ok) {
+      WebLeaving.forget(this.env);
+    }
     if (json && json.ok && json.form) {
       this.sendForm(json.form);
       return;

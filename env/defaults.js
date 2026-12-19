@@ -90,6 +90,7 @@ var config = {
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    leavingNoticeRemember: true,                                                                                                       // Let a person skip the leaving notice for a site they chose
     maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list

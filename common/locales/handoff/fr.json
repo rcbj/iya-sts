@@ -12,6 +12,8 @@
   "common.leaving.held": "Rien n’est envoyé tant que vous ne continuez pas. Annuler reste ici.",
   "common.leaving.continue": "Continuer",
   "common.leaving.cancel": "Annuler",
+  "common.leaving.remember": "Ne plus demander pour <code>{origin}</code> pendant cette session",
+  "common.leaving.continueRemember": "Continuer et ne plus demander pour {origin} pendant cette session",
   "saml2.continueToSp": "Continuer vers le fournisseur de services",
   "saml2.relayStateEchoed": "RelayState : <code>{relayState}</code>, renvoyé octet pour octet",
   "saml2.relayStateNone": "RelayState : la requête n’en contenait aucun, donc aucun n’est renvoyé",

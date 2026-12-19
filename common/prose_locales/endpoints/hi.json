@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "छोड़ने की सूचना का जारी रखें"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML सतह क्या है"

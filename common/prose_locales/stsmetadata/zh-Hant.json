@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "被攔下的協定跳轉的繼續 (#2982, ASVS 5.0.0 3.7.3)。在 security.protocolLeavingNotice 開啟時跳轉停留的頁面會向此處提交一張票據，本服務已對 realm、工作階段和位址計算 MAC；勾選「不再詢問」核取方塊會記住該位址的來源，使本次工作階段不再就此詢問 (security.leavingNoticeRemember)。來自其他網站的請求 (STS-AUTHN-0643)、沒有已登入工作階段的請求 (STS-AUTHN-0644) 以及票據不屬於本工作階段的請求 (STS-AUTHN-0645) 會被拒絕。它不接受呼叫方指定的任何位址，因此不是重新導向器。"
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "核取方塊已勾選時在登入工作階段上記住目標來源，並以 303（對合作夥伴的表單則為 307）將瀏覽器送過去"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full——就管理 API 所需的部分而言，這涵蓋了文件的大部分，卻不含任何困難的部分：路徑、操作、查詢參數、附範例的 JSON 請求本文、元件結構描述、標籤，以及一個空的安全性需求——最後這一項是 OpenAPI 表達「此操作不需要任何認證資料」的方式，而這對此處的每項操作都成立。「沒有」securitySchemes，沒有 callbacks，沒有 webhooks，沒有 links，沒有 discriminated unions。此文件是從註冊路由的路由表「產生」的，因此這一列描述的是一個序列化程式，而不是手寫的檔案。"

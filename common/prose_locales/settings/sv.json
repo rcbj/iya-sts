@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "På stannar en webbläsarnavigering som skulle lämna mot en registrerad förlitande part eller en federationspartner på en sida som visar adressen, med Fortsätt och Avbryt. Det omfattar en auktoriseringsomdirigering, ett formulär, ett SAML- eller WS-Federation-svar, en federationsöverlämning och en omdirigering efter utloggning. Av lämnar de genast, vilket är standard i utveckling. Ett program som inte skickar en webbläsares navigeringshuvuden skickas vidare i båda fallen, och en adress på den här tjänsten frågar inte. Produktläge är på som standard."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "Låt en person hoppa över lämnameddelandet för en webbplats som de har valt"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "På har meddelandet som visas innan en länk eller en protokollomdirigering lämnar den här tjänsten en ruta, inte ikryssad, som hoppar över meddelandet för den webbplatsen under resten av sessionen när personen fortsätter med den ikryssad. Det sparas för webbplatsen (dess schema, värd och port), för den inloggade personen och endast för den här inloggningssessionen, och det glöms vid utloggning. Avbryt sparas aldrig. Av visas ingen ruta och varje meddelande frågar igen."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Maskera känsliga värden i konsolen och portalen"

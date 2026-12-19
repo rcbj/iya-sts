@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "被拦下的协议跳转的继续 (#2982, ASVS 5.0.0 3.7.3)。在 security.protocolLeavingNotice 开启时跳转停留的页面会向此处提交一张票据，本服务已对 realm、会话和地址计算 MAC；勾选“不再询问”复选框会记住该地址的源，使本次会话不再就此询问 (security.leavingNoticeRemember)。来自其他站点的请求 (STS-AUTHN-0643)、没有已登录会话的请求 (STS-AUTHN-0644) 以及票据不属于本会话的请求 (STS-AUTHN-0645) 会被拒绝。它不接受调用方指定的任何地址，因此不是重定向器。"
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "复选框已勾选时在登录会话上记住目标源，并以 303（对合作方的表单则为 307）将浏览器发送过去"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full：覆盖管理 API 所需的部分，即文档的大部分内容，但不含任何难点：路径、操作、查询参数、带示例的 JSON 请求体、组件架构、标签以及一个空的安全要求——最后这一项是 OpenAPI 表达“此操作无需凭据”的方式，这对此处的每个操作都成立。没有 securitySchemes，没有 callbacks，没有 webhooks，没有 links，没有可区分联合类型。该文档是从注册这些路由的路由表生成的，因此本行描述的是一个序列化器，而不是手写的文件。"

@@ -12,6 +12,8 @@
   "common.leaving.held": "Es wird nichts gesendet, bis Sie fortfahren. Abbrechen bleibt hier.",
   "common.leaving.continue": "Fortfahren",
   "common.leaving.cancel": "Abbrechen",
+  "common.leaving.remember": "Für <code>{origin}</code> in dieser Sitzung nicht mehr fragen",
+  "common.leaving.continueRemember": "Fortfahren und für {origin} in dieser Sitzung nicht mehr fragen",
   "saml2.continueToSp": "Weiter zum Service Provider",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, Byte für Byte zurückgegeben",
   "saml2.relayStateNone": "RelayState: die Anfrage hat keinen mitgeführt, daher wird keiner zurückgegeben",

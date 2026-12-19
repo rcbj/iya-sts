@@ -173,10 +173,13 @@ function childMain() {
       [{ ok: false }, { oauth: odd }]
     ];
     const shellDiffers = [];
-    // EACH TAG'S INTEGRITY AND NONCE (#2402) are the one change since: a
+    // EACH TAG'S INTEGRITY AND NONCE (#2402) are one change since: a
     // nonce differs per document, so both are taken out before comparing.
+    // THE LEAVING NOTICE'S REMEMBER SWITCH (#2982) is the other: on by
+    // default, so every shell that asks for the notice carries it.
     const unmarked = function (html) {
-      return html.replace(/ integrity="sha384-[^"]+" nonce="[^"]+"/g, '');
+      return html.replace(/ integrity="sha384-[^"]+" nonce="[^"]+"/g, '')
+        .replace(' data-sts-leaving-remember="on"', '');
     };
     shellCases.forEach(function (one, at) {
       const a = unmarked(admin.shellDocument(one[0], one[1]));

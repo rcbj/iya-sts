@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "ETT HÅLLET PROTOKOLLHOPPS FORTSÄTT (#2982, ASVS 5.0.0 3.7.3). Sidan som ett hopp stannar på medan security.protocolLeavingNotice är på skickar hit en biljett som den här tjänsten har försett med en MAC över realmen, sessionen och adressen; en ikryssad ruta \"fråga inte igen\" sparar adressens ursprung så att den här sessionen inte tillfrågas om det igen (security.leavingNoticeRemember). Avvisas från en annan webbplats (STS-AUTHN-0643), utan inloggad session (STS-AUTHN-0644) och med en biljett som inte är den här sessionens (STS-AUTHN-0645). Den tar ingen adress som en anropare anger och är därför ingen omdirigerare."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "sparar ett målursprung på inloggningssessionen när rutan var ikryssad och skickar webbläsaren vidare med en 303 (eller en 307 för en partners formulär)"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full för det som hanterings-API:t behöver, vilket är det mesta av ett dokument och ingen av de svåra delarna: sökvägar, operationer, frågeparametrar, JSON-förfrågningskroppar med exempel, komponentscheman, taggar och ett tomt säkerhetskrav — det sistnämnda är hur OpenAPI säger \"detta kräver inga inloggningsuppgifter\", vilket gäller varje operation här. INGA securitySchemes, inga callbacks, inga webhooks, inga links, inga diskriminerade unioner. Dokumentet GENERERAS från route-tabellen som registrerar routerna, så den här raden beskriver en serialiserare snarare än en handskriven fil."

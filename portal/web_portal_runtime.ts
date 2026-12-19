@@ -2243,6 +2243,10 @@ class PortalRuntime extends SpaClient {
     // service asks first (`common/web_leaving.ts`).
     WebLeaving.install(this.env, function (): Json {
       return self.t;
+    }, function (): string {
+      // WHOSE "DON'T ASK AGAIN" IT READS AND KEEPS (#2982): the ID Token's
+      // `sub` this page signed in with, '' before it has.
+      return self.subject;
     });
     // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): the person's own data, so
     // it is shown at once and nothing is recorded.

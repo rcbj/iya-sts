@@ -33,6 +33,7 @@
   "leaving.newTab": "它将在新标签页中打开。",
   "leaving.continue": "继续",
   "leaving.cancel": "取消",
+  "leaving.remember": "本次会话期间不再询问 {origin}",
   "mask.show": "显示",
   "mask.hide": "隐藏",
   "mask.showLabel": "显示 {name} 的值",
