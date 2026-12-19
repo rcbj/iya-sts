@@ -222,7 +222,8 @@ namespace IyaSts.Pep.Authzen {
     `401`:#{`description`:"Admission: see the mutualTLS scheme.",`content`:#{`application/json`:#{`schema`:null}}},
     `403`:#{`description`:"Admission, or an application the caller is not scoped to (STS-AUTHZEN-0025) or no application at all (0026). Or a PEP failure: nothing pulled yet, the policies and catalogue (STS-XPEP-0043) or the callers (0050); the engine could not evaluate it (STS-AUTHZEN-0028); a token-exchange binding tuple (STS-XPEP-0140); a forward the service did not answer or answered too late (PEP_AUTHZEN_FORWARD_TIMEOUT_MS, 0055), refused this PEP (0056), answered a 5xx or another status (0057) or no decision (0058). Or the API not served or switched off (501 before #2208; AuthZEN 1.0 prescribes no status for it): Turned off here (PEP_AUTHZEN, STS-XPEP-0044) or in the realm (STS-AUTHZEN-0013, 0014).",`content`:#{`application/json`:#{`schema`:null}}},
     `404`:#{`description`:"On the CRL-only listener (STS-XPEP-0114).",`content`:#{`application/json`:#{`schema`:null}}},
-    `413`:#{`description`:"Larger than PEP_MAX_BODY_BYTES (STS-XPEP-0046), or the service's 413 to a forward (0057).",`content`:#{`application/json`:#{`schema`:null}}}
+    `413`:#{`description`:"Larger than PEP_MAX_BODY_BYTES (STS-XPEP-0046), or the service's 413 to a forward (0057).",`content`:#{`application/json`:#{`schema`:null}}},
+    `415`:#{`description`:"No Content-Type, or one that is not application/json, after admission and before the body is read (STS-AUTHZEN-0117; AuthZEN 1.0 section 10.1, RFC 9110 section 15.5.16).",`content`:#{`application/json`:#{`schema`:null}}}
   }
 })
 op `postEvaluation`(`requestBody/content/application~1json/schema`: `EvaluationRequest`,
@@ -231,7 +232,8 @@ op `postEvaluation`(`requestBody/content/application~1json/schema`: `EvaluationR
   `responses/401/content/application~1json/schema`: `Error`,
   `responses/403/content/application~1json/schema`: `Error`,
   `responses/404/content/application~1json/schema`: `NotFound`,
-  `responses/413/content/application~1json/schema`: `Error`): void;
+  `responses/413/content/application~1json/schema`: `Error`,
+  `responses/415/content/application~1json/schema`: `Error`): void;
 
 @endpoint("/access/v1/evaluations", "post", #{
   `operationId`:"postEvaluations",
@@ -247,7 +249,8 @@ op `postEvaluation`(`requestBody/content/application~1json/schema`: `EvaluationR
     `400`:#{`description`:"Not an object (STS-AUTHZEN-0001), evaluations or options of the wrong type (0003), an unknown semantic (0036), too large (0037), too many items (0038); with no items, the single endpoint's 400s.",`content`:#{`application/json`:#{`schema`:null}}},
     `401`:#{`description`:"Admission: see the mutualTLS scheme.",`content`:#{`application/json`:#{`schema`:null}}},
     `403`:#{`description`:"Admission, or nothing pulled yet (STS-XPEP-0043, 0050: a PEP failure); with no items, the single endpoint's 403s. Or the API not served or switched off (501 before #2208; AuthZEN 1.0 prescribes no status for it): Turned off here (STS-XPEP-0044), in the realm (STS-AUTHZEN-0013, 0014), or the batch off (0039).",`content`:#{`application/json`:#{`schema`:null}}},
-    `404`:#{`description`:"On the CRL-only listener (STS-XPEP-0114).",`content`:#{`application/json`:#{`schema`:null}}}
+    `404`:#{`description`:"On the CRL-only listener (STS-XPEP-0114).",`content`:#{`application/json`:#{`schema`:null}}},
+    `415`:#{`description`:"No Content-Type, or one that is not application/json, after admission and before the body is read (STS-AUTHZEN-0117; AuthZEN 1.0 section 10.1, RFC 9110 section 15.5.16).",`content`:#{`application/json`:#{`schema`:null}}}
   }
 })
 op `postEvaluations`(`requestBody/content/application~1json/schema`: `EvaluationsRequest`,
@@ -255,7 +258,8 @@ op `postEvaluations`(`requestBody/content/application~1json/schema`: `Evaluation
   `responses/400/content/application~1json/schema`: `Error`,
   `responses/401/content/application~1json/schema`: `Error`,
   `responses/403/content/application~1json/schema`: `Error`,
-  `responses/404/content/application~1json/schema`: `NotFound`): void;
+  `responses/404/content/application~1json/schema`: `NotFound`,
+  `responses/415/content/application~1json/schema`: `Error`): void;
 
 @endpoint("/.well-known/authzen-configuration", "get", #{
   `operationId`:"getAuthzenConfiguration",
