@@ -1619,6 +1619,7 @@ Three rules that are not optional here:
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
 | `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, on 1.1.x 2026-12-17; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here (the layout number, the Maven image of the two Java stages, `maven-resolve.sh`'s plugin version, each driver's pom.xml and jars.sha256, and develop's two WSS4J lines as the script holds them), and is develop's published image's; every pom pins the plugin; each build.sh resolves through `maven-resolve.sh`, calls `mvn` nowhere and downloads nothing; each stage mounts the selected stage at `/maven-deps`; `STS_MAVEN_DEPS` defaults to an EMPTY stage; compose and every launcher (with `oasdiff-gate.sh`) agree; nothing here builds or publishes an image; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
+| `no_rotating_file_stream.js` | **NO BUNYAN `rotating-file` STREAM, BECAUSE ITS `mv` IS GIVEN A rimraf IT CANNOT CALL** (#2974; *THE ROOT package.json's `overrides`*, below): no source file configures one or names `RotatingFileStream`, the override is there and the shipped rimraf and glob are past GHSA-c6wh-w8c3-cv3g, and bunyan loads and logs a record |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
 
 **`sts_portal_sessions.js` WAS THE NEWEST OWNED JOB WHEN THIS WAS WRITTEN
@@ -5241,6 +5242,31 @@ registry.gitlab.com.
   inside `tests/Dockerfile`, and on 2026-09-27 a cold build died on a 504 from
   download.samba.org. The mirror does not change that; only a warm layer cache
   or a pushed tests image does.
+
+## THE ROOT package.json's `overrides`, AND THE ONE THAT SETS A TRAP (#2974, on 1.1.x #2975, 2026-12-19)
+
+`package.json` cannot carry a comment, so its `overrides` are argued here.
+Each pins a transitive package of the shipped tree to a release past an
+advisory, and `node tests/tools/dependency-windows.js` is what finds the
+next one. **One of them is not a plain version bump**:
+
+* **`"bunyan": {"mv": {"rimraf": "^6.1.4"}}`** (rcbj's option (b),
+  2026-12-19). bunyan 1.8.15's optional `mv` 2.1.1 asked for rimraf 2.4.5,
+  whose glob 6.0.4 has GHSA-c6wh-w8c3-cv3g with no fixed 6.x or 7.x; glob 15
+  under rimraf 2 was refused. npm 11 has no override that drops an optional
+  dependency AND leaves a lockfile `npm ci` accepts (a `null`, an
+  unsatisfiable range and a stub package were each tried; `npm ci` answers
+  `Missing: mv@ from lock file`). So rimraf under `mv` is rimraf 6, whose
+  glob is 14.0.6 or later.
+* **THE TRAP**: rimraf 6 has no callback API. `mv` calls
+  `rimraf(path, callback)` only in its cross-filesystem fallback (copy, then
+  remove the source), and bunyan calls `mv` only from its `rotating-file`
+  stream. **So a bunyan `rotating-file` stream must never be configured
+  here**: a rotation across file systems would throw inside `mv`.
+  `tests/no_rotating_file_stream.js` fails on one, and on the override or
+  the patched versions going missing. Logs leave through stdout and the
+  audit exports, never a rotated file.
+* When bunyan is replaced the override goes with it.
 
 ## THE MAVEN DRIVERS' DEPENDENCIES: DEVELOP'S IMAGE ON THE MIRROR, AND `mvn -o` (#2264, on 1.1.x 2026-12-17)
 
