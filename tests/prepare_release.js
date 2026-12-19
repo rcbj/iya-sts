@@ -145,21 +145,30 @@ function makeRepo(opts) {
     "          'and it says the release this branch builds');\n");
   write(seed, 'docs/v1.1.0/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
+  if (opts.pages) {
+    // Every release's own page (rcbj, 2026-12-18), on the line too.
+    write(seed, 'docs/release-notes/v1.1.0.md', notes.skeleton('1.1.0') +
+      '\n## 1.1.0\n\nThe first.\n');
+  }
   git(seed, ['add', '-A']);
   git(seed, ['commit', '-q', '-m', 'v1.1.0'], at('2026-11-20T07:00:00Z'));
   git(seed, ['tag', 'v1.1.0']);
   git(seed, ['branch', '1.1.x']);
   git(seed, ['switch', '-q', '-c', 'develop']);
   write(seed, 'VERSION', '1.2.0\n');
-  write(seed, 'docs/v1.2.0/release-notes.md', '---\ntitle: Release notes\n' +
+  write(seed, 'docs/v1.2.x/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.2.0\n\n' + LOOP + '\n\n## 1.1.0\n\n' +
     'The first.\n');
   // Develop's page of line 1.1 (#2897), where the website shows 1.1.x's
   // notes and a maintenance release's section goes as a prerelease (#2908).
   write(seed, 'docs/v1.1.x/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
+  if (opts.pages) {
+    write(seed, 'docs/release-notes/v1.2.0.md', notes.skeleton('1.2.0') +
+      '\n## 1.2.0\n\n' + LOOP + '\n');
+  }
   write(seed, 'docs/_release_notes/v1.2.0/2700-new-thing.md',
-    fragment(2700, 'added', 'A new thing', '', 'It is new.'));
+    fragment(2700, 'added', 'A new thing', '', 'See [it](ldap.md#it).'));
   write(seed, 'docs/_release_notes/v1.2.0/2600-changed-default.md',
     fragment(2600, 'behaviour-change', 'A default changed', '',
       'It changed.'));
@@ -234,7 +243,7 @@ const PRS = [
   // The line's form, `## 1.1.x release note` (#2908).
   { number: 10, title: 'A 1.1.x fix', mergedAt: '2026-12-10T00:00:00Z',
     url: 'u', files: [{ path: 'fix.txt' }],
-    body: 'Fixes it.\n\n## 1.1.x release note\n\n### A thing is fixed\n\n' +
+    body: 'Fixes it.\n\n## 1.1.x release note\n\n### Fixed: A thing is fixed\n\n' +
       'Text of the fix.\n\n🤖 Generated with [Claude Code](x)\n' },
   { number: 11, title: 'CI only', mergedAt: '2026-12-11T00:00:00Z',
     url: 'u', files: [],
@@ -319,11 +328,71 @@ function notesSections(t) {
   t.check(!notes.prerelease(devPage, '1.1.2', '  \n').ok,
           'an empty section is refused');
 
-  // The marker is taken off by develop's release-notes-published.yml
-  // (tests/tools/release-notes-published.js), which this branch does not
-  // have: a schedule runs only from the default branch's copy of a
-  // workflow, and the page it changes is develop's. develop's copy of this
-  // file holds it.
+  t.log.info('=== the marker taken off once published (#2908) ===');
+  // release-notes-published.js is develop's alone (a maintenance branch
+  // carries no copy of the workflow that runs it), so this half runs only
+  // where the tool is.
+  if (fs.existsSync(path.join(__dirname, 'tools',
+    'release-notes-published.js'))) {
+    const published = require('./tools/release-notes-published.js');
+    const docs = fs.mkdtempSync(path.join(os.tmpdir(), 'unmark-'));
+    try {
+      write(docs, 'v1.1.x/release-notes.md', pre.ok ? pre.text : '');
+      write(docs, 'v1.0.0/release-notes.md', '# R\n\n## 1.0.0\n\nOld.\n');
+      write(docs, 'v1.2.x/release-notes.md', '# R\n\n## 1.2.1\n\n' +
+        notes.PRERELEASE_MARKER + '\n\nNext.\n\n## 1.2.0\n\nA.\n');
+      const found = published.marked(docs);
+      t.equal(found.map(function (f) {
+        return f.release + ' ' + path.relative(docs, f.page);
+      }).join(', '), '1.1.2 v1.1.x/release-notes.md, ' +
+              '1.2.1 v1.2.x/release-notes.md',
+      'every marker on a docs/v*/ page is found, with its release');
+      const rel = [{ tagName: 'v1.1.2', isDraft: false },
+        { tagName: 'v1.2.1', isDraft: true }];
+      const why = function (branches, open) {
+        log.debug("Entering why().");
+        log.debug("Leaving why().");
+        return published.plan(found, rel, branches, open).map(function (x) {
+          return x.release + ':' + (x.why || 'unmark');
+        }).join(', ');
+      };
+      t.equal(why('', []), '1.1.2:unmark, 1.2.1:v1.2.1 is not a published ' +
+              'release', 'a published release is unmarked; a draft is not');
+      t.equal(why('abc\trefs/heads/release/notes-published-1.1.2\n', []),
+              '1.1.2:release/notes-published-1.1.2 is on origin already, ' +
+              '1.2.1:v1.2.1 is not a published release',
+      'not while its branch is on origin');
+      t.equal(why('', [{ headRefName: 'release/notes-published-1.1.2' }]),
+              '1.1.2:a pull request from release/notes-published-1.1.2 is ' +
+              'open, 1.2.1:v1.2.1 is not a published release',
+      'nor while its pull request is open');
+      const page = path.join(docs, 'v1.1.x', 'release-notes.md');
+      const off = published.unmark(fs.readFileSync(page, 'utf8'), '1.1.2');
+      t.equal(off, devPage.replace('## 1.1.1', '## 1.1.2\n\n### Fixed\n\n' +
+              'It.\n\n## 1.1.1'),
+      'unmark takes off the marker line, and nothing else');
+      t.equal(published.unmark(off || '', '1.1.2'), null,
+              'and finds none the second time');
+      fs.writeFileSync(path.join(docs, 'r.json'), JSON.stringify(rel));
+      fs.writeFileSync(path.join(docs, 'b.txt'), '');
+      fs.writeFileSync(path.join(docs, 'o.json'), '[]');
+      const tool = path.join(__dirname, 'tools', 'release-notes-published.js');
+      const planned = cp.spawnSync(process.execPath, [tool, 'plan', docs,
+        path.join(docs, 'r.json'), path.join(docs, 'b.txt'),
+        path.join(docs, 'o.json')], { encoding: 'utf8' });
+      const cut = cp.spawnSync(process.execPath, [tool, 'unmark', page,
+        '1.1.2'], { encoding: 'utf8' });
+      t.check(planned.status === 0 && planned.stdout === '1.1.2 ' + page +
+              '\n' && cut.status === 0 &&
+              fs.readFileSync(page, 'utf8') === off,
+      'the workflow\'s two calls: `plan` prints what to unmark, `unmark` ' +
+      'writes the page', planned.stdout + planned.stderr + cut.stderr);
+    } finally {
+      fs.rmSync(docs, { recursive: true, force: true });
+    }
+  } else {
+    t.log.info('release-notes-published.js is develop\'s: not here');
+  }
 
   t.log.info('=== a waiting run gone stale (#2908) ===');
   const P = 'docs/v1.1.0/release-notes.md';
@@ -469,22 +538,60 @@ function notesSections(t) {
   write(dir, 'v1.2.0/2-b.md', fragment(2, 'fixed', 'Fixed b', '', 'B.'));
   write(dir, 'v1.2.0/1-a.md', fragment(1, 'fixed', 'Fixed a', '', 'A.'));
   write(dir, 'v1.2.0/9-s.md', fragment(9, 'security', 'Sec', '1.1.x', 'S.'));
-  write(dir, 'v1.2.0/5-h.md', '---\ntitle: "x"\nkind: added\nissue: 5\n' +
-    'heading: "Own heading"\n---\nH.\n');
+  write(dir, 'v1.2.0/5-h.md', '---\ntitle: "New thing"\nkind: added\n' +
+    'issue: 5\npr: 50\n---\nH.\n\n#### Inside\n\nI.\n');
+  write(dir, 'v1.2.0/6-d.md', fragment(6, 'dependency', 'node-forge 1.4.4',
+    '', 'D.'));
   const folded = notes.fold('# R\n\n## 1.2.0\n\n' + LOOP + '\n\n## 1.1.0\n' +
     '\nold\n', '1.2.0', dir);
   const hs = folded.ok ? folded.text.split('\n').filter(function (l) {
-    return /^### /.test(l);
+    return /^#{3,5} /.test(l);
   }) : [];
-  t.equal(hs.join(' | '), '### Security: Sec | ### Own heading | ' +
-          '### Fixed: Fixed a | ### Fixed: Fixed b',
-  'the fold draws the loop\'s order: by kind, then by issue, a heading ' +
-  'that is given replacing the drawn one');
+  t.equal(hs.join(' | '), '### Security | #### Sec | ### New features | ' +
+          '#### New thing ([#50](https://github.com/rcbj/iya-sts/pull/50)) | ' +
+          '##### Inside | ### Fixes | #### Fixed a | #### Fixed b | ' +
+          '### Dependencies | #### node-forge 1.4.4',
+  'the fold draws the loop\'s groups (rcbj, 2026-12-18): a ### heading ' +
+  'for each kind that has notes, in order; each note a #### heading by ' +
+  'issue, ending with its pull request when it names one; a #### in a ' +
+  'body drawn as #####');
   t.check(folded.ok && !/\{%|<!--/.test(folded.text) &&
           /## 1\.1\.0\n\nold\n$/.test(folded.text),
   'the fold leaves no Liquid or comment, and the next section as it was',
   folded.ok ? folded.text : folded.problem);
   fs.rmSync(dir, { recursive: true, force: true });
+  // The line's page (#2897): docs/vM.N.x/ when the tree has it, the
+  // docs/vM.N.0/ a maintenance branch cut before the rename keeps otherwise.
+  const pages = fs.mkdtempSync(path.join(os.tmpdir(), 'page-'));
+  const cwd = process.cwd();
+  try {
+    process.chdir(pages);
+    write(pages, 'docs/v1.1.0/release-notes.md', '# R\n');
+    t.equal(notes.pageOf('1.1.1'), 'docs/v1.1.0/release-notes.md',
+            'a branch with only docs/v1.1.0/ is given that page');
+    write(pages, 'docs/v1.1.x/release-notes.md', '# R\n');
+    t.equal(notes.pageOf('1.1.1'), 'docs/v1.1.x/release-notes.md',
+            'docs/v1.1.x/ is taken over docs/v1.1.0/ when both are there');
+    t.equal(notes.pageOf('1.3.0'), '', 'a line with no page is refused');
+    t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is refused');
+    fs.mkdirSync(path.join(pages, 'docs', 'release-notes'));
+    t.equal(notes.pageOf('1.1.1'), 'docs/release-notes/v1.1.1.md',
+            'with docs/release-notes/, a release is given its own page ' +
+            '(rcbj, 2026-12-18), before it exists');
+    t.equal(notes.pageOf('1.3.0'), 'docs/release-notes/v1.3.0.md',
+            'a release of any line is');
+    t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is still refused');
+    t.check(notes.isNotesPage('docs/v1.1.0/release-notes.md',
+      'docs/release-notes/v1.1.1.md') &&
+      notes.isNotesPage('docs/release-notes/v1.1.1.md',
+        'docs/release-notes/v1.1.1.md') &&
+      !notes.isNotesPage('docs/v1.1.x/ldap.md', 'docs/release-notes/v1.1.1.md'),
+    'a port that changed a line\'s old page wrote its note, as one that ' +
+    'changed the release\'s own page did');
+  } finally {
+    process.chdir(cwd);
+    fs.rmSync(pages, { recursive: true, force: true });
+  }
   log.debug("Leaving notesSections().");
 }
 
@@ -519,6 +626,8 @@ function run(t) {
   t.check(r.status === 0, 'a dry run of 1.1.x succeeds', r.err);
   t.check(/^-1\.1\.0\n\+1\.1\.1$/m.test(r.out),
           'VERSION goes from 1.1.0 to 1.1.1');
+  t.check(/^\+\+\+ b\/docs\/v1\.1\.0\/release-notes\.md$/m.test(r.out),
+          '1.1.x, cut before #2897, keeps its docs/v1.1.0/ page', r.out);
   t.check(/^\+ {2}"version": "1\.1\.1",$/m.test(r.out),
           'package.json follows (--sync-manifests)');
   t.check(/^\+ {2}t\.equal\(raw\.trim\(\), '1\.1\.1',$/m.test(r.out),
@@ -534,10 +643,11 @@ function run(t) {
   const devOut = r.out.indexOf(DEV) >= 0 ?
     r.out.slice(r.out.indexOf(DEV)) : '';
   const added = lineOut.split('\n').filter(function (l) {
-    return /^\+### /.test(l);
+    return /^\+#{3,4} /.test(l);
   });
-  t.equal(added.join(' | '), '+### A thing is fixed | ' +
-          '+### Security: An approval covers what was shown',
+  t.equal(added.join(' | '), '+### Security | +#### An approval covers ' +
+          'what was shown ([#12](u)) | +### Fixes | +#### A thing is fixed ' +
+          '([#10](u))',
   'the section holds the note merged after the tag and the develop note ' +
   'whose port carried none; not the `None` note, not the one before the ' +
   'tag, not develop\'s notes for other lines', r.out);
@@ -552,11 +662,12 @@ function run(t) {
     'develop pull request, `ports: #2801` (#2908)', r.out);
   // #2908: the same section on develop's page of the line, a prerelease.
   const devAdded = devOut.split('\n').filter(function (l) {
-    return /^\+(## |### |\*Prerelease)/.test(l);
+    return /^\+(## |#{3,4} |\*Prerelease)/.test(l);
   });
   t.equal(devAdded.join(' | '), '+## 1.1.1 | +' +
-          notes.PRERELEASE_MARKER + ' | +### A thing is fixed | ' +
-          '+### Security: An approval covers what was shown',
+          notes.PRERELEASE_MARKER + ' | +### Security | +#### An approval ' +
+          'covers what was shown ([#12](u)) | +### Fixes | +#### A thing is ' +
+          'fixed ([#10](u))',
   'the develop pull request carries the section, under the prerelease ' +
   'marker (#2908)', devOut);
   t.check(/^\+\+\+ b\/docs\/v1\.1\.x\/release-notes\.md$/m.test(devOut) &&
@@ -611,12 +722,14 @@ function run(t) {
   t.check(/^-1\.1\.0\n\+1\.2\.0$/m.test(m.out) || /the merge of develop/
     .test(m.out), 'VERSION is develop\'s 1.2.0 (by the merge)');
   const mh = m.out.split('\n').filter(function (l) {
-    return /^\+### /.test(l);
+    return /^\+#{3,4} /.test(l);
   });
-  t.equal(mh.join(' | '), '+### Behaviour change: A default changed | ' +
-          '+### Security: An approval covers what was shown | ' +
-          '+### New: A new thing',
+  t.equal(mh.join(' | '), '+### Security | +#### An approval covers what ' +
+          'was shown | +### Behaviour changes | +#### A default changed | ' +
+          '+### New features | +#### A new thing',
   'the loop is folded into the notes, by kind', m.out);
+  t.check(/^\+\+\+ b\/docs\/v1\.2\.x\/release-notes\.md$/m.test(m.out),
+          'develop\'s page is its docs/v1.2.x/ (#2897)', m.out);
   t.check(/^deleted file mode/m.test(m.out) &&
           /_release_notes\/v1\.2\.0\/2700-new-thing\.md/.test(m.out),
   'the fragments folder is removed with the fold');
@@ -683,7 +796,7 @@ function run(t) {
       url: 'u', files: [], body: '## 1.1.1 release note\n\n### Late\n\nL.' },
     { number: 21, title: 'Written for the line',
       mergedAt: '2026-12-15T00:00:00Z', url: 'u', files: [],
-      body: '## 1.1.x release note\n\n### On time\n\nO.' }
+      body: '## 1.1.x release note\n\n### Fixed: On time\n\nO.' }
   ];
   const before3 = refs(later);
   const lateR = prepare(later, ['1.1.x', '--dry-run'], late);
@@ -694,7 +807,7 @@ function run(t) {
   'and names the pull request and the line\'s form (#2908)', lateR.err);
   const lineOnly = prepare(later, ['1.1.x', '--dry-run'], [early, late[2]]);
   t.check(lineOnly.status === 0 && /^\+## 1\.1\.2$/m.test(lineOnly.out) &&
-          /^\+### On time$/m.test(lineOnly.out),
+          /^\+#### On time \(\[#21\]/m.test(lineOnly.out),
   'and the line\'s form alone prepares 1.1.2 with it', lineOnly.err);
   t.check(/2799-approval-shown\.md[^\n]*ported in #12, before the last release tag/
     .test(lineOnly.out) && !/^\+### Security: An approval/m.test(lineOnly.out),
@@ -702,6 +815,34 @@ function run(t) {
   'neither owes it nor repeats it', lineOnly.out);
   nothingLeft(t, later, before3, 'the 1.1.2 dry runs');
   fs.rmSync(later.dir, { recursive: true, force: true });
+
+  t.log.info('=== every release its own page (rcbj, 2026-12-18) ===');
+  const own = makeRepo({ pages: true });
+  const before4 = refs(own);
+  const o = prepare(own, ['1.1.x', '--dry-run'], PRS);
+  t.check(o.status === 0, 'a dry run of 1.1.x with release pages succeeds',
+    o.err);
+  const oLine = o.out.indexOf(DEV) >= 0 ? o.out.slice(0, o.out.indexOf(DEV)) :
+    o.out;
+  const oDev = o.out.indexOf(DEV) >= 0 ? o.out.slice(o.out.indexOf(DEV)) : '';
+  t.check(/^\+\+\+ b\/docs\/release-notes\/v1\.1\.1\.md$/m.test(oLine) &&
+    /^new file mode/m.test(oLine) && !/docs\/v1\.1\.0\/release-notes/
+      .test(oLine) && /^\+release_order: 1001001$/m.test(oLine) &&
+    /^\+## 1\.1\.1$/m.test(oLine),
+  'the patch gets a page of its own, made with its front matter, and the ' +
+  'line\'s old page is left alone', oLine);
+  t.check(/^\+\+\+ b\/docs\/release-notes\/v1\.1\.1\.md$/m.test(oDev) &&
+    oDev.indexOf('+' + notes.PRERELEASE_MARKER) >= 0 &&
+    !/docs\/v1\.1\.x\/release-notes/.test(oDev),
+  'and develop gets the same page, marked as a prerelease', oDev);
+  const om = prepare(own, ['main', '--dry-run'], []);
+  t.check(om.status === 0 &&
+    /^\+\+\+ b\/docs\/release-notes\/v1\.2\.0\.md$/m.test(om.out) &&
+    /^\+See \[it\]\(\.\.\/v1\.2\.x\/ldap\.md#it\)\.$/m.test(om.out),
+  'main folds 1.2.0\'s own page, each note\'s link pointed at its line\'s ' +
+  'pages', om.err + om.out);
+  nothingLeft(t, own, before4, 'the release-page dry runs');
+  fs.rmSync(own.dir, { recursive: true, force: true });
   log.debug("Leaving run().");
 }
 

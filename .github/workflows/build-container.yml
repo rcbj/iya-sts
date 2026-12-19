@@ -361,7 +361,16 @@ jobs:
                 exit 1
               }
             fi
-            page="docs/v${line}.0/release-notes.md"
+            # The release's own page, docs/release-notes/vM.N.O.md (rcbj,
+            # 2026-12-18), or the line's page on a branch without that
+            # folder: release-prepare-notes.js `page` decides, for this, the
+            # `release` job and prepare-release.sh alike.
+            page="$(node tests/tools/release-prepare-notes.js page \
+              "${release}")" || {
+              echo "::error::${REF_NAME} has no release notes page for" \
+                   "${release} under docs/."
+              exit 1
+            }
             # Into the artifact the `release` job publishes from.
             mkdir -p "${RUNNER_TEMP}/publish"
             notes="${RUNNER_TEMP}/publish/release-notes.md"
@@ -1006,7 +1015,8 @@ jobs:
               > "${merged}"
             bash tests/tools/publish-images.sh in-run "${SHA}" "${merged}" \
               > "${RUNNER_TEMP}/in-run.txt"
-            page="docs/v${RELEASE_TAG%.*}.0/release-notes.md"
+            page="$(node tests/tools/release-prepare-notes.js page \
+              "${RELEASE_TAG}")"
             if ! node tests/tools/release-prepare-notes.js stale \
                  "${page}" "${RELEASE_TAG}" "${merged}" \
                  "${RUNNER_TEMP}/in-run.txt"; then
@@ -1139,7 +1149,8 @@ jobs:
             echo "## Release notes"
             echo ""
             node tests/tools/release-prepare-notes.js section \
-              "docs/v${RELEASE_TAG%.*}.0/release-notes.md" "${RELEASE_TAG}"
+              "$(node tests/tools/release-prepare-notes.js page \
+                "${RELEASE_TAG}")" "${RELEASE_TAG}"
             echo ""
             bash tests/tools/publish-images.sh changelog \
               "${release}" "${RELEASE_TAG}" "${SHA}"

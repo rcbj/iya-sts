@@ -161,7 +161,16 @@ table says so; update it when you change a row for that family.
 
 ## A maintenance release's notes and change log: the format (rcbj, 2026-12-18)
 
-**The `## M.N.O` section of `v1.1.0/release-notes.md` groups its entries
+**EVERY RELEASE HAS A PAGE OF ITS OWN** (rcbj, 2026-12-18: "it should be
+its own release notes page (in common place)"): `release-notes/vM.N.O.md`,
+its one `## M.N.O` section under the front matter `title`, `release` and
+`release_order` (`release-prepare-notes.js` `skeleton()` makes a new one).
+`prepare-release.sh` writes it on this branch and the same page on
+develop, whose `docs/release-notes/` the site is built from;
+`v1.1.0/release-notes.md` keeps 1.1.0 and 1.0.0 only. A link in a release's
+page names a line's page as `../v1.1.x/ldap.md`, the site's folder.
+
+**That `## M.N.O` section groups its entries
 under `### Security`, `### Fixes` and `### Dependencies`, in that order,
 and only the groups it has.** Each entry is a `####` heading: a sentence
 with a capital (a package keeps its own case, `protobufjs 7.6.6`), no
