@@ -3122,7 +3122,7 @@ class AccessRequests {
     }
     // A hot path of one refusal: no Entering/Leaving pair.
     const refuse = function (why: string): Json {
-      return { status: 400, code: 'STS-AUTHZEN-0166',
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0166',
                problem: 'client.actor.assertion does not verify: ' + why +
                         '.' };
     };
@@ -3245,10 +3245,11 @@ class AccessRequests {
       log.debug("Leaving AccessRequests.actorAssertionOf(). " +
                 (used ? 'Replayed.' : 'Unclaimed.'));
       return used
-        ? { status: 400, code: 'STS-AUTHZEN-0167', problem:
+        ? { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0167', problem:
             'client.actor.assertion was already presented; an assertion ' +
             'is spent by the first submission that carries it.' }
-        : { status: 503, code: 'STS-AUTHZEN-0168', problem:
+        : { status: HttpStatus.SERVICE_UNAVAILABLE,
+            code: 'STS-AUTHZEN-0168', problem:
             'client.actor.assertion could not be checked against the ' +
             'ones already presented; try again.' };
     }

@@ -965,7 +965,8 @@ function subscribing(nodes, sent) {
       sent[key] = (sent[key] || 0) + (isBundle ? 0 : 1);
       return new Promise(function (ok) {
         setTimeout(function () {
-          ok({ ok: true, status: 204, kind: '', why: '' });
+          ok({ ok: true, status: HttpStatus.NO_CONTENT, kind: '',
+               why: '' });
         }, 5);
       });
     };
