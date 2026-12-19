@@ -137,17 +137,22 @@ above the person's usual score.
 | `federated-provider-weight` | the operator's | the sign-in came through a relationship the realm weights with a `federation:<id>=<factor>` entry in `risk.signalFactors` (#565). It never makes an unscored sign-in scored by itself |
 | `totp-replay` | ×2 | a one-time code was presented a second time for this person in the last hour. The code is refused, and it is not counted as a refused password. It is not a security event on its own, because somebody who pressed submit twice looks the same |
 
-**Lists and private addresses.** A list matches a loopback, private,
-link-local or reserved address exactly as the list says. FireHOL's level 1
-list includes the bogons: 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16.
+**Lists and private addresses.** The reputation list never counts for a
+loopback, private, link-local or reserved address. FireHOL's level 1 list
+includes the bogons (10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16), and
+those entries are about spoofed traffic on the public internet, not about
+somebody on your own network. So level 1 can be loaded as published, and
+sign-ins from a corporate network, a VPN or a container network are not
+marked by it. The assessment records the list as set aside.
+
+The Tor and deny lists match such an address exactly as the list says.
 Behind a container bridge, a NAT or a proxy whose address is private, every
-person arrives from the same address, so one listed bogon puts a signal on
+person arrives from the same address, so one listed address puts a signal on
 everybody. Turn off `risk.listsMatchSpecialPurpose` (Monitoring → Risk) when
-you test on one machine or run that way. The Tor, reputation and deny lists
-are then set aside for such an address, and the assessment records which
-lists were set aside. The allow list is not affected. The setting is about
-lists only: a private address the person has never used is still new to the
-model.
+you test on one machine or run that way. The Tor and deny lists are then set
+aside for such an address too, and the assessment records which lists were
+set aside. The allow list is not affected. The setting is about lists only:
+a private address the person has never used is still new to the model.
 
 **A known context caps the address evidence at MEDIUM.** A person may have at
 least `risk.minimumHistory` earlier sign-ins from this exact address and this
@@ -1047,7 +1052,7 @@ kept in step with `common/config.js`.
 | `risk.mediumScorePercent` | `STS_RISK_MEDIUM_SCORE_PERCENT` | `300` | The score, in hundredths, from which a sign-in is MEDIUM. |
 | `risk.highScorePercent` | `STS_RISK_HIGH_SCORE_PERCENT` | `1000` | The score, in hundredths, from which a sign-in is HIGH. |
 | `risk.signalFactors` | `STS_RISK_SIGNAL_FACTORS` | *(empty)* | Factors over the built-in ones, as `signal=factor`, comma-separated. |
-| `risk.listsMatchSpecialPurpose` | `STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE` | `true` | Let the Tor, reputation and deny lists match loopback, private and reserved addresses. Turn off for a service on one machine, or behind a private bridge, NAT or proxy. |
+| `risk.listsMatchSpecialPurpose` | `STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE` | `true` | Let the Tor and deny lists match loopback, private and reserved addresses. Turn off for a service on one machine, or behind a private bridge, NAT or proxy. The reputation list never matches them. |
 | `risk.calibrationMediumPercent` | `STS_RISK_CALIBRATION_MEDIUM_PERCENT` | `5` | The share of sign-ins calibration aims to have at MEDIUM or worse. |
 | `risk.calibrationHighPercent` | `STS_RISK_CALIBRATION_HIGH_PERCENT` | `1` | The share of sign-ins calibration aims to have at HIGH. |
 | `risk.recordFailures` | `STS_RISK_RECORD_FAILURES` | `true` | Record every refused password. |

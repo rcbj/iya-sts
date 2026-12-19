@@ -10984,8 +10984,8 @@
     "text": "Les listes correspondent aux adresses privées et réservées"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "Activé, une liste de refus Tor, de réputation ou d’opérateur correspond à une adresse de bouclage, privée (RFC 1918, RFC 6598, unique-local), de lien local ou réservée exactement comme l’indique la liste — et le niveau 1 de FireHOL liste les bogons, dont 10.0.0.0/8, 172.16.0.0/12 et 192.168.0.0/16. Désactivé met ces correspondances de côté, et l’évaluation enregistre quelles listes ont été mises de côté. Désactivez-le lorsque le service est testé sur une seule machine, ou lorsque chaque personne arrive par un même pont, NAT ou proxy dont l’adresse est privée : un bogon listé y devient un signal sur tout le monde à la fois. La liste d’autorisation de l’opérateur n’est pas affectée."
+    "en": "8414fb42a9b8f065",
+    "text": "Activé, la liste Tor et la liste de refus de l'opérateur s'appliquent à une adresse de bouclage, privée (RFC 1918, RFC 6598, unique-local), link-local ou réservée exactement comme la liste l'indique. Désactivé, ces correspondances sont mises de côté, et l'évaluation enregistre quelles listes l'ont été. Désactivez-le lorsque le service est testé sur une seule machine, ou lorsque chaque personne arrive par un même pont, NAT ou proxy dont l'adresse est privée : là, une adresse listée est un signal sur tout le monde à la fois. La liste de réputation ne correspond jamais à une telle adresse, quoi que dise ce réglage (#3003) : le niveau 1 de FireHOL liste les bogons, dont 10.0.0.0/8, 172.16.0.0/12 et 192.168.0.0/16. La liste d'autorisation de l'opérateur n'est pas concernée."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

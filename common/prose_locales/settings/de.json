@@ -10984,8 +10984,8 @@
     "text": "Listen treffen auf private und reservierte Adressen zu"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "Ein gleicht eine Tor-, Reputations- oder Operator-Sperrliste eine Loopback-Adresse, eine private Adresse (RFC 1918, RFC 6598, unique-local), eine Link-Local-Adresse oder eine reservierte Adresse genau so ab, wie die Liste es sagt — und Level 1 von FireHOL führt die Bogons auf, darunter 10.0.0.0/8, 172.16.0.0/12 und 192.168.0.0/16. Aus stellt diese Treffer beiseite, und die Bewertung zeichnet auf, welche Listen beiseitegestellt wurden. Schalten Sie es aus, wenn der Dienst auf einem Rechner getestet wird oder wenn jede Person über eine Bridge, ein NAT oder einen Proxy ankommt, dessen Adresse privat ist: dort ist ein aufgeführter Bogon zugleich ein Signal für alle. Die Operator-Zulassungsliste bleibt unberührt."
+    "en": "8414fb42a9b8f065",
+    "text": "Ein: Die Tor-Liste und die Sperrliste des Betreibers treffen auf eine Loopback-, private (RFC 1918, RFC 6598, Unique-Local), Link-Local- oder reservierte Adresse genau so zu, wie die Liste es sagt. Aus: Diese Treffer werden beiseitegelegt, und die Bewertung hält fest, welche Listen beiseitegelegt wurden. Schalten Sie es aus, wenn der Dienst auf einem einzigen Rechner getestet wird oder wenn jede Person über dieselbe Bridge, dasselbe NAT oder denselben Proxy mit privater Adresse kommt: Dort ist eine gelistete Adresse ein Signal für alle zugleich. Die Reputationsliste trifft auf eine solche Adresse nie zu, was immer diese Einstellung sagt (#3003): FireHOLs Level 1 führt die Bogons, darunter 10.0.0.0/8, 172.16.0.0/12 und 192.168.0.0/16. Die Erlaubnisliste des Betreibers ist nicht betroffen."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

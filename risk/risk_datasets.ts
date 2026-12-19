@@ -97,7 +97,9 @@ const CATALOGUE: Record<string, Json> = {
     provider: 'firehol',
     what: 'A curated reputation list (FireHOL level 1, say). A score input ' +
           'and never a deny list: these lists are built from many sources of ' +
-          'uneven quality.' },
+          'uneven quality. Never counted for a private, loopback, ' +
+          'link-local or reserved address: FireHOL\'s level 1 lists the ' +
+          'bogons.' },
   'iplist.operator-deny': { kind: 'iplist', title: 'Operator deny list',
     category: 'operator-deny', stale: 'never', perRealm: true,
     formats: ['ip-list'], provider: 'operator',

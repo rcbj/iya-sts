@@ -672,7 +672,16 @@ decisions of 2026-09-26:**
   say). Off, `RiskEngine.countedLists()` sets the Tor, reputation and deny
   lists aside for a loopback, private, link-local or reserved address — the
   set `federation_http.ts`'s `internalAddressProblem()` refuses to dial, so
-  the service has one list of internal addresses. The allow list is never
+  the service has one list of internal addresses. **The reputation list is
+  set aside for such an address whatever the setting says (#3003, rcbj
+  2026-12-19: "The default settings should allow risk scoring data to be
+  loaded and basic functionality to work without changes.")**:
+  `NEVER_SPECIAL_PURPOSE_LISTS`. FireHOL's level 1, which the catalogue
+  suggests, carries the full bogons, so at the default every private-network
+  sign-in scored reputation ×5 and a first sign-in in a product lab was
+  refused. A bogon there is about the public internet; the Tor list never
+  names one, and the deny list says what the operator means, so those two
+  keep the setting. `tests/risk_decisions.js` J2. The allow list is never
   set aside. The model row of the assessment names what was
   (`listsSetAside`). The rescore job reads the same function.
 * **AN ALLOW-LISTED NETWORK IS NOT COUNTED AS HOSTILE (#311, rcbj

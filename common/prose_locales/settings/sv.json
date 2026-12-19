@@ -10984,8 +10984,8 @@
     "text": "Listor matchar privata och reserverade adresser"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "På: en Tor-, rykte- eller operatörsnekalista matchar en loopback-, privat (RFC 1918, RFC 6598, unique-local), link-local eller reserverad adress precis som listan säger — och FireHOL:s nivå 1 listar bogon-adresserna, bland dem 10.0.0.0/8, 172.16.0.0/12 och 192.168.0.0/16. Av lägger de träffarna åt sidan, och bedömningen registrerar vilka listor som lades åt sidan. Stäng av det när tjänsten testas på en maskin, eller när varje person kommer genom en brygga, NAT eller proxy vars adress är privat: där är en listad bogon en signal för alla på en gång. Operatörens tillåtlista påverkas inte."
+    "en": "8414fb42a9b8f065",
+    "text": "På: Tor-listan och operatörens spärrlista matchar en loopback-, privat (RFC 1918, RFC 6598, unik lokal), länklokal eller reserverad adress precis som listan säger. Av: de träffarna läggs åt sidan, och bedömningen registrerar vilka listor som lades åt sidan. Stäng av den när tjänsten testas på en enda dator, eller när alla kommer via samma brygga, NAT eller proxy med privat adress: där är en listad adress en signal om alla på en gång. Ryktelistan matchar aldrig en sådan adress, vad denna inställning än säger (#3003): FireHOL:s nivå 1 listar bogons, bland dem 10.0.0.0/8, 172.16.0.0/12 och 192.168.0.0/16. Operatörens tillåtelselista påverkas inte."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",
