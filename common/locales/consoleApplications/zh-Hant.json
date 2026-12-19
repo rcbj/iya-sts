@@ -287,6 +287,7 @@
   "a2.protocolFamilies": "通訊協定系列",
   "a2.cfgHeading": "其設定",
   "a2.primaryNameFolded": "此名稱就是識別碼。另一個名稱（第二個 client_id、entityID 或其他協定族出示的名稱）位於進階檢視中。",
+  "a2.wsfedMetadataNote": "WS-Federation 1.2 中繼資料（一個 fed:ApplicationServiceType 角色）。其 entityID 必須是此應用程式的 wtrealm。其加密金鑰成為權杖加密所用的憑證，其 PassiveRequestorEndpoint 在沒有回覆位址時成為回覆位址。若被拒絕，則不會有任何變更。",
   "a2.cfgNoteA": "每個通訊協定一個索引標籤，各有自己的「儲存」，位於此應用程式所宣告的通訊協定系列旁邊。有六個或以上欄位的索引標籤預設開啟<strong>簡化檢視</strong>，即應用程式通常需要的欄位；其<strong>進階檢視</strong>顯示所有欄位，簡化檢視隱藏的欄位在儲存索引標籤時會保留其值。<strong>儲存</strong>只寫入該索引標籤上變更的內容：單一值會被設定，空值會被清除；清單中刪去的值會被移除，新增的值會被加入。清單每個值一個輸入方塊，用 + 新增，用垃圾桶刪除；每個存在的輸入方塊都必須有值。<em>Every protocol</em> 上的委派清單在您編輯時會開啟搜尋——其他應用程式或領域中的群組——每頁五個結果，每個都有「新增」；<code>appMayAct</code> 搜尋人員或應用程式，「使用」會用所選項目的 DN 取代其唯一值。具有固定取值集合的欄位會提供可選項。這些表單寫入的項目與 <code>ldapmodify</code> 寫入的相同，RFC 9700 模式會在下一個請求時讀取它。允許呼叫它的 Web 來源（CORS，<code>appCorsOrigin</code>）不在此處：它們在",
   "a2.cfgNoteB": "索引標籤中編輯；使用它所需持有的角色（<code>appRequiredRole</code>）也不在此處，而是在",
   "a2.cfgNoteC": "索引標籤中。",

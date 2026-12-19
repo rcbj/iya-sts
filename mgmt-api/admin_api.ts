@@ -8138,6 +8138,30 @@ class AdminApi {
             operationId: 'uploadSaml2Metadata' }
         ] }),
 
+      // WS-FEDERATION'S ACTIONS (#2993): one, a relying party's metadata,
+      // consumed onto its application. The console's form on the
+      // application's WS-Federation tab posts to `/admin/wsfed`, which this
+      // mirrors (rule 7). Synchronous: nothing here dials out.
+      ApiRows.actions({ method: 'POST', route: BASE + '/wsfed/:action',
+        tag: 'WS-Federation',
+        mirrors: 'POST /admin/wsfed',
+        handler: function (req, res) {
+          log.debug("Entering the management API WS-Federation action " +
+                    "endpoint.");
+          const body = parseBody(req);
+          const result = adminActions.wsfedAction(self.withAction(req, body),
+            { via: 'api', actor: self.callerNameOf(res) });
+          if (!result.ok) {
+            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0153');
+          }
+          self.sendJson(res, result.ok ? 200 : 400, result);
+          log.debug("Leaving the management API WS-Federation action " +
+                    "endpoint.");
+        },
+        actions: [
+          { action: 'upload-metadata', operationId: 'uploadWsFedMetadata' }
+        ] }),
+
       { method: 'GET', path: BASE + '/saml11', tag: 'SAML 1.1',
         operationId: 'getSaml11RelyingParties',
         mirrors: 'GET /admin/saml2',
