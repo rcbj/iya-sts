@@ -455,8 +455,13 @@ model RequestedSecurityToken {
 
   @element(#{ xml: "EncryptedData", occurs: "optional",
               xmlns: "http://www.w3.org/2001/04/xmlenc#",
-              cite: "XML Encryption 1.0 section 3.4; WS-Trust 1.3 section 4.4 (an application's response map, #1668)" })
+              cite: "XML Encryption 1.0 section 3.4; WS-Trust 1.3 section 4.4 (an application's response map, #1668; a WS-Federation relying party's SAML 1.1 token encrypted to its samlEncryptionCertificate, #2981)" })
   encryptedData?: string;
+
+  @element(#{ xml: "EncryptedAssertion", occurs: "optional",
+              xmlns: "urn:oasis:names:tc:SAML:2.0:assertion",
+              cite: "saml-core-2.0-os section 2.3.4 (a WS-Federation relying party's SAML 2.0 token encrypted to its samlEncryptionCertificate, #2981)" })
+  encryptedAssertion?: string;
 
   @element(#{ xml: "BinarySecurityToken", occurs: "optional",
               cite: "WSS SOAP Message Security 1.0 section 6.3 (a JWT, #476; a Kerberos AP-REQ, #658)" })

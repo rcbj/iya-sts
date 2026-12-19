@@ -116,6 +116,29 @@ Until #1243 the SAML 2.0 token carried the assertion's own ID as
 confirmation. The SAML 1.1 token's `AuthenticationInstant` was already the
 session's authentication time.
 
+**The token is encrypted to a relying party that registered an encryption
+certificate** ([#2981](https://github.com/rcbj/iya-sts/issues/2981)): the
+application entry's `samlEncryptionCertificate`, and only that. It is set by
+hand, or by consuming the relying party's own WS-Federation metadata
+([#2993](https://github.com/rcbj/iya-sts/issues/2993),
+[Configure WS-Federation](configure-ws-federation.md#from-the-relying-partys-metadata)).
+The assertion is signed first and then encrypted, so the signature is
+inside:
+
+- a **SAML 2.0** token is sent as `<saml:EncryptedAssertion>` (SAML core
+  section 2.3.4);
+- a **SAML 1.1** token, which has no encrypted form of its own, is sent as an
+  `<xenc:EncryptedData>` directly in `RequestedSecurityToken`, which AD FS and
+  WIF-era relying parties read.
+
+The content is encrypted with AES-256-GCM. The key is wrapped with XML
+Encryption 1.1's RSA-OAEP (SHA-256, MGF1 with SHA-256) for an RSA
+certificate, agreed by ECDH-ES for an EC one, and encapsulated for an ML-KEM
+one. These are fixed: AES-CBC and RSA 1.5 are never used, and the `saml2.*`
+cipher settings are not read. A relying party with no certificate gets its
+token unencrypted, as before. [Configure WS-Federation](configure-ws-federation.md#encrypt-the-token)
+shows how to register one.
+
 **`ds:Signature` sits in three different positions** in the three documents
 this profile involves — last in a SAML 1.1 assertion, second (after `Issuer`)
 in a SAML 2.0 one, and first in the federation metadata's `EntityDescriptor` —
@@ -304,9 +327,7 @@ The record of each item below, with why it is missing and whether it is coming, 
 
 `wresultptr` (the response is always by value), the attribute and pseudonym
 services (`wattr1.0`, `wpseudo1.0`, which answer 501 explaining what they would
-have done), token encryption (a passive request carries no recipient
-certificate; WS-Trust replaces the elements an application names with
-`xenc:EncryptedData`), the metadata exchange over SOAP, and any
+have done), the metadata exchange over SOAP, and any
 authorization or policy enforcement (`wp` and `wencoding` are logged and
 nothing more). `wreqptr` is refused by design.
 
@@ -319,10 +340,13 @@ nothing more). `wreqptr` is refused by design.
 | Password at the sign-in screen | any password but `invalid` | verified |
 | Single sign-on to a relying party the person has not agreed to | answered | asked first, once (`wsfed.ssoConsent`) |
 | A parameter given twice, or in both the query string and the body | not refused for that reason | refused, 400 (`STS-CORE-0173`) |
+| A registered encryption certificate that cannot be used (a key XML Encryption cannot reach, say) | the token is sent unencrypted and `STS-WSFED-0034` is logged | the sign-in is refused, 500 (`STS-WSFED-0034`); nothing is sent in clear |
 | Given name, surname, mail, display name, UPN | invented, and described that way in the metadata | read off the directory entry, or omitted — and the signed metadata describes them that way |
 
-The `wauth` step-up, the `wreqptr` refusal and `wctx` round trip behave the
-same in both modes, and so does `/wsfed/initiate`: a registered relying party
+A registered encryption certificate that the realm's PKI policy refuses
+(paranoid PKI mode, for example, and a certificate that may not encipher) is
+refused in both modes (`STS-WSFED-0033`). The `wauth` step-up, the `wreqptr`
+refusal and `wctx` round trip behave the same in both modes, and so does `/wsfed/initiate`: a registered relying party
 and a registered reply address only, whatever the mode. See
 [What is not checked](what-is-not-checked.md).
 

@@ -2157,6 +2157,31 @@ class ApplicationsPage {
         });
       const samlPanels = group.id === 'saml'
         ? kit.subTabbedPanels(group.label, samlFamilyPanels) : '';
+      // A WS-FEDERATION RELYING PARTY'S METADATA (#2993): the SAML family
+      // panels' form, posting to `/admin/wsfed`, which
+      // `POST /admin-api/wsfed/upload-metadata` mirrors. What it writes —
+      // the encryption certificate, and the passive endpoint where the
+      // entry has no reply address — is `ws-federation/rp_metadata.ts`'s.
+      const wsfedMetadataForm = group.id !== 'wsfed' ? '' : kit.frame(
+        '<h3>' + t.html('consoleSaml.meta.title') + '</h3>' +
+        kit.note(t.html('consoleApplications.a2.wsfedMetadataNote')) +
+        '<form method="post" action="/admin/wsfed#cfg-wsfed" ' +
+        'enctype="multipart/form-data">' + carryBack +
+        '<input type="hidden" name="action" value="upload-metadata">' +
+        '<input type="hidden" name="rp" value="' +
+        kit.esc(row.identifier) + '">' +
+        '<div class="formrow"><label for="cfg-wsfed-document">' +
+        t.html('consoleSaml.meta.upload') +
+        '</label><textarea id="cfg-wsfed-document" name="document" ' +
+        'rows="4" cols="60" placeholder="' +
+        kit.esc(t.text('consoleSaml.meta.paste')) +
+        kit.esc('<md:EntityDescriptor>…') +
+        '"></textarea></div><div class="formrow"><label ' +
+        'for="cfg-wsfed-file">' + t.html('consoleSaml.meta.orFile') +
+        '</label><input type="file" id="cfg-wsfed-file" name="file" ' +
+        'accept=".xml,application/samlmetadata+xml,application/xml,' +
+        'text/xml"><button>' + t.html('consoleSaml.meta.consume') +
+        '</button></div></form>');
       // ON OAUTH AND SAML THE FIELDS COME FIRST (rcbj, 2026-10-07, #500):
       // their simplified view is the attributes most often set, and the
       // claims and lifetimes sections were drawn above it. Elsewhere the
@@ -2193,7 +2218,7 @@ class ApplicationsPage {
         launchCard + observedFlows +
         (group.id === 'saml' ? samlPanels :
           (fieldsFirst ? fieldForm + sections : sections + fieldForm)) +
-        xpathBuilder + passkeyCard + '</div>';
+        wsfedMetadataForm + xpathBuilder + passkeyCard + '</div>';
     }).join('');
     const bar = '<nav class="tabbar subbar" aria-label="' +
       t.html('consoleApplications.a2.tabConfig') + '">' +
