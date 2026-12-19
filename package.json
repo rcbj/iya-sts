@@ -65,7 +65,12 @@
     "fast-uri": "^3.1.9",
     "moment": "^2.31.0",
     "qs": "^6.16.1",
-    "undici": "^6.29.1"
+    "undici": "^6.29.1",
+    "bunyan": {
+      "mv": {
+        "rimraf": "^6.1.4"
+      }
+    }
   },
   "license": "BUSL-1.1",
   "keywords": [
