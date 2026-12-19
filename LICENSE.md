@@ -122,6 +122,7 @@ own licences. `REUSE.toml` declares each of them in machine-readable form and
 | `spiffe/protos/` | The SPIRE API SDK's protobuf definitions, the SPIFFE Workload API and the SPIFFE Broker API, copied verbatim. | Apache-2.0 |
 | `common/crypto_impl/contexts/credentials_v1.json`, `credentials_v2.json` | The W3C Verifiable Credentials JSON-LD contexts. | W3C Software and Document License |
 | `admin-ui/natural_earth/` | Country outlines derived from Natural Earth's 1:50m Admin 0 – Countries by `tests/tools/natural-earth.js`. | Public domain |
+| `tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key` | The Shibboleth Consortium's package-signing OpenPGP public key, as [shibboleth.net](https://shibboleth.net/downloads/service-provider/RPMS/cantor.repomd.xml.key) publishes it, unchanged, so the TEST image `tests/saml-peers/shibboleth/` checks the Consortium's packages against a pinned key. | A published public key (`LicenseRef-Published-Public-Key`) |
 
 The Business Source License above covers every other file, with one
 exception. The rest of `common/crypto_impl/` (all but `pqc.js`, `pqc_x509.js` and

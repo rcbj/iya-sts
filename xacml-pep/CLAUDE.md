@@ -247,7 +247,7 @@ shim) are in git history.
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | Build context is the REPOSITORY ROOT: `cargo build --release -p xacml-pep` over `rust/`, then a `debian:bookworm-slim` image holding the binary, `VERSION` and the `version.json` the binary stamps. OpenSSL is built into the binary (D5). |
+| `Dockerfile` | Build context is the REPOSITORY ROOT: `cargo build --release -p xacml-pep` over `rust/`, then a `debian:bookworm-slim` image holding the binary, `VERSION` and the `version.json` the binary stamps. OpenSSL is built into the binary (D5). **Since #2854 the crates come from a `-fetch` stage** (`cargo-fetch`, published as `mirror/fetch/xacml-pep-cargo`), and `build` compiles `--offline`; `tests/CLAUDE.md`, *THE fetch STAGES*, argues it. A test-stack build takes the prebuilt image when its launcher has seen it; build-container.yml never does, so a published image compiles from crates fetched in its own run. |
 | `enforcement_cases.json` | **Section 7.2 as a table**, the seven cases BOTH enforcement points are held to — see *The enforcement rule*. |
 | `authzen_cases.json` | **The AuthZEN mapping contract as a table** (#1179): the catalogue values and requests the service's `authzen/` and this container's port are BOTH held to — see *The AuthZEN edge PDP*. |
 | `certs/` | The compose files' default certificate mount; empty and gitignored. |

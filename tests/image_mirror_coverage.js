@@ -41,7 +41,10 @@
 //     prefix at the tag the script computes. On 1.1.x the image is
 //     develop's and no Dockerfile here builds it, so develop's check of
 //     that Dockerfile's FROMs has nothing to read. tests/maven_deps_image.js
-//     holds the rest of it.
+//     holds the rest of it. The `apt-*`, `npm-*` and `fetch-*` contexts
+//     (#2854) are the same kind of thing for the dependency stages, and are
+//     exempt from check 2 the same way; tests/apt_images.js,
+//     tests/npm_images.js and tests/fetch_images.js hold them.
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is a
 // comparison between FILES in this repository — readme_ports.js's shape. A
@@ -62,6 +65,10 @@ const MIRROR_PREFIX = '${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/';
 const REGISTRY = '${IMAGE_REGISTRY:-ghcr.io/rcbj/iya-sts}/';
 // The Maven drivers' deps image's named context (#2264).
 const MAVEN_DEPS_CONTEXT = 'maven-deps';
+// The dependency stages' images' named contexts (#2854): built here, not
+// copies, and held by tests/apt_images.js, tests/npm_images.js and
+// tests/fetch_images.js.
+const DEPENDENCY_CONTEXT = /^(apt|npm|fetch)-[a-z0-9-]+$/;
 // Dockerfiles docker-compose-run-tests.yml builds.
 const COMPOSE_DOCKERFILES = ['Dockerfile', 'tests/Dockerfile',
   'xacml-pep/Dockerfile', 'tests/saml-peers/shibboleth/Dockerfile',
@@ -229,11 +236,13 @@ function run(t) {
           images + ' image(s); ' + bad.join(', '));
 
   // 2. the contexts point at listed paths. `maven-deps` is built here
-  // rather than copied, so it is in no list; check 8 holds it instead.
+  // rather than copied, so it is in no list; check 8 holds it instead. The
+  // `apt-*`, `npm-*` and `fetch-*` contexts likewise, held by
+  // tests/apt_images.js, tests/npm_images.js and tests/fetch_images.js.
   const contexts = composeContexts(compose.split('\n'));
   const names = Object.keys(contexts);
   const wrong = names.filter(function (name) {
-    if (name === MAVEN_DEPS_CONTEXT) {
+    if (name === MAVEN_DEPS_CONTEXT || DEPENDENCY_CONTEXT.test(name)) {
       return false;
     }
     const target = defaults(contexts[name]);

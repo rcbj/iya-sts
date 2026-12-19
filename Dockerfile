@@ -54,6 +54,44 @@
 # COPY optional.
 # ---------------------------------------------------------------------------
 ARG DEBUGGER_IMAGE=ghcr.io/rcbj/id-proto-debugger-embedded:0.9.3
+# ---------------------------------------------------------------------------
+# THE TWO apt STAGES, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09).
+#
+# Each stage below that installs Debian packages takes them from a stage of
+# its own, `typescript-apt` and `runtime-apt`, selected by these two ARGs.
+# Their defaults ARE those stages, so a plain `docker build` (and every
+# release build: build-container.yml passes neither) installs from the
+# Debian mirror in-line, exactly as it always did. A test-stack build whose
+# launcher has seen the stage's result published under
+# ghcr.io/rcbj/iya-sts/mirror/apt/sts-<name>:<hash> passes
+# `apt-sts-<name>` and the named context of that image instead, and talks to
+# no apt mirror: CI's builds kept failing whenever deb.debian.org was
+# mid-sync. The packages, and every file of the final image, are the same
+# either way; only where the apt layer comes from differs.
+# tests/tools/dependency-images.sh and .github/apt-images.txt, and
+# tests/CLAUDE.md, *THE apt STAGES*.
+# ---------------------------------------------------------------------------
+ARG STS_APT_STS_TYPESCRIPT=typescript-apt
+ARG STS_APT_STS_RUNTIME=runtime-apt
+# ---------------------------------------------------------------------------
+# AND THE TWO npm STAGES, THE SAME WAY (#2854, 2026-12-17).
+#
+# Every `npm ci` and `npm install` this file runs against the registry is in
+# one of two stages of its own, `modules-npm` (the service's tree and the
+# tests' tree, from their lockfiles) and `sdk-npm` (the secret-store and
+# cloud SDKs), and the stages that need the trees copy them out of `modules`
+# and `sdk`, which are whichever of the two these ARGs select. By default
+# the `-npm` stages themselves, so a plain `docker build` and every release
+# build install from the registry in-line, retried, exactly as before; a
+# test-stack build whose launcher has seen
+# ghcr.io/rcbj/iya-sts/mirror/npm/sts-<name>:<hash> passes
+# `npm-sts-<name>` and that image instead, and asks the registry nothing.
+# The files the final stage ships are the same either way.
+# .github/npm-images.txt and tests/tools/dependency-images.sh;
+# tests/CLAUDE.md, *THE npm STAGES*.
+# ---------------------------------------------------------------------------
+ARG STS_NPM_STS=modules-npm
+ARG STS_NPM_STS_SDK=sdk-npm
 FROM debian:bookworm-slim AS debugger-none
 RUN mkdir -p /debugger
 FROM ${DEBUGGER_IMAGE} AS debugger
@@ -87,26 +125,99 @@ FROM ${DEBUGGER_IMAGE} AS debugger
 # script one-byte (another ~20 MB per isolate). The repository and the tests
 # image keep both as written.
 #
-# The installs are the service's (for the types of what the service
+# The trees are the service's (for the types of what the service
 # requires) and `tests/package.json`'s (the compiler, and the parser the
-# comment stripper uses). Both `node_modules` are removed at the end; the
-# final stage takes its own from the `dependencies` stage.
-# ---------------------------------------------------------------------------
-FROM node:24.22.1-bookworm-slim AS typescript
-WORKDIR /usr/src/sts
+# comment stripper uses), installed in `modules-npm` below and copied in.
+# Both `node_modules` are removed at the end; the final stage takes its own
+# from the `dependencies` stage.
+#
 # A C COMPILER, IN THIS STAGE ONLY (#40, 2026-09-21): `build-native.sh`
 # compiles the one native module, spiffe/native/peercred.c (SO_PEERCRED and a
 # pidfd, for SPIFFE workload attestation), against this image's own Node
 # headers. The final image copies the .node file out and carries no compiler.
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
-      gcc libc6-dev \
+# Installed in `typescript-apt` (STS_APT_STS_TYPESCRIPT above), retried: five
+# tries per file inside apt, four whole attempts a minute apart outside it,
+# for a mirror caught mid-sync.
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm-slim AS typescript-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
+           gcc libc6-dev \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && rm -rf /var/lib/apt/lists/*
-COPY package*.json .npmrc ./
+
+# ---------------------------------------------------------------------------
+# THE THREE node_modules TREES THE BUILD NEEDS, FROM THEIR LOCKFILES AND
+# NOTHING ELSE (#2854).
+#
+# They used to be installed where they are used: the service's tree with
+# `--ignore-scripts` and the tests' tree (the compiler, esbuild, and the
+# parser the comment stripper uses) in the `typescript` stage, and the
+# service's tree again, WITH its install scripts, in `dependencies`. All
+# three are installed HERE, with the same commands, flags and node, and
+# copied out:
+#
+#   /usr/src/ts    the `typescript` stage's two trees (`--ignore-scripts`,
+#                  and `--prefix ./tests`), copied into that stage's
+#                  /usr/src/sts. A tree installed without scripts holds no
+#                  path of the directory it was installed in.
+#   /usr/src/sts   the tree the image ships, `npm ci --omit=dev` with its
+#                  install scripts, in the directory `dependencies` installed
+#                  it in, so anything a script writes is what it wrote there.
+#
+# **THIS STAGE COPIES ONLY WHAT THE INSTALLS READ**, which is what lets its
+# result be an image keyed by a hash of exactly those files
+# (.github/npm-images.txt): the two package.json and package-lock.json,
+# .npmrc, and node-ldapjs, whole, because the lockfile links `ldapjs` and
+# its `@ldapjs/*` packages to that submodule's directories and npm reads
+# each one's package.json. Editing the service moves no tag; a lockfile,
+# the submodule's pin or the node image does.
+#
+# **ON THE PLAIN NODE IMAGE, NOT ON `typescript-apt`**, the base both stages
+# that installed them had: the `typescript` stage's installs ran before its
+# compiler mattered to them (`--ignore-scripts`; the tests' tree compiles
+# nothing), and `dependencies` was this image.
+#
+# Retried as the apt stages are: npm retries each fetch itself, and the
+# whole install is tried four times a minute apart around that (`npm ci`
+# starts by removing node_modules, so each try begins clean).
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm-slim AS modules-npm
+WORKDIR /usr/src/ts
+COPY package.json package-lock.json .npmrc ./
 COPY node-ldapjs ./node-ldapjs
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
-COPY tests/package*.json ./tests/
-RUN npm ci --prefix ./tests && npm cache clean --force
+RUN for i in 1 2 3 4; do \
+      npm ci --omit=dev --ignore-scripts && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && npm cache clean --force
+COPY tests/package.json tests/package-lock.json ./tests/
+RUN for i in 1 2 3 4; do \
+      npm ci --prefix ./tests && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && npm cache clean --force
+WORKDIR /usr/src/sts
+COPY package.json package-lock.json .npmrc ./
+COPY node-ldapjs ./node-ldapjs
+RUN for i in 1 2 3 4; do \
+      npm ci --omit=dev && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && npm cache clean --force
+FROM ${STS_NPM_STS} AS modules
+
+FROM ${STS_APT_STS_TYPESCRIPT} AS typescript
+WORKDIR /usr/src/sts
+COPY --from=modules /usr/src/ts/ ./
 COPY . ./
 RUN STS_IN_IMAGE_BUILD=1 ./build-typescript.sh --strip \
  && STS_IN_IMAGE_BUILD=1 ./build-native.sh \
@@ -197,45 +308,6 @@ RUN rm -rf ./tests ./xacml-pep ./README.md ./SECURITY.md ./docker-compose.yml ./
            ./sdk
 
 # ---------------------------------------------------------------------------
-# THE SERVICE'S node_modules, THE SECRET-STORE SDKs AND BOTH SBOMs, MADE HERE
-# AND COPIED INTO THE FINAL STAGE (2026-11-14).
-#
-# The final stage carries no npm, so every install happens in this stage, on
-# the same node as the one the service runs on (its binary is copied from this
-# image). A package with an install script runs it here exactly as it ran in
-# the final stage before: there is no compiler in either, so bunyan's optional
-# `dtrace-provider` skips its build as it always has.
-#
-# The LDAP server's library is `"ldapjs": "file:node-ldapjs"` — the git
-# SUBMODULE, not a registry package — so it has to be in the build context
-# BEFORE npm runs or the install fails with EUNSUPPORTEDPROTOCOL/ENOENT naming a
-# path rather than a submodule. npm installs it as a LINK to that directory and
-# puts what ldapjs alone needs in `node-ldapjs/node_modules`, which is why the
-# final stage copies that directory as well as `node_modules`.
-#
-# An UNINITIALISED SUBMODULE IS AN EMPTY DIRECTORY, and this is where that shows
-# up: the COPY succeeds, npm installs a package with no main, and the failure
-# arrives at runtime as `Cannot find module 'ldapjs'` from ldap_server.js. Run
-# `git submodule update --init --recursive` — --recursive because this repository
-# is itself a submodule of the parent project, and a plain --init there stops one
-# level short of this one.
-#
-# .npmrc carries `omit=dev`, and it is load-bearing rather than tidiness: npm
-# installs the devDependencies of a `file:` dependency, and ldapjs's are tap and
-# eslint — some 200 packages and a dozen advisories that have nothing to do with
-# this service. The flag below says the same thing twice on purpose, so that a
-# build which loses the .npmrc does not quietly start shipping them.
-# ---------------------------------------------------------------------------
-FROM node:24.22.1-bookworm-slim AS dependencies
-WORKDIR /usr/src/sts
-COPY package*.json .npmrc ./
-COPY node-ldapjs ./node-ldapjs
-RUN npm ci --omit=dev && npm cache clean --force \
- && mkdir -p ./node-ldapjs/node_modules /out \
- && npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx \
-      --sbom-type=application > /out/sbom.cdx.json
-
-# ---------------------------------------------------------------------------
 # THE SECRET-STORE SDK, AND WHY IT IS INSTALLED HERE RATHER THAN DECLARED AS A
 # DEPENDENCY (2026-09-12).
 #
@@ -289,6 +361,14 @@ RUN npm ci --omit=dev && npm cache clean --force \
 # and run `npm install --package-lock-only --ignore-scripts` in `sdk/`. A new
 # optional SDK is a new workspace directory and the same command;
 # tests/sdk_lockfile.js holds every optional peer of package.json to one.
+#
+# **IN A STAGE OF ITS OWN SINCE #2854 (on this line for 1.1.2)**, `sdk-npm`,
+# which copies `sdk/` and nothing else, so that its result can be an image
+# keyed by a hash of that directory and the SDK list (.github/npm-images.txt).
+# It is FROM the same node image `dependencies` is. The database CA and the
+# SBOM stay in `dependencies`: the CA is a build argument's URL, fetched for
+# that build, and the SBOM describes the tree as the image ships it.
+FROM node:24.22.1-bookworm-slim AS sdk-npm
 COPY sdk/ /opt/sts-sdk/
 # ---------------------------------------------------------------------------
 # A CLOUD SDK AND A DATABASE CA, FOR AN IMAGE THAT RUNS IN A CLOUD (2026-09-15).
@@ -309,23 +389,89 @@ COPY sdk/ /opt/sts-sdk/
 #   is a workspace in `sdk/` and is installed at the version its lockfile pins
 #   (#2141); a `name@version` is accepted when the pinned version satisfies it,
 #   and anything else fails the build.
-# * `STS_DATABASE_CA_URL` — a PEM bundle fetched into
-#   /opt/sts-sdk/database-ca.pem. Node reads it through `NODE_EXTRA_CA_CERTS`,
-#   which the deployment sets; this service has no CA-file setting of its own
-#   for the database (`persistence/CLAUDE.md`). Fetched at BUILD time, so a
-#   container never needs the network to trust its own database. With node's
+# * `STS_DATABASE_CA_URL` — a PEM bundle fetched (in `dependencies`, below)
+#   into /opt/sts-sdk/database-ca.pem. Node reads it through
+#   `NODE_EXTRA_CA_CERTS`, which the deployment sets; this service has no
+#   CA-file setting of its own for the database (`persistence/CLAUDE.md`).
+#   Fetched at BUILD time, so a container never needs the network to trust
+#   its own database. With node's
 #   own `fetch` since 2026-11-14 (it was curl, which no stage carries now): a
 #   non-2xx answer or a body with no certificate fails the build, as `curl -f`
 #   and the grep after it did.
 # ---------------------------------------------------------------------------
 ARG STS_CLOUD_SDKS=
-ARG STS_DATABASE_CA_URL=
 RUN cd /opt/sts-sdk \
     && workspaces="$(node select.js ${STS_CLOUD_SDKS})" \
-    && npm ci --omit=dev --ignore-scripts ${workspaces} \
+    && for i in 1 2 3 4; do \
+         npm ci --omit=dev --ignore-scripts ${workspaces} && break; \
+         if [ "$i" = 4 ]; then exit 1; fi; \
+         sleep 60; \
+       done \
     && npm cache clean --force \
     && node select.js --prune ${STS_CLOUD_SDKS} \
     && rm -f select.js \
+    && echo ${STS_CLOUD_SDKS} > /sdk-selection.txt
+FROM ${STS_NPM_STS_SDK} AS sdk
+
+# ---------------------------------------------------------------------------
+# THE SERVICE'S node_modules, THE SECRET-STORE SDKs AND BOTH SBOMs, GATHERED
+# HERE AND COPIED INTO THE FINAL STAGE (2026-11-14).
+#
+# The final stage carries no npm, so every install happens before it, on the
+# same node as the one the service runs on (its binary is copied from this
+# image): the service's tree in `modules-npm`, the SDKs in `sdk-npm` (above;
+# each an image of its own in a test-stack build since #2854), and this
+# stage takes both and writes the SBOMs. A package with an install script
+# runs it in `modules-npm` exactly as it ran here and in the final stage
+# before: there is no compiler in any of them, so bunyan's optional
+# `dtrace-provider` skips its build as it always has.
+#
+# The LDAP server's library is `"ldapjs": "file:node-ldapjs"` — the git
+# SUBMODULE, not a registry package — so it has to be in the build context
+# BEFORE npm runs or the install fails with EUNSUPPORTEDPROTOCOL/ENOENT naming a
+# path rather than a submodule. npm installs it as a LINK to that directory and
+# puts what ldapjs alone needs in `node-ldapjs/node_modules`, which is why the
+# final stage copies that directory as well as `node_modules`.
+#
+# An UNINITIALISED SUBMODULE IS AN EMPTY DIRECTORY, and this is where that shows
+# up: the COPY succeeds, npm installs a package with no main, and the failure
+# arrives at runtime as `Cannot find module 'ldapjs'` from ldap_server.js. Run
+# `git submodule update --init --recursive` — --recursive because this repository
+# is itself a submodule of the parent project, and a plain --init there stops one
+# level short of this one.
+#
+# .npmrc carries `omit=dev`, and it is load-bearing rather than tidiness: npm
+# installs the devDependencies of a `file:` dependency, and ldapjs's are tap and
+# eslint — some 200 packages and a dozen advisories that have nothing to do with
+# this service. `modules-npm`'s flag says the same thing twice on purpose, so
+# that a build which loses the .npmrc does not quietly start shipping them.
+# ---------------------------------------------------------------------------
+FROM node:24.22.1-bookworm-slim AS dependencies
+WORKDIR /usr/src/sts
+COPY --from=modules /usr/src/sts/ ./
+RUN mkdir -p ./node-ldapjs/node_modules /out \
+ && npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx \
+      --sbom-type=application > /out/sbom.cdx.json
+# The SDKs `sdk` selected, which must be the ones this build asks for: the
+# published `sdk-npm` image is built for ONE value of STS_CLOUD_SDKS (the
+# test stack's, .github/npm-images.txt), and a build that takes it while
+# asking for another list would ship the wrong SDKs without a word. So the
+# stage records the list it installed, and a mismatch stops the build here,
+# naming the way out. In-line, the two are the same build's argument and
+# always agree.
+COPY --from=sdk /opt/sts-sdk /opt/sts-sdk/
+COPY --from=sdk /sdk-selection.txt /tmp/sdk-selection.txt
+ARG STS_CLOUD_SDKS=
+ARG STS_DATABASE_CA_URL=
+RUN if [ "$(cat /tmp/sdk-selection.txt)" != "$(echo ${STS_CLOUD_SDKS})" ]; \
+    then \
+      echo "STS_CLOUD_SDKS is '$(echo ${STS_CLOUD_SDKS})' but the SDK" \
+           "stage installed '$(cat /tmp/sdk-selection.txt)': build without" \
+           "--build-arg STS_NPM_STS_SDK, so that sdk-npm installs this" \
+           "list in-line." >&2; \
+      exit 1; \
+    fi \
+    && rm -f /tmp/sdk-selection.txt \
     && if [ -n "${STS_DATABASE_CA_URL}" ]; \
     then \
       node -e "fetch(process.argv[1]).then(function (r) { \
@@ -341,6 +487,7 @@ RUN cd /opt/sts-sdk \
     && cd /opt/sts-sdk \
     && npm sbom --omit=dev --sbom-format=cyclonedx --sbom-type=application \
          > /out/sbom-sdks.cdx.json
+
 # ---------------------------------------------------------------------------
 # AND WHAT NO PACKAGE LOADS, OUT OF THE INSTALLED TREES (2026-11-14), AFTER
 # BOTH SBOMs ARE WRITTEN — they are read from the lockfile and from the tree
@@ -380,16 +527,18 @@ RUN find /usr/src/sts/node_modules /usr/src/sts/node-ldapjs/node_modules \
 # CURL AND JQ ARE BACK (rcbj, 2026-11-14): operators' utility scripts run them
 # inside the container. ca-certificates comes with them so curl can verify an
 # https URL; the service itself still uses node's root store.
+#
+# THE PACKAGES ARE INSTALLED IN `runtime-apt` AND THE FINAL STAGE IS BUILT
+# FROM IT (STS_APT_STS_RUNTIME, at the top: in-line by default, the same
+# stage's published result in a test-stack build). The package lists are
+# removed in the same layer: nothing reads them after the install. Retried as
+# the `typescript-apt` stage is.
 # ---------------------------------------------------------------------------
-FROM debian:bookworm-slim
-
-ENV NODE_VERSION=24.22.1
-COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
-
-# The package lists are removed in the same layer: nothing reads them after
-# the install.
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends \
+FROM debian:bookworm-slim AS runtime-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -y \
+           install --no-install-recommends \
         # SECONDARY IP ADDRESSES FOR THE PER-REALM SPIFFE LISTENERS (2026-09-12).
         #
         # A realm with SPIFFE turned on binds a Workload API and a SPIRE
@@ -407,8 +556,16 @@ RUN apt-get update \
         curl \
         jq \
         ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && node -v
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_STS_RUNTIME}
+
+ENV NODE_VERSION=24.22.1
+COPY --from=dependencies /usr/local/bin/node /usr/local/bin/node
 
 # Create app directory
 WORKDIR /usr/src/sts
@@ -464,7 +621,8 @@ COPY --from=dependencies /usr/src/sts/node-ldapjs/node_modules \
 COPY --from=dependencies /opt/sts-sdk /opt/sts-sdk
 COPY --from=dependencies /out/sbom.cdx.json /out/sbom-sdks.cdx.json ./
 ENV NODE_PATH=/opt/sts-sdk/node_modules
-RUN dpkg-query -W -f='${Package} ${Version}\n' > /usr/src/sts/os-packages.txt
+RUN node -v \
+ && dpkg-query -W -f='${Package} ${Version}\n' > /usr/src/sts/os-packages.txt
 
 # The debugger's built tree — see the stage at the top of this file. After the
 # tree and before the version stamp, and into the directory

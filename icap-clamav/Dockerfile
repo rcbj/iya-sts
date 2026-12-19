@@ -13,15 +13,33 @@
 # policy` in a bookworm-slim container and write the new versions here. What
 # the module pulls in (libclamav, socat, openssl) follows Debian's security
 # updates unpinned.
-FROM debian:bookworm-slim
+#
+# THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (#2854, phase 4): the
+# install is `icap-apt`, and the image is FROM whichever stage the ARG below
+# names — that stage by default, so `docker compose build` installs in-line
+# exactly as before, or its published result
+# (apt/icap-clamav) when a build passes the named context
+# (tests/tools/dependency-images.sh, .github/apt-images.txt; tests/CLAUDE.md,
+# *THE apt STAGES*). The pins are ARGs OF THAT STAGE, so they are part of the
+# text its tag is computed over: a moved pin is a new tag.
+# Retried: five tries per file inside apt, four whole attempts outside it.
+ARG STS_APT_ICAP_CLAMAV=icap-apt
+FROM debian:bookworm-slim AS icap-apt
 ARG C_ICAP_VERSION=1:0.5.10-4
 ARG C_ICAP_VIRUS_SCAN_VERSION=1:0.5.5-2+deb12u1
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-      "c-icap=${C_ICAP_VERSION}" "libicapapi5=${C_ICAP_VERSION}" \
-      "libc-icap-mod-virus-scan=${C_ICAP_VIRUS_SCAN_VERSION}" \
-      socat openssl \
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+           "c-icap=${C_ICAP_VERSION}" "libicapapi5=${C_ICAP_VERSION}" \
+           "libc-icap-mod-virus-scan=${C_ICAP_VIRUS_SCAN_VERSION}" \
+           socat openssl \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_ICAP_CLAMAV}
 COPY c-icap.conf /etc/c-icap/c-icap.conf
 COPY start.sh /usr/local/bin/start-c-icap
 RUN chmod 755 /usr/local/bin/start-c-icap \
