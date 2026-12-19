@@ -11050,7 +11050,8 @@ now and nothing else changed: the rule above refuses them in product, an
 accept list admits them, development accepts them as before. Two consequences
 worth knowing. **`xmlAlgorithmSupport()` never publishes a weak row, in either
 mode and whatever a list names**, so they left the SAML algorithm-support
-metadata in development too, where they still verify; a list is an escape for
+metadata (and `/crypto/metadata`'s `xml.signing`, which filters the same
+flag) in development too, where they still verify; a list is an escape for
 a partner that already signs with one, not an invitation to others. **No other
 surface was touched, because none has a row over either hash**: JOSE and COSE
 register no SHA-224 algorithm, and the registry has no `x509`, `oid` or `cms`
