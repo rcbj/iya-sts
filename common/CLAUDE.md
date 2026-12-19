@@ -10879,7 +10879,18 @@ hand-over still holds; what changed is the storage and the lifecycle.
   and `withdrawnAt`/`withdrawnReason` when revoked here);
   `stsAssertionPrivateKey` / `stsSamlAssertionPrivateKey` hold one value per
   key pair issued here, `{ id, pem }` with the WHOLE VALUE sealed so that
-  `cell_rehome.ts` re-seals it like any other. The seven single-valued
+  `cell_rehome.ts` re-seals it like any other. **NO VERSION WRITES THEM SINCE
+  #3036 (2026-12-19; ASVS 5.0.0 11.1.1)**: a person's generated private half
+  is handed over once and NOT stored, which is what
+  `docs/v1.2.x/key-management.md`'s *Who may hold a key* always said —
+  nothing read the kept copy back for use. A value an earlier version stored STAYS until
+  its key pair is revoked, replaced or expires (rcbj's decision on #3036:
+  nothing deletes key material on upgrade), so `write()` and `revoke()` still
+  open a sealed value to learn whose it is, and a record written since
+  carries `privateKeyKept: false` so `keysOf()` does not count an earlier
+  version's sealed value as its. `holders()` strips the marker (its model is
+  closed); STS-OAUTH-0086 is retired. `tests/rfc7523_person_key_not_kept.js`
+  holds all three halves. The seven single-valued
   attributes per profile are gone (no back-compat, rcbj's standing rule).
 * **WHY NOT THE TLS CARD'S REGISTER.** `tls_client_certificates.js` keeps a
   person's certificates in `pki.certify()`'s register by slot. A signing key is

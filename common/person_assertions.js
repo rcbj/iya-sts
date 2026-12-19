@@ -72,9 +72,11 @@
 //                           signed it, the label, where it came from, its
 //                           validity, and its revocation when it was revoked
 //                           here. This is what verifies a signature.
-//   stsAssertionPrivateKey  ONE VALUE PER KEY PAIR THIS SERVICE GENERATED:
-//                           `{ id, pem }` as JSON, the WHOLE VALUE **SEALED**
-//                           — see below. An uploaded certificate has none.
+//   stsAssertionPrivateKey  WRITTEN BY EARLIER VERSIONS ONLY (#3036): one
+//                           value per key pair they generated, `{ id, pem }`
+//                           as JSON, the WHOLE VALUE **SEALED**, kept until
+//                           that key pair is revoked — see below. Nothing
+//                           issued since, and no upload, has one.
 //
 // ---------------------------------------------------------------------------
 // SEVERAL KEY PAIRS PER PROFILE, EACH REVOKED ON ITS OWN (#1290, rcbj,
@@ -130,28 +132,32 @@
 // reason "take off" cleared it: a person declared as an issuer with no key to
 // issue with reads on the page as a key pair that would not go away.
 //
-// THE PRIVATE HALF IS SEALED, AND IT IS HANDED OVER ONCE.
-//
-// `applications.js` seals `oauthAssertionPrivateKey` under the key-encryption
-// key wherever that key outlives the process (`keystore.persists()`, not
-// `keystore.sealed()` — development's key is ephemeral and sealing a
-// DIRECTORY attribute under it would leave the certificate readable after a
-// restart and the private half permanent garbage). **The same mechanism and
-// deliberately not a new one**, for a person: `keystore.seal()`,
-// `keystore.open()`, and `isSealed()` is a prefix test on the envelope rather
-// than a marker attribute nobody would keep in step.
+// THE PRIVATE HALF IS HANDED OVER ONCE, AND NOT KEPT (#3036, 2026-12-19).
 //
 // **AND THE ISSUE HANDS THE PEM BACK, WHICH THE APPLICATION'S DOES NOT.**
 // That difference is the point rather than an inconsistency. An application's
-// private key has a credentialed read door already — `applications.view()`
-// opens it and `/admin/applications` and `GET /admin-api/applications` draw
-// it — and a person's has none, because nothing in this service prints a
-// person's entry through a module that would open it. The alternatives were a
-// console page that renders somebody's private key on every visit, or a key
-// this service holds and no human can ever obtain. So it is returned by the
-// act that creates it, once, with the page saying so — and since #1290 it is
-// dropped from the entry when its key pair is revoked, because a revoked
-// key's private half is a liability with no use.
+// private key has a credentialed read door — `applications.view()` opens it
+// and `/admin/applications` and `GET /admin-api/applications` draw it — so an
+// operator can collect it, and `applications.js` keeps it, sealed. A person's
+// has no read door, because nothing in this service prints a person's entry
+// through a module that would open it. So it is returned by the act that
+// creates it, once, with the page saying so, and `write()` stores the public
+// half only: the person is the one holder, which is what
+// `docs/v1.2.x/key-management.md` (*Who may hold a key*) has said all along
+// (ASVS 5.0.0 11.1.1).
+//
+// **UNTIL #3036 THE ISSUE ALSO SEALED A COPY ONTO THE ENTRY** under
+// `stsAssertionPrivateKey` / `stsSamlAssertionPrivateKey`, and since #1290 it
+// was dropped when its key pair was revoked. Nothing ever read that copy back
+// for use: no page, no export, no signing on the person's behalf — only
+// `write()` and `revoke()`, to keep or drop it, and the readers that reported
+// `privateKeyHeld`. **A COPY AN EARLIER VERSION STORED STAYS UNTIL ITS KEY
+// PAIR IS REVOKED, REPLACED OR EXPIRES** (rcbj's decision on #3036,
+// 2026-12-19): nothing deletes key material on upgrade. So the two attributes
+// stay in the schema and both of those doors still open a sealed value to
+// learn which key pair it belongs to, and a record written since carries
+// `privateKeyKept: false`, so `keysOf()` does not count an old sealed value
+// as this key pair's.
 //
 // ---------------------------------------------------------------------------
 // TWO DOORS WRITE THROUGH THIS MODULE AND THEY ARE THE SAME ACT (2026-09-12).
@@ -421,25 +427,6 @@ function isSealed(value) {
   return String(value == null ? '' : value).indexOf('$aesgcm$') === 0;
 }
 
-// Seal on the way in, where this process holds a key-encryption key that will
-// still be there after a restart. Returns null where sealing was REQUIRED and
-// failed, which the caller turns into a refusal rather than a write: storing a
-// private key in the clear in product mode would put a working signing
-// credential in every directory dump, and doing it silently after being asked
-// not to is worse than refusing.
-function sealValue(value) {
-  log.debug("Entering sealValue().");
-  if (!value || isSealed(value) || !keystore.persists()) {
-    log.debug("Leaving sealValue().");
-    return String(value == null ? '' : value);
-  }
-  // Under the CELL's key where there is one (#98): a person's key pair is
-  // theirs and lives only in their home cell.
-  const out = keystore.seal(String(value), SEAL_LABEL, 'cell');
-  log.debug("Leaving sealValue().");
-  return out || null;
-}
-
 // And open on the way out. A value that will NOT open is reported and treated
 // as a private key that is HELD but unusable, which is `openSealedFields()`'s
 // rule: rotating the key-encryption key produces one, and a line in the log
@@ -627,12 +614,17 @@ function keysOf(name, raw, purpose, openKeys, scope) {
       // A sealed value names no id until it is opened, so a page that did
       // not open them reads "held" for every issued key pair that is not
       // revoked while any sealed value is there — which is what the writer
-      // keeps true: an issued key pair's private half is written with it and
-      // dropped when it is revoked or forgotten.
-      privateKeyHeld: Object.prototype.hasOwnProperty.call(opened,
-                                                           String(record.id)) ||
-                      (!openKeys && issued && sealedUnopened > 0 &&
-                       (state.state === 'valid' || state.state === 'expired'))
+      // kept true before #3036: an issued key pair's private half was
+      // written with it and dropped when it was revoked or forgotten.
+      // A record written since #3036 says outright that no private half
+      // was kept, so a sealed value an earlier version stored for another
+      // key pair is not counted as this one's.
+      privateKeyHeld: record.privateKeyKept !== false &&
+                      (Object.prototype.hasOwnProperty.call(
+                        opened, String(record.id)) ||
+                       (!openKeys && issued && sealedUnopened > 0 &&
+                        (state.state === 'valid' ||
+                         state.state === 'expired')))
     });
     if (openKeys) {
       row.privateKeyPem = typeof opened[row.id] === 'string'
@@ -1578,8 +1570,10 @@ function authorityOf(scope, record) {
  * Adds an issued or uploaded key pair to a person's entry, every value or a
  * failure naming which one.
  *
- * The private key is sealed and written first; a key pair that fails to seal
- * or write is lost, since this service keeps no copy. Refused at the cap
+ * The private key is NOT stored (#3036): the caller hands it over once. A key
+ * pair that fails to write is lost, since this service keeps no copy. A
+ * private half an earlier version stored is kept for a key pair that stays
+ * and dropped with one that is replaced or expired. Refused at the cap
  * (`pki.personSigningKeyMax`, STS-PKI-0223) and for a label that is not a
  * short name (STS-PKI-0225). A CAEP credential-change event follows a
  * successful write.
@@ -1737,7 +1731,9 @@ function write(username, record, opts) {
     chainPem: (Array.isArray(record.chainPem) ? record.chainPem
                                               : [record.chainPem || ''])
       .join(''),
-    createdAt: new Date(nowMs).toISOString()
+    createdAt: new Date(nowMs).toISOString(),
+    // #3036: the private half was handed over and not stored.
+    privateKeyKept: false
   };
   if (purpose === 'jwt') {
     stored.jwk = record.publicJwk ||
@@ -1763,26 +1759,10 @@ function write(username, record, opts) {
       privates.push(text);
     }
   });
+  // A PERSON'S PRIVATE HALF IS NOT STORED (#3036): the caller hands it over
+  // once, and the entry keeps the public half only. `privates` above is what
+  // an earlier version stored for the key pairs that stay.
   const written = [];
-  if (record.privateKeyPem) {
-    const sealed = sealValue(JSON.stringify({ id: id,
-                                              pem: record.privateKeyPem }));
-    if (sealed === null) {
-      log.error(errorCodes.tag('STS-OAUTH-0086') +
-                'person_assertions: a signing key pair was issued to "' +
-                name + '" and its private key could not be sealed. Nothing ' +
-                'was written and the key pair is lost; issue again.');
-      log.debug('Leaving write(). The seal failed.');
-      return { ok: false, errorCode: 'STS-OAUTH-0086', written: written,
-               errors: ['`' + names.privateKey + '` could not be sealed ' +
-                        'under this service\'s key-encryption key, so it ' +
-                        'was not written. This service keeps no second copy ' +
-                        'of a private key, so that key pair is gone. Fix the ' +
-                        'key-encryption key — /admin/encryption says what is ' +
-                        'wrong with it — and issue again.'] };
-    }
-    privates.push(sealed);
-  }
   const plan = [[names.privateKey, privates.concat(unreadable)],
                 [names.keys, keptRows.map(function (one) {
                   return JSON.stringify(storedOf(one));
@@ -1836,8 +1816,7 @@ function write(username, record, opts) {
   return { ok: true, written: written, errors: [],
            replaced: replaced, notReplaced: notReplaced, listed: listed,
            key: Object.assign({}, stored, { state: 'valid',
-                                            privateKeyHeld:
-                                              !!record.privateKeyPem }) };
+                                            privateKeyHeld: false }) };
 }
 
 // Whether a person by that name has an entry in the ambient realm: the
@@ -2306,6 +2285,8 @@ function holders() {
       return keys.map(function (one) {
         const row = Object.assign({}, one);
         delete row.listPending;
+        // And #3036's marker, which `privateKeyHeld` already answers.
+        delete row.privateKeyKept;
         return row;
       });
     };

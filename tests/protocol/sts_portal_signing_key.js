@@ -609,9 +609,9 @@ async function test() {
   // -------------------------------------------------------------------------
   log.info("=== 4. what the page says afterwards ===");
   const after = await pageOf(b, "/portal/signing-key");
-  check("**the private key is NOT on the page again** — the stored copy is " +
-        "sealed and nothing here opens it, so a person who closed the tab " +
-        "has to generate a new pair", function () {
+  check("**the private key is NOT on the page again** — no copy is kept " +
+        "(#3036), so a person who closed the tab has to generate a new " +
+        "pair", function () {
           assert.strictEqual(privateKeyOn(after.text), "",
             "a private key block is still on the page");
         });

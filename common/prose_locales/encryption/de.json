@@ -128,12 +128,12 @@
     "text": "Wer sie besitzt, kann Konten beim entfernten Identity Provider anlegen, ändern und löschen. Im Ruhezustand versiegelt, wenn Schlüssel fortbestehen, und JEDEM Leser VORENTHALTEN, wie die Anmeldedaten eines geheimen Ziels: geöffnet nur für die Anfrage, die sie verwendet."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "Die Signaturschlüsselpaare für Assertions, die `/admin/pki` an eine PERSON ausstellt — `stsAssertionPrivateKey` (2026-09-11) und, für RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "Die private Hälfte eines Signaturschlüsselpaars für Assertions, das eine FRÜHERE Version einer PERSON ausgestellt hat — `stsAssertionPrivateKey` und, für RFC 7522, `stsSamlAssertionPrivateKey`. Seit #3036 wird das Schlüsselpaar einer Person einmal übergeben und seine private Hälfte nicht gespeichert"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "Derselbe Mechanismus wie der der Anwendung oben und bewusst kein neuer, mit einem Unterschied, der eine Tatsache über die beiden Inhaber ist: der private Schlüssel einer Anwendung wird für einen Leser GEÖFFNET, der über `applications.js` kam, und nichts stellt den Eintrag einer Person über ein Modul dar, das den ihren öffnen würde — also wird dieser EINMAL übergeben, durch den Vorgang, der ihn erzeugt, und ist danach überall Chiffrat. Eine Konsolenseite, die bei jedem Besuch den privaten Schlüssel einer Person druckte, war die Alternative."
+    "en": "872f5df65ed47dd8",
+    "text": "Derselbe Mechanismus wie bei der Anwendung oben. Nichts öffnet sie zur Verwendung: nur die Türen zum Ausstellen und Widerrufen, um zu erfahren, zu welchem Schlüsselpaar ein Wert gehört, damit er behalten oder verworfen werden kann. Eine Kopie bleibt an ihrem Platz, statt beim Upgrade gelöscht zu werden, nach der Entscheidung des Eigentümers zu #3036, und geht mit ihrem Schlüsselpaar."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",
