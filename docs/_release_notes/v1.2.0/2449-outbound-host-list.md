@@ -1,7 +1,8 @@
 ---
-title: "an empty outbound host list blocks every host, and product dials a private address"
+title: "An empty outbound host list blocks every host, and product dials a private address"
 kind: behaviour-change
 issue: 2449
+pr: 2450
 ---
 > **Upgrade warning: product now dials private and loopback addresses.**
 > Before 1.2.0 product refused every loopback, private, link-local and

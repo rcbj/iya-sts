@@ -1,7 +1,8 @@
 ---
-title: "a WS-Trust answer encrypted to the request's signing certificate"
+title: "A WS-Trust answer encrypted to the request's signing certificate"
 kind: added
 issue: 2046
+pr: 2048
 ---
 
 `wstrustRecipientIgnoresKeyUsage` (the realm's `wstrust.recipientIgnoresKeyUsage`,

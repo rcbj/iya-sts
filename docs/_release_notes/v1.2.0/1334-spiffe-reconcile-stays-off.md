@@ -2,6 +2,7 @@
 title: "SPIFFE target reconcile stays quiet when its AWS clients are absent"
 kind: fixed
 issue: 1334
+pr: 2430
 ---
 
 On an ECS task whose image was built without

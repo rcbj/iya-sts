@@ -2,6 +2,7 @@
 title: "Refresh-token encryption defaults follow CNSA 1.0, and a named authorization server can choose its own"
 kind: behaviour-change
 issue: 2712
+pr: 2719
 ---
 Every refresh token is a signed JWT encrypted as a JWE to its own realm.
 Its encryption defaults now follow the NSA's CNSA 1.0 minimums for classical

@@ -1,7 +1,8 @@
 ---
-title: "the daily dependency review checks security advisories only"
+title: "The daily dependency review checks security advisories only"
 kind: changed
 issue: 2219
+pr: 2223
 ---
 The daily dependency workflow (`.github/workflows/dependency-windows.yml`)
 now checks only the security advisory windows of

@@ -2,6 +2,7 @@
 title: "SSH certificate authorities as truststores"
 kind: added
 issue: 2151
+pr: 2207
 ---
 
 A truststore may now hold SSH certificate authority public keys (#2151).

@@ -2,6 +2,7 @@
 title: "EC P-384 encryption key pairs, for CNSA"
 kind: added
 issue: 2660
+pr: 2661
 ---
 
 An application's WS-Trust decryption key pair and a federation

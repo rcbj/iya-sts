@@ -2,6 +2,7 @@
 title: "A claim-source link started before its switch went off is no longer finished"
 kind: fixed
 issue: 2486
+pr: 2490
 ---
 
 With `oauth2.claimsAggregation` off, the user portal already refused to

@@ -2,6 +2,7 @@
 title: "The portal offers post-quantum RFC 7523 keys only while post-quantum signing is on"
 kind: fixed
 issue: 2737
+pr: 2739
 ---
 
 With `keys.postQuantumSigning` off, the portal's RFC 7523 signing-key card

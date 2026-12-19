@@ -1,7 +1,8 @@
 ---
-title: "file imports have limits of their own"
+title: "File imports have limits of their own"
 kind: security
 issue: 2403
+pr: 2409
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 Four imports that were bounded only by the 5 MB request body now refuse a

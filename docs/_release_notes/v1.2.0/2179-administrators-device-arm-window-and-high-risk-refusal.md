@@ -1,7 +1,8 @@
 ---
-title: "an auto-arm window for the administrators' device requirement, and a refusal at HIGH risk, both off by default"
+title: "An auto-arm window for the administrators' device requirement, and a refusal at HIGH risk, both off by default"
 kind: security
 issue: 2179
+pr: 2343
 backport: "none — the feature is new in 1.2.0"
 ---
 

@@ -2,6 +2,7 @@
 title: "Cryptography hardening"
 kind: security
 issue: 2431
+pr: 2434
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 

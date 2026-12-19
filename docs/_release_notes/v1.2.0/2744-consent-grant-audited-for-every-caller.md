@@ -1,7 +1,8 @@
 ---
-title: "every recorded consent writes its consent.grant audit row"
+title: "Every recorded consent writes its consent.grant audit row"
 kind: fixed
 issue: 2744
+pr: 2747
 ---
 
 Writing a person's consent onto their entry now always writes one

@@ -2,6 +2,7 @@
 title: "Every page says what this browser lacks, in the reader's language"
 kind: fixed
 issue: 2220
+pr: 2230
 ---
 A browser that cannot run this service's pages is now told so instead of
 showing a blank page. Every page's document runs a small check written in

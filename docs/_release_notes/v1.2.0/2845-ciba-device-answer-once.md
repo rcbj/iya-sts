@@ -2,6 +2,7 @@
 title: "A CIBA or device sign-in is answered once, on every node"
 kind: security
 issue: 2845
+pr: 2927
 backport: "none — rcbj decided on 2026-12-18 that 1.1.x keeps its behaviour"
 ---
 On several nodes, a person's approval and denial of the same CIBA request

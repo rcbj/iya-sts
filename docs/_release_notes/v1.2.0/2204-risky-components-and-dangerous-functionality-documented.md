@@ -1,7 +1,8 @@
 ---
-title: "risky components and dangerous functionality, documented"
+title: "Risky components and dangerous functionality, documented"
 kind: added
 issue: 2204
+pr: 2211
 ---
 
 [Risky third-party components](risky-components.md) lists the third-party
