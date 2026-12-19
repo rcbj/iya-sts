@@ -4891,6 +4891,7 @@ Raised from: gnap/.
 | `STS-GNAP-0012` | A JWK presented in GNAP lacks "alg" or "kid", or names alg "none". | HTTP 401 GNAP invalid_client |
 | `STS-GNAP-0013` | A JWK presented in GNAP names an alg that is not an asymmetric JWS algorithm for its key type. | HTTP 401 GNAP invalid_client |
 | `STS-GNAP-0014` | A JWK presented in GNAP does not import as a public key. | HTTP 401 GNAP invalid_client |
+| `STS-GNAP-0015` | A GNAP key's "cert" member carries a post-quantum public key that no post-quantum JWS algorithm names, or whose bytes are not a key of that algorithm. | HTTP 401 GNAP invalid_client |
 | `STS-GNAP-0020` | A GNAP document's "access" member is not an array of access rights. | HTTP 400 GNAP invalid_request |
 | `STS-GNAP-0021` | A GNAP access right is an empty reference string. | HTTP 400 GNAP invalid_request |
 | `STS-GNAP-0022` | A GNAP access right is neither a reference string nor an object with a string "type". | HTTP 400 GNAP invalid_request |

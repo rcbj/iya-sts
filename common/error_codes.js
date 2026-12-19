@@ -23339,6 +23339,11 @@ const CODES = [
   { code: 'STS-GNAP-0014',
     summary: 'A JWK presented in GNAP does not import as a public key.',
     spec: 'HTTP 401 GNAP invalid_client' },
+  { code: 'STS-GNAP-0015',
+    summary: 'A GNAP key\'s "cert" member carries a post-quantum public key ' +
+      'that no post-quantum JWS algorithm names, or whose bytes are not a ' +
+      'key of that algorithm.',
+    spec: 'HTTP 401 GNAP invalid_client' },
   { code: 'STS-GNAP-0020',
     summary: 'A GNAP document\'s "access" member is not an array of access ' +
       'rights.',

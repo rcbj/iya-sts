@@ -104,13 +104,6 @@ or detached-JWS key proof with them. The browser clients sign the proofs
 they send with the same names, except that the browser GNAP client does
 not offer Ed448 for the key it signs with.
 
-One signature a library can make is still refused by iya-sts:
-
-* A post-quantum GNAP key proof
-  ([#2709](https://github.com/rcbj/iya-sts/issues/2709)). iya-sts
-  advertises the algorithms and then refuses the key. Use a classical
-  GNAP key until that is fixed.
-
 ### XML signatures
 
 Every SAML 2.0 and WS-Federation library verifies these SignatureMethod

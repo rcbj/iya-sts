@@ -14,9 +14,10 @@
 // before it signs anything, and RETIRED ones verifying through their grace.
 // This module decides WHEN a unit moves on, and does nothing to a key itself:
 // every change goes through `helpers.ensureNextGenerations()`,
-// `promoteGenerations()` and `retireExpiredGenerations()`, so there is still
+// `rotateKeySet()` and `retireExpiredGenerations()`, so there is still
 // one place keys are made and one door (`keystore.proposeKeySet()`) by which
-// a realm's set changes while in use.
+// a realm's set changes while in use. A rotation is ONE generation (#2781):
+// every step of it is made on one copy of the set and offered once.
 //
 // THREE JOBS, ALL PER REALM, ALL CLUSTER JOBS (run once, on the leader):
 //
@@ -686,8 +687,13 @@ class SigningRotation {
    * each retired key keeping its own grace, then writes the audit row and sends
    * the Shared Signals event.
    *
+   * Every step — the refresh-token keys, each grace group's promotions, a
+   * revoked next key's replacement — is made on one copy of the set and
+   * offered once (#2781), so a refusal leaves the set as it was.
+   *
    * An emergency rotation drops the retired keys at once, revokes the units'
-   * certificates for keyCompromise and ends every session in the realm.
+   * certificates for keyCompromise and ends every session in the realm; the
+   * revocations and the ended sessions stand when the key set is refused.
    * @param realmId - the realm id
    * @param options - optional `{ units, emergency, reason, retireReason,
    *   trigger, requestedBy }`
@@ -708,7 +714,24 @@ class SigningRotation {
     // a certificate already revoked keeps its first reason, and the
     // promotion's own certification would otherwise supersede them — then
     // the units rotate with no grace, and every session of the realm ends.
+    // THE KEYS THIS ROTATION MOVES ON FROM, read when it is asked (#2781):
+    // the caller's (`rotateForRevokedKey()` names one), or every wanted
+    // unit's current key and the refresh-token set in use. Two rotations
+    // asked of the same keys at once — a manual run beside the scheduled
+    // one, or two nodes — move each key once: the one that is second finds
+    // them moved and rotates nothing it has not already seen move.
+    const fromKids: Json = Object.assign({}, o.fromKids || {});
+    if (!o.fromKids) {
+      wanted.forEach(function (u: Json): void {
+        fromKids[u.unit] = u.kid;
+      });
+    }
+    const withRefresh = !o.units || !o.units.length ||
+      o.units.indexOf('refresh:enc') >= 0 || o.units.indexOf('refresh') >= 0;
+    const refreshFrom = withRefresh
+      ? String(helpers.refreshTokenKeysFor(keys).secretKid || '') : '';
     let compromised: Json[] = [];
+    let replaceNext: string[] = [];
     if (o.emergency) {
       // BEFORE the keys go. An emergency drops a unit's retired keys and its
       // `next` outright (#48), so a history written only afterwards would
@@ -718,30 +741,26 @@ class SigningRotation {
       compromised = this.revokeCompromised(realmId, keys, wanted);
     } else {
       // A NEXT KEY WHOSE CERTIFICATE IS REVOKED IS NEVER PROMOTED (#1392).
-      // It is replaced first, and the fresh key is the one promoted: the
-      // unit asked to rotate still moves off its current key.
+      // It is dropped, and a fresh key is promoted in its place, IN THE SAME
+      // GENERATION (#2781): the unit asked to rotate still moves off its
+      // current key, and a refusal leaves the revoked next key where it was
+      // for the next run to replace. Named BY KID, so a second rotation
+      // that saw the same ones replaces nothing the first has already
+      // replaced.
       const revokedNext = this.revokedNextUnits(realmId, keys,
         wanted.map(function (u: Json): string {
           return String(u.unit);
         }));
-      if (revokedNext.length) {
-        // The revoked next keys BY KID, so a second rotation that saw the
-        // same ones replaces nothing the first has already replaced.
-        const revokedKids: string[] = [];
-        revokedNext.forEach(function (unit: string): void {
-          helpers.standbyOf(keys, unit).forEach(function (one: Json): void {
-            if (one.role === 'next') {
-              revokedKids.push(String(one.kid));
-            }
-          });
+      revokedNext.forEach(function (unit: string): void {
+        helpers.standbyOf(keys, unit).forEach(function (one: Json): void {
+          if (one.role === 'next') {
+            replaceNext.push(String(one.kid));
+          }
         });
-        await this.replaceRevokedNext(realmId, {
-          units: revokedNext, onlyKids: revokedKids,
-          reason: 'next certificate revoked', trigger: o.trigger });
-      }
+      });
     }
     // One promotion per distinct grace, so each unit keeps its own; almost
-    // always one call, two when the credential signer is a unit of its own.
+    // always one group, two when the credential signer is a unit of its own.
     const byGrace: Json = {};
     const self = this;
     // A REVOKED SIGNER'S GRACE IS CAPPED (#1392, rcbj's D4): 0 for
@@ -754,67 +773,79 @@ class SigningRotation {
       const g = String(cap >= 0 ? Math.min(normal, cap) : normal);
       (byGrace[g] = byGrace[g] || []).push(u.unit);
     });
-    let rotated: Json[] = [];
-    let generation = 0;
-    // NOT A UNIT OF WORK (#1590 P7, the review of #2766). A rotation that
-    // ran as a unit item would claim that a refusal of a later
-    // move takes the earlier back, and it cannot: `promoteGenerations()`
-    // goes through `keystore.replaceKeySet()`, which publishes the new
-    // generation as confirmed and records nothing a unit can put back. So
-    // the moves are separate, each standing once made, and a refusal leaves
-    // the earlier ones in place for the next rotation to finish. Making
-    // `replaceKeySet()` unit-aware (an image and an applier, as the PKI's
-    // P3) is the way to make it one, after #2750's keystore changes.
-    // THE REFRESH-TOKEN ENCRYPTION KEYS (D7), when named — or with every unit.
-    if (!o.units || !o.units.length || o.units.indexOf('refresh:enc') >= 0 ||
-        o.units.indexOf('refresh') >= 0) {
-      // The new set's RSA and EC pairs are made in node's thread pool
-      // (#704), not on the loop of the process running the job.
-      const madeKeys = await helpers.makeRefreshTokenEncryptionKeysAsync(
-        realmId);
-      const r = await helpers.rotateRefreshTokenKeys(realmId,
-        o.emergency ? 0 : this.refreshGraceMs(),
-        'a rotation of the refresh-token keys (' +
-        String(o.reason || 'scheduled') + ')', madeKeys);
-      if (!r.ok) {
-        log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
-                  realmId + '" realm\'s refresh-token keys could not be ' +
-                  'rotated: ' + r.why);
-        log.debug("Leaving SigningRotation.rotate(). Refused.");
-        throw errorCodes.mark(new Error('the rotation was refused: ' + r.why),
-                              'STS-KEYS-0063');
-      }
-      // Only what this run installed: a set another process offered first
-      // may already have rotated them (#1392's review).
-      if (!r.skipped) {
-        rotated.push({ unit: 'refresh:enc', from: r.from, to: r.to });
-      }
-      generation = r.generation;
+    const groups = Object.keys(byGrace).map(function (g: string): Json {
+      return { units: byGrace[g], graceMs: Number(g),
+               retireReason: o.emergency ? ''
+                 : String(o.retireReason || '') };
+    });
+    // ONE GENERATION (#2781). The refresh-token keys (D7), when named — or
+    // with every unit — and every grace group's promotions are made on one
+    // copy of the set and offered ONCE (`helpers.rotateKeySet()`), so a
+    // refusal at any step leaves the realm with the set it had, on this
+    // node and every other. It is still not a unit of work (#1590 P7, the
+    // review of #2766): nothing a unit could put back is written, and
+    // nothing needs to be — a refused rotation wrote nothing.
+    let done: Json = null;
+    let failure: Json = null;
+    try {
+      // The new refresh-token set's RSA and EC pairs are made in node's
+      // thread pool (#704), not on the loop of the process running the job.
+      const madeKeys = withRefresh
+        ? await helpers.makeRefreshTokenEncryptionKeysAsync(realmId) : null;
+      done = await helpers.rotateKeySet(realmId, {
+        refresh: withRefresh
+          ? { graceMs: o.emergency ? 0 : this.refreshGraceMs(),
+              madeKeys: madeKeys } : null,
+        refreshFrom: refreshFrom, groups: groups,
+        emergency: !!o.emergency, fromKids: fromKids,
+        replaceNext: replaceNext });
+    } catch (e) {
+      log.debug("Caught in SigningRotation.rotate(): " +
+                ((e && e.message) || e));
+      failure = e;
     }
-    const graces = Object.keys(byGrace);
-    for (let i = 0; i < graces.length; i++) {
-      const done = await helpers.promoteGenerations(realmId, {
-        units: byGrace[graces[i]], graceMs: Number(graces[i]),
-        emergency: !!o.emergency,
-        retireReason: o.emergency ? '' : String(o.retireReason || ''),
-        // A rotation asked for ONE key (`rotateForRevokedKey()`) moves a
-        // unit off that key only: one whose current key has already moved
-        // on is not rotated again.
-        fromKids: o.fromKids || undefined });
-      if (!done.ok) {
-        log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
-                  realmId + '" realm\'s ' + byGrace[graces[i]].join(', ') +
-                  ' could not be rotated: ' + done.why);
-        log.debug("Leaving SigningRotation.rotate(). Refused.");
-        throw errorCodes.mark(new Error('the rotation was refused: ' +
-                                        done.why), 'STS-KEYS-0063');
-      }
-      rotated = rotated.concat(done.rotated);
-      generation = done.generation;
-    }
+    // AN EMERGENCY'S REVOCATIONS AND ENDED SESSIONS STAND WHATEVER HAPPENS TO
+    // THE KEY SET (#2781): the keys are presumed compromised, so every
+    // session made with them ends even when the set could not be replaced.
     let signedOut: Json[] = [];
     if (o.emergency) {
       signedOut = this.endSessions(realmId, String(o.requestedBy || ''));
+    }
+    if (failure || !done || !done.ok) {
+      const why = failure ? String((failure && failure.message) || failure)
+        : String((done && done.why) || 'refused');
+      log.error(errorCodes.tag('STS-KEYS-0063') + 'signing rotation: the "' +
+                realmId + '" realm\'s keys could not be rotated: ' + why +
+                '. Its key set is the one it had.');
+      if (o.emergency) {
+        audit().record({
+          action: 'keys.rotate.emergency', protocol: 'Keys',
+          channel: 'scheduler', outcome: 'failure', realm: realmId,
+          errorCode: 'STS-KEYS-0063',
+          summary: 'The emergency rotation of the "' + realmId + '" ' +
+                   'realm\'s keys was refused; ' + compromised.length +
+                   ' certificate(s) stay revoked for keyCompromise and ' +
+                   signedOut.length + ' session(s) were ended',
+          detail: { why: why, trigger: String(o.trigger || ''),
+                    compromised: compromised,
+                    sessionsEnded: signedOut.length }
+        });
+      }
+      log.debug("Leaving SigningRotation.rotate(). Refused.");
+      throw errorCodes.mark(new Error('the rotation was refused: ' + why),
+                            'STS-KEYS-0063');
+    }
+    let rotated: Json[] = [];
+    // Only what this run installed: a set another process offered first
+    // may already have rotated them (#1392's review).
+    if (done.refresh && !done.refresh.skipped) {
+      rotated.push({ unit: 'refresh:enc', from: done.refresh.from,
+                     to: done.refresh.to });
+    }
+    rotated = rotated.concat(done.rotated || []);
+    const generation = done.generation;
+    if (done.replaced && done.replaced.length) {
+      this.recordNextReplaced(realmId, done.replaced, generation, o);
     }
     audit().record({
       action: o.emergency ? 'keys.rotate.emergency' : 'keys.rotate',
@@ -843,6 +874,26 @@ class SigningRotation {
     log.debug("Leaving SigningRotation.rotate(). " + rotated.length + ".");
     return { rotated: rotated, generation: generation,
              revoked: compromised.length, sessionsEnded: signedOut.length };
+  }
+
+  // The record of a revoked next key replaced inside a rotation (#2781):
+  // the row `replaceRevokedNext()` writes when it replaces one alone.
+  private recordNextReplaced(realmId: string, replaced: Json[],
+                             generation: number, o: Json): void {
+    const { log, audit } = this.deps;
+    log.debug("Entering SigningRotation.recordNextReplaced().");
+    audit().record({
+      action: 'keys.next-replaced',
+      protocol: 'Keys', channel: 'scheduler',
+      outcome: 'success', realm: realmId,
+      summary: replaced.length + ' next signing key(s) of the "' + realmId +
+               '" realm replaced after their certificate was revoked ' +
+               '(next certificate revoked), in the rotation that promoted ' +
+               'their replacements',
+      detail: { replaced: replaced, minted: [],
+                trigger: String(o.trigger || ''), generation: generation }
+    });
+    log.debug("Leaving SigningRotation.recordNextReplaced().");
   }
 
   // Revoke, for keyCompromise, the certificate of every key of every unit

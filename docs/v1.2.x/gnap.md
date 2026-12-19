@@ -1083,8 +1083,22 @@ asymmetric JWS algorithm may be chosen. `GET /gnap/keys` names the `alg` and
 default. Authorization
 capabilities (zcap) can be signed with the W3C Quantum-Resistant Cryptosuites
 `mldsa44-jcs-2024` and `slhdsa128-jcs-2024` through `gnap.zcapCryptosuite`
-(EdDSA by default). HTTP Message Signatures from a client verify under every
-post-quantum JWS algorithm.
+(EdDSA by default).
+
+**A client's key proof may be post-quantum.** The key may use any of the
+post-quantum JWS algorithms: ML-DSA-44, ML-DSA-65, ML-DSA-87,
+SLH-DSA-SHA2-128s, SLH-DSA-SHAKE-128s, or one of the seven composites. It
+can be given in either of two forms:
+
+* a `jwk`: an `AKP` JWK (RFC 9964) whose `alg` is that algorithm;
+* a `cert`: an X.509 certificate holding such a key (RFC 9881, FIPS 205 or
+  RFC 10073). The algorithm is read from the certificate's key.
+
+Either form proves a request by `httpsig`, `jwsd` or `jws`, signed in that
+algorithm. For `mtls`, the TLS client certificate must carry the same key.
+A certificate whose post-quantum key no JWS algorithm names, such as an
+ML-KEM key, is refused. With `keys.postQuantumSigning` off, the proof is
+refused. Post-quantum proofs were refused until #2709.
 
 **Every algorithm, by name:** [JOSE](supported-algorithms.md#jose-jws), [HTTP Message Signatures](supported-algorithms.md#http-message-signatures), [Data Integrity](supported-algorithms.md#data-integrity) on [Supported algorithms](supported-algorithms.md). **What a running realm signs with and accepts:** `GET /crypto/metadata` (no sign-in), or **Cryptography → Algorithms, by surface** at `/admin/crypto-metadata`. **Every use case:** [Post-quantum cryptography support](post-quantum.md).
 
