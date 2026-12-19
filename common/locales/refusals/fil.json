@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "Hindi masuri ang pagrehistro: {detail}. Hindi nagbago ang iyong passkey.",
   "passkey.usernamelessNotPrimary": "Hindi maaaring mag-sign in ng sinuman nang mag-isa ang passkey sa realm na ito (webauthn.primaryAllowed).",
   "passkey.usernamelessOff": "Naka-off sa realm na ito ang pag-sign in gamit ang passkey nang walang username (ang allowUsernameless ng passkey policy, sa Directory → Mga policy).",
+  "password.breachUnscreened": "Hindi masuri ngayon ang iyong bagong password laban sa mga password na kilala mula sa mga data breach, kaya hindi ito naitakda. Subukang muli pagkalipas ng ilang minuto.",
   "password.breached": "Lumabas na ang password na iyon sa isang data breach, kaya susubukan ito ng mga taong sumusubok ng mga ninakaw na password. Pumili ng iba.",
   "password.breachedAtSignIn": "Lumabas na sa isang data breach ang password na ginamit mo sa pag-sign in, kaya kailangan itong palitan ngayon. Pumili ng hindi mo pa nagagamit saanman.",
   "password.missing": "Magbigay ng password. Para alisin ang isa, alisin ang attribute na {attribute} sa entry.",

@@ -3,6 +3,7 @@
   "title.signOut": "Hindi makumpleto ang kahilingang ito na mag-sign out",
   "title.busy": "Abala ang serbisyong ito",
   "refusal.general": "Hindi masagot ang SAML request ng application.",
+  "refusal.signingFailed": "Hindi ma-sign ng serbisyong ito ang sagot nito, kaya walang ipinadala sa application.",
   "refusal.STS-SAML-0001": "Nag-expire na ang kahilingang ito na mag-sign in: itinabi ito habang nasa sign-in screen ka, at masyadong matagal itong itinabi.",
   "refusal.STS-SAML-0002": "Ang SAMLRequest na ipinadala sa pahinang ito ay hindi isang AuthnRequest na kayang basahin ng serbisyong ito.",
   "refusal.STS-SAML-0003": "Hindi sinasabi ng AuthnRequest kung aling service provider ang nagpadala nito (wala itong Issuer).",
@@ -53,5 +54,6 @@
   "background.paos": "Tinatanggihan ito sa halip na tahimik na sagutin sa HTTP POST, dahil ang isang service provider na humingi ng PAOS at nakatanggap ng form post ay magpapasyang gumana ang PAOS.",
   "background.authnFailed": "Sinasagot ito ng SAML 2.0 profile ng isang Response na may AuthnFailed, na inihahatid sa service provider. Hindi ito kaya ng SAML 1.1: walang request na sasagutin.",
   "background.noAuthnContext": "Walang RequestedAuthnContext ang SAML 1.1. Tinukoy ng hindi pamantayang parameter na authnContextClassRef ang isang klaseng hindi tinatablan ng phishing, at hindi ito nakamit ng pag-sign in na ito. Sinasagot ng SAML 2.0 profile ang parehong pangyayari ng NoAuthnContext.",
-  "background.policy": "Nasa application entry nito ang mga role na hinihingi ng isang application. Sinasagot ito ng SAML 2.0 profile ng isang Response na may RequestDenied, na inihahatid sa service provider; hindi ito kaya ng SAML 1.1, dahil walang request na sasagutin."
+  "background.policy": "Nasa application entry nito ang mga role na hinihingi ng isang application. Sinasagot ito ng SAML 2.0 profile ng isang Response na may RequestDenied, na inihahatid sa service provider; hindi ito kaya ng SAML 1.1, dahil walang request na sasagutin.",
+  "background.signingFailed": "Isa itong pahina sa halip na SAML message dahil ang sagot na hindi ma-sign ng serbisyong ito ay ang hinihingi ng profile na naka-sign. Kung ipapadala ito nang walang signature, mabibigyan ang application ng bagay na hindi nito dapat pagkatiwalaan, kaya walang ipinadala; makikita ng administrator ang dahilan sa log."
 }

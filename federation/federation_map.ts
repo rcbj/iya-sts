@@ -359,7 +359,13 @@ class FederationMap {
       [WSFED_CLAIMS + 'emailaddress', 'mail'],
       [WSFED_CLAIMS + 'givenname', 'givenName'],
       [WSFED_CLAIMS + 'surname', 'sn'],
-      [WSFED_CLAIMS + 'name', 'cn'],
+      // NO `…/claims/name` ROW (#3054). AD FS and WIF put the ACCOUNT name
+      // in it, and so does this service's own identity provider
+      // (`attributesFor` in saml2_sso.ts and saml11_sso.ts), so mapping it
+      // onto `cn`, RFC 4519 2.3's full name, wrote the username as the
+      // person's name; it cannot be `uid` either, which federation never
+      // writes (STS-FED-0153). It is unmapped unless a relationship's own
+      // `fedAttributeMap` says `…/claims/name=cn`.
       [WSFED_CLAIMS + 'upn', 'uid'],
       [WSFED_CLAIMS + 'country', 'c'],
       [WSFED_CLAIMS + 'locality', 'l'],

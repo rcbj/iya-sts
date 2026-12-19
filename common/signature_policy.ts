@@ -566,12 +566,15 @@ class SignaturePolicy {
 
   // -------------------------------------------------------------------------
   // A WEAK ROW IS ACCEPTED IN PRODUCT ONLY WHERE A LIST NAMES IT (#2584, ASVS
-  // 5.0.0 11.4.1, 11.4.3, 11.6.1). `weak` is SHA-1 and RIPEMD-160 today, and
-  // RIPEMD-160's 160 bits are SHA-1's, so product refuses it wherever it
-  // refuses SHA-1. SHA-1 keeps its own settings (`saml.allowSha1Signatures`,
-  // which product ignores), so a SHA-1 row is left to them and not admitted
-  // by a list: naming it in one never let product accept it, and still does
-  // not. With an accept list the list decides first, as for every row; with
+  // 5.0.0 11.4.1, 11.4.3, 11.6.1). `weak` is SHA-1, RIPEMD-160, SHA-224 and
+  // SHA3-224 today. RIPEMD-160's 160 bits are SHA-1's, so product refuses it
+  // wherever it refuses SHA-1, and the two 224-bit hashes (#3037) give 112
+  // bits of collision resistance where ASVS 11.4.3 asks a signature's hash
+  // for at least 256 bits of output, so they take the same rule. SHA-1
+  // keeps its own settings (`saml.allowSha1Signatures`, which product
+  // ignores), so a SHA-1 row is left to them and not admitted by a list:
+  // naming it in one never let product accept it, and still does not. With
+  // an accept list the list decides first, as for every row; with
   // none, development accepts a weak row as it always did and product
   // refuses it. A row admitted by name in product is still `weak` to its
   // caller, and `crypto.js` warns of it (STS-KEYS-0276).
@@ -865,7 +868,11 @@ class SignaturePolicy {
    * each kind "listed in order of preference", so this is the accept list and
    * NOT what this realm signs with: a peer picks the first it supports to send
    * here. Preference order, strongest first. Never a weak method, and never an
-   * HMAC, which is a Kerberos session key's and no certificate's.
+   * HMAC, which is a Kerberos session key's and no certificate's. Never weak
+   * in EITHER mode, and not even where an accept list names it: naming one
+   * is an operator's escape for a partner that already signs with it, not
+   * an invitation to others (so SHA-224 and SHA3-224 left the list with
+   * #3037, in development too, where they still verify).
    *
    * @param digests - every digest method's URI to its row
    * @returns `{ signing, digests }`, URIs

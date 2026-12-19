@@ -412,6 +412,44 @@ factor beside). A new socket listener owes the same call — `ldap/CLAUDE.md`,
 *And caught up with the OTHER NODES first*.
 It does not make CONCURRENT requests serialisable — that is `cluster_claims.js`.
 
+### What it says about each pass, and how to read it (#2101, 2026-12-19)
+
+**#2101 stays open to catch a recurrence** (rcbj, 2026-12-19): once, in
+the cluster mode, a sign-in finished on node A and 36 ms later node B
+read the session as the arrival it had been (STS-AUTHN-0346), and no
+line said what B's rule 1 pass had done. Now `cluster_barrier.js` records
+each pass on its request (`passOf()`) and says it:
+
+* **`cluster barrier pass: … (…)` at DEBUG**, every pass, guarded; beside
+  it `persistence_replication.js`'s `replication: applied seq N <kind>
+  "<handle>" realm "<r>" key #<digest> from <origin> in pull #P.` for each
+  row a pull applied. That logger is registered with `config.js` since the
+  same change, so `STS_LOG_LEVEL=debug` reaches it at last.
+* **At INFO, at most one line per outcome per second with a count of the
+  rest**: a pass that waited `SLOW_PASS_MS` (250) or more (`, waited (`),
+  one met by a pull that started BEFORE the request reached the barrier
+  (`was met by a pull that started before it arrived` — rule 1 says this
+  cannot happen), and one served with no pull (`the store does not
+  coordinate`). A give-up stays STS-CLUSTER-0018's warn, with the same
+  words added.
+* **STS-AUTHN-0346's line ends with the evidence**
+  (`describePass()`): the session as `keyTag()` (a digest, never the sid),
+  `node <id> front|worker thread <n>`, `pool ticket <n>|none` (the
+  request pool's, which is per node and names no other node's write), the
+  pass — `waited W ms; needed a pull above #N, met by #M started D ms
+  after the request reached the barrier; caughtUp, coordinating; applied
+  A of T at the pass, X ms ago` — or `no pass recorded on this request`,
+  or `rule 1 does not run here`, and `now applied A2 of H2, K hole(s)`.
+
+**Reading a recurrence**: `no pass recorded` or `does not run` is the
+request having had no barrier; `D` negative, `caughtUp false` or
+`coordinating false` is the barrier passing too early; a pass that
+caught up with `D` ≥ 0 started after the request arrived, so A's change
+either was not committed yet (compare A's answer time with B's pull
+start) or was applied and lost in the merge — the debug run's `applied
+seq` lines for `authn.sessions` from A's origin in pull #M tell those two
+apart. `tests/cluster_barrier_pass_log.js` holds every line.
+
 ### And it decides every operation's unit of work (#1590 P1)
 
 **The barrier runs in every process, store or not, while

@@ -217,9 +217,10 @@ async function run(t) {
           'the rule issuerEntry() already follows for an application\'s ' +
           'client_id');
   t.check(held.keys.jwt[0] && !held.keys.jwt[0].privateKeyHeld &&
-          !held.keys.jwt[0].privateKeyPem,
+          !('privateKeyPem' in held.keys.jwt[0]),
           'and the private half is NOT on the entry (#3036): common/pki.js ' +
-          'hands it over once, and the person is its one holder');
+          'hands it over once, and the person is its one holder — and no ' +
+          'reader of a record is handed one either (#3038)');
   t.equal(personAssertions.SEALED_ATTRIBUTES.join(','),
           'stsAssertionPrivateKey,stsSamlAssertionPrivateKey',
           'and exactly one attribute PER PROFILE is private key material — ' +

@@ -176,6 +176,7 @@ const BASIS_SENTENCES: Record<string, [string, string]> = {
 // 'the assessment <id>'. Each normally carries a deadline and is said as a
 // span; this is the row whose deadline was missing.
 const TIME_BASES = ['time', 'ttl', 'failure', 'breached', 'not found',
+                    'unanswered',
                     'sign-in', 'finished'];
 const TIME_BASIS_SHAPES = [/^\d+ suffix\(es\)$/, /^the assessment /];
 

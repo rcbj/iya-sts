@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "无法检查该注册：{detail}。您的通行密钥未发生变化。",
   "passkey.usernamelessNotPrimary": "在此领域，通行密钥不能单独让任何人登录（webauthn.primaryAllowed）。",
   "passkey.usernamelessOff": "此领域已关闭使用通行密钥且无需用户名的登录（通行密钥策略的 allowUsernameless，位于“目录 → 策略”）。",
+  "password.breachUnscreened": "目前无法将您的新密码与已知数据泄露中的密码进行比对，因此未设置该密码。请几分钟后重试。",
   "password.breached": "该密码曾出现在数据泄露中，因此尝试被盗密码的人会尝试它。请选择其他密码。",
   "password.breachedAtSignIn": "您登录时使用的密码曾出现在数据泄露中，因此必须立即更改。请选择一个您未在其他任何地方使用过的密码。",
   "password.missing": "请提供密码。要移除密码，请从条目中删除 {attribute} 属性。",

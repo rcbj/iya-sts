@@ -1451,8 +1451,9 @@ class PkiAdmin {
                          'key pair for. It issues ' +
                          pki.PURPOSE_IDS.join(' and ') + '.', 'STS-PKI-0011');
     }
-    const held = personAssertions.recordFor(identifier);
-    if (!held) {
+    // WHETHER THE PERSON EXISTS, and nothing else (#3038): the record is not
+    // what this door needs.
+    if (!personAssertions.entryExists(identifier)) {
       // Refused rather than creating one, which is the application branch's
       // rule and is stronger here: creating a PERSON in order to give them a
       // credential is exactly what product mode refuses, and a name typed into
@@ -1616,7 +1617,7 @@ class PkiAdmin {
       return self.refuse('This process has no directory, so nobody holds a ' +
                          'key pair to revoke.', 'STS-PKI-0107');
     }
-    if (!personAssertions.recordFor(identifier)) {
+    if (!personAssertions.entryExists(identifier)) {
       log.debug('Leaving PkiAdmin.revokePerson(). Nobody by that name.');
       return self.refuse('There is nobody called "' + identifier +
                          '" in the "' +
@@ -1679,7 +1680,7 @@ class PkiAdmin {
                          'for. There are ' +
                          pki.PURPOSE_IDS.join(' and ') + '.', 'STS-PKI-0011');
     }
-    if (!personAssertions.recordFor(identifier)) {
+    if (!personAssertions.entryExists(identifier)) {
       log.debug('Leaving PkiAdmin.uploadForPerson(). Nobody by that name.');
       return self.refuse('There is nobody called "' + identifier +
                          '" in the "' + self.realmLabel() +

@@ -25,6 +25,9 @@
 //      (`xacml/xacml.ts`) is a path of a document, and every path of a
 //      document is one of those. The reverse proxy's configured routes are
 //      not paths of the PEP's: configuration decides them.
+//   D. the edge PDP's 415 (#3021): `authzen.rs` answers a POST to either
+//      evaluation endpoint without `Content-Type: application/json` 415
+//      (STS-AUTHZEN-0117), so both operations declare it with `Error`.
 //
 // That the Rust types read the PEP's real answers is `cargo test -p
 // xacml-pep`'s (`model_answers` in `service.rs`, `authzen.rs` and
@@ -246,12 +249,37 @@ function noDrift(t, documents) {
   log.debug("Leaving noDrift().");
 }
 
+/**
+ * D. The 415 the edge PDP answers is declared on both evaluation operations
+ * (#3021): the fuzzer found it answered and described only in prose.
+ *
+ * @param t - the test context
+ * @param documents - from `committedDocuments()`
+ */
+function declaresUnsupportedMediaType(t, documents) {
+  log.debug("Entering declaresUnsupportedMediaType().");
+  const source = withoutTests(path.join(PEP_SRC, 'authzen.rs'));
+  t.check(/Reply::error\(\s*415,\s*"STS-AUTHZEN-0117"/.test(source),
+    'authzen.rs answers 415 STS-AUTHZEN-0117');
+  const paths = (documents['pep-authzen.json'] || {}).paths || {};
+  ['/access/v1/evaluation', '/access/v1/evaluations'].forEach(function (one) {
+    const post = (paths[one] || {}).post || {};
+    const answer = (post.responses || {})['415'] || {};
+    const schema = ((answer.content || {})['application/json'] || {})
+      .schema || {};
+    t.equal(schema.$ref, '#/components/schemas/Error',
+      'POST ' + one + ' declares its 415 with the Error schema');
+  });
+  log.debug("Leaving declaresUnsupportedMediaType().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await generated(t);
   const documents = committedDocuments();
   wellFormed(t, documents);
   noDrift(t, documents);
+  declaresUnsupportedMediaType(t, documents);
   log.debug("Leaving run().");
 }
 

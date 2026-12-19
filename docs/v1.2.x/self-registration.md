@@ -57,6 +57,10 @@ switch, and each stays off until it is turned on.
    refused. The person is created with that address **verified**, and then
    takes the usual status: `pending-approval` when approval is required,
    otherwise `selfService.defaultAccountStatus`.
+   * The password is held to the realm's password policy and, in product
+     mode, checked against Pwned Passwords as at every other door that sets
+     one ([Breached passwords](risk-scoring.md#breached-passwords)). One
+     that has appeared in a data breach is refused and no account is made.
    * Here a name that is taken, reserved or too like another is said to be
      so, and so is an address that has gained an account since step 1:
      the caller has proved they own the address.

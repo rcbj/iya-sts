@@ -36,6 +36,7 @@
   "saml2.idpLogout.spHeader": "Proveedor de servicios",
   "saml2.idpLogout.send": "enviar una LogoutRequest",
   "saml2.idpLogout.nowhere": "no hay adónde enviarla",
+  "saml2.idpLogout.notSigned": "su LogoutRequest no se pudo firmar, así que no se ofrece ninguna",
   "saml2.idpLogout.linksNote": "Son ENLACES y no un envío automático a todos, y es a propósito. El <code>wsignoutcleanup1.0</code> de WS-Federation es un GET idempotente que funciona como una imagen de un píxel; una LogoutRequest de SAML es un mensaje firmado que el proveedor de servicios RESPONDE, y lanzarlas a marcos ocultos produciría una página que afirma un cierre de sesión en toda la federación que no puede observar.",
   "saml2.idpLogout.none": "Esta sesión no había iniciado sesión en ningún proveedor de servicios mediante este perfil, así que no hay nada que cerrar.",
   "saml11.signingIn.title": "Iniciando sesión — SAML 1.1",

@@ -4816,16 +4816,17 @@ const CODES = [
       'invalid_request_object, a refused sign-in)' },
   { code: 'STS-KEYS-0275',
     summary: 'A signature in a weak algorithm other than SHA-1 (an XML ' +
-      'SignatureMethod or DigestMethod in RIPEMD-160) was refused in product ' +
-      'mode before any cryptography, because the surface\'s accept list ' +
-      '(saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) ' +
-      'does not name it. Development mode accepts it (#2584).',
+      'SignatureMethod or DigestMethod in RIPEMD-160, SHA-224 or SHA3-224) ' +
+      'was refused in product mode before any cryptography, because the ' +
+      'surface\'s accept list (saml.acceptedSignatureAlgorithms, ' +
+      'saml.acceptedDigestAlgorithms) does not name it. Development mode ' +
+      'accepts it (#2584, #3037).',
     spec: 'the caller\'s refusal, as for a method it does not verify' },
   { code: 'STS-KEYS-0276',
     summary: 'A warning, said once per process and algorithm: product mode ' +
-      'accepted an XML signature in a weak algorithm (RIPEMD-160) because ' +
-      'saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms ' +
-      'names it (#2584).',
+      'accepted an XML signature in a weak algorithm (RIPEMD-160, SHA-224, ' +
+      'SHA3-224) because saml.acceptedSignatureAlgorithms or ' +
+      'saml.acceptedDigestAlgorithms names it (#2584, #3037).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
   { code: 'STS-KEYS-0277',
@@ -8372,7 +8373,8 @@ const CODES = [
     spec: 'HTTP 400 (API)' },
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
-      'data breach: Pwned Passwords lists it (#62 P6, product mode).',
+      'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
+      'it is on the bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -8382,7 +8384,8 @@ const CODES = [
   { code: 'STS-AUTHN-0224',
     summary: 'The Pwned Passwords range API did not answer (off, ' +
       'unreachable, refused by the outbound rules, or too slow); a password ' +
-      'was set unscreened. risk.breachApiUrl admits its own host for this ' +
+      'was set unscreened, or refused when risk.breachCheckFailClosed is on ' +
+      '(STS-AUTHN-0646). risk.breachApiUrl admits its own host for this ' +
       'request whatever security.outboundAllowedHosts names (#2619); in ' +
       'product a private address that host resolves to is still refused ' +
       'until the list admits it.',
@@ -9997,6 +10000,18 @@ const CODES = [
       '(five minutes), or names nothing Continue may follow. Only this ' +
       'service mints one, for the address the notice showed (#2982).',
     spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0646',
+    summary: 'A password being set was refused because the Pwned Passwords ' +
+      'range API did not answer (STS-AUTHN-0224 says why) and ' +
+      'risk.breachCheckFailClosed is on (#3040). The person is asked to try ' +
+      'again; the password itself was not found wanting.',
+    spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
+  { code: 'STS-AUTHN-0647',
+    summary: 'The bundled list of common passwords ' +
+      '(common/common_passwords.txt) could not be read, so this process ' +
+      'checks only the Pwned Passwords range API until it restarts (#3040). ' +
+      'The image is incomplete.',
+    spec: '' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -13798,12 +13813,15 @@ const CODES = [
     spec: '' },
   { code: 'STS-SAML-0013',
     summary: 'A SAML 2.0 protocol message (Response, LogoutResponse or ' +
-      'LogoutRequest) could not be signed and was sent unsigned.',
+      'LogoutRequest) could not be signed, so it was NOT sent (#1865; it ' +
+      'went out unsigned until then): the browser gets the SAML error page, ' +
+      'or the service provider a Responder status with no assertion.',
     spec: '' },
   { code: 'STS-SAML-0014',
     summary: 'The realm\'s identity provider metadata (one document for ' +
       'SAML 2.0, SAML 1.1 and WS-Federation since #523 and #524) could not ' +
-      'be signed and was served unsigned.',
+      'be signed, so it was NOT served: HTTP 500 (#1865; it was served ' +
+      'unsigned until then).',
     spec: '' },
   { code: 'STS-SAML-0015',
     summary: 'The body posted to the SAML 2.0 Artifact Resolution Service is ' +
@@ -13842,12 +13860,14 @@ const CODES = [
       ' Retired by #592: the demonstration relying parties were deleted.',
     spec: '', retired: true },
   { code: 'STS-SAML-0023',
-    summary: 'A SAML 2.0 assertion could not be signed and was returned ' +
-      'unsigned.',
+    summary: 'A SAML 2.0 assertion could not be signed, so it was NOT ' +
+      'issued (#1865; it was returned unsigned until then). The protocol ' +
+      'that asked answers with its own error.',
     spec: '' },
   { code: 'STS-SAML-0024',
-    summary: 'A SAML 1.1 assertion could not be signed and was returned ' +
-      'unsigned.',
+    summary: 'A SAML 1.1 assertion could not be signed, so it was NOT ' +
+      'issued (#1865; it was returned unsigned until then). The protocol ' +
+      'that asked answers with its own error.',
     spec: '' },
   { code: 'STS-SAML-0025',
     summary: 'A SAML 1.1 browser flow resumed with a held-flow id that is ' +
@@ -13890,8 +13910,10 @@ const CODES = [
       'person to this relying party.',
     spec: 'HTTP 403 page' },
   { code: 'STS-SAML-0033',
-    summary: 'A SAML 1.1 <samlp:Response> could not be signed and was sent ' +
-      'unsigned.',
+    summary: 'A SAML 1.1 <samlp:Response> could not be signed, so it was ' +
+      'NOT sent (#1865; it went out unsigned until then): the browser gets ' +
+      'the SAML error page, the responder a Responder status with no ' +
+      'assertion.',
     spec: '' },
   { code: 'STS-SAML-0034',
     summary: 'The SAML 1.1 identity provider metadata could not be signed ' +
@@ -29902,6 +29924,12 @@ const CODES = [
       'process.',
     spec: 'logged; the event is not sent now and is tried again by the ' +
       'job' },
+  { code: 'STS-AUTHZEN-0172',
+    summary: 'An AuthZEN attribute catalogue row was refused because one of ' +
+      'its members contains an operator error code. The row is returned on ' +
+      'every page and answer that lists the catalogue, and a code is ' +
+      'recorded rather than sent (#3020).',
+    spec: 'the write is refused; the sentence does not quote the value' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

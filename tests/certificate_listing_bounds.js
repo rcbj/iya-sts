@@ -204,7 +204,8 @@ function standInDirectory(people, counts, withHoldingAny) {
 }
 
 // THE OLD `holders()`, kept here as the reference the new one must agree
-// with: every name, `recordFor()` each (which opens the private keys) — in
+// with: every name, `recordFor()` each (which opened the private keys
+// until #3038) — in
 // the shape `holders()` answers since #1290, a profile's key pairs as a list,
 // the private half itself left out of the comparison.
 function oldHolders(register) {
@@ -242,8 +243,9 @@ function oldHolders(register) {
 }
 
 // The two answers compared without `privateKeyHeld`, which the reference
-// reads by opening each sealed value and the walk reads without opening any:
-// a stand-in value that will not open is "held" to one and not the other.
+// read by opening each sealed value until #3038 and the walk reads without
+// opening any: a stand-in value that will not open was "held" to one and not
+// the other.
 function withoutHeld(rows) {
   log.debug("Entering withoutHeld().");
   log.debug("Leaving withoutHeld().");
@@ -289,9 +291,10 @@ async function claimA(t) {
   });
   t.log.info('before: ' + counts.read + ' read(s) and ' + reference.calls +
              ' keystore.open() call(s); after: 0 and 0');
-  t.check(counts.read === POPULATION && reference.calls > 0,
-          'the old shape read every person and opened the sealed keys',
-          counts.read + ' reads, ' + reference.calls + ' opens');
+  t.equal(counts.read, POPULATION, 'the old shape read every person');
+  t.equal(reference.calls, 0, 'and since #3038 even it opens no sealed ' +
+          'key: recordFor() reads public halves only. Before #3038 it ' +
+          'opened one per sealed key per holder');
   t.check(withoutHeld(rows) === withoutHeld(reference.result),
           'and the answer is the same rows, in the same order, member for ' +
           'member');

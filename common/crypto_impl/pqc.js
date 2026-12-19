@@ -59,13 +59,23 @@
 // 5.0.0 11.2.4): the composite signatures' ECDSA and EdDSA halves (key
 // generation, the public key, the signature), the composite KEMs' ECDH and
 // X25519/X448 halves (both sides), X-Wing's SHAKE256 expansion, and ML-DSA
-// and ML-KEM, which take the seed. What is still @noble/curves and
-// @noble/hashes here runs on PUBLIC values only: verifying a composite's
-// classical half, the composite pre-hash of the message and the KEM
-// combiner over shared secrets that have already been computed. The one
-// exception is `pq_native.js`'s `expandSecretKey()`, which the composite
-// KEMs' key generation calls to keep their stored layout; no service path
-// generates a composite KEM key.
+// and ML-KEM, which take the seed. The one exception is `pq_native.js`'s
+// `expandSecretKey()`, which the composite KEMs' key generation calls to
+// keep their stored layout; no service path generates a composite KEM key.
+//
+// AND SO IS EVERY OPERATION ON A PUBLIC VALUE SINCE #3042 (2026-12-19, ASVS
+// 5.0.0 11.2.1). Verifying a composite's classical half (`tradVerify()`)
+// and the composite pre-hash of the message (`COMPOSITE_ALGS[...].ph`,
+// SHA-256, SHA-512 and SHAKE256 at 64 bytes) were @noble/curves and
+// @noble/hashes until then; they are node's OpenSSL now, and the composite
+// signature path requires no @noble module at all. The bytes are the same:
+// a pre-hash is a hash, and a verification answers what it answered for
+// every signature a conforming signer writes. The one place the answer can
+// differ is an EdDSA signature or key that is NOT canonical: @noble/curves
+// 1.4.0 verified EdDSA under ZIP-215 by default, which accepts a
+// non-canonical point encoding, and OpenSSL verifies RFC 8032's rule, which
+// refuses it. No RFC 8032 signer writes one. tests/composite_openssl_paths.js
+// holds the two readings against each other on fresh keys, both ways.
 //
 // NO DOM. Bytes in, bytes out, so the in-process tests drive it in node with
 // no browser — tests/jwe_pq_kem.js, tests/secret_ops_openssl.js,
@@ -81,14 +91,6 @@ var bunyan = require("bunyan");
 var mldsa = require("../pq_native");
 var slh = mldsa;
 var mlkem = mldsa;
-var p256 = require("@noble/curves/p256").p256;
-var p384 = require("@noble/curves/p384").p384;
-var ed25519 = require("@noble/curves/ed25519").ed25519;
-var ed448 = require("@noble/curves/ed448").ed448;
-var nobleSha256 = require("@noble/hashes/sha256").sha256;
-var nobleSha384 = require("@noble/hashes/sha512").sha384;
-var nobleSha512 = require("@noble/hashes/sha512").sha512;
-var nobleShake256 = require("@noble/hashes/sha3").shake256;
 var bytes = require("./crypto_bytes");
 // X-Wing's X25519 and SHA3-256 run on node's OpenSSL (ASVS 5.0.0 11.2.4,
 // 2026-11-30): the scalar multiplication in C rather than JavaScript BigInt.
@@ -651,42 +653,79 @@ function slhEntry(name, prim, joseName) {
 // same choice the same way, independently.
 var COMPOSITE_PREFIX = strBytes('CompositeAlgorithmSignatures2025');
 
+// The composite pre-hashes, on node's OpenSSL since #3042 (@noble/hashes
+// until then). SHAKE256 at 64 bytes is the XOF with `outputLength`, which
+// OpenSSL 3 offers as an EVP_MD. Each answers a Uint8Array, the shape
+// compositeMessage() joins, and names its algorithm literally so the
+// inventory (crypto_inventory.js) reads it off the call.
+function sha256(msg) {
+  log.debug("Entering sha256().");
+  var out = nodeCrypto.createHash('sha256')
+    .update(Buffer.from(asBytes(msg))).digest();
+  log.debug("Leaving sha256().");
+  return new Uint8Array(out);
+}
+
+function sha512(msg) {
+  log.debug("Entering sha512().");
+  var out = nodeCrypto.createHash('sha512')
+    .update(Buffer.from(asBytes(msg))).digest();
+  log.debug("Leaving sha512().");
+  return new Uint8Array(out);
+}
+
+// SHAKE256, which the inventory's algorithm catalog does not spell;
+// named here and allowed by tests/crypto_algorithm_inventory.js, as
+// X-Wing's XWING_XOF is.
+var COMPOSITE_XOF = 'shake256';
+
 function shake256_64(msg) {
   log.debug("Entering shake256_64().");
-  var out = nobleShake256(asBytes(msg), { dkLen: 64 });
+  var out = nodeCrypto.createHash(COMPOSITE_XOF, { outputLength: 64 })
+    .update(Buffer.from(asBytes(msg))).digest();
   log.debug("Leaving shake256_64().");
-  return out;
+  return new Uint8Array(out);
 }
 
 // The traditional halves, each described by what the composite needs of it:
 // the fixed byte lengths (so a concatenated key or signature can be split
 // again) and how to sign M'.
 //
-// `curve` and `hash` are @noble's and VERIFY only (public values); `node`,
-// `jwkCrv`, `nodeHash` and `pkcs8` are what OpenSSL makes, derives and signs
-// with (see SECRETS ON OPENSSL, below).
+// Everything here is what OpenSSL makes, derives, signs and verifies with
+// (see SECRETS ON OPENSSL, below): `node` is its curve name, `jwkCrv` the
+// JWK `crv` a key is imported under, `nodeHash` the ECDSA digest and
+// `pkcs8` the RFC 8410 prefix of an EdDSA private key. `n` is the order
+// of an ECDSA curve's group (SEC 2 section 2.4.2 and 2.5.1), the one
+// constant tradSign() needs to write the low s; it was @noble/curves'
+// `CURVE.n` until #3042, and tests/composite_openssl_paths.js holds the
+// two equal.
 var TRAD = {
   // `pubLen`, `privLen` and `sigLen` are -03's raw lengths (x || y, the
   // scalar, r || s); `oid` is the NamedCurve a -07 ECPrivateKey carries.
   'ES256': {
-    curve: p256, kind: 'ec', hash: nobleSha256,
+    kind: 'ec',
     node: 'prime256v1', jwkCrv: 'P-256', nodeHash: 'sha256',
     oid: Buffer.from('06082a8648ce3d030107', 'hex'),
+    n: BigInt('0xffffffff00000000ffffffffffffffff' +
+              'bce6faada7179e84f3b9cac2fc632551'),
     pubLen: 64, privLen: 32, sigLen: 64
   },
   'ES384': {
-    curve: p384, kind: 'ec', hash: nobleSha384,
+    kind: 'ec',
     node: 'secp384r1', jwkCrv: 'P-384', nodeHash: 'sha384',
     oid: Buffer.from('06052b81040022', 'hex'),
+    n: BigInt('0xffffffffffffffffffffffffffffffff' +
+              'ffffffffffffffffc7634d81f4372ddf' +
+              '581a0db248b0a77aecec196accc52973'),
     pubLen: 96, privLen: 48, sigLen: 96
   },
   'Ed25519': {
-    curve: ed25519, kind: 'eddsa', node: 'ed25519',
+    kind: 'eddsa', node: 'ed25519', jwkCrv: 'Ed25519',
     pkcs8: Buffer.from('302e020100300506032b657004220420', 'hex'),
     pubLen: 32, privLen: 32, sigLen: 64
   },
   'Ed448': {
-    curve: ed448, kind: 'eddsa', node: 'ed448',
+    kind: 'eddsa', node: 'ed448', jwkCrv: 'Ed448',
     pkcs8: Buffer.from('3047020100300506032b6571043b0439', 'hex'),
     pubLen: 57, privLen: 57, sigLen: 114
   }
@@ -879,18 +918,17 @@ function tradPublicKey(t, priv) {
   return rawPublicOf(tradPrivateKeyObject(t, priv), t.pubLen);
 }
 
-// ECDSA as r || s at the curve's length (what noble's
-// toCompactRawBytes() wrote), with s brought into the lower half. Nothing
-// here REQUIRES it: @noble/curves 1.4.0 sets `lowS: false` for P-256 and
-// P-384, so its signer wrote either half and its verify (`tradVerify()`
-// below) accepts either. It is kept because a low s is the one form of a
-// signature (no second, malleated encoding of the same one) and a strict
-// verifier elsewhere may ask for it. The arithmetic is on the signature,
-// which is public. An ECDSA half is no longer reproducible: noble signed
-// with RFC 6979's deterministic k, OpenSSL draws k at random, so the same
-// key and message sign to different bytes (each verifies). EdDSA is
-// deterministic, so its bytes are the ones noble wrote. A -07 key's
-// signature is the same low-s (r, s), written as DER (#2545).
+// ECDSA as r || s at the curve's length (what noble's toCompactRawBytes()
+// wrote), with s brought into the lower half (`t.n`). Nothing here REQUIRES it:
+// @noble/curves 1.4.0 set `lowS: false` for P-256 and P-384, so its signer
+// wrote either half, and `tradVerify()` below (OpenSSL since #3042) accepts
+// either. It is kept because a low s is the one form of a signature (no second,
+// malleated encoding of the same one) and a strict verifier elsewhere may ask
+// for it. The arithmetic is on the signature, which is public. An ECDSA half is
+// no longer reproducible: noble signed with RFC 6979's deterministic k, OpenSSL
+// draws k at random, so the same key and message sign to different bytes (each
+// verifies). EdDSA is deterministic, so its bytes are the ones noble wrote. A
+// -07 key's signature is the same low-s (r, s), written as DER (#2545).
 function tradSign(t, priv, mPrime) {
   log.debug("Entering tradSign().");
   var key = tradPrivateKeyObject(t, priv);
@@ -899,7 +937,7 @@ function tradSign(t, priv, mPrime) {
         Buffer.from(asBytes(mPrime)), { key: key,
                                         dsaEncoding: 'ieee-p1363' }));
     var half = sig.length / 2;
-    var n = t.curve.CURVE.n;
+    var n = t.n;
     var sv = BigInt('0x' + sig.subarray(half).toString('hex'));
     if (sv > n >> BigInt(1)) {
       var low = (n - sv).toString(16);
@@ -914,9 +952,74 @@ function tradSign(t, priv, mPrime) {
                                         key));
 }
 
+// A classical half's public key as a KeyObject, from the bytes the
+// composite carries: an EC point (0x04 || x || y, already checked to be
+// that shape) or an EdDSA public key. OpenSSL refuses a point not on the
+// curve, which the caller reads as a signature that does not verify.
+function tradPublicKeyObject(t, pubBytes) {
+  log.debug("Entering tradPublicKeyObject().");
+  var b = Buffer.from(asBytes(pubBytes));
+  var jwk;
+  if (t.kind === 'ec') {
+    var half = (b.length - 1) / 2;
+    jwk = { kty: 'EC', crv: t.jwkCrv,
+            x: b.subarray(1, 1 + half).toString('base64url'),
+            y: b.subarray(1 + half).toString('base64url') };
+  } else {
+    jwk = { kty: 'OKP', crv: t.jwkCrv, x: b.toString('base64url') };
+  }
+  var key = nodeCrypto.createPublicKey({ format: 'jwk', key: jwk });
+  log.debug("Leaving tradPublicKeyObject().");
+  return key;
+}
+
+// Whether a DER Ecdsa-Sig-Value is MINIMAL: SEQUENCE { INTEGER r,
+// INTEGER s }, short-form lengths (every P-256 and P-384 value is under
+// 128 bytes), each INTEGER non-negative and without a redundant leading
+// zero, and nothing after. It is what re-encoding the parsed value and
+// comparing bytes checked while @noble/curves read it (#3042), so no
+// second encoding of one signature is accepted. OpenSSL makes the same
+// check, and this one does not rest on that.
+function ecdsaDerIsMinimal(sig) {
+  log.debug("Entering ecdsaDerIsMinimal().");
+  var b = asBytes(sig);
+  function integerEnd(at) {
+    log.debug("Entering integerEnd().");
+    if (at + 2 > b.length || b[at] !== 0x02 || b[at + 1] === 0 ||
+        b[at + 1] > 0x7f || at + 2 + b[at + 1] > b.length) {
+      log.debug("Leaving integerEnd(). Not an INTEGER.");
+      return -1;
+    }
+    var first = b[at + 2];
+    if ((first & 0x80) !== 0 || (first === 0x00 && b[at + 1] > 1 &&
+        (b[at + 3] & 0x80) === 0)) {
+      log.debug("Leaving integerEnd(). Not minimal.");
+      return -1;
+    }
+    log.debug("Leaving integerEnd().");
+    return at + 2 + b[at + 1];
+  }
+  if (b.length < 8 || b[0] !== 0x30 || b[1] > 0x7f ||
+      b[1] !== b.length - 2) {
+    log.debug("Leaving ecdsaDerIsMinimal(). Not a SEQUENCE.");
+    return false;
+  }
+  var afterR = integerEnd(2);
+  var afterS = afterR < 0 ? -1 : integerEnd(afterR);
+  log.debug("Leaving ecdsaDerIsMinimal().");
+  return afterS === b.length;
+}
+
+// The classical half, verified by node's OpenSSL since #3042 (ASVS 5.0.0
+// 11.2.1); @noble/curves 1.4.0 verified it until then. Every input is
+// public. Neither ECDSA nor EdDSA asks for a low s or refuses a high one
+// here, as before: noble's P-256 and P-384 set `lowS: false`.
 function tradVerify(t, pub, mPrime, sig) {
   log.debug("Entering tradVerify().");
-  var ok;
+  var ok = false;
+  var key;
+  var sigBytes = Buffer.from(asBytes(sig));
+  var msg = Buffer.from(asBytes(mPrime));
   if (t.kind === 'ec') {
     // Either form of point: -03's x || y gets its 0x04 back, -07's has it.
     var pubBytes = asBytes(pub);
@@ -929,33 +1032,50 @@ function tradVerify(t, pub, mPrime, sig) {
       log.debug("Leaving tradVerify(). Not a point.");
       return false;
     }
-    // Either form of signature: a MINIMAL DER Ecdsa-Sig-Value (it must
-    // re-encode to the same bytes, so no second encoding of one signature
-    // is accepted), then, for a value exactly `sigLen` long, r || s. A DER
-    // value can be `sigLen` long too, so both are tried; each checks the
-    // same kind of (r, s) against the same key.
-    var digest = t.hash(asBytes(mPrime));
-    var sigBytes = asBytes(sig);
-    ok = false;
     try {
-      var parsed = t.curve.Signature.fromDER(sigBytes);
-      if (Buffer.from(parsed.toDERRawBytes()).equals(Buffer.from(sigBytes))) {
-        ok = t.curve.verify(parsed, digest, point);
+      key = tradPublicKeyObject(t, point);
+    } catch (e) {
+      log.debug("Caught in tradVerify(): " + ((e && e.message) || e));
+      log.debug("Leaving tradVerify(). Not a point on " + t.jwkCrv + ".");
+      return false;
+    }
+    // Either form of signature: a MINIMAL DER Ecdsa-Sig-Value, then, for a
+    // value exactly `sigLen` long, r || s. A DER value can be `sigLen` long
+    // too, so both are tried; each checks the same kind of (r, s) against
+    // the same key. An r or s out of [1, n-1] is a signature that does not
+    // verify (OpenSSL answers false where noble's fromCompact() threw).
+    try {
+      if (ecdsaDerIsMinimal(sigBytes)) {
+        ok = nodeCrypto.verify(t.nodeHash, msg,
+                               { key: key, dsaEncoding: 'der' }, sigBytes);
       }
     } catch (e) {
       log.debug("Caught in tradVerify(): " + ((e && e.message) || e));
       ok = false;
     }
     if (!ok && sigBytes.length === t.sigLen) {
-      ok = t.curve.verify(t.curve.Signature.fromCompact(sigBytes), digest,
-                          point);
+      try {
+        ok = nodeCrypto.verify(t.nodeHash, msg,
+            { key: key, dsaEncoding: 'ieee-p1363' }, sigBytes);
+      } catch (e) {
+        log.debug("Caught in tradVerify(): " + ((e && e.message) || e));
+        ok = false;
+      }
     }
     log.debug("Leaving tradVerify(). EC.");
-    return ok;
+    return ok === true;
   }
-  ok = t.curve.verify(asBytes(sig), asBytes(mPrime), asBytes(pub));
+  try {
+    key = tradPublicKeyObject(t, pub);
+    ok = nodeCrypto.verify(null, msg, key, sigBytes);
+  } catch (e) {
+    // A public key OpenSSL will not decode is a signature that does not
+    // verify, as it was when noble threw on the point.
+    log.debug("Caught in tradVerify(): " + ((e && e.message) || e));
+    ok = false;
+  }
   log.debug("Leaving tradVerify(). EdDSA.");
-  return ok;
+  return ok === true;
 }
 
 // Table 2 (pre-hash) and Table 4 (label) of the draft, joined. The label is
@@ -965,27 +1085,27 @@ function tradVerify(t, pub, mPrime, sig) {
 // ML-DSA-87-Ed448, which stay as -03 defined them (#2545).
 var COMPOSITE_ALGS = {
   'ML-DSA-44-ES256': {
-    mldsa: 'ML-DSA-44', trad: 'ES256', ph: nobleSha256,
+    mldsa: 'ML-DSA-44', trad: 'ES256', ph: sha256,
     label: 'COMPSIG-MLDSA44-ECDSA-P256-SHA256', draft: '07'
   },
   'ML-DSA-65-ES256': {
-    mldsa: 'ML-DSA-65', trad: 'ES256', ph: nobleSha512,
+    mldsa: 'ML-DSA-65', trad: 'ES256', ph: sha512,
     label: 'COMPSIG-MLDSA65-ECDSA-P256-SHA512', draft: '07'
   },
   'ML-DSA-65-ES384': {
-    mldsa: 'ML-DSA-65', trad: 'ES384', ph: nobleSha512,
+    mldsa: 'ML-DSA-65', trad: 'ES384', ph: sha512,
     label: 'COMPSIG-MLDSA65-ECDSA-P384-SHA512', draft: '07'
   },
   'ML-DSA-87-ES384': {
-    mldsa: 'ML-DSA-87', trad: 'ES384', ph: nobleSha512,
+    mldsa: 'ML-DSA-87', trad: 'ES384', ph: sha512,
     label: 'COMPSIG-MLDSA87-ECDSA-P384-SHA512', draft: '07'
   },
   'ML-DSA-44-Ed25519': {
-    mldsa: 'ML-DSA-44', trad: 'Ed25519', ph: nobleSha512,
+    mldsa: 'ML-DSA-44', trad: 'Ed25519', ph: sha512,
     label: 'COMPSIG-MLDSA44-Ed25519-SHA512', draft: '07'
   },
   'ML-DSA-65-Ed25519': {
-    mldsa: 'ML-DSA-65', trad: 'Ed25519', ph: nobleSha512,
+    mldsa: 'ML-DSA-65', trad: 'Ed25519', ph: sha512,
     label: 'COMPSIG-MLDSA65-Ed25519-SHA512', draft: '03'
   },
   'ML-DSA-87-Ed448': {

@@ -520,6 +520,11 @@ function signXml(xml, opts) {
 // or a DigestMethod (STS-KEYS-0275) unless `saml.acceptedSignatureAlgorithms`
 // or `saml.acceptedDigestAlgorithms` names it, when it is accepted, still
 // `weak`, and warned of once per process (STS-KEYS-0276).
+//
+// AND SO ARE SHA-224 AND SHA3-224 (#3037, ASVS 5.0.0 11.4.3): 112 bits of
+// collision resistance, under the 256-bit hash a signature is owed. The five
+// SignatureMethods over them (RSA PKCS#1, RSASSA-PSS over both, ECDSA over
+// both) and the two DigestMethods take RIPEMD-160's rule exactly.
 // ===========================================================================
 const XMLDSIG_MORE_2007 = 'http://www.w3.org/2007/05/xmldsig-more#';
 const PSS_PARAMS_NS = XMLDSIG_MORE_2007;
@@ -724,7 +729,7 @@ function xmlAlgorithmVerdict(signatureMethod, digestMethods, opts) {
 }
 
 // The weak XML labels already warned of in this process (#2584). Bounded by
-// the registry's weak rows, four today; each process and each worker thread
+// the registry's weak rows, eleven today; each process and each worker thread
 // holds its own, so each says it once. Written only from the one thread that
 // owns it, so nothing races on it.
 const weakXmlAnnounced = new Set();

@@ -502,20 +502,25 @@ function checkTheJobTimeoutIsAboveOurs(t) {
   // The rows are YAML, or (since 2026-11-17, when the fuzz mode moved to a
   // merge into main or a dispatch that asks for it) JSON objects inside the
   // event-dependent fromJSON() the matrix is now; a mode listed under two
-  // events is one entry.
+  // events is one entry. Since #3022 a JSON row may carry more members after
+  // its bound (the fuzz mode's `lanes` and `part`, a row per lane), and a
+  // row is one entry per mode AND part, so every lane's numbers are held.
   const entries = [];
   const entryRes = [
-    /-\s*mode:\s*([a-z-]+)\s*\n\s*minutes:\s*(\d+)\s*\n\s*bound:\s*(\d+)/g,
-    /\{\s*"mode":\s*"([a-z-]+)",\s*"minutes":\s*(\d+),\s*"bound":\s*(\d+)\s*\}/g
+    /-\s*mode:\s*([a-z-]+)\s*\n\s*minutes:\s*(\d+)\s*\n\s*bound:\s*(\d+)()/g,
+    /\{\s*"mode":\s*"([a-z-]+)",\s*"minutes":\s*(\d+),\s*"bound":\s*(\d+)\s*((?:,[^{}]*)?)\}/g
   ];
   entryRes.forEach(function (entryRe) {
     let m;
     while ((m = entryRe.exec(modeJob)) !== null) {
       const mode = m[1];
-      if (entries.some(function (e) { return e.mode === mode; })) {
+      const part = (/"part":\s*"([^"]*)"/.exec(m[4] || '') || ['', ''])[1];
+      if (entries.some(function (e) {
+        return e.mode === mode && e.part === part;
+      })) {
         continue;
       }
-      entries.push({ mode: mode, minutes: Number(m[2]),
+      entries.push({ mode: mode, part: part, minutes: Number(m[2]),
                      bound: Number(m[3]) });
     }
   });
@@ -536,7 +541,8 @@ function checkTheJobTimeoutIsAboveOurs(t) {
     // `fuzz` measured 126-155 minutes on the development laptop and the
     // protocol half runs about 1.5 times slower on a hosted runner.
     t.check(entry.minutes * 60 > worst && entry.minutes <= 330,
-            'the `' + entry.mode + '` job timeout (' + entry.minutes +
+            'the `' + entry.mode + (entry.part ? ' ' + entry.part : '') +
+              '` job timeout (' + entry.minutes +
               'm) is above loading the images, its mode\'s bound and two ' +
               'teardowns (' + Math.ceil(worst / 60) + 'm), and at most 330m',
             'if the job\'s number is the smaller one then the bound that ' +

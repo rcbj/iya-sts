@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "The registration could not be checked: {detail}. Your passkey is unchanged.",
   "passkey.usernamelessNotPrimary": "A passkey may not sign anybody in on its own in this realm (webauthn.primaryAllowed).",
   "passkey.usernamelessOff": "Signing in with a passkey and no username is switched off in this realm (the passkey policy's allowUsernameless, on Directory → Policies).",
+  "password.breachUnscreened": "Your new password could not be checked against passwords known from data breaches just now, so it was not set. Try again in a few minutes.",
   "password.breached": "That password has appeared in a data breach, so people trying stolen passwords will try it. Choose a different one.",
   "password.breachedAtSignIn": "The password you signed in with has appeared in a data breach, so it has to be changed now. Choose one you have not used anywhere else.",
   "password.missing": "Give a password. To take one away, remove the {attribute} attribute from the entry.",

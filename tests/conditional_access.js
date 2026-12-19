@@ -1151,6 +1151,11 @@ function handlers(t) {
   refusalKeys(t, unknown.body, 'an unknown action');
   t.check(unknown.body.errors[0].indexOf('save') >= 0,
           'the refusal names the actions');
+  // The shared sentence the protocol job's parity check reads (#3023).
+  t.equal(unknown.body.errors[0],
+          'Unknown action "nope". The seven are: save, remove, import, ' +
+          'export, simulate, history, clear.',
+          'the refusal is the shared unknown-action sentence');
   const missing = call(rows.post, 'remove', { id: 'absent' }, 'ada');
   t.equal(missing.statusCode, HttpStatus.BAD_REQUEST,
           'an unknown id is 400');

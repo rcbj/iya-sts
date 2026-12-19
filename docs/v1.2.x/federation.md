@@ -433,6 +433,11 @@ order. A rule in step 3 can still refuse the person step 1 or 2 named.
   covering the ordinary OIDC claims, SAML `urn:oid:` names and AD FS claim URIs,
   then **nothing** — an unrecognised name is listed as unmapped on the result
   page, on `/admin/federation` and in the log, not written under its own name.
+  The AD FS claim `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name`
+  is not in the default table: AD FS, and this service's own identity
+  provider, put the account name in it, not the person's full name. A
+  partner that sends a display name there is mapped with
+  `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name=cn`.
 * A partner's value **overwrites** an invented one and never the other way
   round. In product nothing is invented, so an attribute the partner did not
   send is absent. An attribute the partner stopped sending is **left alone**
@@ -1173,6 +1178,8 @@ is named on the page and the relationship refuses until it is filled.
 
 ## Related
 
+* [Federation between two trust realms, in five videos](federation-videos.md)
+  — one video per protocol, configured on camera in product mode
 * [Sessions](sessions.md) — the session a federated sign-in starts
 * [Authentication](authentication.md) — the sign-in screen, the partner buttons
   and the chooser

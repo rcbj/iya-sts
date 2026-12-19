@@ -174,7 +174,7 @@ async function runBody(t) {
               .indexOf('stsSamlAssertionPrivateKey') >= 0,
             'the SAML private key is on the sealed list beside the JWT one');
     // NOT HELD (#3036): the private half was handed over and not stored.
-    t.check(!samlHeld.privateKeyHeld && !samlHeld.privateKeyPem,
+    t.check(!samlHeld.privateKeyHeld && !('privateKeyPem' in samlHeld),
             'and the issued private key is NOT on the entry — the reply was ' +
             'its only copy');
     // THE MODEL AFTER AN ISSUE: it says no private key is held (#3036) and

@@ -2689,7 +2689,10 @@ class Credentials {
   }
 
   // What the door's Pwned Passwords screen said about this password (#62
-  // P6): 'breached', 'clean', 'unscreened' (logged), or 'off'. Required
+  // P6): 'breached', 'clean', 'unanswered' (the range API did not answer,
+  // #3040), 'unscreened' (no screen at all; logged), or 'off'. A password on
+  // the bundled list of common passwords is 'breached' whether or not the
+  // door screened it (#3040). Required
   // LAZILY — `breached_passwords.ts` is built by the root long after this
   // file — and a process without it screens nothing.
   private breachVerdictOf(password, via) {
@@ -2708,6 +2711,10 @@ class Credentials {
       log.debug("Leaving Credentials.breachVerdictOf(). Off.");
       return 'off';
     }
+    if (breached.listed(password)) {
+      log.debug("Leaving Credentials.breachVerdictOf(). Listed.");
+      return 'breached';
+    }
     const verdict = breached.verdictOf(password);
     if (!verdict) {
       log.warn(errorCodes.tag('STS-AUTHN-0223') + 'credentials: a password ' +
@@ -2716,6 +2723,10 @@ class Credentials {
                'first.');
       log.debug("Leaving Credentials.breachVerdictOf(). Unscreened.");
       return 'unscreened';
+    }
+    if (verdict.unanswered) {
+      log.debug("Leaving Credentials.breachVerdictOf(). Unanswered.");
+      return 'unanswered';
     }
     log.debug("Leaving Credentials.breachVerdictOf().");
     return verdict.breached ? 'breached' : 'clean';
@@ -2827,9 +2838,15 @@ class Credentials {
     // not), and the verdict is read here, beside the policy it sits with. A
     // door that did not screen is named in the log (STS-AUTHN-0223) and the
     // password is set: an unreachable breach service is not a reason nobody
-    // can change their password. A generated password is not asked about.
+    // can change their password — UNLESS the operator turned on
+    // `risk.breachCheckFailClosed` (#3040, off by default in every mode),
+    // when a password the range API could not be asked about is refused
+    // with a sentence saying to try again (STS-AUTHN-0646). The bundled list
+    // of common passwords is checked here whatever the API did. A generated
+    // password is not asked about.
     // -----------------------------------------------------------------------
     if (enforced && !options.generated) {
+      const { config } = this.deps;
       const breach = this.breachVerdictOf(password, options.via);
       if (breach === 'breached') {
         log.info('credentials: a password for ' + name + ' was refused: it ' +
@@ -2837,6 +2854,16 @@ class Credentials {
         log.debug('Leaving Credentials.preparePassword(). Breached.');
         return coded('STS-AUTHN-0222', { ok: false, reason: 'breached',
           errors: [Sentence.say('refusals.password.breached')] });
+      }
+      if (breach === 'unanswered' &&
+          config.value('risk.breachCheckFailClosed') === true) {
+        log.info('credentials: a password for ' + name + ' was refused: ' +
+                 'the breached-password service did not answer, and ' +
+                 'risk.breachCheckFailClosed is on.');
+        log.debug('Leaving Credentials.preparePassword(). Unscreened.');
+        return coded('STS-AUTHN-0646', { ok: false,
+          reason: 'breach-unscreened',
+          errors: [Sentence.say('refusals.password.breachUnscreened')] });
       }
     }
     const current = options.current !== undefined

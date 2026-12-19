@@ -1,13 +1,8 @@
 {
-  "@noble/curves": {
-    "version": "1.4.0",
-    "reviewed": "2026-11-09",
-    "reason": "Kept at 1.4.0. Later 1.x releases change sign()'s nonce, and 2.x is ESM-only and drops the subpaths common/crypto_impl/pqc.js requires (common/crypto_impl/CLAUDE.md). No advisory is open against it."
-  },
   "@noble/hashes": {
     "version": "1.4.0",
     "reviewed": "2026-11-09",
-    "reason": "Pinned to match @noble/curves 1.4.0, which it is reviewed with (common/crypto_impl/CLAUDE.md). No advisory is open against it."
+    "reason": "Kept at 1.4.0, the release common/crypto.js's TurboSHAKE (development only) was checked against; the composite pre-hash it also computed is node's OpenSSL since #3042 (common/crypto_impl/CLAUDE.md). No advisory is open against it."
   },
   "@noble/post-quantum": {
     "version": "0.4.1",

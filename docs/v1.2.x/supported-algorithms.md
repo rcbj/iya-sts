@@ -114,7 +114,7 @@ JSON Web Signatures: ID Tokens, access and refresh tokens, client assertions, re
 
 CBOR Object Signing: passkeys (WebAuthn), `vc+cose` credentials, status-list CWTs and mdoc. The name is the COSE algorithm number. The two columns on the right are the narrower lists of the status-list engine and of mdoc.
 
-A weak algorithm (SHA-1, RIPEMD-160) is refused in product mode, and accepted in development only where its own setting allows it, whatever the list says.
+A weak algorithm (SHA-1) is refused in product mode, and accepted in development only where its own setting allows it, whatever the list says.
 
 The composite numbers are provisional: they are the ones draft-ietf-jose-pq-composite-sigs-07 asks IANA to assign, and none is assigned yet.
 
@@ -150,7 +150,7 @@ The composite numbers are provisional: they are the ones draft-ietf-jose-pq-comp
 
 SAML 2.0, SAML 1.1, WS-Federation, WS-Trust and WS-Security. The name is the `SignatureMethod` URI.
 
-A weak algorithm (SHA-1, RIPEMD-160) is refused in product mode, and accepted in development only where its own setting allows it, whatever the list says.
+A weak algorithm is refused in product mode. SHA-1 is accepted in development only where its own setting allows it, whatever the list says. RIPEMD-160, SHA-224 and SHA3-224 are accepted in development, and in product only where the accept list names them.
 
 | Algorithm | Kind | Name | In the default list | Defined by |
 |---|---|---|---|---|
@@ -185,18 +185,18 @@ A weak algorithm (SHA-1, RIPEMD-160) is refused in product mode, and accepted in
 | HS512 | Classical | `http://www.w3.org/2001/04/xmldsig-more#hmac-sha512` | yes | RFC 7518 section 3.2; RFC 9231 |
 | HS384 | Classical | `http://www.w3.org/2001/04/xmldsig-more#hmac-sha384` | yes | RFC 7518 section 3.2; RFC 9231 |
 | HS256 | Classical | `http://www.w3.org/2001/04/xmldsig-more#hmac-sha256` | yes | RFC 7518 section 3.2; RFC 9231 |
-| RSA-SHA224 | Classical | `http://www.w3.org/2001/04/xmldsig-more#rsa-sha224` | yes | RFC 9231 section 2.3.4 |
+| RSA-SHA224 | Classical (weak) | `http://www.w3.org/2001/04/xmldsig-more#rsa-sha224` | yes | RFC 9231 section 2.3.4 |
 | RSA-PSS-SHA3-512 | Classical | `http://www.w3.org/2007/05/xmldsig-more#sha3-512-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
 | RSA-PSS-SHA3-384 | Classical | `http://www.w3.org/2007/05/xmldsig-more#sha3-384-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
 | RSA-PSS-SHA3-256 | Classical | `http://www.w3.org/2007/05/xmldsig-more#sha3-256-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
-| RSA-PSS-SHA3-224 | Classical | `http://www.w3.org/2007/05/xmldsig-more#sha3-224-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
-| RSA-PSS-SHA224 | Classical | `http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
+| RSA-PSS-SHA3-224 | Classical (weak) | `http://www.w3.org/2007/05/xmldsig-more#sha3-224-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
+| RSA-PSS-SHA224 | Classical (weak) | `http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
 | RSA-PSS-PARAMS | Classical | `http://www.w3.org/2007/05/xmldsig-more#rsa-pss` | yes | RFC 9231 section 2.3.9 |
 | ECDSA-SHA3-512 | Classical | `http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-512` | yes | RFC 9231 section 2.3.6 |
 | ECDSA-SHA3-384 | Classical | `http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-384` | yes | RFC 9231 section 2.3.6 |
 | ECDSA-SHA3-256 | Classical | `http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-256` | yes | RFC 9231 section 2.3.6 |
-| ECDSA-SHA3-224 | Classical | `http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-224` | yes | RFC 9231 section 2.3.6 |
-| ECDSA-SHA224 | Classical | `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha224` | yes | RFC 9231 section 2.3.6 |
+| ECDSA-SHA3-224 | Classical (weak) | `http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-224` | yes | RFC 9231 section 2.3.6 |
+| ECDSA-SHA224 | Classical (weak) | `http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha224` | yes | RFC 9231 section 2.3.6 |
 | DSA-SHA256 | Classical | `http://www.w3.org/2009/xmldsig11#dsa-sha256` | yes | XML Signature Syntax and Processing 1.1 |
 | RSA-RIPEMD160 | Classical (weak) | `http://www.w3.org/2001/04/xmldsig-more#rsa-ripemd160` | yes | RFC 9231 section 2.3.5 |
 | RSA-PSS-RIPEMD160 | Classical (weak) | `http://www.w3.org/2007/05/xmldsig-more#ripemd160-rsa-MGF1` | yes | RFC 9231 section 2.3.10 |
@@ -211,7 +211,7 @@ A weak algorithm (SHA-1, RIPEMD-160) is refused in product mode, and accepted in
 
 The certificate authority: certificates, CRLs and OCSP responses it signs, and the certificate paths a realm validates. The name is the PKI id the console and the settings use.
 
-A weak algorithm (SHA-1, RIPEMD-160) is refused in product mode, and accepted in development only where its own setting allows it, whatever the list says.
+A weak algorithm (SHA-1) is refused in product mode, and accepted in development only where its own setting allows it, whatever the list says.
 
 | Algorithm | Kind | Name | In the default list | Defined by |
 |---|---|---|---|---|

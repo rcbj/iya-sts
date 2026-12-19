@@ -92,6 +92,10 @@
 # TypeScript is compiled only inside an image build. The container run is the
 # one that works there.
 #   --only=<substr>[,...]  --protocol[=on|off|only]  --no-protocol / --unit-only
+#   --unit-concurrency=<n>  run-report.js's, passed through: how many
+#                           in-process files run at once (its default is a
+#                           quarter of the CPUs, one on a 4-vCPU runner). CI's
+#                           in-process half passes 4, as the `unit` job does.
 #   --parent=<dir>
 #   --docker / --no-docker  where the run happens. Default: docker, with a loud
 #                           fallback to the host when there is none.
@@ -100,6 +104,15 @@
 #                           rebuilding by default. If there is no such image at
 #                           all, compose builds one anyway — this skips the
 #                           rebuild, it cannot run without an image.
+#   --render-only           run no job: render ./coverage/raw/unit and
+#                           ./coverage/raw/protocol, as they are on disk, into
+#                           the report. CI's coverage is three jobs since #3022
+#                           (the in-process half, the protocol half, and this
+#                           render over both halves' raw data), because the
+#                           whole suite instrumented on one runner had passed
+#                           GitHub's 210-minute limit for that job. The render
+#                           runs in the tests image, like the halves, because
+#                           the report reads the COMPILED tree the halves ran.
 #   --log-level=L  --sts-log-level=L  --quiet  --open  --verbose  -h|--help
 #
 set -u -o pipefail
@@ -119,6 +132,8 @@ LOG_LEVEL_ARG=""
 STS_LOG_LEVEL_ARG=""
 QUIET=0
 OPEN=0
+RENDER_ONLY=0
+UNIT_CONCURRENCY=""
 
 # WHERE THE RUN HAPPENS, and WHERE_ASKED separates "the default" from "somebody
 # asked for this" — the distinction ./local-run-tests.sh's SERVICE_ASKED made
@@ -160,6 +175,8 @@ do
     --sts-log-level=*) STS_LOG_LEVEL_ARG="${1#--sts-log-level=}" ;;
     --quiet)           QUIET=1 ;;
     --open)            OPEN=1 ;;
+    --render-only)     RENDER_ONLY=1 ;;
+    --unit-concurrency=*) UNIT_CONCURRENCY="${1#--unit-concurrency=}" ;;
     --verbose)         set -x ;;
     -h|--help)         usage; exit 0 ;;
     *)
@@ -295,6 +312,8 @@ ARGS=()
 [ -n "${PROTOCOL}" ] && ARGS+=("--protocol=${PROTOCOL}")
 [ -n "${PARENT}" ] && ARGS+=("--parent=${PARENT}")
 [ "${QUIET}" = "1" ] && ARGS+=("--quiet")
+[ -n "${UNIT_CONCURRENCY}" ] &&
+  ARGS+=("--unit-concurrency=${UNIT_CONCURRENCY}")
 
 # ---------------------------------------------------------------------------
 # A LONGER PER-JOB WATCHDOG, BECAUSE INSTRUMENTATION IS WHY THIS RUN IS SLOW.
@@ -349,7 +368,7 @@ export BULK_USERS BULK_GROUPS BULK_MEMBERS_PER_GROUP
 # The check is against "off" and not against an empty string, because the
 # default is "on" now: an unset PROTOCOL is no longer how somebody says they
 # want half a report.
-if [ "${PROTOCOL}" = "off" ];
+if [ "${PROTOCOL}" = "off" ] && [ "${RENDER_ONLY}" = "0" ];
 then
   echo "Collecting coverage from the in-process suite only, because"
   echo "--no-protocol was passed. The sixteen protocol families are NOT"
@@ -367,9 +386,17 @@ fi
 # that is when V8 writes what it collected, so it is not a separate step here
 # and cannot be one in the container either.
 # ---------------------------------------------------------------------------
+# --render-only (#3022) swaps the command and nothing else: the renderer's
+# default inputs are <out>/raw/unit and <out>/raw/protocol, which is where
+# the two halves' raw data was put back by the job that called this.
 if [ "${WHERE}" = "host" ];
 then
-  node tests/tools/run-report.js ${ARGS[@]+"${ARGS[@]}"}
+  if [ "${RENDER_ONLY}" = "1" ];
+  then
+    node tests/tools/coverage-report.js "--out=${COVERAGE_DIR}"
+  else
+    node tests/tools/run-report.js ${ARGS[@]+"${ARGS[@]}"}
+  fi
   RC=$?
 else
   # The compose file substitutes these; they are named on the command line
@@ -580,10 +607,16 @@ else
     RUN_ENV+=(-e "STS_HTTPS=${STS_HTTPS}")
   fi
 
+  RUN_CMD=(node tests/tools/run-report.js ${ARGS[@]+"${ARGS[@]}"})
+  if [ "${RENDER_ONLY}" = "1" ];
+  then
+    RUN_CMD=(node tests/tools/coverage-report.js
+             --out=/usr/src/sts/coverage)
+  fi
   docker_compose -f "${COMPOSE_FILE}" run --rm --no-deps \
     -v "$(hostPath "${COVERAGE_DIR}"):/usr/src/sts/coverage" \
     "${RUN_ENV[@]}" \
-    tests node tests/tools/run-report.js ${ARGS[@]+"${ARGS[@]}"}
+    tests "${RUN_CMD[@]}"
   RC=$?
 
   # -----------------------------------------------------------------------
@@ -663,7 +696,15 @@ echo "Report:    ${CURRENT_DIR}/tests/report/latest/report.html"
 
 # Propagate the suite result: a coverage run that passed is still a test run
 # that passed, and a failing one must not go green because the picture rendered.
-if [ "${RC}" -ne 0 ];
+if [ "${RENDER_ONLY}" = "1" ];
+then
+  if [ "${RC}" -ne 0 ];
+  then
+    echo "The render FAILED (exit ${RC}); no job was run."
+  else
+    echo "Rendered; no job was run."
+  fi
+elif [ "${RC}" -ne 0 ];
 then
   echo "Test suite FAILED (exit ${RC})."
 else

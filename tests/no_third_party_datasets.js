@@ -35,6 +35,12 @@
 // rule does not refuse it, and the check below says so, so that a rename
 // that did would be caught here rather than by the image losing its map.
 //
+// A SECOND SHIPS SINCE #3040 (rcbj's decision, 2026-12-19), and it is not a
+// provider's either: `common/common_passwords.txt`, SecLists' list of the ten
+// thousand most common passwords, under the MIT licence, which binds a
+// redistributor only to carry its notice (`LICENSE.md` does). It is not
+// Pwned Passwords. The check below names it too, for the same reason.
+//
 // Code and documentation that NAME a provider (this file, `risk/*.ts`, the
 // CLAUDE.md files) are not data files and are not refused; synthetic
 // fixtures live inside the test files, in each provider's format and with
@@ -106,6 +112,7 @@ async function run(t) {
           offending('x/firehol_level1.netset') &&
           !offending('tests/no_third_party_datasets.js') &&
           !offending('admin-ui/natural_earth/countries.json') &&
+          !offending('common/common_passwords.txt') &&
           !offending('risk/risk_datasets.ts'),
           'and the rule refuses a provider\'s file by its name and format, ' +
           'not the code that reads one');
