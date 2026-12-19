@@ -64,6 +64,11 @@ the versions.
   read, and each other one linked to the same page when it has it and to
   its overview when it does not. A row's `status`, when it has one, is
   drawn beside that version in the switcher (`_data/versions.yml`). A
+  row's `lts: true` marks a long-term support line (rcbj, 2026-12-19,
+  #2992; `v1.2.x/support-policy.md` is the policy): the switcher, the
+  landing list, `release-notes/index.md` and the layout's line on a
+  release's own notes page draw **LTS** beside it. Unlike `status`, it
+  stays on the row when the version ships. A
   page of an older version opens with a line naming the latest
   (`_layouts/default.html`).
 

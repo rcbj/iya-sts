@@ -17,7 +17,7 @@ is left out.
 {%- if rn_head == rn_line or p.release == v.label %}
 {%- unless rn_shown %}
 
-## {{ v.label }}
+## {{ v.label }}{% if v.lts %} LTS{% endif %}
 {% assign rn_shown = true %}
 {%- endunless %}
 * [{{ p.release }}]({{ p.url | relative_url }}){% if p.content contains "Prerelease: not yet published." %} (prerelease){% endif %}

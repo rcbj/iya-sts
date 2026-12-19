@@ -24,8 +24,8 @@ page it searches the latest.
 
 | Version | |
 |---|---|
-| [1.2.x](v1.2.x/index.md) | **Prerelease.** The documentation of the current development line, which release 1.2.0 will begin. |
-| [1.1.x](v1.1.x/index.md) | The 1.1.x line: release 1.1.0 and its patch releases. Only its release notes change, when a patch is made. |
+| [1.2.x](v1.2.x/index.md) | **Prerelease.** **LTS.** The documentation of the current development line, which release 1.2.0 will begin. It is the first long-term support line: see the [support policy](v1.2.x/support-policy.md). |
+| [1.1.x](v1.1.x/index.md) | The 1.1.x line, a standard line: release 1.1.0 and its patch releases. Its text is not changed after the release; its patch releases have their own release notes. |
 | [1.0.0](v1.0.0/index.md) | The 1.0.0 release, as it was published. It is not changed after the release. |
 
 Each version carries its own API reference, generated from that release's

@@ -5,6 +5,12 @@
 Report a vulnerability privately to the owner of this repository. Do not open a
 public issue for one.
 
+## Supported versions
+
+Which release lines receive security fixes, and until when, is the
+[support policy](https://rcbj.github.io/iya-sts/v1.2.x/support-policy.html).
+1.2.x is the first long-term support (LTS) line.
+
 ## How quickly a vulnerable dependency is remediated
 
 This is the patching policy ASVS 5.0.0 requirement 15.1.1 asks for. It covers
