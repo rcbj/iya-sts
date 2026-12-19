@@ -160,6 +160,9 @@ import authnContext = require('../saml/authn_context');
 import documentSettings = require('../saml/document_settings');
 import returnAddress = require('../saml/return_address');
 import personAttributes = require('../saml/person_attributes');
+// What the assertion builders throw when the token cannot be signed (#1865).
+// A leaf.
+import SigningFailure = require('../saml/signing_failure');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never drawn on the error page.
 import errorCodes = require('../common/error_codes');
@@ -2426,7 +2429,36 @@ class WsFederation {
       this.sendSignInResponseFor(res, params, session, realm, wreply,
                                  tokenType, lifetimeMin, user, assertion,
                                  recipient);
+    }, (e) => {
+      return this.tokenNotSigned(res, realm, e);
     });
+  }
+
+  // A TOKEN THAT COULD NOT BE SIGNED (#1865). The SAML builders sent it
+  // unsigned until #1865, and this profile posted it to the wreply inside a
+  // wresult; they throw now, in every mode. WS-Federation's passive profile
+  // has no error message to post (section 13), so the answer is this
+  // profile's page and nothing goes to the relying party — the same answer
+  // as a token that cannot be encrypted (`refuseUnencrypted()`). Nothing was
+  // recorded on the session: that happens after the token exists. Any other
+  // error goes on to the express guard as before.
+  private tokenNotSigned(res, realm: string, e: any): void {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.tokenNotSigned().");
+    const failure = SigningFailure.of(e);
+    if (!failure || res.headersSent) {
+      log.debug("Leaving WsFederation.tokenNotSigned(). Rethrown.");
+      throw e;
+    }
+    errorCodes.mark(res, failure.errorCode);
+    // error-code: none — the failure's own code is marked on the line above
+    this.wsfedError(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                    'The token could not be signed',
+                    'This identity provider could not sign the ' +
+                    failure.what + ' for relying party "' + realm +
+                    '", so it sent nothing to it. Why is in the log, ' +
+                    'under the code the failure was recorded with.');
+    log.debug("Leaving WsFederation.tokenNotSigned(). " + failure.errorCode);
   }
 
   // The rest of `issueSignInResponse()` once its assertion is signed: the
@@ -2966,8 +2998,24 @@ class WsFederation {
   private async sendMetadata(req, res, application?) {
     const { baseUrlOf, log } = this.deps;
     log.debug("Entering WsFederation.sendMetadata().");
-    const document = await this.federationMetadataAsync(baseUrlOf(req),
-                                                        application);
+    let document;
+    try {
+      document = await this.federationMetadataAsync(baseUrlOf(req),
+                                                    application);
+    } catch (e) {
+      log.debug("Caught in WsFederation.sendMetadata(): " +
+                ((e && e.message) || e));
+      const failure = SigningFailure.of(e);
+      if (!failure) {
+        log.debug("Leaving WsFederation.sendMetadata(). Rethrown.");
+        throw e;
+      }
+      // NOT SERVED UNSIGNED (#1865): the one document's answer, a 500 under
+      // STS-SAML-0014, from the module that builds it.
+      require('../saml/saml2_sso').metadataSigningFailed(res, failure);
+      log.debug("Leaving WsFederation.sendMetadata(). Not signed.");
+      return;
+    }
     // no-store like every other document here that carries the signing key:
     // in development mode the key is regenerated on every start, so a cached
     // copy describes a key that is gone and the failure looks like a broken
