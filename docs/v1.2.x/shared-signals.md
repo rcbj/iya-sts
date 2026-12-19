@@ -994,6 +994,7 @@ included.
 
 ## Related
 
+* [CAEP and RISC, in one video](caep-risc-video.md): what sends each event, configured on the console, with the console, the portal and an application as receivers
 * [CAEP events](caep-events.md): what triggers each of the eight CAEP events
 * [Signals received](signals-received.md): the console and portal as receivers
 * [Sessions](sessions.md), [Signing out](signing-out.md): the session acts
