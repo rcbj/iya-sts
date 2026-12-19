@@ -13,7 +13,7 @@ behind. One item that fails still affects only itself, and the job goes on
 to the next.
 
 The rotations of a trust realm's own keys (signing, credential signing and
-request decryption) are unchanged: one that fails part way keeps the keys it
-had already replaced in use, and the next run rotates the rest. The
-service-account rotation is unchanged too, because its new password has
+request decryption) are not job items: each builds its new key set whole
+and replaces the old one once, so one that fails changes nothing (#2781).
+The service-account rotation is unchanged too, because its new password has
 already been pushed to its destination before it is committed.

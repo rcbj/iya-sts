@@ -2578,11 +2578,11 @@ a rejection, so the job goes on to its next item.
 2): the signing rotation, the credential signers and the request-decryption
 keys. `keystore.replaceKeySet()` puts a set in use, queues its row and
 publishes its keys at once, and none of it is a unit's write, so an item
-round it undid nothing while this file said it did. A signing rotation
-refused half way leaves what had moved moved: the keys it retired stay on
-standby for their grace, and the next run rotates the rest. Building the new
-set whole and replacing it once at the end is #2781, after #2750's keystore
-changes.
+round it undid nothing while this file said it did. **None needs one since
+#2781**: each rotation makes every key first, builds the new set on one
+copy and offers it once (the credential signers join every family in one
+write), so a refusal at any step writes nothing at all and the realm keeps
+the set it had (`common/CLAUDE.md`, *One rotation is one generation*).
 
 **The service-account rotation is not an item.** It pushes the new password
 to its destination first and commits it second (3cd/3ce). Undoing the

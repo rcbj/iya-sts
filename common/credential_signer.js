@@ -675,12 +675,15 @@ function memberIn(keys, slot) {
 
 // Mint one key family under the cluster claim, or wait for the node that
 // holds the claim to have made it. Answers the member made here, or null
-// where another process's is held now.
-async function mintOrAwait(keys, family) {
+// where another process's is held now. A caller that may yet not use what
+// was made (a staged rotation, #2781) passes `handles`, and the claim taken
+// is pushed on it, to give back when nothing was joined.
+async function mintOrAwait(keys, family, handles) {
   log.debug("Entering mintOrAwait(). " + family.slot);
   // `cluster_claims.claim()`'s ClaimResult, or this stand-in where no claim
   // could be asked: the two shapes share `ok` and `reason`, which is all
-  // that is read, and the cast says so rather than restating the union.
+  // that is read but a won claim's `handle`, and the cast says so rather
+  // than restating the union.
   /** @type {any} */
   let claimed = { ok: true, reason: '' };
   if (keys.realm !== undefined) {
@@ -712,6 +715,9 @@ async function mintOrAwait(keys, family) {
              'process claimed the "' + keys.realm + '" realm\'s ' +
              family.slot + ' credential signer and it did not arrive within ' +
              MINT_WAIT_MS + 'ms; it is made here.');
+  }
+  if (claimed.ok && claimed.handle && Array.isArray(handles)) {
+    handles.push(claimed.handle);
   }
   const made = await makeMember(family);
   log.debug("Leaving mintOrAwait(). Made here.");
@@ -1064,6 +1070,28 @@ function credentialFamilies(keys) {
   return out;
 }
 
+// The key family a credential signer's family slot names, as its own slot
+// names it and not as the settings would now: an EdDSA family keeps its
+// curve whatever `oauth2.eddsaCurve` says today.
+function familyForSlot(familySlot, current, curveSpecs) {
+  log.debug("Entering familyForSlot(). " + familySlot);
+  if (/^EdDSA:/.test(familySlot)) {
+    const curve = familySlot.slice('EdDSA:'.length);
+    const spec = (curveSpecs || []).filter(function (one) {
+      return one.alg === 'EdDSA' && (one.curve || 'Ed25519') === curve;
+    })[0];
+    log.debug("Leaving familyForSlot(). EdDSA.");
+    return { slot: familySlot, kind: 'curve', alg: 'EdDSA',
+             curveSpec: spec, keyAlg: curve.toLowerCase() };
+  }
+  log.debug("Leaving familyForSlot().");
+  return familyOf(current.alg, curveSpecs);
+}
+
+// One staged rotation per realm in this process at a time (#2781): a second
+// waits for the first and is then read against what the first joined.
+const rotatingFamilies = new Map();
+
 /**
  * Makes a key family's next generation, which signs from then on, and
  * certifies it; the generation it replaces is retired and stays published.
@@ -1075,42 +1103,195 @@ function credentialFamilies(keys) {
  */
 async function rotateFamilyAsync(keys, familySlot, curveSpecs) {
   log.debug("Entering rotateFamilyAsync(). " + familySlot);
-  const current = currentIn(keys, familySlot);
-  if (!current) {
-    log.debug("Leaving rotateFamilyAsync(). No such family.");
-    throw errorCodes.mark(new Error('the "' + keys.realm + '" realm has no ' +
-      familySlot + ' credential signer to rotate'), 'STS-PKI-0312');
+  const done = await rotateFamiliesAsync(keys, [{ familySlot: familySlot }],
+                                         curveSpecs);
+  const one = done.rotated[0] || done.skipped[0];
+  log.debug("Leaving rotateFamilyAsync(). " + (one && one.to));
+  return { from: one.from, to: one.to, slot: one.slot };
+}
+
+// ---------------------------------------------------------------------------
+// SEVERAL KEY FAMILIES, ONE JOIN (#2781, found in the review of #2766).
+//
+// Each family used to be rotated by itself: its next generation was made,
+// joined to the key set and written (`keystore.remember()`) and shared, and
+// only then was the next family made. A family refused after another had
+// been joined left that one moved, and the run answered refused.
+//
+// **NOW EVERY NEW KEY IS MADE FIRST, AND THEY ARE JOINED ONCE.** Each
+// family's next generation is made under its cluster claim
+// (`mintOrAwait()`), none of them joined; a key that cannot be made throws
+// before anything is joined, so the realm keeps the signers it had. Then
+// every key made is joined to the set in ONE write and one publish — the
+// row the store keeps per realm, joined BY SLOT on every node
+// (`keystore.decideKeys()`) — and only then certified. A certificate that
+// cannot be issued is not a refusal, as before: the key signs and the
+// credential carries no `x5c` until it is.
+//
+// **THE KEY EACH FAMILY MOVES ON FROM is named by the caller** (`fromKid`):
+// a family whose signing key is no longer that one has been rotated by a
+// run that got there first — in this process (the runs of one realm go one
+// at a time) or on another node, whose join arrived — and is not rotated
+// again. A next slot another process made while this one waited for it
+// (`mintOrAwait()` answering null) is that process's, and is not joined
+// twice.
+// ---------------------------------------------------------------------------
+/**
+ * Rotates several key families of a realm's credential signers together:
+ * every next generation is made first and joined to the key set in one
+ * write, so a refusal while making any of them leaves the set as it was.
+ *
+ * @param keys - the realm's key set
+ * @param rows - `[{ familySlot, fromKid }]`; `fromKid` is the key it moves
+ *   on from, and a family no longer on it is skipped
+ * @param curveSpecs - `helpers.js`'s CURVE_KEY_SPECS
+ * @returns a promise of `{ rotated: [{ family, from, to, slot }], skipped:
+ *   [{ family, from, to, slot, why }] }`
+ */
+function rotateFamiliesAsync(keys, rows, curveSpecs) {
+  log.debug("Entering rotateFamiliesAsync(). " + (rows || []).length + ".");
+  const key = String(keys && keys.realm);
+  const prev = rotatingFamilies.get(key) || Promise.resolve();
+  const run = prev.then(function () {
+    return rotateFamiliesNow(keys, rows || [], curveSpecs);
+  }, function (e) {
+    log.debug("Caught in rotateFamiliesAsync(): " + ((e && e.message) || e));
+    return rotateFamiliesNow(keys, rows || [], curveSpecs);
+  });
+  rotatingFamilies.set(key, run);
+  const release = function () {
+    log.debug("Entering release().");
+    if (rotatingFamilies.get(key) === run) {
+      rotatingFamilies.delete(key);
+    }
+    log.debug("Leaving release().");
+  };
+  run.then(release, function (e) {
+    log.debug("Caught in rotateFamiliesAsync(): " + ((e && e.message) || e));
+    release();
+  });
+  log.debug("Leaving rotateFamiliesAsync(). Queued.");
+  return run;
+}
+
+async function rotateFamiliesNow(keys, rows, curveSpecs) {
+  log.debug("Entering rotateFamiliesNow(). " + rows.length + ".");
+  const handles = [];
+  let made = null;
+  try {
+    made = await makeFamiliesNow(keys, rows, curveSpecs, handles);
+  } catch (e) {
+    // NOTHING WAS JOINED, so the claims on the slots made here are given
+    // back: the next run makes them at once, rather than waiting
+    // MINT_WAIT_MS for a key this run will never join.
+    log.debug("Caught in rotateFamiliesNow(): " + ((e && e.message) || e));
+    await Promise.all(handles.map(function (handle) {
+      return require('../cluster/cluster_claims').release(handle);
+    }));
+    log.debug("Leaving rotateFamiliesNow(). Refused; nothing joined.");
+    throw e;
   }
-  // THE FAMILY AS ITS OWN SLOT NAMES IT, not as the settings would now: an
-  // EdDSA family keeps its curve whatever `oauth2.eddsaCurve` says today.
-  let family = null;
-  if (/^EdDSA:/.test(familySlot)) {
-    const curve = familySlot.slice('EdDSA:'.length);
-    const spec = (curveSpecs || []).filter(function (one) {
-      return one.alg === 'EdDSA' && (one.curve || 'Ed25519') === curve;
-    })[0];
-    family = { slot: familySlot, kind: 'curve', alg: 'EdDSA',
-               curveSpec: spec, keyAlg: curve.toLowerCase() };
-  } else {
-    family = familyOf(current.alg, curveSpecs);
+  const answer = await joinFamiliesNow(keys, made.staged, made.skipped);
+  log.debug("Leaving rotateFamiliesNow().");
+  return answer;
+}
+
+// Every family's next generation, made and not joined. Throws, having joined
+// nothing, on a family that cannot be made.
+async function makeFamiliesNow(keys, rows, curveSpecs, handles) {
+  log.debug("Entering makeFamiliesNow(). " + rows.length + ".");
+  const staged = [];
+  const skipped = [];
+  for (let i = 0; i < rows.length; i++) {
+    const familySlot = String(rows[i].familySlot);
+    const current = currentIn(keys, familySlot);
+    if (!current) {
+      log.debug("Leaving makeFamiliesNow(). No such family.");
+      throw errorCodes.mark(new Error('the "' + keys.realm + '" realm has ' +
+        'no ' + familySlot + ' credential signer to rotate'), 'STS-PKI-0312');
+    }
+    const fromKid = rows[i].fromKid ? String(rows[i].fromKid) : '';
+    if (fromKid && current.publicJwk.kid !== fromKid) {
+      skipped.push({ family: familySlot, from: fromKid,
+                     to: current.publicJwk.kid, slot: current.slot,
+                     why: 'already rotated' });
+      continue;
+    }
+    const next = Object.assign({}, familyForSlot(familySlot, current,
+                                                 curveSpecs), {
+      slot: familySlot + '~' + (generationOf(current.slot) + 1) });
+    const made = memberIn(keys, next.slot) ? null
+      : await mintOrAwait(keys, next, handles);
+    if (!made) {
+      // Made by another process while this one waited, and joined there.
+      const there = memberIn(keys, next.slot);
+      if (!there) {
+        log.debug("Leaving makeFamiliesNow(). Not made.");
+        throw errorCodes.mark(new Error('the next ' + familySlot +
+          ' credential signer of "' + keys.realm + '" could not be made'),
+                              'STS-PKI-0312');
+      }
+      skipped.push({ family: familySlot, from: current.publicJwk.kid,
+                     to: there.publicJwk.kid, slot: next.slot,
+                     why: 'made by another process' });
+      continue;
+    }
+    if (!made.publicJwk) {
+      log.debug("Leaving makeFamiliesNow(). Not made.");
+      throw errorCodes.mark(new Error('the next ' + familySlot +
+        ' credential signer of "' + keys.realm + '" could not be made'),
+                            'STS-PKI-0312');
+    }
+    staged.push({ family: familySlot, current: current, made: made });
   }
-  const next = Object.assign({}, family, {
-    slot: familySlot + '~' + (generationOf(current.slot) + 1) });
-  const made = await memberForAsync(keys, next);
-  if (!made || !made.publicJwk) {
-    log.debug("Leaving rotateFamilyAsync(). Not made.");
-    throw errorCodes.mark(new Error('the next ' + familySlot + ' credential ' +
-      'signer of "' + keys.realm + '" could not be made'), 'STS-PKI-0312');
+  log.debug("Leaving makeFamiliesNow(). " + staged.length + " made.");
+  return { staged: staged, skipped: skipped };
+}
+
+// THE ONE JOIN of what `makeFamiliesNow()` made, then the certificates.
+async function joinFamiliesNow(keys, staged, skipped) {
+  log.debug("Entering joinFamiliesNow(). " + staged.length + ".");
+  const realmId = String(keys.realm || '');
+  // THE ONE JOIN. A slot another process joined while these were made is
+  // that process's: its key is the family's, and the one made here is
+  // never used.
+  const joining = staged.filter(function (one) {
+    const there = memberIn(keys, one.made.slot);
+    if (there) {
+      skipped.push({ family: one.family, from: one.current.publicJwk.kid,
+                     to: there.publicJwk.kid, slot: one.made.slot,
+                     why: 'made by another process' });
+      return false;
+    }
+    return true;
+  });
+  if (joining.length) {
+    keys.credentialSigners = membersOf(keys).concat(joining.map(
+      function (one) {
+        return one.made;
+      }));
+    if (keys.realm !== undefined) {
+      keystore.remember(realmId, keys);
+      keystore.publishShared(realmId, keys);
+    }
   }
-  await ensureCertificate(String(keys.realm || ''), made, issuerUris());
-  log.info('credential_signer: the "' + (keys.realm || 'default') + '" ' +
-           'realm\'s ' + familySlot + ' credential signer moved on to ' +
-           made.publicJwk.kid + ' (' + next.slot + '); ' +
-           current.publicJwk.kid + ' is retired and stays published for ' +
-           'the credentials it signed.');
-  log.debug("Leaving rotateFamilyAsync(). " + made.publicJwk.kid);
-  return { from: current.publicJwk.kid, to: made.publicJwk.kid,
-           slot: next.slot };
+  const rotated = [];
+  const uris = joining.length ? issuerUris() : [];
+  for (let j = 0; j < joining.length; j++) {
+    const one = joining[j];
+    // Never rejects: a key that could not be certified still signs.
+    await ensureCertificate(realmId, one.made, uris);
+    log.info('credential_signer: the "' + (keys.realm || 'default') + '" ' +
+             'realm\'s ' + one.family + ' credential signer moved on to ' +
+             one.made.publicJwk.kid + ' (' + one.made.slot + '); ' +
+             one.current.publicJwk.kid + ' is retired and stays published ' +
+             'for the credentials it signed.');
+    rotated.push({ family: one.family, from: one.current.publicJwk.kid,
+                   to: one.made.publicJwk.kid, slot: one.made.slot });
+  }
+  log.debug("Leaving joinFamiliesNow(). " + rotated.length + " rotated, " +
+            skipped.length + " skipped.");
+  return { rotated: rotated, skipped: skipped };
 }
 
 /**
@@ -1152,5 +1333,6 @@ module.exports = {
   verificationRows: verificationRows,
   // A key family's next generation, on a schedule (#2220).
   credentialFamilies: credentialFamilies,
-  rotateFamilyAsync: rotateFamilyAsync
+  rotateFamilyAsync: rotateFamilyAsync,
+  rotateFamiliesAsync: rotateFamiliesAsync
 };
