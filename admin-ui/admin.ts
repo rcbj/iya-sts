@@ -4613,6 +4613,11 @@ class AdminConsole {
       'background:#fbfbfd;min-width:0}' +
       '.fg-name{display:block;font-weight:600;overflow-wrap:anywhere}' +
       '.fg-for{display:block;color:#666;font-size:.78em;margin:.1em 0 .4em}' +
+      // #1649: what a return address is used for, under its name. The same
+      // grey as the family line, and ordinary weight, so it reads as the
+      // caption rather than as a second name.
+      '.fg-use{display:block;color:#666;font-size:.82em;font-weight:400;' +
+      'line-height:1.35;margin:0 0 .45em}' +
       // A FIELD THE REALM'S ATTRIBUTE POLICY REQUIRES (#1066): a red rule
       // down its left and a red asterisk after its name. The words
       // "required" are in the cell as well, so the colour is never the
