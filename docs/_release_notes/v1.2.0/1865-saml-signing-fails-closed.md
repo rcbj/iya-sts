@@ -2,6 +2,7 @@
 title: A SAML document that cannot be signed is no longer sent unsigned
 kind: security
 issue: 1865
+pr: 3046
 backport: "1.1.x"
 ---
 
