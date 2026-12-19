@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "L’enregistrement n’a pas pu être vérifié : {detail}. Votre clé d’accès est inchangée.",
   "passkey.usernamelessNotPrimary": "Une clé d’accès ne peut connecter personne à elle seule dans ce domaine (webauthn.primaryAllowed).",
   "passkey.usernamelessOff": "La connexion avec une clé d’accès et sans nom d’utilisateur est désactivée dans ce domaine (allowUsernameless dans la politique des clés d’accès, sous Directory → Policies).",
+  "password.breachUnscreened": "Votre nouveau mot de passe n'a pas pu être vérifié pour l'instant auprès des mots de passe connus issus de fuites de données ; il n'a donc pas été défini. Réessayez dans quelques minutes.",
   "password.breached": "Ce mot de passe est apparu dans une fuite de données : les personnes qui essaient des mots de passe volés l’essaieront donc. Choisissez-en un autre.",
   "password.breachedAtSignIn": "Le mot de passe avec lequel vous vous êtes connecté est apparu dans une fuite de données : il doit donc être changé maintenant. Choisissez-en un que vous n’avez utilisé nulle part ailleurs.",
   "password.missing": "Indiquez un mot de passe. Pour en retirer un, supprimez l’attribut {attribute} de l’entrée.",

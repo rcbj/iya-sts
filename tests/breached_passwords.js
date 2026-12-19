@@ -25,11 +25,21 @@
 //      makes it asynchronous, and `performOperation()` — what a request
 //      worker runs — answers with the screened handler's real result, not an
 //      operation that "ended nothing" before the handler had run.
+//   G. THE BUNDLED LIST (#3040): a password on SecLists' ten thousand most
+//      common is refused with the API down, in any case, without asking the
+//      API, and through a door that did not screen; the shipped file is the
+//      list.
+//   H. FAILING CLOSED (#3040): with the API down, an unlisted password is
+//      refused (STS-AUTHN-0646) when `risk.breachCheckFailClosed` is on, and
+//      set with STS-AUTHN-0224 logged when it is off, the default.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const path = require('path');
 const config = require('../common/config');
+const errorCodes = require('../common/error_codes');
 const stsCrypto = require('../common/crypto');
 const credentials = require('../common/credentials');
 const breached = require('../common/breached_passwords');
@@ -46,6 +56,11 @@ const CLEAN = 'Unlisted-Passphrase-731';
 const DECOY = 'Padding-Decoy-Passw0rd';
 // F2's: unlisted, and never set before, so the history refuses nothing.
 const FRESH = 'Fresh-Unlisted-Phrase-604';
+// G's: on SecLists' 10k-most-common.txt (lines 3648 and 4121), and long
+// enough for the default policy's twelve characters, so a refusal is the
+// list's. The first is typed with a capital the list does not have.
+const LISTED = 'Contortionist';
+const LISTED_TOO = 'scandinavian';
 
 async function run(t) {
   log.debug("Entering run().");
@@ -179,6 +194,85 @@ async function run(t) {
             'F2. a dispatched modify setting a clean password is answered ' +
             'success once the screened handler has applied it',
             JSON.stringify(cleanModify));
+
+    // --- G. the bundled list (#3040) -----------------------------------------
+    breached.forget();
+    answering = false;
+    const listedFrom = asked.length;
+    const onList = await breached.screen(LISTED);
+    const refusedListed = credentials.setPassword('bp-carol', LISTED);
+    t.check(onList.checked && onList.breached && onList.listed &&
+            asked.length === listedFrom && !refusedListed.ok &&
+            refusedListed.reason === 'breached' &&
+            errorCodes.codeOf(refusedListed) === 'STS-AUTHN-0222',
+            'G1. a password on the bundled list is refused with the API ' +
+            'down (STS-AUTHN-0222), matched in lower case, and the API is ' +
+            'not asked', JSON.stringify({ onList: onList,
+                                           refused: refusedListed,
+                                           asked: asked.length - listedFrom }));
+    const unscreenedListed = credentials.setPassword('bp-carol', LISTED_TOO);
+    t.check(!unscreenedListed.ok && unscreenedListed.reason === 'breached',
+            'G2. a listed password a door never screened is refused all the ' +
+            'same', JSON.stringify(unscreenedListed));
+    const shipped = fs.readFileSync(path.join(__dirname, '..', 'common',
+                                              'common_passwords.txt'), 'utf8')
+      .split(/\r?\n/).filter(function (line) {
+        return line !== '';
+      });
+    t.check(shipped.length >= 3000 && breached.listed('PASSWORD') &&
+            breached.listed(shipped[shipped.length - 1]) &&
+            !breached.listed(CLEAN) && !breached.listed(''),
+            'G3. the shipped list holds at least the 3,000 most common ' +
+            'passwords and is the one checked', String(shipped.length));
+    answering = true;
+
+    // --- H. failing closed (#3040) -------------------------------------------
+    // A screener of its own, so its log can be read; installed in place of
+    // the module's and replaced by a fresh default one afterwards.
+    const warned = [];
+    const quiet = function () {
+      return undefined;
+    };
+    breached.installInstance(new breached.BreachedPasswords(Object.assign(
+      breached.BreachedPasswords.defaultDeps(), {
+        log: { debug: quiet, info: quiet,
+               warn: function (line) {
+                 warned.push(String(line));
+               } } })));
+    try {
+      breached.forget();
+      answering = false;
+      config.setOverride('risk.breachCheckFailClosed', 'true');
+      const closedScreen = await breached.screen('Unlisted-Outage-Phrase-41');
+      const closed = credentials.setPassword('bp-carol',
+                                             'Unlisted-Outage-Phrase-41');
+      t.check(!closedScreen.checked && closedScreen.unanswered &&
+              !closed.ok && closed.reason === 'breach-unscreened' &&
+              errorCodes.codeOf(closed) === 'STS-AUTHN-0646' &&
+              /try again/i.test(JSON.stringify(closed.errors)),
+              'H1. with the API down and risk.breachCheckFailClosed on, an ' +
+              'unlisted password is refused, retryably (STS-AUTHN-0646)',
+              JSON.stringify(closed));
+      config.clearOverride('risk.breachCheckFailClosed');
+      warned.length = 0;
+      const openScreen = await breached.screen('Unlisted-Outage-Phrase-42');
+      const opened = credentials.setPassword('bp-carol',
+                                             'Unlisted-Outage-Phrase-42');
+      t.check(config.value('risk.breachCheckFailClosed') === false &&
+              !openScreen.checked && opened.ok &&
+              warned.some(function (line) {
+                return /STS-AUTHN-0224/.test(line) &&
+                  /set unscreened/.test(line);
+              }),
+              'H2. with it off — the default — the same outage sets the ' +
+              'password and logs STS-AUTHN-0224',
+              JSON.stringify({ opened: opened, warned: warned }));
+    } finally {
+      answering = true;
+      config.clearOverride('risk.breachCheckFailClosed');
+      breached.installInstance(new breached.BreachedPasswords(
+        breached.BreachedPasswords.defaultDeps()));
+    }
   } finally {
     late = false;
     federationHttp.fetchPublished = original;
@@ -199,6 +293,9 @@ module.exports = {
             'API (stubbed), refused in product mode, set when unanswered or ' +
             'unscreened, nothing screened in development or when off, and a ' +
             'generated password not asked about, and a dispatched LDAP ' +
-            'modify answered only after its screen (#622)',
+            'modify answered only after its screen (#622), the bundled list ' +
+            'of common passwords refused with the API down, and ' +
+            'risk.breachCheckFailClosed refusing an unscreened password ' +
+            '(#3040)',
   run: run
 };

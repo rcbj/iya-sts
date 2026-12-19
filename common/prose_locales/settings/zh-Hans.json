@@ -10848,8 +10848,16 @@
     "text": "拒绝已知在数据泄露中出现的密码"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "在产品模式下，正在设置的密码会通过 k-匿名方式与 Have I Been Pwned 的 Pwned Passwords 进行比对（#62 P6，NIST SP 800-63B 第 3.1.1.2 节）：其 SHA-1 的前五个字符被发送到 risk.breachApiUrl，曾在泄露中出现的密码会被拒绝。密码本身永远不会离开本服务。API 无法访问时，密码会在未经筛查的情况下被设置，而不是被拒绝。登录时也会检查（risk.breachCheckAtSignIn）。开发模式不检查任何密码。"
+    "en": "8a3d4d385f3409ba",
+    "text": "在产品模式下，正在设置的密码会通过 k-匿名方式与 Have I Been Pwned 的 Pwned Passwords 进行比对（#62 P6，NIST SP 800-63B 第 3.1.1.2 节）：其 SHA-1 的前五个字符被发送到 risk.breachApiUrl，曾在泄露中出现的密码会被拒绝。密码本身永远不会离开本服务。位于随附的一万个最常见密码列表中的密码会被直接拒绝，无需询问任何服务，因此即使没有出站访问，筛查依然有效。API 无法访问时，密码会在未经筛查的情况下被设置，而不是被拒绝，除非开启了 risk.breachCheckFailClosed。登录时也会检查（risk.breachCheckAtSignIn）。开发模式不检查任何密码。"
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "拒绝泄露检查服务无法检查的密码"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "关闭（所有模式下的默认值）时，在 risk.breachApiUrl 无响应期间设置的密码，只要通过了随附的常见密码列表，就会在未经筛查的情况下被设置（STS-AUTHN-0224），因此服务中断绝不会阻止任何人更改密码。开启时，该密码会被拒绝，并提示稍后重试（STS-AUTHN-0646），在该服务无法访问期间任何人都无法设置密码。仅在 risk.breachCheck 开启且处于产品模式时生效。"
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",

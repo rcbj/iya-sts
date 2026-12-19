@@ -10848,8 +10848,16 @@
     "text": "Passwörter ablehnen, die aus Datenpannen bekannt sind"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+    "en": "8a3d4d385f3409ba",
+    "text": "Im Produktmodus wird ein Passwort, das gesetzt wird, per k-Anonymität gegen die Pwned Passwords von Have I Been Pwned geprüft (#62 P6, NIST SP 800-63B Abschnitt 3.1.1.2): Die ersten fünf Zeichen seines SHA-1 gehen an risk.breachApiUrl, und eines, das in einer Datenpanne vorgekommen ist, wird abgelehnt. Das Passwort selbst verlässt diesen Dienst nie. Ein Passwort auf der mitgelieferten Liste der zehntausend häufigsten Passwörter wird ohne Nachfrage abgelehnt, sodass die Prüfung auch ohne ausgehenden Zugriff wirkt. Eine unerreichbare API setzt das Passwort ungeprüft, statt es abzulehnen, es sei denn, risk.breachCheckFailClosed ist eingeschaltet. Auch bei der Anmeldung gefragt (risk.breachCheckAtSignIn). Der Entwicklungsmodus prüft kein Passwort."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Ein Passwort ablehnen, das der Datenleck-Dienst nicht prüfen konnte"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Aus, die Voreinstellung in jedem Modus: Ein Passwort, das gesetzt wird, während risk.breachApiUrl nicht antwortet, wird ungeprüft gesetzt (STS-AUTHN-0224), sobald es die mitgelieferte Liste häufiger Passwörter bestanden hat, sodass ein Ausfall niemanden daran hindert, ein Passwort zu ändern. Ein, wird es mit einem Satz abgelehnt, der bittet, es erneut zu versuchen (STS-AUTHN-0646), und niemand kann ein Passwort setzen, solange der Dienst unerreichbar ist. Nur mit risk.breachCheck ein, im Produktmodus."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",

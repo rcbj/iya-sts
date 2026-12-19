@@ -10848,8 +10848,16 @@
     "text": "Rechazar contraseñas conocidas por filtraciones de datos"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "En modo producto, una contraseña que se está definiendo se comprueba contra Pwned Passwords de Have I Been Pwned mediante k-anonimato (#62 P6, NIST SP 800-63B sección 3.1.1.2): los cinco primeros caracteres de su SHA-1 van a risk.breachApiUrl, y una que haya aparecido en una filtración se rechaza. La contraseña en sí nunca sale de este servicio. Si la API no es alcanzable, la contraseña se define sin comprobar en lugar de rechazarse. También se comprueba al iniciar sesión (risk.breachCheckAtSignIn). El modo desarrollo no comprueba ninguna contraseña."
+    "en": "8a3d4d385f3409ba",
+    "text": "En modo producto, una contraseña que se está definiendo se comprueba contra Pwned Passwords de Have I Been Pwned mediante k-anonimato (#62 P6, NIST SP 800-63B sección 3.1.1.2): los cinco primeros caracteres de su SHA-1 van a risk.breachApiUrl, y una que haya aparecido en una filtración se rechaza. La contraseña en sí nunca sale de este servicio. Una contraseña de la lista incluida de las diez mil contraseñas más comunes se rechaza sin preguntar, de modo que la comprobación funciona aun sin acceso saliente. Si la API no es alcanzable, la contraseña se define sin comprobar en lugar de rechazarse, salvo que risk.breachCheckFailClosed esté activado. También se comprueba al iniciar sesión (risk.breachCheckAtSignIn). El modo desarrollo no comprueba ninguna contraseña."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Rechazar una contraseña que el servicio de filtraciones no pudo comprobar"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Desactivado, el valor predeterminado en todos los modos: una contraseña que se define mientras risk.breachApiUrl no responde se define sin comprobar (STS-AUTHN-0224) una vez superada la lista incluida de contraseñas comunes, para que una caída nunca impida a nadie cambiar su contraseña. Activado, se rechaza con una frase que pide volver a intentarlo (STS-AUTHN-0646), y nadie puede definir una contraseña mientras el servicio no sea alcanzable. Solo con risk.breachCheck activado, en modo producto."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",

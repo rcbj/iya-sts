@@ -225,6 +225,13 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
 * **Words that identify you are refused**: the service's names, the realm's name
   and domain, and `security.passwordContextWords`. See
   [Words a password may not contain](password-words.md).
+* **Passwords known from data breaches are refused** (`risk.breachCheck`,
+  on by default). A password on the bundled list of the ten thousand most
+  common passwords is refused with no network access (#3040); any other is
+  asked about at Pwned Passwords by k-anonymity. If that API does not
+  answer, the password is set unchecked (`STS-AUTHN-0224`), unless you turn
+  on `risk.breachCheckFailClosed`, which refuses it and asks to try again.
+  See [Breached passwords](risk-scoring.md#breached-passwords).
 * **A password somebody else chose is temporary.** One made by
   `reset-password`, by `set-password` with `generate: true`, or when a person
   is created, must be changed at the next sign-in, and Kerberos gives no
