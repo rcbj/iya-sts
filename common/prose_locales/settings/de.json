@@ -9855,6 +9855,14 @@
     "en": "35e36ca0ed814838",
     "text": "Die Catalog-Item-Member des AuthZEN Access Request Catalog Profile, Abschnitt 8 (#2022): risk_level und owner einer Berechtigung, aus entitlement-risk und entitlement-owner des Advice (value|text), und granted: true, wo das Subjekt bereits eine gültige Genehmigung davon hält, die derselbe Aufrufer für dasselbe Tupel angefragt hat. Informativ für den PEP, nie eine Entscheidung. Erfordert authzen.accessRequestCatalogs. Aus: Ein Element ist nur sein Wert und sein Label."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Abhängiger Katalog bei Zugriffsanfragen"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Die scope_params des AuthZEN Access Request Catalog Profile (#2022): Wo der Advice entitlement-scope-Elemente angibt (entitlement|value|label), nennt das Catalogs Document ein zweites Feld, requested_access.entitlement_scope, dessen Catalog Endpoint durch die gewählte Berechtigung eingegrenzt wird (der eine akzeptierte Scope-Parameter), und eine Einreichung muss für diese Berechtigung eines seiner Elemente wählen. Die Genehmigung bringt es als vertrauenswürdige Tatsache zur Richtlinie. Erfordert authzen.accessRequestCatalogs. Aus: Die Elemente des Advice werden ignoriert."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Handelnde Parteien bei Zugriffsanfragen"
@@ -9870,6 +9878,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "Weiterleitung der Genehmigung nach einem Akteur (#2022, das AuthZEN Actor Delegation Profile, Abschnitt 3): Wo der Advice einer anforderbaren Ablehnung approver-actor-owners nennt, sind die Besitzer jeder Anwendung und jedes Dienstkontos dieses Realms, die die geprüfte client.actor-Kette der Anfrage nennt, ebenfalls Genehmiger: aufgelistet, per Mail benachrichtigt und nach der Zugriffskontrollrichtlinie berechtigt. Erfordert authzen.accessRequestActor. Aus: Dieser Advice wird an niemanden weitergeleitet."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Akteur-Assertions bei Zugriffsanfragen"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Der eigene Nachweis dieses Dienstes für eine Akteurskette (#2022), bis das AuthZEN Actor Delegation Profile vorliegt: client.actor.assertion, ein JWT, dessen iss für die Kette bürgt (sub, dann act), mit dem Zugriffsanfrage-Endpunkt dieses Realms als Audience, azp der einreichende PEP, höchstens zehn Minuten gültig, einmal verbraucht. Geprüft gegen die Schlüsselsätze, die der Truststore-Anwendungsfall authzen-actor-assertion nennt und die an actor-issuer:<iss> gebunden sind. Erfordert authzen.accessRequestActor. Aus: Das Member wird ignoriert."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9894,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Die meisten Elemente, die eine Sammel-Zugriffsanfrage tragen darf (#1204). Jedes zählt gegen authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Dauerhafte Abonnements für Zugriffsanfragen"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Das eigene Ereignisabonnement dieses Dienstes auf Bereitstellungsebene (#2022), bis die AuthZEN-Entwürfe vorliegen: Die in set-callbacks mit subscribe markierte Callback-URL einer Anwendung (höchstens eine) erhält jedes Ereignis jeder Zugriffsanfrage, die die Anwendung ohne eigenen Callback einreicht, gesendet und wiederholt wie der Callback einer Anfrage, einmal pro Ereignis im ganzen Cluster. Aus: Die Markierung bleibt erhalten und wird ignoriert."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Zugriffsanfrage-Ereignisse über Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Das eigene Ereignisabonnement dieses Dienstes auf Bereitstellungsebene über Shared Signals (#2022), bis die AuthZEN-Entwürfe vorliegen: Jede Zugriffsanfrage, die eine Anwendung eingereicht hat, sendet urn:iya:sts:secevent:event-type:access-request-finished an die Streams, die der Anwendung gehören, sobald sie abgeschlossen ist, einmal pro Status im ganzen Cluster. Es trägt den Task und seinen Status-Endpunkt, nie das Ergebnis. Aus: Es wird nichts gesendet."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

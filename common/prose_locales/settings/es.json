@@ -9855,6 +9855,14 @@
     "en": "35e36ca0ed814838",
     "text": "Los miembros Catalog Item del perfil AuthZEN Access Request Catalog, sección 8 (#2022): el risk_level y el owner de un derecho, tomados de entitlement-risk y entitlement-owner del advice (value|text), y granted: true cuando el sujeto ya tiene una aprobación vigente de ese derecho pedida por el mismo llamador para la misma tupla. Informativo para el PEP, nunca una decisión. Requiere authzen.accessRequestCatalogs. Desactivado, un elemento es solo su valor y su etiqueta."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Catálogo dependiente en las solicitudes de acceso"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Los scope_params del perfil AuthZEN Access Request Catalog (#2022): cuando el advice da elementos entitlement-scope (entitlement|value|label), el Catalogs Document nombra un segundo campo, requested_access.entitlement_scope, cuyo Catalog Endpoint se acota por el derecho elegido (el único parámetro de ámbito aceptado), y un envío debe elegir uno de sus elementos para ese derecho. La aprobación lo lleva a la política como hecho de confianza. Requiere authzen.accessRequestCatalogs. Desactivado, los elementos del advice se ignoran."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Partes que actúan en las solicitudes de acceso"
@@ -9870,6 +9878,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "El enrutamiento de la aprobación por un actor (#2022, el perfil AuthZEN Actor Delegation, sección 3): cuando el advice de una denegación solicitable nombra approver-actor-owners, los propietarios de cada aplicación o cuenta de servicio de este dominio que nombra la cadena client.actor verificada de la solicitud también son aprobadores: listados, avisados por correo y habilitados según la política de control de acceso. Requiere authzen.accessRequestActor. Desactivado, ese advice no se enruta a nadie."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Aserciones de actor en las solicitudes de acceso"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "La prueba propia de este servicio de una cadena de actores (#2022), a la espera del perfil AuthZEN Actor Delegation: client.actor.assertion, un JWT cuyo iss avala la cadena (sub, luego act), con audiencia el endpoint de solicitudes de acceso de este dominio, azp el PEP que lo envía, con una vida de diez minutos como máximo, gastado una sola vez. Se verifica con los conjuntos de claves que nombra el caso de uso de almacén de confianza authzen-actor-assertion y que están vinculados a actor-issuer:<iss>. Requiere authzen.accessRequestActor. Desactivado, el miembro se ignora."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9894,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "El máximo de elementos que puede llevar una solicitud de acceso en bloque (#1204). Cada uno cuenta para authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Suscripciones permanentes a solicitudes de acceso"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "La suscripción a eventos propia de este servicio a nivel de despliegue (#2022), a la espera de los borradores de AuthZEN: la URL de callback de una aplicación marcada subscribe en set-callbacks (como máximo una) recibe cada evento de cada solicitud de acceso que la aplicación envía sin callback propio, enviado y reintentado como el callback de una solicitud, una vez por evento en todo el clúster. Desactivado, la marca se conserva y se ignora."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Eventos de solicitudes de acceso por Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "La suscripción a eventos propia de este servicio a nivel de despliegue por Shared Signals (#2022), a la espera de los borradores de AuthZEN: cada solicitud de acceso que envió una aplicación envía urn:iya:sts:secevent:event-type:access-request-finished a los flujos que posee la aplicación una vez que termina, una vez por estado en todo el clúster. Lleva la tarea y su endpoint de estado, nunca el resultado. Desactivado, no se envía nada."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

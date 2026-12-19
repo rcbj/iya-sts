@@ -171,6 +171,11 @@ const MAX_MINE = AuthzenProperties.MAX_MINE;
 // catalog under it, the entitlements the policy's advice lists.
 const CATALOGS_PATH = REQUESTS_PATH + '/catalogs';
 const ENTITLEMENT_POINTER = '/requested_access/entitlement';
+// THE DEPENDENT FIELD (#2022, the CATALOG companion's `scope_params`,
+// rcbj 2026-12-19): a second catalog, scoped by the entitlement chosen,
+// and the one scope parameter this service accepts.
+const SCOPE_POINTER = '/requested_access/entitlement_scope';
+const SCOPE_PARAM = 'entitlement';
 // THE BULK COMPANION (#1204): a bundle's id prefix and its index key.
 const BUNDLE_PREFIX = 'arb_';
 const BUNDLE_KEY = 'bundle:';
@@ -218,6 +223,23 @@ const DECISION_CLAIM_SCOPE = 'authzen.access-request';
 // The claim on a bulk request's callback's first attempt for one aggregate
 // status (#2022): the bundle id and the event.
 const BUNDLE_CALLBACK_CLAIM_SCOPE = 'authzen.bundle-callback';
+// A standing subscription's first attempt for an event (#2022).
+const STANDING_CALLBACK_CLAIM_SCOPE = 'authzen.standing-callback';
+// An access request's Shared Signals event, sent once per status (#2022).
+const SIGNAL_CLAIM_SCOPE = 'authzen.access-request-signal';
+// An actor assertion is spent once (#2022), by its issuer and `jti`.
+const ASSERTION_CLAIM_SCOPE = 'authzen.actor-assertion';
+// The truststore use case an actor assertion is verified under (#2022).
+const ASSERTION_USE_CASE = 'authzen-actor-assertion';
+// The longest an actor assertion may live, `exp` - `iat`, in seconds, and
+// the longest one may be (#2022): an assertion is a one-time proof made
+// for one submission, not a credential to keep.
+const ASSERTION_MAX_LIFETIME_S = AuthzenProperties.ASSERTION_MAX_LIFETIME_S;
+const ASSERTION_MAX_CHARS = AuthzenProperties.ASSERTION_MAX_CHARS;
+// How long after a request finished the job still sends its Shared Signals
+// event when the first try could not be claimed (#2022), seconds.
+const SIGNAL_WINDOW_S = AuthzenProperties.SIGNAL_WINDOW_S;
+const COMPACT_JWS = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 // The clock skew a submission's freshness tolerates (the profile's typical
 // 30 seconds).
@@ -327,6 +349,10 @@ interface Terms {
   // The entitlements the advice lists (#1204, the CATALOG companion),
   // `{ value, label }`. Present only when the advice names any, so a
   // binding_token's terms are unchanged otherwise.
+  // The dependent catalog (#2022, `scope_params`): items of one
+  // entitlement each, `entitlement-scope` = `entitlement|value|label`.
+  entitlementScopes?: { entitlement: string; value: string;
+                        label: string }[];
   entitlements?: { value: string; label: string; risk?: string;
                    owner?: string }[];
   // The advice asked that the owners of a verified actor be approvers too
@@ -377,6 +403,8 @@ interface AccessRequestDeps {
   loadI18n(): any;
   loadClaims(): any;
   loadWriteScope(): any;
+  // Shared Signals' relay (#2022), a library read from the cache.
+  loadSignals(): any;
 }
 
 /**
@@ -465,6 +493,22 @@ class AccessRequests {
     delete out.otherDeliveries;
     delete out.callbackDelivery;
     delete out.bundleDeliveries;
+    delete out.signalled;
+    // The statuses whose Shared Signals event went (#2022): either copy's.
+    const signalled: string[] = [];
+    [mine, theirs].forEach(function (t: Json): void {
+      Object.keys((t && t.signalled) || {}).forEach(function (k: string) {
+        if (signalled.indexOf(k) < 0) {
+          signalled.push(k);
+        }
+      });
+    });
+    if (signalled.length) {
+      out.signalled = {};
+      signalled.sort().forEach(function (k: string) {
+        out.signalled[k] = true;
+      });
+    }
     // Revocations, by approval id: the earliest.
     const revoked: Json = {};
     const forgotten = [mine, theirs].map(function (t: Json): number {
@@ -658,6 +702,7 @@ class AccessRequests {
     delete identity.otherDeliveries;
     delete identity.callbackDelivery;
     delete identity.bundleDeliveries;
+    delete identity.signalled;
     delete identity.subjectForgottenAt;
     delete identity.approvalStates;
     if (identity.approval && typeof identity.approval === 'object') {
@@ -734,7 +779,8 @@ class AccessRequests {
       loadI18n: lazy('loadI18n', '../common/i18n'),
       // The cluster's one-decision claims (#1590), and the request's unit.
       loadClaims: lazy('loadClaims', '../cluster/cluster_claims'),
-      loadWriteScope: lazy('loadWriteScope', '../persistence/write_scope')
+      loadWriteScope: lazy('loadWriteScope', '../persistence/write_scope'),
+      loadSignals: lazy('loadSignals', '../ssf/service_signals')
     };
   }
 
@@ -1155,6 +1201,26 @@ class AccessRequests {
             out.entitlements = list;
             break;
           }
+          case 'entitlement-scope': {
+            // `entitlement|value` or `entitlement|value|label` (#2022): one
+            // item of the dependent catalog, under one entitlement. The
+            // first of a pair is kept; the list is capped as the
+            // entitlements are.
+            const parts = text.split('|');
+            const under = String(parts[0] || '').trim().slice(0, MAX_ID);
+            const value = String(parts[1] || '').trim().slice(0, MAX_ID);
+            const label = parts.slice(2).join('|').trim().slice(0, 256) ||
+              value;
+            const list = out.entitlementScopes || [];
+            if (under && value && list.length < MAX_LIST &&
+                !list.some(function (one) {
+                  return one.entitlement === under && one.value === value;
+                })) {
+              list.push({ entitlement: under, value: value, label: label });
+            }
+            out.entitlementScopes = list;
+            break;
+          }
           case 'entitlement-risk':
           case 'entitlement-owner': {
             // `value|text` (#2022, the CATALOG companion's section 8): the
@@ -1175,6 +1241,19 @@ class AccessRequests {
         }
       });
     });
+    // A scope item under an entitlement the advice does not list could
+    // never be chosen: it is dropped, so the catalog never offers it.
+    if (out.entitlementScopes) {
+      const values = (out.entitlements || []).map(function (one) {
+        return one.value;
+      });
+      out.entitlementScopes = out.entitlementScopes.filter(function (one) {
+        return values.indexOf(one.entitlement) >= 0;
+      });
+      if (!out.entitlementScopes.length) {
+        delete out.entitlementScopes;
+      }
+    }
     (out.entitlements || []).forEach(function (one) {
       if (Object.prototype.hasOwnProperty.call(risks, one.value)) {
         one.risk = String(risks[one.value]);
@@ -1973,6 +2052,8 @@ class AccessRequests {
       if (task.bundle) {
         self.notifyBundleOf(String(task.bundle));
       }
+      // Its Shared Signals event (#2022), where the application asked.
+      self.signal(task);
       return self.notify(task);
     });
     log.debug("Leaving AccessRequests.finish().");
@@ -2232,7 +2313,8 @@ class AccessRequests {
     // SHOULD), compared over the canonical body.
     const key = String(req.headers['idempotency-key'] || '').slice(0, 256);
     const fingerprint = stsCrypto.digest('sha256',
-      AccessRequests.canonical(given), 'base64url');
+      AccessRequests.canonical(AccessRequests.withoutAssertion(given)),
+      'base64url');
     const again = (key ? self.recalled('idem', caller.name + '\n' + key)
                        : null) ||
                   self.recalled('jti', String(bound.jti || ''));
@@ -2348,7 +2430,12 @@ class AccessRequests {
       justification: asked.justification,
       // The catalog item the request chose (#1204), '' when none.
       entitlement: String(asked.entitlement || ''),
-      callback: spec.callback || null,
+      // And its item of the dependent catalog (#2022), '' when none.
+      entitlementScope: String(asked.entitlementScope || ''),
+      // A STANDING SUBSCRIPTION (#2022) where the submission named no
+      // callback of its own and the requesting application has one.
+      callback: spec.callback || self.standingCallbackOf({
+        name: spec.requester, kind: spec.requesterKind }) || null,
       createdAt: now,
       expiresAt: now + self.seconds('authzen.accessRequestLifetimeS'),
       keepUntil: now + self.seconds('authzen.accessRequestLifetimeS') +
@@ -2454,7 +2541,9 @@ class AccessRequests {
       !!asked.emergency === !!task.emergency &&
       String(asked.justification || '') ===
         String(task.justification || '') &&
-      String(asked.entitlement || '') === String(task.entitlement || '');
+      String(asked.entitlement || '') === String(task.entitlement || '') &&
+      String(asked.entitlementScope || '') ===
+        String(task.entitlementScope || '');
     log.debug("Leaving AccessRequests.sameAugmentations(). " + out);
     return out;
   }
@@ -2571,7 +2660,8 @@ class AccessRequests {
     // retry finds its bundle before its items' denials read as used.
     const key = String(req.headers['idempotency-key'] || '').slice(0, 256);
     const fingerprint = stsCrypto.digest('sha256',
-      AccessRequests.canonical(given), 'base64url');
+      AccessRequests.canonical(AccessRequests.withoutAssertion(given)),
+      'base64url');
     const again = key ? self.recalled('idem', caller.name + '\n' + key)
       : null;
     if (again) {
@@ -2956,6 +3046,219 @@ class AccessRequests {
       config.value('authzen.accessRequestActor') === true;
   }
 
+  // -------------------------------------------------------------------------
+  // AN ACTOR ASSERTION (#2022; rcbj, 2026-12-19). THIS SERVICE'S OWN
+  // DESIGN, PENDING THE DRAFT: the ACTOR companion names "signed assertions
+  // from a trusted issuer" as a proof of a chain and gives them no place
+  // in the request. Here it is `client.actor.assertion`, a compact JWS
+  // whose `iss` is the issuer vouching for the chain, `sub` the immediate
+  // actor and `act` the rest (RFC 8693 section 4.1's nesting), `aud` this
+  // realm's access request endpoint, `azp` the PEP submitting it, and
+  // `exp`, `iat` and `jti`. It is verified, THROUGH `common/crypto.js`,
+  // against the key sets the `authzen-actor-assertion` truststore use
+  // case names that are BOUND TO `actor-issuer:<iss>` (#2149: never a
+  // pool), pasted keys only, so no request makes this service dial
+  // anything. It is spent ONCE across the cluster, by a claim on its
+  // issuer and `jti` (STS-AUTHZEN-0167 a replay, 0168 a claim store that
+  // cannot be asked), and only its digest is kept. Read BEFORE the
+  // synchronous submission (`submit()`), whose `actorOf()` then compares
+  // the chain the assertion vouches for with `client.actor`, link for
+  // link. The assertion stays out of the idempotency fingerprint, so a
+  // retry carries a fresh one and finds its task.
+  // -------------------------------------------------------------------------
+  /**
+   * Whether an actor assertion is read (`authzen.accessRequestActorAssertions`,
+   * #2022).
+   *
+   * @returns true when it and `authzen.accessRequestActor` are on
+   */
+  actorAssertionsOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.actorAssertionsOn().");
+    log.debug("Leaving AccessRequests.actorAssertionsOn().");
+    return this.actorOn() &&
+      config.value('authzen.accessRequestActorAssertions') === true;
+  }
+
+  // A submission without its actor assertion: what the idempotency
+  // fingerprint is taken over (#2022).
+  private static withoutAssertion(given: Json): Json {
+    log.debug("Entering AccessRequests.withoutAssertion().");
+    if (!isObject(given) || !isObject(given.client) ||
+        !isObject(given.client.actor) ||
+        given.client.actor.assertion === undefined) {
+      log.debug("Leaving AccessRequests.withoutAssertion(). None.");
+      return given;
+    }
+    const actor = Object.assign({}, given.client.actor);
+    delete actor.assertion;
+    log.debug("Leaving AccessRequests.withoutAssertion().");
+    return Object.assign({}, given, {
+      client: Object.assign({}, given.client, { actor: actor }) });
+  }
+
+  /**
+   * Reads and verifies a submission's `client.actor.assertion` (#2022),
+   * spending it once. Answers the caller to submit as: the admitted one,
+   * carrying the chain the assertion vouches for when there is one.
+   *
+   * @param req - the request, for this realm's endpoint
+   * @param caller - the admitted caller
+   * @param body - the parsed body
+   * @returns a promise of `{ caller }`, or `{ status, problem, code }`
+   */
+  async actorAssertionOf(req: Req, caller: Json, body: unknown):
+    Promise<Json> {
+    const self = this;
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.actorAssertionOf().");
+    const given: Json = body;
+    const actor: Json = isObject(given) && isObject(given.client)
+      ? given.client.actor : undefined;
+    if (!self.actorAssertionsOn() || !isObject(actor) ||
+        actor.assertion === undefined) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). None read.");
+      return { caller: caller };
+    }
+    // A hot path of one refusal: no Entering/Leaving pair.
+    const refuse = function (why: string): Json {
+      return { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0166',
+               problem: 'client.actor.assertion does not verify: ' + why +
+                        '.' };
+    };
+    const jwt = actor.assertion;
+    if (typeof jwt !== 'string' || jwt.length > ASSERTION_MAX_CHARS ||
+        !COMPACT_JWS.test(jwt)) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). Not a JWS.");
+      return refuse('it is not a compact JWS');
+    }
+    let header: Json = null;
+    let peeked: Json = null;
+    try {
+      const parts = jwt.split('.');
+      header = JSON.parse(Buffer.from(parts[0], 'base64url')
+        .toString('utf8'));
+      peeked = JSON.parse(Buffer.from(parts[1], 'base64url')
+        .toString('utf8'));
+    } catch (e) {
+      log.debug("Caught in AccessRequests.actorAssertionOf(): " +
+                ((e && (e as Json).message) || e));
+      header = null;
+    }
+    const alg = String((isObject(header) && header.alg) || '');
+    const iss = isObject(peeked) && typeof peeked.iss === 'string'
+      ? peeked.iss.slice(0, MAX_URL) : '';
+    if (!alg || alg.toLowerCase() === 'none' || /^HS/i.test(alg) || !iss) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). " +
+                "Unverifiable.");
+      return refuse('it names no issuer, or an algorithm a public key ' +
+                    'cannot verify');
+    }
+    // THE ISSUER'S OWN KEYS, never a pool (#2149).
+    const sources: Json = require('../common/truststores').keySources(
+      ASSERTION_USE_CASE, { kind: 'actor-issuer', id: iss });
+    const kid = String(header.kid || '');
+    let keys: Json[] = [];
+    (sources.sets || []).forEach(function (set: Json) {
+      keys = keys.concat(set.keys || []);
+    });
+    keys = keys.filter(function (k: Json) {
+      return !kid || !k.kid || k.kid === kid;
+    });
+    const audience = self.baseOf(req) + REQUESTS_PATH;
+    let claims: Json = null;
+    let why = 'no key set bound to actor-issuer:' + iss + ' is assigned ' +
+      'to the ' + ASSERTION_USE_CASE + ' truststore use case';
+    for (const jwk of keys) {
+      const held = require('../common/certificate_trust').bareKey(jwk);
+      if (!held.ok) {
+        why = String(held.why);
+        continue;
+      }
+      try {
+        claims = stsCrypto.verifyJws(jwt, stsCrypto.publicKeyFromJwk(jwk), {
+          algorithms: [alg], issuer: iss, audience: audience,
+          clockTolerance: Number(config.value('oauth2.clockSkewS')) || 0
+        });
+        break;
+      } catch (e) {
+        log.debug("Caught in AccessRequests.actorAssertionOf(): " +
+                  ((e && (e as Json).message) || e));
+        why = 'its signature or a claim did not verify (' +
+          String((e && (e as Json).message) || e).slice(0, 200) + ')';
+        claims = null;
+      }
+    }
+    if (!claims) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). Not verified.");
+      return refuse(why);
+    }
+    const now = self.nowS();
+    const exp = Number(claims.exp);
+    const iat = Number(claims.iat);
+    const jti = typeof claims.jti === 'string' ? claims.jti : '';
+    const own = [caller.name, caller.clientId, caller.identifier]
+      .filter(Boolean).map(String);
+    if (!Number.isFinite(exp) || !Number.isFinite(iat) || !jti ||
+        jti.length > MAX_ID || exp - iat > ASSERTION_MAX_LIFETIME_S ||
+        exp <= now) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). Its lifetime.");
+      return refuse('it needs exp, iat and jti, and lives at most ' +
+                    ASSERTION_MAX_LIFETIME_S + ' seconds');
+    }
+    if (own.indexOf(String(claims.azp || '')) < 0) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). Another PEP.");
+      return refuse('its azp is not the caller submitting it');
+    }
+    // THE CHAIN IT VOUCHES FOR: `sub`, then each nested `act`.
+    const chain: Json[] = [];
+    let at: Json = { sub: claims.sub, act: claims.act };
+    while (isObject(at) && chain.length <= MAX_ACT_DEPTH) {
+      if (typeof at.sub !== 'string' || !at.sub) {
+        break;
+      }
+      chain.push({ id: at.sub, issuer: typeof at.iss === 'string' && at.iss
+        ? at.iss : iss });
+      at = at.act;
+    }
+    if (!chain.length || chain.length > MAX_ACT_DEPTH || isObject(at)) {
+      log.debug("Leaving AccessRequests.actorAssertionOf(). A bad chain.");
+      return refuse('its sub and act chain are not a chain of at most ' +
+                    MAX_ACT_DEPTH);
+    }
+    // SPENT ONCE, on every node (the concurrency rule): a claim on its
+    // issuer and jti for as long as it could still be presented.
+    let spent: Json = null;
+    try {
+      spent = await self.deps.loadClaims().claim({
+        scope: ASSERTION_CLAIM_SCOPE,
+        value: stsCrypto.credentialDigest(iss + '\n' + jti),
+        ttlMs: Math.max(1, exp - now +
+          (Number(config.value('oauth2.clockSkewS')) || 0)) * 1000 });
+    } catch (e) {
+      log.debug("Caught in AccessRequests.actorAssertionOf(): " +
+                ((e && (e as Json).message) || e));
+      spent = { ok: false, reason: 'error' };
+    }
+    if (!spent || !spent.ok) {
+      const used = !!spent && spent.reason === 'used';
+      log.debug("Leaving AccessRequests.actorAssertionOf(). " +
+                (used ? 'Replayed.' : 'Unclaimed.'));
+      return used
+        ? { status: HttpStatus.BAD_REQUEST, code: 'STS-AUTHZEN-0167', problem:
+            'client.actor.assertion was already presented; an assertion ' +
+            'is spent by the first submission that carries it.' }
+        : { status: HttpStatus.SERVICE_UNAVAILABLE,
+            code: 'STS-AUTHZEN-0168', problem:
+            'client.actor.assertion could not be checked against the ' +
+            'ones already presented; try again.' };
+    }
+    log.debug("Leaving AccessRequests.actorAssertionOf(). " + chain.length +
+              " link(s) from " + iss);
+    return { caller: Object.assign({}, caller, {
+      actorAssertion: { iss: iss, chain: chain } }) };
+  }
+
   /**
    * The links of an actor chain, immediate actor first: `{ id, issuer,
    * type }` each, from `client.actor`'s `id`/`issuer`/`type` and then the
@@ -3175,7 +3478,24 @@ class AccessRequests {
             (!link.issuer || String(link.issuer) === iss);
         });
     }
-    if (!itself && !carried) {
+    // 3. AN ACTOR ASSERTION'S CHAIN (#2022), verified and spent by
+    // `actorAssertionOf()` before this: link for link, each link's issuer
+    // the one the assertion gives it. The recorded link carries that
+    // issuer, so routing never reads a link the assertion's issuer vouched
+    // for as this realm's.
+    const vouched: Json[] = !itself && !carried && caller.actorAssertion &&
+      self.actorAssertionsOn() ? caller.actorAssertion.chain || [] : [];
+    const asserted = vouched.length > 0 && vouched.length === links.length &&
+      links.every(function (link: Json, i: number) {
+        return String(vouched[i].id) === String(link.id) &&
+          (!link.issuer || String(link.issuer) === String(vouched[i].issuer));
+      });
+    if (asserted) {
+      links.forEach(function (link: Json, i: number) {
+        link.issuer = String(vouched[i].issuer);
+      });
+    }
+    if (!itself && !carried && !asserted) {
       log.debug("Leaving AccessRequests.actorOf(). Not authorized.");
       return { problem: 'The caller\'s credential does not authorize the ' +
                         'actor chain in client.actor.',
@@ -3192,9 +3512,11 @@ class AccessRequests {
       }
     });
     log.debug("Leaving AccessRequests.actorOf(). " + links.length +
-              " link(s), " + (itself ? 'the caller itself' : 'its token'));
+              " link(s), " + (itself ? 'the caller itself' :
+                              carried ? 'its token' : 'an assertion'));
     return { actor: { chain: links,
-                      verifiedBy: itself ? 'caller' : 'token',
+                      verifiedBy: itself ? 'caller' :
+                        carried ? 'token' : 'assertion',
                       local: local },
              source: source };
   }
@@ -3233,6 +3555,31 @@ class AccessRequests {
     log.debug("Leaving AccessRequests.catalogItemFieldsOn().");
     return this.catalogsOn() &&
       config.value('authzen.accessRequestCatalogItemFields') === true;
+  }
+
+  /**
+   * Whether the dependent catalog answers (`authzen.accessRequestCatalogScopes`,
+   * #2022): a second catalog-backed field, `requested_access.entitlement_scope`,
+   * whose Catalog Reference names `scope_params` `{ entitlement }`.
+   *
+   * @returns true when it and the catalogs are on
+   */
+  catalogScopesOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.catalogScopesOn().");
+    log.debug("Leaving AccessRequests.catalogScopesOn().");
+    return this.catalogsOn() &&
+      config.value('authzen.accessRequestCatalogScopes') === true;
+  }
+
+  // The dependent catalog's items under one entitlement (#2022).
+  private static scopesUnder(terms: Json, entitlement: string): Json[] {
+    log.debug("Entering AccessRequests.scopesUnder().");
+    log.debug("Leaving AccessRequests.scopesUnder().");
+    return ((terms && terms.entitlementScopes) || []).filter(
+      function (one: Json) {
+        return String(one.entitlement) === String(entitlement);
+      });
   }
 
   /**
@@ -3350,6 +3697,21 @@ class AccessRequests {
         encodeURIComponent(String(row.evaluationId)) + '/entitlements',
       search_param: 'q'
     };
+    // THE DEPENDENT FIELD (#2022), where the advice gives one: its
+    // endpoint is called with the entitlement the PEP chose, which is the
+    // one scope parameter accepted (rcbj, 2026-12-19).
+    if (self.catalogScopesOn() &&
+        ((row.terms || {}).entitlementScopes || []).length) {
+      const scopeParams: Json = {};
+      scopeParams[SCOPE_PARAM] = ENTITLEMENT_POINTER;
+      fields[SCOPE_POINTER] = {
+        endpoint: self.baseOf(req) + CATALOGS_PATH + '/' +
+          encodeURIComponent(String(row.evaluationId)) +
+          '/entitlement-scopes',
+        search_param: 'q',
+        scope_params: scopeParams
+      };
+    }
     const body = authzenModel.held('catalogs-document', { fields: fields },
                                    'the Catalogs Document');
     res.status(HttpStatus.OK).type('application/json').set('Cache-Control',
@@ -3369,10 +3731,19 @@ class AccessRequests {
    * @param scope - the caller's scope check
    */
   catalogItems(req: Req, res: Res, caller: Json, evaluationId: string,
-               scope: (caller: Json, application: string) => Json): void {
+               scope: (caller: Json, application: string) => Json,
+               scoped?: boolean): void {
     const self = this;
     const { log } = this.deps;
-    log.debug("Entering AccessRequests.catalogItems().");
+    log.debug("Entering AccessRequests.catalogItems()." +
+              (scoped ? ' The dependent catalog.' : ''));
+    if (scoped && self.catalogsOn() && !self.catalogScopesOn()) {
+      self.problem(res, 403, '', 'STS-AUTHZEN-0164', 'The dependent ' +
+                   'access request catalog is turned off in this realm ' +
+                   '(authzen.accessRequestCatalogScopes).');
+      log.debug("Leaving AccessRequests.catalogItems(). Scopes off.");
+      return;
+    }
     const row = self.catalogDenial(res, caller, evaluationId, scope);
     if (!row) {
       log.debug("Leaving AccessRequests.catalogItems(). Refused.");
@@ -3383,11 +3754,27 @@ class AccessRequests {
       return String((Array.isArray(value) ? value[0] : value) || '');
     };
     const query: Json = req.query || {};
+    // THE SCOPE PARAMETER (#2022): the dependent catalog answers only
+    // under an entitlement the denial lists, which the PEP resolved first
+    // (section 7). Any other parameter is ignored, as section 7 asks.
+    const under = scoped ? first(query[SCOPE_PARAM]).slice(0, MAX_ID) : '';
+    if (scoped && !((row.terms || {}).entitlements || []).some(
+      function (one: Json) {
+        return String(one.value) === under;
+      })) {
+      self.problem(res, 400, '', 'STS-AUTHZEN-0163', SCOPE_PARAM + ' must ' +
+                   'be one of the values the entitlements catalog lists.');
+      log.debug("Leaving AccessRequests.catalogItems(). No scope.");
+      return;
+    }
     const q = first(query.q).trim().toLowerCase().slice(0, 256);
     const asked = Math.floor(Number(first(query.limit)) || 0);
     const limit = asked > 0 ? Math.min(asked, CATALOG_PAGE_MAX)
       : CATALOG_PAGE;
-    const tag = stsCrypto.digest('sha256', q, 'base64url').slice(0, 16);
+    // The cursor is bound to the search AND the scope: a cursor of one
+    // entitlement's list does not page another's.
+    const tag = stsCrypto.digest('sha256', q + (scoped ? '\n' + under : ''),
+                                 'base64url').slice(0, 16);
     let offset = 0;
     const cursor = first(query.cursor);
     if (cursor) {
@@ -3408,7 +3795,10 @@ class AccessRequests {
       }
       offset = read.o;
     }
-    const matching = ((row.terms || {}).entitlements || []).filter(
+    const source: Json[] = scoped
+      ? AccessRequests.scopesUnder(row.terms || {}, under)
+      : ((row.terms || {}).entitlements || []);
+    const matching = source.filter(
       function (one: Json) {
         return !q || String(one.value).toLowerCase().indexOf(q) >= 0 ||
           String(one.label).toLowerCase().indexOf(q) >= 0;
@@ -3417,7 +3807,7 @@ class AccessRequests {
     // advice's risk and owner as it gave them, and `granted` only where it
     // is true. The owner is the policy's to disclose (section 12): it is
     // here only because the advice the denial was signed over names it.
-    const fields = self.catalogItemFieldsOn();
+    const fields = !scoped && self.catalogItemFieldsOn();
     const granted = fields ? self.grantedValues(row) : [];
     const page = matching.slice(offset, offset + limit).map(
       function (one: Json) {
@@ -3625,6 +4015,9 @@ class AccessRequests {
     if (task.entitlement) {
       out.entitlement = String(task.entitlement);
     }
+    if (task.entitlementScope) {
+      out.entitlementScope = String(task.entitlementScope);
+    }
     log.debug("Leaving AccessRequests.formTaskOf().");
     return out;
   }
@@ -3806,7 +4199,10 @@ class AccessRequests {
       augmented.requested_access.entitlement =
         String((given || {}).entitlement);
     }
-    const asked = self.requestedAccess(augmented, bound.terms || {});
+    // THE HOSTED FORM OFFERS NO DEPENDENT CATALOG (#2022): a request made
+    // through it carries no entitlement scope, rather than being refused
+    // for a field it never showed.
+    const asked = self.requestedAccess(augmented, bound.terms || {}, true);
     if (asked.problem) {
       log.debug("Leaving AccessRequests.submitByForm(). " + asked.code);
       return refuse(400, asked.code, asked.problem, shown.view);
@@ -3929,7 +4325,8 @@ class AccessRequests {
    * @param id - the document's own URL
    * @returns the schema
    */
-  static submissionSchema(id: string, catalogs?: boolean): Json {
+  static submissionSchema(id: string, catalogs?: boolean,
+                          scopes?: boolean): Json {
     log.debug("Entering AccessRequests.submissionSchema().");
     const justification: Json = {
       type: 'string',
@@ -4012,6 +4409,19 @@ class AccessRequests {
                      'Catalog Endpoint lists, exactly as listed.'
       };
     }
+    // THE DEPENDENT FIELD (#2022), described while it answers.
+    if (catalogs && scopes) {
+      out.properties.requested_access.properties.entitlement_scope = {
+        type: 'string',
+        minLength: 1,
+        maxLength: MAX_ID,
+        description: 'Required when the Catalogs Document names ' +
+                     SCOPE_POINTER + ' and the entitlement chosen has ' +
+                     'items there: one of the values its Catalog ' +
+                     'Endpoint lists with entitlement=<the entitlement ' +
+                     'chosen>, exactly as listed.'
+      };
+    }
     log.debug("Leaving AccessRequests.submissionSchema().");
     return out;
   }
@@ -4023,9 +4433,11 @@ class AccessRequests {
    *
    * @param given - the submission
    * @param terms - the advice's terms
+   * @param byForm - the hosted form's submission, which does not offer the
+   *   dependent catalog (#2022): a scope is not required of it
    * @returns `{ until, emergency, justification }` or `{ problem, code }`
    */
-  requestedAccess(given: Json, terms: Json): Json {
+  requestedAccess(given: Json, terms: Json, byForm?: boolean): Json {
     const self = this;
     const { log } = this.deps;
     log.debug("Entering AccessRequests.requestedAccess().");
@@ -4089,9 +4501,38 @@ class AccessRequests {
       }
       entitlement = String(chosen);
     }
+    // THE DEPENDENT FIELD (#2022), validated the same way: required when
+    // the chosen entitlement has items of its own, one of THOSE, and
+    // refused when it has none (a value from another entitlement's list is
+    // exactly what section 10.3 tells the service to reject). Off, the
+    // member is ignored.
+    let entitlementScope = '';
+    if (entitlement && this.catalogScopesOn()) {
+      const under = AccessRequests.scopesUnder(terms, entitlement);
+      const picked = asked.entitlement_scope;
+      if ((under.length && !(byForm && picked === undefined)) ||
+          picked !== undefined) {
+        const fine = typeof picked === 'string' &&
+          under.some(function (one: Json) {
+            return one.value === picked;
+          });
+        if (!fine) {
+          log.debug("Leaving AccessRequests.requestedAccess(). No scope.");
+          return { problem: under.length
+            ? 'requested_access.entitlement_scope must be one of the ' +
+              'values the dependent catalog lists for the entitlement ' +
+              'chosen.'
+            : 'requested_access.entitlement_scope was given, and the ' +
+              'entitlement chosen has no dependent catalog.',
+                   code: 'STS-AUTHZEN-0165' };
+        }
+        entitlementScope = String(picked);
+      }
+    }
     log.debug("Leaving AccessRequests.requestedAccess().");
     return { until: until, emergency: emergency,
-             justification: justification, entitlement: entitlement };
+             justification: justification, entitlement: entitlement,
+             entitlementScope: entitlementScope };
   }
 
   // -------------------------------------------------------------------------
@@ -4155,6 +4596,188 @@ class AccessRequests {
     }
     log.debug("Leaving AccessRequests.callbackCaller().");
     return looked;
+  }
+
+  // -------------------------------------------------------------------------
+  // A STANDING SUBSCRIPTION (#2022; rcbj, 2026-12-19). THIS SERVICE'S OWN
+  // DESIGN, PENDING THE DRAFTS: the CALLBACK companion permits
+  // deployment-level event subscriptions "as defined by companion
+  // specifications", and none defines one. Here an application's callback
+  // URL whose `appAuthzenCallbackConfig` line carries `subscribe` (at most
+  // one per application, set-callbacks holds that) is a standing
+  // subscription to every event of every access request the application
+  // submits without a callback of its own — a bulk request's items
+  // included, each its own task — while `authzen.accessRequestStandingCallbacks`
+  // is on. It is the request's own callback in every other way: the same
+  // signed notification, the same retry bound, the same delivery record.
+  // Its FIRST attempt for an event is taken under a cluster claim
+  // (`authzen.standing-callback`), as a bulk request's is.
+  // -------------------------------------------------------------------------
+  /**
+   * Whether an application's standing subscription is honoured
+   * (`authzen.accessRequestStandingCallbacks`, #2022).
+   *
+   * @returns true when it and the profile are on
+   */
+  standingCallbacksOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.standingCallbacksOn().");
+    log.debug("Leaving AccessRequests.standingCallbacksOn().");
+    return this.enabled() &&
+      config.value('authzen.accessRequestStandingCallbacks') === true;
+  }
+
+  /**
+   * The standing subscription of the application a request came from
+   * (#2022), as a request's callback; null when it is off, the requester
+   * is not an application or has none.
+   *
+   * @param caller - `{ name, kind }` of the requester
+   * @returns the callback, or null
+   */
+  standingCallbackOf(caller: Json): Json | null {
+    const self = this;
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.standingCallbackOf().");
+    if (!self.standingCallbacksOn() || !caller || !caller.name) {
+      log.debug("Leaving AccessRequests.standingCallbackOf(). Off.");
+      return null;
+    }
+    const looked = self.callbackCaller(caller);
+    if (!looked || looked.kind !== 'application') {
+      log.debug("Leaving AccessRequests.standingCallbackOf(). Not an " +
+                "application.");
+      return null;
+    }
+    const urls: string[] = Array.isArray(looked.callbacks)
+      ? looked.callbacks.map(String) : [];
+    const configs: string[] = Array.isArray(looked.callbackConfigs)
+      ? looked.callbackConfigs.map(String) : [];
+    const endpoint = urls.filter(function (url: string) {
+      return configs.some(function (line: string) {
+        return line.indexOf(url + ' ') === 0 &&
+          line.slice(url.length + 1).split(/\s+/).indexOf('subscribe') >= 0;
+      });
+    })[0];
+    if (!endpoint) {
+      log.debug("Leaving AccessRequests.standingCallbackOf(). None.");
+      return null;
+    }
+    const policy = self.policyFor(endpoint, configs);
+    log.debug("Leaving AccessRequests.standingCallbackOf().");
+    return { endpoint: endpoint, attempts: policy.attempts,
+             backoffS: policy.backoffS, events: EVENTS.slice(0),
+             standing: true };
+  }
+
+  // -------------------------------------------------------------------------
+  // A SHARED SIGNALS EVENT PER FINISHED REQUEST (#2022; rcbj, 2026-12-19).
+  // THIS SERVICE'S OWN DESIGN, PENDING THE DRAFTS: the second way an
+  // application subscribes to its access requests' events at the
+  // deployment level, as a Shared Signals receiver of its own stream. Each
+  // request an application submitted sends `access-request-finished`
+  // (this service's own event type) to the streams it owns, once it
+  // finishes, while `authzen.accessRequestSignals` is on. ONE SEND PER
+  // STATUS ACROSS THE CLUSTER: a claim on the task and its status
+  // (`authzen.access-request-signal`) before the event is handed over, and
+  // `signalled` on the row (merged as a union) once it was, so the job
+  // tries again only a request whose claim could not be asked
+  // (STS-AUTHZEN-0171), and only within SIGNAL_WINDOW_S of its finish.
+  // -------------------------------------------------------------------------
+  /**
+   * Whether a finished access request is sent over Shared Signals
+   * (`authzen.accessRequestSignals`, #2022).
+   *
+   * @returns true when it and the profile are on
+   */
+  signalsOn(): boolean {
+    const { log, config } = this.deps;
+    log.debug("Entering AccessRequests.signalsOn().");
+    log.debug("Leaving AccessRequests.signalsOn().");
+    return this.enabled() &&
+      config.value('authzen.accessRequestSignals') === true;
+  }
+
+  /**
+   * Sends a finished request's `access-request-finished`, once per status
+   * across the cluster (#2022). Never rejects.
+   *
+   * @param task - the finished row
+   * @returns a promise of whether this process handed it over
+   */
+  async signal(task: Json): Promise<boolean> {
+    const self = this;
+    const { log, errorCodes } = this.deps;
+    log.debug("Entering AccessRequests.signal().");
+    const row = self.currentOf(task) || task;
+    const status = String((row && row.status) || '');
+    if (!self.signalsOn() || !status || status === 'pending' ||
+        (row.signalled || {})[status]) {
+      log.debug("Leaving AccessRequests.signal(). Not owed.");
+      return false;
+    }
+    const looked = self.callbackCaller({ name: row.requester,
+                                         kind: row.requesterKind });
+    if (!looked || looked.kind !== 'application' || !looked.name) {
+      log.debug("Leaving AccessRequests.signal(). Not an application's.");
+      return false;
+    }
+    let won: Json = null;
+    try {
+      won = await self.deps.loadClaims().claim({
+        scope: SIGNAL_CLAIM_SCOPE, value: String(row.id) + '#' + status,
+        ttlMs: Math.max(SIGNAL_WINDOW_S,
+                        Number(row.keepUntil || 0) - self.nowS()) * 1000 });
+    } catch (e) {
+      log.debug("Caught in AccessRequests.signal(): " +
+                ((e && (e as Json).message) || e));
+      won = { ok: false, reason: 'error' };
+    }
+    if (!won || !won.ok) {
+      if (won && won.reason === 'used') {
+        self.markSignalled(row, status);
+        log.debug("Leaving AccessRequests.signal(). Another's.");
+        return false;
+      }
+      log.warn(errorCodes.tag('STS-AUTHZEN-0171') + 'authzen: the Shared ' +
+               'Signals event of the access request ' + row.id + ' (' +
+               status + ') could not be claimed; the job tries again.');
+      log.debug("Leaving AccessRequests.signal(). Unclaimed.");
+      return false;
+    }
+    self.markSignalled(row, status);
+    try {
+      await self.deps.loadSignals().accessRequestFinished({
+        application: String(looked.name), taskId: String(row.id),
+        status: status,
+        statusEndpoint: self.handleOf(row).status_endpoint,
+        finishedAt: Number(row.finishedAt) || self.nowS() });
+    } catch (e) {
+      // The relay never rejects; a throw here is a bug, and the event is
+      // a hint whose status endpoint is the record.
+      log.debug("Caught in AccessRequests.signal(): " +
+                ((e && (e as Json).message) || e));
+    }
+    log.debug("Leaving AccessRequests.signal(). Sent.");
+    return true;
+  }
+
+  // Records that a status's Shared Signals event went (#2022), on the row
+  // as it is now.
+  private markSignalled(row: Json, status: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AccessRequests.markSignalled().");
+    const current = this.currentOf(row) || row;
+    current.signalled = Object.assign({}, current.signalled || {});
+    current.signalled[status] = true;
+    try {
+      this.save(current);
+    } catch (e) {
+      // Not recorded: the claim still keeps the event to one send.
+      log.debug("Caught in AccessRequests.markSignalled(): " +
+                ((e && (e as Json).message) || e));
+    }
+    log.debug("Leaving AccessRequests.markSignalled().");
   }
 
   // The realm settings, overridden by the config line for this exact URL
@@ -4406,11 +5029,19 @@ class AccessRequests {
       log.debug("Leaving AccessRequests.notify(). Already sending.");
       return flying;
     }
-    const held = bundle ? (row.bundleDeliveries || {})[event] : null;
-    if (bundle && !held) {
+    const held = bundle ? (row.bundleDeliveries || {})[event] :
+      (row.callbackDelivery &&
+       String(row.callbackDelivery.forStatus || row.status) === event
+        ? row.callbackDelivery : null);
+    // THE FIRST ATTEMPT OF AN EVENT TAKES A CLAIM where two nodes can each
+    // decide it is theirs: a bundle's (#2022), whose last two items can
+    // finish at two nodes at once, and a standing subscription's (#2022),
+    // which nobody asked for in the request and the PEP cannot tell from
+    // a duplicate.
+    if (!held && (bundle || callback.standing)) {
       log.debug("Leaving AccessRequests.notify(). Its first attempt is " +
                 "claimed first.");
-      return self.claimBundleEvent(row, event).then(function (won) {
+      return self.claimBundleEvent(row, event, bundle).then(function (won) {
         return won ? self.deliver(row, bundle, event) : false;
       });
     }
@@ -4422,18 +5053,20 @@ class AccessRequests {
   // process may make it. A claim another node holds is its delivery; a
   // claim store that cannot be asked sends nothing now, and the job asks
   // again.
-  private async claimBundleEvent(row: Json, event: string):
-    Promise<boolean> {
+  private async claimBundleEvent(row: Json, event: string,
+                                 bundle?: boolean): Promise<boolean> {
     const self = this;
     const { log, errorCodes } = this.deps;
     log.debug("Entering AccessRequests.claimBundleEvent(). " + event);
-    const id = String((row.bundleCallback || {}).bundle || '');
+    const spec: Json = (bundle ? row.bundleCallback : row.callback) || {};
+    const id = bundle ? String(spec.bundle || '') : String(row.id);
     let won: Json = null;
     try {
       won = await self.deps.loadClaims().claim({
-        scope: BUNDLE_CALLBACK_CLAIM_SCOPE, value: id + '#' + event,
-        ttlMs: Math.max(INFLIGHT_MIN_S,
-                        Number((row.bundleCallback || {}).backoffS) || 0) *
+        scope: bundle ? BUNDLE_CALLBACK_CLAIM_SCOPE
+                      : STANDING_CALLBACK_CLAIM_SCOPE,
+        value: id + '#' + event,
+        ttlMs: Math.max(INFLIGHT_MIN_S, Number(spec.backoffS) || 0) *
           2 * 1000 });
     } catch (e) {
       log.debug("Caught in AccessRequests.claimBundleEvent(): " +
@@ -4446,8 +5079,11 @@ class AccessRequests {
       return true;
     }
     if (!won || won.reason !== 'used') {
-      log.warn(errorCodes.tag('STS-AUTHZEN-0162') + 'authzen: the ' +
-               event + ' callback of the bulk access request ' + id +
+      log.warn(errorCodes.tag(bundle ? 'STS-AUTHZEN-0162'
+                                     : 'STS-AUTHZEN-0170') +
+               'authzen: the ' + event + ' callback of the ' +
+               (bundle ? 'bulk access request ' : 'access request ') + id +
+               (bundle ? '' : ' (a standing subscription)') +
                ' could not be claimed (' + String((won && (won.why ||
                won.reason)) || 'no answer') + '); the job tries again.');
     }
@@ -5710,11 +6346,22 @@ class AccessRequests {
     if (task.entitlement) {
       form.entitlement = String(task.entitlement);
     }
+    if (task.entitlementScope) {
+      form.entitlementScope = String(task.entitlementScope);
+    }
     // Who acted, and where it came from (#1204, the ACTOR companion).
     if (task.actor) {
       // `local` (#2022) is routing's, not the approver's.
-      form.actor = { chain: task.actor.chain || [],
-                     verifiedBy: task.actor.verifiedBy };
+      // A chain an assertion proved (#2022) is told by its issuer,
+      // `assertedBy`, never by a third `verifiedBy` value: the published
+      // answers' enum stays the two it was, which a client may rely on.
+      form.actor = { chain: task.actor.chain || [] };
+      if (task.actor.verifiedBy === 'assertion') {
+        form.actor.assertedBy = String(task.actor.issuer ||
+          ((task.actor.chain || [])[0] || {}).issuer || '');
+      } else {
+        form.actor.verifiedBy = task.actor.verifiedBy;
+      }
     }
     if (task.source) {
       form.source = task.source;
@@ -6188,7 +6835,10 @@ class AccessRequests {
     return { approvalId: approval.id,
              approvedUntil: instant(Number(approval.approvedUntil) * 1000),
              approver: String(approval.approver || ''),
-             approvedEntitlement: String(verdict.task.entitlement || '') };
+             approvedEntitlement: String(verdict.task.entitlement || ''),
+             // Its item of the dependent catalog (#2022), a fifth.
+             approvedEntitlementScope:
+               String(verdict.task.entitlementScope || '') };
   }
 
   /**
@@ -6288,6 +6938,14 @@ class AccessRequests {
         self.noteApprover(row);
         if (row.status === 'pending') {
           pendingIds.push(String(row.id));
+        }
+        // A SHARED SIGNALS EVENT NOT YET SENT (#2022): its first try could
+        // not be claimed, or the process stopped before it. Tried while
+        // the request finished recently; the claim keeps it to one send.
+        if (row.status !== 'pending' && self.signalsOn() &&
+            !(row.signalled || {})[String(row.status)] &&
+            now - Number(row.finishedAt || 0) < SIGNAL_WINDOW_S) {
+          self.signal(row);
         }
         if (row.status === 'pending' && Number(row.expiresAt) <= now) {
           if (self.finish(row, 'expired', {
@@ -6631,6 +7289,13 @@ export = {
   aggregateOf: AccessRequests.aggregateOf,
   mergeTasks: AccessRequests.mergeTasks,
   catalogItemFieldsOn: slot.forward('catalogItemFieldsOn'),
+  catalogScopesOn: slot.forward('catalogScopesOn'),
+  actorAssertionsOn: slot.forward('actorAssertionsOn'),
+  standingCallbacksOn: slot.forward('standingCallbacksOn'),
+  standingCallbackOf: slot.forward('standingCallbackOf'),
+  signalsOn: slot.forward('signalsOn'),
+  signal: slot.forward('signal'),
+  actorAssertionOf: slot.forward('actorAssertionOf'),
   grantedValues: slot.forward('grantedValues'),
   CATALOGS_PATH: CATALOGS_PATH,
   catalogsOn: slot.forward('catalogsOn'),

@@ -9855,6 +9855,14 @@
     "en": "35e36ca0ed814838",
     "text": "Les membres Catalog Item du profil AuthZEN Access Request Catalog, section 8 (#2022) : le risk_level et l’owner d’un droit, tirés de entitlement-risk et entitlement-owner de l’advice (value|text), et granted: true lorsque le sujet détient déjà une approbation en cours de ce droit, demandée par le même appelant pour le même tuple. Informatif pour le PEP, jamais une décision. Nécessite authzen.accessRequestCatalogs. Désactivé, un élément n’est que sa valeur et son libellé."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Catalogue dépendant des demandes d’accès"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Les scope_params du profil AuthZEN Access Request Catalog (#2022) : là où l’advice donne des éléments entitlement-scope (entitlement|value|label), le Catalogs Document nomme un second champ, requested_access.entitlement_scope, dont le Catalog Endpoint est restreint par le droit choisi (le seul paramètre de portée accepté), et une soumission doit choisir l’un de ses éléments pour ce droit. L’approbation le transmet à la politique comme fait de confiance. Nécessite authzen.accessRequestCatalogs. Désactivé, les éléments de l’advice sont ignorés."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Parties agissantes des demandes d’accès"
@@ -9870,6 +9878,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "Le routage de l’approbation selon un acteur (#2022, le profil AuthZEN Actor Delegation, section 3) : lorsque l’advice d’un refus demandable nomme approver-actor-owners, les propriétaires de chaque application ou compte de service de ce domaine que nomme la chaîne client.actor vérifiée de la demande sont aussi approbateurs : listés, avertis par courriel et habilités selon la politique de contrôle d’accès. Nécessite authzen.accessRequestActor. Désactivé, cet advice n’est routé vers personne."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Assertions d’acteur des demandes d’accès"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "La preuve propre à ce service d’une chaîne d’acteurs (#2022), en attendant le profil AuthZEN Actor Delegation : client.actor.assertion, un JWT dont l’iss se porte garant de la chaîne (sub, puis act), ayant pour audience l’endpoint des demandes d’accès de ce domaine, azp le PEP qui soumet, d’une durée de vie de dix minutes au plus, consommé une seule fois. Vérifié par rapport aux jeux de clés que nomme le cas d’usage de magasin de confiance authzen-actor-assertion et qui sont liés à actor-issuer:<iss>. Nécessite authzen.accessRequestActor. Désactivé, le membre est ignoré."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9894,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Le nombre maximal d’éléments d’une demande d’accès groupée (#1204). Chacun compte dans authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Abonnements permanents aux demandes d’accès"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "L’abonnement aux événements propre à ce service au niveau du déploiement (#2022), en attendant les brouillons AuthZEN : l’URL de rappel d’une application marquée subscribe dans set-callbacks (une au plus) reçoit chaque événement de chaque demande d’accès que l’application soumet sans rappel propre, envoyé et réessayé comme le rappel d’une demande, une fois par événement dans tout le cluster. Désactivé, la marque est conservée et ignorée."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Événements des demandes d’accès par Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "L’abonnement aux événements propre à ce service au niveau du déploiement par Shared Signals (#2022), en attendant les brouillons AuthZEN : chaque demande d’accès qu’une application a soumise envoie urn:iya:sts:secevent:event-type:access-request-finished aux flux que possède l’application une fois terminée, une fois par état dans tout le cluster. Il porte la tâche et son endpoint d’état, jamais le résultat. Désactivé, rien n’est envoyé."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

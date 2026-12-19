@@ -107,6 +107,10 @@
     "en": "2fc2571728b32fa3",
     "text": "En åtkomstbegärans katalog över behörigheter"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "En åtkomstbegärans beroende katalog"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "En åtkomstbegärans uppgiftsstatus"

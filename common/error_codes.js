@@ -22672,6 +22672,12 @@ const CODES = [
       'written before the push could not be committed first (#1590). It ' +
       'was not signed badly; the store refused a write.',
     spec: 'none (the transmit report says it was not delivered)' },
+  { code: 'STS-SSF-0169',
+    summary: 'access-request-finished could not be built or sent for an ' +
+      'AuthZEN access request an application submitted (#2022). Logged ' +
+      'and nothing else: the event is a hint, the task\'s status endpoint ' +
+      'is the record the PEP enforces from.',
+    spec: 'none (a log line)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -29725,6 +29731,57 @@ const CODES = [
       'node\'s delivery and is not this code.',
     spec: 'logged; the callback is not sent now and is tried again by the ' +
       'authzen.access-requests job' },
+  { code: 'STS-AUTHZEN-0163',
+    summary: 'The dependent access request catalog was asked without the ' +
+      'entitlement it is scoped by, or under one the entitlements catalog ' +
+      'does not list (#2022, the CATALOG companion\'s scope_params).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0164',
+    summary: 'The dependent access request catalog was asked while ' +
+      'authzen.accessRequestCatalogScopes is off (#2022).',
+    spec: 'HTTP 403 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0165',
+    summary: 'A submission\'s requested_access.entitlement_scope was ' +
+      'missing where the entitlement chosen has a dependent catalog, was ' +
+      'not one of its items, or was given where it has none (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0166',
+    summary: 'A submission\'s client.actor.assertion did not verify: not a ' +
+      'compact JWS, no key set bound to its issuer assigned to the ' +
+      'authzen-actor-assertion truststore use case, a bad signature, ' +
+      'audience or lifetime, an azp other than the caller, or a sub and ' +
+      'act chain that is not one (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0167',
+    summary: 'A submission carried a client.actor.assertion already ' +
+      'presented: its issuer and jti were claimed by an earlier submission, ' +
+      'at this node or another (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0168',
+    summary: 'A submission\'s client.actor.assertion could not be spent, ' +
+      'because the claim store could not be asked; nothing was submitted ' +
+      '(#2022).',
+    spec: 'HTTP 503 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0169',
+    summary: 'set-callbacks was refused: more than one of an ' +
+      'application\'s callback URLs was marked subscribe, and an ' +
+      'application has at most one standing subscription (#2022).',
+    spec: 'HTTP 400 { ok: false, errors } on /admin-api; the console ' +
+      'shows it; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0170',
+    summary: 'The first attempt of a standing subscription\'s callback for ' +
+      'one status could not be claimed, because the claim store could not ' +
+      'be asked, so nothing was sent then (#2022). The access-requests job ' +
+      'asks again.',
+    spec: 'logged; the callback is not sent now and is tried again by the ' +
+      'job' },
+  { code: 'STS-AUTHZEN-0171',
+    summary: 'An access request\'s Shared Signals event could not be ' +
+      'claimed, because the claim store could not be asked, so nothing was ' +
+      'sent then (#2022). The access-requests job asks again from this ' +
+      'process.',
+    spec: 'logged; the event is not sent now and is tried again by the ' +
+      'job' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

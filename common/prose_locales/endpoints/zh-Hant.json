@@ -107,6 +107,10 @@
     "en": "2fc2571728b32fa3",
     "text": "存取申請的權限目錄"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "存取申請的從屬目錄"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "存取請求的工作狀態"
