@@ -1168,8 +1168,8 @@
     "text": "Om anspråket bär varje grupps namn eller hela dess DN, vilket åsidosätter groups.claimValue. Förlitande parter skiljer sig verkligen åt: en matchar på `cn` och nästa skrevs mot ett LDAP-DN."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "Varifrån grupperna läses för den här applikationen, vilket åsidosätter groups.claimFromMemberOf — personens memberOf-attribut, eller en sökning i gruppcontainern. De två stämmer överens i den här katalogen; de är värda att skilja åt eftersom memberOf i en verklig katalog kan släpa efter."
+    "en": "2b12b14d43e5c22a",
+    "text": "Pensionerad och ignoreras (#1622). Den åsidosatte groups.claimFromMemberOf, som pensionerades med den: en persons egen memberOf tros aldrig, så gruppanspråket bär de grupper som listar personen vad den än innehåller. En post som bär den läses fortfarande in; ta bort den."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

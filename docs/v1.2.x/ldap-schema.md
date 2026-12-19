@@ -77,7 +77,9 @@ are seeded, in both modes.
 | `createTimestamp`, `modifyTimestamp` | RFC 4512 | generalized time. Read-only in product mode |
 | `entryDN` | RFC 5020 | computed at search time; read-only in product mode |
 | `stsEntryUuidAlias` | this service | the losing `entryUUID` of a two-process create race, resolved to the same entry. Protected like `entryUUID` |
-| `memberOf` | convention (never standardised) | stored only as a client writes it: nothing here maintains or computes it. `/admin/groups` reports an entry whose `memberOf` names a group that does not list it back, and `groups.claimFromMemberOf` decides whether such a value counts |
+| `memberOf` | convention (never standardised) | **kept by the directory** (since 1.2.0): the DN of every group whose `member`, `uniqueMember` or `memberUid` lists the entry, directly — nesting is not expanded. Updated with every membership change, by every door, and returned like an ordinary attribute. No client can write it (`STS-LDAP-0076`). `/admin/groups` still lists a value a group does not return, which after the upgrade is one the back-link repair could not make a membership |
+| `stsMemberOfRole` | this service | **kept by the directory**: the DN of every role under `ou=roles` that names the entry — a person by `roleMemberUser`, an application by `roleMemberApplication`, a group by its `cn` in `roleMemberGroup`. Direct only: a role held through a group is on the group. No client can write it |
+| `stsBackLinkVersion` | this service | on a realm's base entry: `1` once the realm's `memberOf` and `stsMemberOfRole` are kept by the directory. A store from before 1.2.0 has none until the `ldap.back-link-repair` job's first run |
 
 ---
 

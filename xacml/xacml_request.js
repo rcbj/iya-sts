@@ -433,9 +433,10 @@ const VOCABULARY = Object.freeze({
   UMA_CLAIM_ISSUER_DECLARED: 'urn:sts:xacml:uma:claim-issuer-declared',
   // access-subject: the DNs of the groups the requesting party is a DIRECT
   // member of, normalised, computed by the UMA endpoint from the directory
-  // (#1192). A fact rather than `memberOf`, which nothing here maintains —
-  // `ldap_server.js` says so — so a share with a group reads what the
-  // group lists, as the console's rosters do.
+  // (#1192). Read from what the group lists, as the console's rosters do:
+  // the directory keeps `memberOf` from the same lists since #1622, but a
+  // value from before then that the upgrade could not promote is a claim,
+  // and a share is decided on the group's side alone.
   UMA_REQUESTING_PARTY_GROUP: 'urn:sts:xacml:uma:requesting-party-group',
   UMA_CLIENT_GRANT_DECLARED: 'urn:sts:xacml:uma:client-grant-declared',
   // access-subject: EACH GATHERED CLAIM, after this prefix under its own

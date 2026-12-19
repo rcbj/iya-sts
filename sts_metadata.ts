@@ -1408,10 +1408,10 @@ const SPECS: Spec[] = [
               'the objectClass that defines them, and none of the syntaxes ' +
               'or matching rules is checked. memberOf is NOT from this ' +
               'document or any other — it is Microsoft\'s and OpenLDAP\'s, ' +
-              'maintained by the server in the directories that have it and ' +
-              'maintained by nothing here, so a client can write it onto an ' +
-              'entry and disagree with the group. /admin/groups reports that ' +
-              'disagreement rather than hiding it. Its applicationProcess ' +
+              'maintained by the server in the directories that have it, ' +
+              'and here too since #1622: the back-link of the groups that ' +
+              'list an entry, which no client may write and which grants ' +
+              'nothing of its own. Its applicationProcess ' +
               'class is the one REGISTERED class an application entry under ' +
               'ou=applications carries: it brings cn and description, and ' +
               'there is nothing standard anywhere for a client_id, a set of ' +
@@ -6739,10 +6739,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'would then be a new group. A MEMBER THAT NAMES NOTHING IS ' +
           'REFUSED: the directory keeps group membership to entries that ' +
           'exist, in both directions, so a delete takes a DN out of every ' +
-          'group and a write may not add one that names nothing. Nothing is ' +
-          'written onto the PERSON: memberOf is maintained ' +
-          'by nothing here and a value written there is one no other door ' +
-          'can take away. REMOVING a member is not here — it is an ' +
+          'group and a write may not add one that names nothing. The ' +
+          'PERSON\'s memberOf follows by itself: it is the directory\'s ' +
+          'back-link of the groups that list them (#1622), no client may ' +
+          'write it, and it grants nothing of its own. REMOVING a member ' +
+          'is not here — it is an ' +
           'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',

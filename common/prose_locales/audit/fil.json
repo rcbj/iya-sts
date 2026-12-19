@@ -867,6 +867,10 @@
     "en": "bcd2a9278e87d9d7",
     "text": "Nagsara nang walang Unbind ang isang naka-bind na koneksyon"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "Inalis ng upgrade ng memberOf ang isang value na isinulat ng entry para sa sarili nito na hindi inililista ng grupo nito"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "May application na nakita sa unang pagkakataon"

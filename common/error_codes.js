@@ -18134,8 +18134,9 @@ const CODES = [
     spec: 'LDAP result code 50, insufficientAccessRights' },
   { code: 'STS-LDAP-0076',
     summary: 'An add or modify named an attribute the directory maintains ' +
-      'itself: entryUUID or stsProvisionedBy in every mode, and in product ' +
-      'mode createTimestamp, modifyTimestamp and entryDN as well.',
+      'itself: entryUUID, stsProvisionedBy, memberOf, stsMemberOfRole or ' +
+      'stsBackLinkVersion (#1622) in every mode, and in product mode ' +
+      'createTimestamp, modifyTimestamp and entryDN as well.',
     spec: 'LDAP result code 19, constraintViolation' },
   { code: 'STS-LDAP-0077',
     summary: 'A delete or rename of a realm\'s bootstrap administrator ' +
@@ -18897,6 +18898,21 @@ const CODES = [
       'that wrote; the write stands. Evidence for #2615, where a ' +
       'relationship presented a certificate no logged issuance made.',
     spec: 'none — a warning' },
+  { code: 'STS-LDAP-0306',
+    summary: 'The back-link repair (the ldap.back-link-repair scheduler job, ' +
+      '#1622) failed in a realm: memberOf and stsMemberOfRole there are as ' +
+      'the membership writes left them, and the realm keeps the back-link ' +
+      'version it had. The scheduler records the run as failed; the next ' +
+      'run, or Run now on /admin/scheduler, tries again.',
+    spec: 'none — a scheduler run failure' },
+  { code: 'STS-LDAP-0307',
+    summary: 'The back-link upgrade (#1622) dropped memberOf values entries ' +
+      'had written for themselves that no group\'s member list backed: such ' +
+      'a value granted its group until then and grants nothing now. Each ' +
+      'is an audit row, directory.memberof-dropped, naming the entry and ' +
+      'the group; add the person to the group where the membership was ' +
+      'real.',
+    spec: 'none — a logged warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -30699,8 +30715,10 @@ const CODES = [
   { code: 'STS-ADMIN-0586',
     summary: 'A console role revoke was refused because the person holds the ' +
       'role through a memberOf value on their own entry, which this ' +
-      'console does not write.',
-    spec: 'HTTP 400 (API) or a 303 with error=' },
+      'console does not write. Retired with #1622: a person\'s own ' +
+      'memberOf grants no role, so there is nothing such a revoke could ' +
+      'leave behind.',
+    spec: 'HTTP 400 (API) or a 303 with error=', retired: true },
   { code: 'STS-ADMIN-0587',
     summary: 'The console roles\' directory slot was offered a filler ' +
       'missing required functions and was not installed; the roles read as ' +
@@ -34295,6 +34313,13 @@ const CODES = [
     spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
       'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
       'sent' },
+  { code: 'STS-REG-0381',
+    summary: 'groups.claimFromMemberOf, or an application\'s ' +
+      'appGroupsClaimFromMemberOf, is set on and was ignored: both are ' +
+      'retired (#1622). A person\'s own memberOf is never believed, so a ' +
+      'groups claim carries the groups that list them and nothing else. ' +
+      'Said once per process; remove the setting.',
+    spec: 'none — a logged warning' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

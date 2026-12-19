@@ -867,6 +867,10 @@
     "en": "bcd2a9278e87d9d7",
     "text": "أُغلق اتصال مربوط دون طلب Unbind"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "حذفت ترقية memberOf قيمةً كتبها مدخل لنفسه ولا تُدرجه مجموعتها"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "شوهد تطبيق للمرة الأولى"

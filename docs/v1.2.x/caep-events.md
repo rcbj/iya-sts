@@ -513,8 +513,8 @@ somebody left the group that authorises them.
   - an attribute the claim catalogue maps (`mail` is `email`, `l` is
     `address.locality`, and so on): the claim, with its new value, or `null`
     for one now empty;
-  - a group joined or left, or a group renamed, and a person's own `memberOf`:
-    the groups claim, with the whole list as it is now.
+  - a group joined or left, or a group renamed (which moves the person's
+    `memberOf` with it): the groups claim, with the whole list as it is now.
   - a **role** given or taken away (`/admin/roles`, `/admin-api/roles`, or an
     `ldapadd`, `ldapmodify`, `ldapdelete` or rename under `ou=roles`), for
     each person it named or whose group it named: the roles claim as it is

@@ -18142,7 +18142,7 @@ const SETTINGS = [
 
   // WHAT A PERSON MAY CHANGE ON THEIR OWN ENTRY OVER THE SOCKET, in product
   // mode (2026-09-12). An ALLOWLIST because the directory is schemaless and the
-  // names that matter look ordinary — `memberOf` grants the console roles,
+  // names that matter look ordinary — `memberOf` is the membership back-link,
   // `employeeType` is what the seeded XACML policy decides on, `mail` and `cn`
   // are asserted in tokens. `ldap/ldap_server.js`'s `directoryWriteRefusal()`
   // argues the rule this list is one half of. Per realm, like every runtime
@@ -21538,22 +21538,25 @@ const SETTINGS = [
                  'DNs — and a client that has only ever parsed one of them ' +
                  'has never run the other path.' },
 
+  // RETIRED ON 2026-12-19 (#1622, rcbj's decision): a person's own memberOf
+  // is never believed, so there is nothing left for this to choose. The row
+  // STAYS, as xacml.pepNotifyAllowHttp's did, so an appconfig file, the
+  // environment or a stored value naming it still loads — an older env/ copy
+  // carries `claimFromMemberOf: true` — and the value is ignored, said once
+  // per process by `common/group_claims.ts` (STS-REG-0381). The default is
+  // off now, so only a value somebody set is reported.
   { key: 'groups.claimFromMemberOf', group: 'Group claim',
-    label: 'Believe an entry\'s own memberOf',
-    env: 'STS_GROUPS_CLAIM_FROM_MEMBEROF', type: 'bool', dflt: true,
+    label: 'Believe an entry\'s own memberOf (retired, ignored)',
+    env: 'STS_GROUPS_CLAIM_FROM_MEMBEROF', type: 'bool', dflt: false,
     runtime: true,
-    description: 'Whether a group named by the PERSON\'S own `memberOf` ' +
-                 'counts as membership when the group entry does not list ' +
-                 'them back. Nothing in this directory maintains memberOf — ' +
-                 'it is not even a standard attribute — so a client that ' +
-                 'writes it creates exactly that disagreement, and ' +
-                 '/admin/groups exists partly to SHOW it. This setting is ' +
-                 'which side of it a token believes. On by default, because ' +
-                 'a client that wrote memberOf and got no claim has been ' +
-                 'told nothing about why; off is how the group entry stays ' +
-                 'the only authority. Either way the group has to EXIST here ' +
-                 '— a memberOf naming nothing does not invent a group to put ' +
-                 'in a token.' },
+    description: 'RETIRED ON 2026-12-19 AND IGNORED. A person\'s own ' +
+                 'memberOf is never believed: the directory keeps it from ' +
+                 'the groups that list them, no client may write it, and a ' +
+                 'groups claim carries the groups that list a person and ' +
+                 'nothing else. The setting is still accepted, so a ' +
+                 'configuration that names it keeps starting; turned on, it ' +
+                 'changes nothing and is logged once per process ' +
+                 '(STS-REG-0381). Remove it.' },
 
   // THE CAP (#2247, ASVS 5.0.0 4.2.5): the groups claim's share of an access
   // token or ID Token, past which it is an OpenID Connect Core section 5.6.2
@@ -28298,8 +28301,7 @@ const CLAIM_SHAPING_SETTINGS = {
   'roles.claimName': 'roles.claimName',
   'groups.claim': 'groups.claimName',
   'groups.claimName': 'groups.claimName',
-  'groups.claimValue': 'groups.claimName',
-  'groups.claimFromMemberOf': 'groups.claimName'
+  'groups.claimValue': 'groups.claimName'
 };
 
 // What a claim-shaping setting and its claim's name are before a write, or

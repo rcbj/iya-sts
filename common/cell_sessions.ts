@@ -683,7 +683,8 @@ class CellSessions {
       const lower = name.toLowerCase();
       return CREDENTIAL_ATTRIBUTES.indexOf(lower) >= 0 ||
         CREDENTIAL_PATTERN.test(lower) || lower === 'entryuuid' ||
-        lower === 'uid' || lower === 'memberof' || lower === 'objectclass';
+        lower === 'uid' || lower === 'memberof' ||
+        lower === 'stsmemberofrole' || lower === 'objectclass';
     });
   }
 
@@ -922,6 +923,9 @@ class CellSessions {
       }
     });
     delete set.memberof;
+    // The role back-link is the home directory's too (#1622): a write, not
+    // a read, and so by its stored name (`tests/model_entry_reads.js`).
+    delete set.stsmemberofrole;
     // The values the compare read: what was projected, which is what the
     // door saw (a projection is never written here).
     const read: Record<string, any> = {};
@@ -982,6 +986,9 @@ class CellSessions {
       }
     });
     delete set.memberof;
+    // The role back-link is the home directory's too (#1622): a write, not
+    // a read, and so by its stored name (`tests/model_entry_reads.js`).
+    delete set.stsmemberofrole;
     const uuid = CellSessions.uuidOf(now) || CellSessions.uuidOf(was);
     if (!home || !uuid || !Object.keys(set).length) {
       log.debug("Leaving CellSessions.projectionWrite(). Nothing to send.");

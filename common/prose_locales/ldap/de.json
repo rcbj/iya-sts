@@ -1168,8 +1168,8 @@
     "text": "Ob der Claim den Namen jeder Gruppe oder ihren ganzen DN trägt; überschreibt groups.claimValue. Vertrauende Seiten unterscheiden sich wirklich: eine vergleicht anhand von `cn`, die nächste wurde gegen einen LDAP-DN geschrieben."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "Woher die Gruppen für diese Anwendung gelesen werden; überschreibt groups.claimFromMemberOf — das Attribut memberOf der Person oder eine Suche im Gruppen-Container. Die beiden stimmen in diesem Verzeichnis überein; sie auseinanderzuhalten lohnt, weil das memberOf eines echten Verzeichnisses nachhinken kann."
+    "en": "2b12b14d43e5c22a",
+    "text": "Zurückgezogen und ignoriert (#1622). Es überschrieb groups.claimFromMemberOf, das mit ihm zurückgezogen wurde: Dem eigenen memberOf einer Person wird nie geglaubt, daher trägt der Gruppen-Claim die Gruppen, die sie aufführen, was auch immer hier steht. Ein Eintrag, der es trägt, wird weiter geladen; entfernen Sie es."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

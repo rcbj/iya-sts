@@ -325,6 +325,8 @@ declare namespace IyaDomain {
     entryDN?: string;
     stsEntryUuidAlias?: string[];
     memberOf?: string[];
+    memberOfRole?: string[];
+    backLinkVersion?: string;
   }
 
   /**

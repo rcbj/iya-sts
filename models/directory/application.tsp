@@ -2243,7 +2243,7 @@ model Application {
     kind: "single",
     from: "by hand",
     overrides: "groups.claimFromMemberOf",
-    what: "Where the groups are read from for this application, overriding groups.claimFromMemberOf — the person's memberOf attribute, or a search of the groups container. The two agree in this directory; they are worth telling apart because a real directory's memberOf can lag."
+    what: "Retired and ignored (#1622). It overrode groups.claimFromMemberOf, retired with it: a person's own memberOf is never believed, so the groups claim carries the groups that list them whatever this holds. An entry carrying it still loads; remove it."
   })
   appGroupsClaimFromMemberOf?: string;
   // ---------------------------------------------------------------------

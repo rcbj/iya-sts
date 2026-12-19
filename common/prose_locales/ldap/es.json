@@ -1168,8 +1168,8 @@
     "text": "Si el claim lleva el nombre de cada grupo o su DN completo, prevaleciendo sobre groups.claimValue. Las partes que confían realmente difieren: una compara por `cn` y la siguiente se escribió contra un DN de LDAP."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "De dónde se leen los grupos para esta aplicación, prevaleciendo sobre groups.claimFromMemberOf — el atributo memberOf de la persona, o una búsqueda en el contenedor de grupos. Los dos coinciden en este directorio; vale la pena distinguirlos porque el memberOf de un directorio real puede ir con retraso."
+    "en": "2b12b14d43e5c22a",
+    "text": "Retirado y se ignora (#1622). Sustituía a groups.claimFromMemberOf, retirado con él: nunca se cree el propio memberOf de una persona, así que el claim de grupos lleva los grupos que la incluyen, contenga esto lo que contenga. Una entrada que lo lleve se sigue cargando; elimínelo."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",
