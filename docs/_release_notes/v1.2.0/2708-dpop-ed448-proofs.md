@@ -2,6 +2,7 @@
 title: "A DPoP proof signed with an Ed448 key is accepted"
 kind: fixed
 issue: 2708
+pr: 2947
 ---
 
 A DPoP proof whose key is an Ed448 key under `EdDSA` was refused, although
