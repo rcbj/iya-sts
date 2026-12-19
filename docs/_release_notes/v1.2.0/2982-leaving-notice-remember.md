@@ -2,6 +2,7 @@
 title: "A leaving notice can remember Continue for a site, for the session"
 kind: added
 issue: 2982
+pr: 2985
 ---
 The notice shown before a link or a protocol redirect leaves this service
 has a box, not ticked: *Don't ask again for* the site *during this
