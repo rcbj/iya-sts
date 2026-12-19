@@ -16274,6 +16274,26 @@ const CODES = [
       'both registering could not be asked. The sign-in is refused; the ' +
       'next one finds the registration made.',
     spec: 'HTTP 502 page' },
+  { code: 'STS-FED-0272',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token verified, and ' +
+      'its header typ is not at+jwt (or application/at+jwt, compared ' +
+      'case-insensitively): RFC 9068 section 4 step 1. A JWT of another ' +
+      'type, an ID Token signed by the same key among them, is not an ' +
+      'access token (#2980). Refused in every mode.',
+    spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0273',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token verified, and ' +
+      'its aud does not contain the relationship\'s fedAccessTokenAudience: ' +
+      'RFC 9068 section 4 step 4. The partner minted it for another resource ' +
+      '(#2980). Refused in every mode.',
+    spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0274',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token arrived at a ' +
+      'relationship with no fedAccessTokenAudience, so RFC 9068 section 4 ' +
+      'step 4 has nothing to hold its aud to (#2980). readinessOf() names ' +
+      'the field once fedJwks or fedJwksUri is set; this is the sign-in ' +
+      'that began before it was cleared.',
+    spec: 'HTTP 401 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +

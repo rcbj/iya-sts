@@ -164,6 +164,10 @@ import RedirectNotice = require('../common/redirect_notice');
 import zlib = require('zlib');
 import AtprotoClient = require('./atproto_client');
 import FapiClient = require('./fapi_client');
+// RFC 9068's header rule, read through the one library this service's own
+// resource servers use (#2980), so `at+jwt` has one spelling here. A leaf:
+// it requires only `common/` modules and `authorization_servers.ts`.
+import jwtAccessTokens = require('../oauth-oidc/jwt_access_token');
 import xmldom = require('../common/xml_parser');
 // One signer and one verifier for the whole service since 2026-08-27.
 import stsCrypto = require('../common/crypto');
@@ -1502,6 +1506,90 @@ class FederationSp {
     }
     return kind === 'jwk' ? { kind: 'jwk', jwk: detail || null }
                           : { kind: kind === 'none' ? 'none' : 'certificate' };
+  }
+
+  /**
+   * The RFC 8707 resource indicator a plain OAuth 2.0 relationship asks its
+   * partner for (#2980): its `fedAccessTokenAudience` where that is an
+   * absolute URI with no fragment — RFC 8707 section 2 takes nothing else —
+   * and '' otherwise. A value that is not one (an API's name, a scope a
+   * partner addresses its tokens by) is still the audience the token is held
+   * to; it is only not SENT, because sending it would be a request the
+   * specification calls invalid.
+   *
+   * @param record - the federation relationship
+   * @returns the absolute URI to send as `resource`, or ''
+   */
+  static resourceIndicatorOf(record: any): string {
+    helpers.log.debug("Entering FederationSp.resourceIndicatorOf().");
+    const value = record && record.fedProtocol === 'oauth2'
+      ? String(record.fedAccessTokenAudience || '').trim() : '';
+    if (!value || value.indexOf('#') >= 0 ||
+        !/^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$/.test(value)) {
+      helpers.log.debug("Leaving FederationSp.resourceIndicatorOf(). None.");
+      return '';
+    }
+    helpers.log.debug("Leaving FederationSp.resourceIndicatorOf().");
+    return value;
+  }
+
+  /**
+   * Holds a plain OAuth 2.0 partner's VERIFIED JWT access token to RFC 9068
+   * section 4 steps 1 and 4 (#2980), the two its signature and issuer check
+   * do not cover: the header `typ` is `at+jwt` (RFC 7515 section 4.1.9's
+   * case-insensitive comparison, `application/` optional), and `aud` contains
+   * the relationship's `fedAccessTokenAudience`, compared whole. In every
+   * mode, as this service's own resource servers do (oauth-oidc/CLAUDE.md
+   * 3ah): the profile is what the token IS.
+   *
+   * @param token - the compact JWS, already verified
+   * @param payload - its verified claims
+   * @param record - the federation relationship
+   * @returns null, or `{ errorCode, title, why }`
+   */
+  static accessTokenRefusal(token: string, payload: any,
+                            record: any): any {
+    helpers.log.debug("Entering FederationSp.accessTokenRefusal().");
+    const typ = jwtAccessTokens.typOf(token);
+    if (!jwtAccessTokens.isAccessTokenType(typ)) {
+      helpers.log.debug("Leaving FederationSp.accessTokenRefusal(). " +
+                        'Not at+jwt.');
+      return { errorCode: 'STS-FED-0272',
+               title: 'The access token is not a JWT access token',
+               why: 'Its header says typ ' +
+                 (typ ? '"' + typ + '"' : 'nothing') + ', and RFC 9068 section 4 step 1 requires at+jwt (or ' +
+                 'application/at+jwt). A JWT of any other type — an ID Token ' +
+                 'signed by the same key among them — is not an access token ' +
+                 'and is refused.' };
+    }
+    const expected = String(record.fedAccessTokenAudience || '').trim();
+    if (!expected) {
+      helpers.log.debug("Leaving FederationSp.accessTokenRefusal(). No " +
+                        'audience configured.');
+      return { errorCode: 'STS-FED-0274',
+               title: 'This relationship names no audience for its ' +
+                 'access tokens',
+               why: 'fedAccessTokenAudience is empty, and RFC 9068 section 4 ' +
+                 'step 4 refuses a JWT access token whose aud does not ' +
+                 'contain the identifier this relationship expects for ' +
+                 'itself. Set it to the audience the partner addresses ' +
+                 'tokens for this relationship to.' };
+    }
+    const aud = [].concat(payload && payload.aud !== undefined
+      ? payload.aud : []).map((one) => String(one));
+    if (aud.indexOf(expected) < 0) {
+      helpers.log.debug("Leaving FederationSp.accessTokenRefusal(). " +
+                        'Another audience.');
+      return { errorCode: 'STS-FED-0273',
+               title: 'The access token is for another audience',
+               why: 'Its aud is ' + (aud.length ? JSON.stringify(aud)
+                 : 'absent') + ', and this relationship expects "' +
+                 expected + '" (fedAccessTokenAudience). RFC 9068 section 4 ' +
+                 'step 4: a token the partner minted for any other resource ' +
+                 'is refused.' };
+    }
+    helpers.log.debug("Leaving FederationSp.accessTokenRefusal().");
+    return null;
   }
 
   /**
@@ -6733,6 +6821,15 @@ class FederationSp {
     if (mode === 'jwt') {
       params.set('response_mode', 'jwt');
     }
+    // THE AUDIENCE THIS RELATIONSHIP HOLDS A JWT ACCESS TOKEN TO (#2980),
+    // asked for by RFC 8707's `resource` where it is an absolute URI, so
+    // a partner that implements resource indicators addresses the token to
+    // it. A partner that does not ignores the parameter (RFC 6749 section
+    // 3.1), and the check at the callback is what holds either way.
+    const resource = FederationSp.resourceIndicatorOf(record);
+    if (resource) {
+      params.set('resource', resource);
+    }
     // A LOGIN HINT FROM A PARTNER THAT STARTED THE SIGN-IN (#930, OpenID
     // Connect Core 1.0 section 4), passed back to it as it came.
     if (context.loginHint) {
@@ -10338,6 +10435,12 @@ class FederationSp {
       redirect_uri: this.acsUrl(baseUrlOf(req), record),
       code_verifier: context.pkceVerifier
     };
+    // RFC 8707 section 2.2 (#2980): the same resource indicator the
+    // authorization request carried, so the token is minted for it.
+    const resource = FederationSp.resourceIndicatorOf(record);
+    if (resource) {
+      form.resource = resource;
+    }
     const options: any = { method: 'POST', form: form };
     let authenticated: Promise<any> = Promise.resolve(null);
     // A FAPI profile (#931) authenticates with private_key_jwt, and a 2.x
@@ -11145,6 +11248,18 @@ class FederationSp {
                         verified.why);
         }
         const payload = verified.payload;
+        // RFC 9068 SECTION 4 (#2980): the signature and the issuer are steps
+        // 2 and 3; step 1 (the header's type) and step 4 (an audience naming
+        // THIS relationship) were missing, so a token the partner minted for
+        // any of its other APIs signed a person in here.
+        const refusal = FederationSp.accessTokenRefusal(accessToken, payload,
+                                                        record);
+        if (refusal) {
+          // error-code: none — accessTokenRefusal()'s, one of 0272-0274
+          errorCodes.mark(res, refusal.errorCode);
+          return this.refuse(res, record, HttpStatus.UNAUTHORIZED,
+                             refusal.title, refusal.why);
+        }
         const bag = {};
         Object.keys(payload).forEach((name) => {
           if (['iss', 'aud', 'exp', 'iat', 'nbf', 'jti', 'client_id', 'scope',

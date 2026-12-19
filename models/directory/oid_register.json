@@ -83,6 +83,7 @@
   "estDefaultProfile": 78,
   "estServerKeyGeneration": 79,
   "fedAcceptSignout": 80,
+  "fedAccessTokenAudience": 1402,
   "fedAllowUnencrypted": 81,
   "fedAllowUnsolicited": 82,
   "fedAllowedTenants": 83,
