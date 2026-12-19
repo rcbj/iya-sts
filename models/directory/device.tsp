@@ -35,6 +35,7 @@ namespace IyaSts.Directory;
   ]
 })
 model Device {
+  @protectedField(#{why: "It names the entry: the device id."})
   @attr(#{
     kind: "single",
     what: "The device id, a UUID."

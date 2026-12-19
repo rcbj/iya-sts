@@ -217,6 +217,65 @@ writes are allowed again, and the Security Administrator's group and the
 User of a person who holds that role still need a caller holding
 SECURITY_ADMIN (`403`, `STS-SCIM-0086`).
 
+### Protected fields need ADMIN_WRITE
+
+**A change to a [protected field](ldap.md#protected-fields) of an existing
+resource needs a caller holding ADMIN_WRITE, in every mode** (since 1.2.0,
+#2971). Over SCIM those are a Group's `members` and `displayName`, and a
+User's `userName` and the `name` members that are `cn` and `sn`. Ordinary
+fields and creation still need only `scim:write`: a client creates a User
+with its name and a Group with its members, changes a User's address or
+title, and deletes either. Development's unauthenticated SCIM may still
+create resources and change ordinary fields, and is refused a protected
+field. A `PUT` that sends back the members a Group already has changes
+nothing and is not refused.
+
+The refusal is `403` with an RFC 7644 Error naming the fields, recorded as
+`STS-SCIM-0093`. Whether the caller holds the role is asked when the write
+is made, so a membership taken away while a request waits is taken away for
+its write.
+
+### Setting up a provisioning application
+
+A provisioning application that manages group memberships or renames
+people holds ADMIN_WRITE **as a member of the realm's ADMIN_WRITE role**,
+the same arrangement a Security Administrator's application has for
+SECURITY_ADMIN. It needs no console role and no `admin:write` scope: the
+role membership is the grant, and its SCIM token still carries only
+`scim:write`.
+
+On the console:
+
+1. **Applications**: register the application (or open it) and give it the
+   SCIM scope it authenticates with (`scim:write` for an OAuth client).
+2. On **`/admin/roles`**, find **ADMIN_WRITE** and add the
+   application to it as a member of kind *application*, by its identifier.
+3. Take the application out of the role to take the grant away; its next
+   write of a protected field is refused.
+
+With `/admin-api`, as an administrator holding Admin Write:
+
+```bash
+# Make the application a member of ADMIN_WRITE.
+curl -X POST https://sts.example.com/admin-api/roles/add-member \
+  -H "Authorization: DPoP $TOKEN" -H "DPoP: $PROOF" \
+  -H 'Content-Type: application/json' \
+  -d '{"role": "ADMIN_WRITE", "kind": "application",
+       "member": "provisioner"}'
+
+# And to take it away.
+curl -X POST https://sts.example.com/admin-api/roles/remove-member \
+  -H "Authorization: DPoP $TOKEN" -H "DPoP: $PROOF" \
+  -H 'Content-Type: application/json' \
+  -d '{"role": "ADMIN_WRITE", "kind": "application",
+       "member": "provisioner"}'
+```
+
+Membership of ADMIN_WRITE gives the application nothing beyond SCIM's
+protected fields unless it also asks for `admin:write` on `/admin-api`. The
+administrators of the realm stay out of its reach either way: with
+`scim.protectAdministrators` on (the default), no SCIM caller writes them.
+
 ### Authentication: all six schemes of RFC 7644 section 2
 
 RFC 7644 section 2 defines no SCIM credential of its own: "The SCIM protocol is

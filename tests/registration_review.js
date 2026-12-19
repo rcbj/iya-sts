@@ -943,7 +943,11 @@ async function child() {
       path: '/scim/v2/Users/' + scimId, headers: scimHeaders,
       body: JSON.stringify({ schemas: [
         'urn:ietf:params:scim:schemas:core:2.0:User'],
-        userName: 'leaver2', active: active }) });
+        // The name the entry holds, sent back unchanged: cn and sn are
+        // protected fields (#2971), and a PUT that left them out would
+        // change them, which this SCIM caller may not.
+        userName: 'leaver2', name: { formatted: 'L', familyName: 'L' },
+        active: active }) });
   };
   const stampedBefore = !!(entry('leaver2').stsdeletionrequestedat ||
                            []).length;

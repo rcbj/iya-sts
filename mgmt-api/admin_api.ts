@@ -178,6 +178,7 @@ import scopePolicy = require('../common/scope_policy');
 // (#302, #303) — what the gate hands the access-control policy. A library
 // (rule 3).
 import rolePermissions = require('../common/role_permissions');
+import ProtectedFields = require('../common/protected_fields');
 // The password policy's FIELD TABLE, which the request schema of
 // `save-password-policy` is generated from — for `narrowDoorProperties()`'s
 // reason: a hand-written list of what an operation accepts is a second
@@ -1671,6 +1672,19 @@ class AdminApi {
     const { log } = this.deps;
     log.debug("Entering AdminApi.sendJson(). status=" + status);
     let body = answer;
+    // A PROTECTED FIELD THE DIRECTORY REFUSED (#2971): whatever answer the
+    // action built around the refusal, the caller is told it was not
+    // allowed, and why, as every other refusal of this gate is — a 403.
+    const principal = ProtectedFields.principal();
+    if (principal && principal.refused && status >= HttpStatus.BAD_REQUEST &&
+        status < HttpStatus.INTERNAL_SERVER_ERROR) {
+      errorCodes.mark(res, 'STS-API-0152');
+      status = HttpStatus.FORBIDDEN;
+      body = { error: 'forbidden', errors: [principal.refused.sentence +
+        ' Ask with a token carrying admin:write whose subject holds ' +
+        'ADMIN_WRITE (grant the console role on /admin/rbac, or make an ' +
+        'application a member of ADMIN_WRITE on /admin/roles).'] };
+    }
     // A 500 is by definition something nobody planned to say, so product mode
     // says nothing of it to the caller (ASVS 5.0.0 16.5.1). The sites that send
     // one log it.
@@ -14218,7 +14232,12 @@ class AdminApi {
               admit();
             }
             if (admitted.yes) {
-              next();
+              // WHO IS WRITING (#2971), for the directory's protected-field
+              // question at every write this request makes: a token
+              // carrying admin:write whose subject holds ADMIN_WRITE when
+              // the write is made (`writePrincipalFor()`).
+              ProtectedFields.as(self.writePrincipalFor(res, claims,
+                                                        tokenRealm), next);
             }
           } catch (err) {
             log.debug("Caught in AdminApi.registerGate(): " +
@@ -14246,10 +14265,48 @@ class AdminApi {
       // the signed-in person's own token, so there is no console session to
       // fall back to, and a setting that opened this gate would open the
       // console with it. `common/mode.js`'s `opensManagementApi()` argues it.
+      //
+      // **AN OPEN API HOLDS NO ROLE (#2971)**: nobody is asking, so a change
+      // to a protected field is refused here as development's
+      // unauthenticated SCIM's is, in every mode; the rest of the API is as
+      // open as it was.
       // ---------------------------------------------------------------------
-      return next();
+      return ProtectedFields.as({ door: 'admin-api', who: '',
+        holdsAdminWrite: function () {
+          return false;
+        } }, next);
     });
     log.debug("Leaving AdminApi.registerGate().");
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE PROTECTED FIELDS OVER THE MANAGEMENT API (#2971, rcbj 2026-12-19). A
+  // change to a field the model marks `@protectedField` — a group's or a
+  // role's members, a person's uid, cn or sn, the name of an entry — needs a
+  // token carrying `admin:write` whose subject holds ADMIN_WRITE. An owner's
+  // token (`owner:write`, #607) and a Security Administrator's
+  // (`admin:security`, #645) reach other operations on the same objects and
+  // are refused this one. Asked AT THE WRITE: the subject's roles are read
+  // again then, so a role taken away while the request waits is taken away
+  // for its write.
+  // ---------------------------------------------------------------------------
+  writePrincipalFor(res: any, claims: any, tokenRealm: string): any {
+    log.debug("Entering AdminApi.writePrincipalFor().");
+    const caller = (res && res.locals && res.locals.apiCaller) || {};
+    const scopes: string[] = (caller.scopes || []).slice(0);
+    log.debug("Leaving AdminApi.writePrincipalFor().");
+    return {
+      door: 'admin-api',
+      who: String(caller.name || ''),
+      holdsAdminWrite: function (): boolean {
+        if (scopes.indexOf('admin:write') < 0) {
+          return false;
+        }
+        const now = rolePermissions.effectiveRoles(claims, scopes,
+                                                   tokenRealm);
+        return !!now && (now.roles || []).indexOf('ADMIN_WRITE') >= 0;
+      }
+    };
   }
 
   // THE TABLE'S ROUTES, registered by the exported `registerRoutes(app)`

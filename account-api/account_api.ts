@@ -53,6 +53,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import realms = require('../common/realms');
+import ProtectedFields = require('../common/protected_fields');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import validation = require('../common/validation');
@@ -483,6 +484,35 @@ class AccountApi {
     log.debug("Entering AccountApi.recentAuthSeconds().");
     log.debug("Leaving AccountApi.recentAuthSeconds().");
     return Number(config.value('account.recentAuthMinutes')) * 60;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE PROTECTED FIELDS OVER THE ACCOUNT API (#2971, rcbj 2026-12-19). A
+  // person changing a field of their own entry the model marks
+  // `@protectedField` (their uid, cn or sn) needs to hold ADMIN_WRITE in the
+  // realm, asked when the write is made; `account:manage` is not
+  // `admin:write`. The portal's own profile form refuses it in so many words
+  // first (`portal/portal_registration.ts`, STS-SREG-0042). Read through a
+  // require at the call: the console's roster module is far heavier than
+  // this API, and nothing here may move its load.
+  // ---------------------------------------------------------------------------
+  private writePrincipalFor(caller: AccountCaller | null): any {
+    const { log } = this.deps;
+    log.debug("Entering AccountApi.writePrincipalFor().");
+    const who = caller ? String(caller.username || '') : '';
+    const realm = caller ? String(caller.realm || '') : '';
+    log.debug("Leaving AccountApi.writePrincipalFor().");
+    return {
+      door: 'account-api',
+      who: who,
+      holdsAdminWrite: function (): boolean {
+        if (!who) {
+          return false;
+        }
+        const held = require('../admin-ui/admin_rbac').rolesOf(who, realm);
+        return !!held && held.write === true && held.open !== true;
+      }
+    };
   }
 
   // The latest authentication event of the session this token came from.
@@ -1329,7 +1359,12 @@ class AccountApi {
       return undefined;
     }
     try {
-      const out = await op.handler(req, res, caller, input);
+      // WHO IS WRITING (#2971): the signed-in person, for the directory's
+      // protected-field question at every write the operation makes.
+      const out = await ProtectedFields.as(
+        this.writePrincipalFor(caller), function () {
+          return op.handler(req, res, caller, input);
+        });
       log.debug("Leaving AccountApi.run().");
       return out;
     } catch (e) {

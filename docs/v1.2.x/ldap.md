@@ -358,6 +358,43 @@ count (`STS-LDAP-0307`) and records `stsBackLinkVersion: 1` on the realm's
 base entry. Nothing has to be run by hand. Where a dropped value was a real
 membership, add the person to the group.
 
+### Protected fields
+
+**Some fields of an existing entry can be changed only by an
+administrator, in every mode — development included** (since 1.2.0, #2971).
+They are each directory model's naming and required fields and its
+memberships: a person's `uid`, `cn` and `sn`; a group's `cn`, `member`,
+`uniqueMember` and `memberUid`; a role's name and members; an application's
+identifier and `cn`; the naming `cn` of a device, a SPIFFE registration, a
+federation relationship and an attribute source; and the back-links
+`memberOf` and `stsMemberOfRole`, which no client writes at all. The list is
+the model's, and [Directory models](data-model-directory.md#protected-fields)
+draws it.
+
+"An administrator" is a principal holding **ADMIN_WRITE** in the realm:
+
+| Door | Who may change a protected field | Refusal |
+|---|---|---|
+| LDAP modify, modifyDN | A bound DN holding Admin Write, in the default realm or the entry's realm. An anonymous connection never does. | `insufficientAccessRights` (50), `STS-LDAP-0309` |
+| SCIM | A caller holding ADMIN_WRITE: a provisioning application that is a member of the ADMIN_WRITE role, or a person on the roster. An unauthenticated caller never does. See [SCIM](scim.md#setting-up-a-provisioning-application). | `403`, `STS-SCIM-0093` |
+| `/admin-api` | A token carrying `admin:write` whose subject holds ADMIN_WRITE. An owner's token (`owner:write`), a Security Administrator's (`admin:security`) and development's open API never do. | `403`, `STS-API-0152` |
+| `/account-api` | The signed-in person, only while they hold ADMIN_WRITE. | `403`, `STS-SREG-0042` on the profile form |
+
+Whether the principal holds the role is asked when the write is made, so a
+role taken away while a request waits is taken away for its write. Writing
+back the values a field already holds changes nothing and is not refused.
+**Creating an entry, and deleting one, keep each door's own rule**: a SCIM
+client with `scim:write` still creates a User with its name and a Group with
+its members, and still deletes them. What follows from a delete or a rename
+(the DN taken out of every group) is the directory's own write. So is what
+the service writes for itself: a seed, a job, a federated sign-in's
+provisioning.
+
+In development a bind checks no password, so a bind as an administrator's DN
+is as good as an administrator's, the same as the console's development
+sign-in. What the rule stops there is an anonymous connection, or a bind as
+somebody who is not an administrator, changing a membership or a name.
+
 **A group grants nothing by being a group.** The exceptions are the groups a
 role or roster names: the console's `cn=admin-read` and `cn=admin-write`, the
 XACML `REMOTE_PEPS` and `XACML_USER` groups, and a configured role's members.
@@ -415,7 +452,7 @@ closed. Each connection closed is a `directory.disconnect` row with the reason
 | Read | A read needs a bind (`insufficientAccessRights`, 50). The root DSE and a base read of a CRL entry can be read first. What a bound identity may then read is below | No restriction |
 | Who reads what | Admin Read or Admin Write reads everything in scope (the default realm's roster: every realm; a realm's own: that realm). Anybody else reads **their own entry**; of **other people**, only `ldap.directoryReadableAttributes` (**none by default**); a **group** only if they are in it, and then `cn`, `description` and `objectClass` (members too with `ldap.groupMembersReadable`); and the containers by name. Applications, federations, policies, roles, trust anchors and SPIFFE registrations are invisible. An entry they may not see answers `noSuchObject` (32), exactly as a missing one; an attribute they may not read is absent from the result and **cannot be matched by a filter**; a compare of one is 50 | Everything |
 | Credentials on the wire | A search never returns a secret attribute (`userPassword`, client secrets, reset tokens, private keys). A filter cannot match on one, and a compare against one is refused. Administrators are included | Returned like any attribute |
-| Write | Anonymous writes nothing. Admin Write in the default realm writes anything, and a realm's own administrator writes that realm. Anybody else may modify only the attributes in `ldap.selfWritableAttributes`, on their own entry. Refusals are 50 | Any connection may add, modify, rename or delete any entry in any realm |
+| Write | Anonymous writes nothing. Admin Write in the default realm writes anything, and a realm's own administrator writes that realm. Anybody else may modify only the attributes in `ldap.selfWritableAttributes`, on their own entry. Refusals are 50 | Any connection may add, modify, rename or delete any entry in any realm, **except** a change to a [protected field](#protected-fields) of an existing entry, which needs a bind as Admin Write (50, `STS-LDAP-0309`) |
 | `userPassword` | Held to the password policy (19). A pre-hashed `$scrypt$` value is refused, and so is a change to `pwdHistory` or `pwdChangedTime` | Hashed. A pre-hashed value is kept as given, which is how a directory moves between two instances |
 | Seed data | The containers only. The `roles.remotePepGroup` and `roles.xacmlUserGroup` groups are created **empty** | `cn=admin`, alice, bob and carol, `uid=sensitive` (never delegated, `stsNotDelegated`), `cn=developers`, `cn=directory-admins`, and the two privileged identities `cn=remote-pep-1` and `cn=xacml-user-1` |
 | Invented attributes | None | A persona for each auto-created person |

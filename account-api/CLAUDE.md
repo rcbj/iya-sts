@@ -305,6 +305,15 @@ token from the same sign-in (`owner:read`, `owner:write`; `portal/CLAUDE.md`,
 unchanged; the portal's sign-in names this API and `/admin-api` as its two
 resources, and the code is redeemed for this one.
 
+## A protected field is changed only by an administrator (#2971)
+
+Every operation runs under `writePrincipalFor()`'s principal: the signed-in
+person, holding ADMIN_WRITE only while the roster says so (never the open
+development console). A person's `uid`, `cn` and `sn` are protected
+(`ldap/CLAUDE.md`, *THE PROTECTED FIELDS*), so the profile form refuses a
+change to one before writing (`portal/portal_registration.ts`,
+`STS-SREG-0042`, 403), and the directory refuses any other door's.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on

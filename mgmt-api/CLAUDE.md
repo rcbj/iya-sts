@@ -3394,6 +3394,18 @@ certificate, is a 400 (`STS-ADMIN-0953`, `STS-ADMIN-0954`). What it leads to
 stays a management operation: `config/set` and `users/add-attribute`.
 `GET /admin-api/tls/trust`'s rows carry `spkiSha256` since the same change.
 
+## A protected directory field needs `admin:write` AND ADMIN_WRITE (#2971)
+
+The gate runs each operation under `writePrincipalFor()`'s principal
+(`ProtectedFields.as()`): it holds ADMIN_WRITE only when the token carries
+`admin:write` and its subject holds the role now (`effectiveRoles()`, asked
+at the write). So an owner's token (`owner:write`), a Security
+Administrator's (`admin:security`) and development's open API change no
+protected field (a membership, a name; `ldap/CLAUDE.md`, *THE PROTECTED
+FIELDS*). The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
+4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the
+caller is told it was not allowed rather than given the action's own 400.
+
 ## Transaction replay protection (#2447)
 
 `admin_transactions.ts` is create, status and revoke for the management

@@ -68,6 +68,16 @@ is accepted as one** (rcbj, #1579, 2026-11-11): the behaviour of an id is
 spread across `authn.ts`, `credentials.ts`, `federation_sp.ts` and the door
 modules, and a real table would mean restructuring `authn.ts`.
 
+**A protected field is `@protectedField(#{why})` on the property (#2971, rcbj
+2026-12-19).** `generate.mjs` writes each object's marked attributes, with its
+container and the reason, to `generated/directory.protected.json`;
+`common/protected_fields.ts` enforces it at every write door in every mode,
+and `ModelEmit.protectedFieldsDocs()` draws the table on
+`data-model-directory.md`. A field is marked here and nowhere else: a door
+that refuses one in its own words (the portal's profile form) asks
+`ProtectedFields.namesOfObject()`. `ldap/CLAUDE.md`, *THE PROTECTED FIELDS*,
+argues what an update is and who may make one.
+
 **What a console may change is each row's `editable`** (`set`, `multi`), under
 `@entry`'s `editing: true`, which gives every row of the table an `editable`,
 last, false where the row says nothing. `application.tsp` and

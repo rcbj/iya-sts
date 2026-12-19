@@ -12,7 +12,8 @@ nav_order: 13
 These are the directory models, in reading form. Each heading is
 one TypeSpec model. [Abstract data model](data-model.md) is the
 picture. [LDAP schema](ldap-schema.md) explains the names. The
-directory still enforces nothing.
+directory still enforces nothing of these models but the
+[protected fields](#protected-fields).
 
 A value is **one**, **several**, or **not stated** when the model
 does not say. A name's origin is **RFC**, **other standard**,
@@ -61,6 +62,49 @@ Do not edit it by hand.
 | [XACML policy enforcement point cluster](#xacml-policy-enforcement-point-cluster) | `XacmlPepCluster` | ou=pepClusters | 5 |
 | [XACML policy](#xacml-policy) | `XacmlPolicy` | ou=policies | 14 |
 | [XACML policy repository](#xacml-policy-repository) | `XacmlPolicyRepository` | ou=policies | 2 |
+
+## Protected fields
+
+An update to one of these fields of an existing entry needs a
+principal holding ADMIN_WRITE in the realm, or a token carrying
+`admin:write` whose subject holds it, **in every mode,
+development included**. Creating an entry with them, and deleting
+one, stay under each door's own rule. The doors are LDAP (modify
+and modifyDN), SCIM, `/admin-api` and `/account-api`; a write the
+service makes for itself (a seed, a job, a federated sign-in) is
+not asked. [LDAP](ldap.md#protected-fields) says what each door
+answers. The list is the model's `@protectedField`.
+
+| Model | Container | Protected fields |
+|---|---|---|
+| Application | ou=applications | `appIdentifier` (The application's key, which every protocol finds it by.)<br>`cn` (It names the entry.) |
+| Attribute source | ou=attributesources | `cn` (It names the entry: the source's name.) |
+| Claims provider | ou=claimproviders | none |
+| Device | ou=devices | `cn` (It names the entry: the device id.) |
+| Federation relationship | ou=federations | `cn` (It names the entry: the relationship's id.) |
+| Group | ou=groups | `cn` (It names the group, and is what a roster or a role names the group by.)<br>`member` (Group membership: who the group grants to.)<br>`uniqueMember` (Group membership, read as member is.)<br>`memberUid` (Group membership, read beside member.) |
+| Kerberos trust | ou=kerberosTrusts | none |
+| OpenID Federation entry | ou=oidfed | none |
+| Operational attributes | every entry | `memberOf` (The back-link of group membership (#1622). The directory writes it; no client may, administrator included.)<br>`stsMemberOfRole` (The back-link of role membership (#1622). The directory writes it; no client may, administrator included.) |
+| Person | ou=users | `uid` (It names the entry and is what every sign-in finds the person by.)<br>`cn` (On person's MUST list (RFC 4519), and released as the name claim.)<br>`sn` (On person's MUST list (RFC 4519), and released as the family_name claim.) |
+| Attribute policy | ou=attributePolicies | none |
+| Authentication policy | ou=authnPolicies | none |
+| Locale policy | ou=localePolicies | none |
+| Passkey policy | ou=passkeyPolicies | none |
+| Password policy | ou=passwordPolicies | none |
+| Post-login policy | ou=postLoginPolicies | none |
+| Service-account policy | ou=serviceAccountPolicies | none |
+| Role | ou=roles | `roleName` (It names the role.)<br>`roleMemberUser` (Role membership: a person who holds the role.)<br>`roleMemberGroup` (Role membership: a group whose members hold the role.)<br>`roleMemberApplication` (Role membership: an application that holds the role as itself.) |
+| Service account | ou=users | none |
+| Signer trust anchor | ou=signerTrustAnchors | none |
+| SPIFFE | ou=spiffe | `cn` (It names the entry.) |
+| Trust anchor | ou=trustAnchors | none |
+| Named truststore | ou=truststores | none |
+| Truststore assignments | ou=truststores | none |
+| XACML policy enforcement point | ou=peps | none |
+| XACML policy enforcement point cluster | ou=pepClusters | none |
+| XACML policy | ou=policies | none |
+| XACML policy repository | ou=policies | none |
 
 ## Application
 

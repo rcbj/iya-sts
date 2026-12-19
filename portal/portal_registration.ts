@@ -42,6 +42,7 @@ import DomainMap = require('../common/domain_map');
 import RedirectNotice = require('../common/redirect_notice');
 import HttpStatus = require('../common/http_status');
 import RegistrationLock = require('../common/registration_lock');
+import ProtectedFields = require('../common/protected_fields');
 
 type Json = any;
 type AccountOperation = import('../types/account-api').AccountOperation;
@@ -509,6 +510,44 @@ class PortalRegistration {
       }
       wanted.push({ name: String(checked.name || name),
                     values: (checked.values || []).map(String) });
+    }
+    // A PROTECTED FIELD (#2971): a person's uid, cn and sn are updated only
+    // by a principal holding ADMIN_WRITE, which a person editing their own
+    // profile holds only as an administrator. Refused before any write, in
+    // so many words, rather than as the directory's refusal of the first.
+    // A form that sends a protected field back unchanged changes nothing,
+    // and is not refused for it.
+    const protectedNames = ProtectedFields.namesOfObject('person');
+    const held = this.profileValues(who, wanted.map(function (one) {
+      return one.name;
+    }));
+    const unchanged = function (one: { name: string; values: string[] }):
+        boolean {
+      const norm = function (list: string[]): string {
+        return JSON.stringify(list.map(function (v) {
+          return String(v).toLowerCase();
+        }).sort());
+      };
+      return norm(held[one.name] || []) === norm(one.values);
+    };
+    const touched = wanted.filter(function (one) {
+      return protectedNames.indexOf(one.name.toLowerCase()) >= 0 &&
+        !unchanged(one);
+    }).map(function (one) {
+      return one.name.toLowerCase();
+    });
+    const principal = ProtectedFields.principal();
+    if (touched.length &&
+        !(principal && ProtectedFields.holds(principal))) {
+      const sentence = 'Your ' + touched.join(', ') + ' cannot be changed ' +
+        'here: ' + (touched.length > 1 ? 'they are protected fields' :
+                                         'it is a protected field') +
+        ', which only an administrator may change. Ask one.';
+      this.note('registration.refuse', 'STS-SREG-0042', 'refused', who,
+        sentence, { attribute: touched.join(',') });
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0042', sentence);
+      log.debug("Leaving PortalRegistration.updateProfile(). Protected.");
+      return;
     }
     // UNDER THE PERSON'S REGISTRATION LOCK (#1395's review, round two):
     // the values read for a put-back and the writes are one act, so a
