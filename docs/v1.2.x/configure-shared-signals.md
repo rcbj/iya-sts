@@ -697,6 +697,7 @@ pinned, because it becomes every SET's `iss`. See
 
 ## Related
 
+* [CAEP and RISC, in one video](caep-risc-video.md): a receiver application configured on the console, end to end.
 * [Shared Signals](shared-signals.md): every setting, and why.
 * [CAEP events](caep-events.md): what fires each CAEP event.
 * [Signals received](signals-received.md): the console and the portal as receivers.
