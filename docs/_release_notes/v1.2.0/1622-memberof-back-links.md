@@ -2,6 +2,7 @@
 title: "The directory keeps memberOf and stsMemberOfRole on every member"
 kind: behaviour-change
 issue: 1622
+pr: 2963
 ---
 
 Every entry now carries `memberOf`, the DN of each group that lists it, and
