@@ -2,6 +2,7 @@
 title: "Switches for seven user-portal offers"
 kind: added
 issue: 2446
+pr: 2448
 ---
 
 Seven settings, each on by default, say whether a realm offers a user-portal

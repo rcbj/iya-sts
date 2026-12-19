@@ -2,6 +2,7 @@
 title: "The documentation pages use one type scale and a narrower measure"
 kind: changed
 issue: 2312
+pr: 2313
 ---
 The guides use one sans-serif for text and one monospace for code, a
 shorter line, and a sidebar that keeps the section you are reading open

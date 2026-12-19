@@ -2,6 +2,7 @@
 title: "An SPN two applications list gives a ticket neither one's claims"
 kind: fixed
 issue: 2737
+pr: 2742
 ---
 
 When two applications listed the same Kerberos service principal name, the

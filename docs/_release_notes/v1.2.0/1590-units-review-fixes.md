@@ -1,7 +1,8 @@
 ---
-title: "units of work: six corrections"
+title: "Units of work: six corrections"
 kind: fixed
 issue: 1590
+pr: 2782
 ---
 
 * A change that had been answered as stored could still be waiting in memory

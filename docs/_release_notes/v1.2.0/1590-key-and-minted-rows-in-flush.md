@@ -2,6 +2,7 @@
 title: "Key rows and minted rows are written in the flush's one transaction"
 kind: changed
 issue: 1590
+pr: 2928
 ---
 
 On PostgreSQL and MariaDB, the `sts_keys` rows a process has waiting (signing

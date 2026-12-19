@@ -1,7 +1,8 @@
 ---
-title: "an option to issue only sender-constrained access tokens"
+title: "An option to issue only sender-constrained access tokens"
 kind: added
 issue: 2183
+pr: 2184
 ---
 
 `oauth2.accessTokenRequireSenderConstraint`, **off by default**. On, the token

@@ -2,6 +2,7 @@
 title: "A refused sign-out hint is not shown as the application"
 kind: fixed
 issue: 1330
+pr: 2428
 ---
 
 The sign-out refusal page no longer labels the audience of an

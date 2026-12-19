@@ -2,6 +2,7 @@
 title: "CSV exports neutralise spreadsheet formulas"
 kind: behaviour-change
 issue: 2138
+pr: 2146
 ---
 
 A report exported as CSV, and the passkey report's CSV export, now put a

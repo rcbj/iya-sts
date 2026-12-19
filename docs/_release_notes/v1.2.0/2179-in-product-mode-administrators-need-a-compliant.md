@@ -1,7 +1,8 @@
 ---
-title: "in product mode, administrators need a compliant registered device"
+title: "In product mode, administrators need a compliant registered device"
 kind: behaviour-change
 issue: 2179
+pr: 2193
 ---
 
 In product mode, a person's token for the admin console, or any token

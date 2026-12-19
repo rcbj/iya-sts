@@ -2,6 +2,7 @@
 title: "Discovery lists a stored claim language whichever worker answers"
 kind: fixed
 issue: 2596
+pr: 2599
 ---
 
 With request workers, or several nodes, discovery's

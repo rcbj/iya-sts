@@ -1,7 +1,8 @@
 ---
-title: "named truststores"
+title: "Named truststores"
 kind: added
 issue: 2118
+pr: 2134
 ---
 
 Every place the service checks a signature, a certificate chain or the

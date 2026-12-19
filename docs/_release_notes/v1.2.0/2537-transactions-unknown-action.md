@@ -2,6 +2,7 @@
 title: "An unknown action under /admin-api/transactions is a 400 that names the four"
 kind: fixed
 issue: 2537
+pr: 2538
 ---
 
 `POST /admin-api/transactions/{action}` with an action other than `status`,

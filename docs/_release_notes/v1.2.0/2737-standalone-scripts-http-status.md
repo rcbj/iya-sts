@@ -2,6 +2,7 @@
 title: "The companion, the test peer and the host-side scripts start again"
 kind: fixed
 issue: 2737
+pr: 2739
 ---
 
 The development companion and test-peer containers, the client lab, the

@@ -2,6 +2,7 @@
 title: "An outbound SCIM client's pause is kept right when two nodes record it"
 kind: fixed
 issue: 2881
+pr: 2926
 ---
 On several nodes, a success recorded at one node and a failure recorded at
 another at about the same time could leave an outbound SCIM client paused

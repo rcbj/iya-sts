@@ -1,7 +1,8 @@
 ---
-title: "the certificate authority's cryptography goes through the crypto module"
+title: "The certificate authority's cryptography goes through the crypto module"
 kind: changed
 issue: 2647
+pr: 2652
 ---
 
 The certificate authority (`common/pki.js`, `pki_revocation.js` and

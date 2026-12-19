@@ -2,6 +2,7 @@
 title: A revoked credential stays revoked
 kind: security
 issue: 1590
+pr: 2827
 backport: "1.1.x"
 ---
 A revoked verifiable credential now reads revoked in the status lists for as

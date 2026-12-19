@@ -2,6 +2,7 @@
 title: "The authentication libraries, in a video"
 kind: added
 issue: 2839
+pr: 2840
 ---
 
 A new page, [Video: the authentication libraries](authentication-libraries-video.md),

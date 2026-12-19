@@ -2,6 +2,7 @@
 title: "Verifiable credentials with idptools.com: issuance and presentation, in two videos"
 kind: added
 issue: 2516
+pr: 2517
 ---
 
 A new page, [Verifiable credentials with idptools.com](verifiable-credential-videos.md),

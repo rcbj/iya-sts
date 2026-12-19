@@ -1,7 +1,8 @@
 ---
-title: "a value the database cannot hold fails the request that wrote it"
+title: "A value the database cannot hold fails the request that wrote it"
 kind: behaviour-change
 issue: 1590
+pr: 2415
 ---
 
 With a database store, a value no column can hold (an out-of-range number,

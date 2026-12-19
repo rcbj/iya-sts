@@ -2,6 +2,7 @@
 title: "WS-Trust message integrity, and signed answers"
 kind: added
 issue: 1917
+pr: 2007
 ---
 
 A WS-Trust application can require its requests signed and name what the

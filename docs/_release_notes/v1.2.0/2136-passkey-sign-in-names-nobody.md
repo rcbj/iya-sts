@@ -1,7 +1,8 @@
 ---
-title: "the passkey sign-in no longer tells who holds a passkey"
+title: "The passkey sign-in no longer tells who holds a passkey"
 kind: security
 issue: 2136
+pr: 2331
 backport: "1.1.x"
 ---
 

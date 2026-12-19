@@ -2,6 +2,7 @@
 title: "A token of a revoked OAuth grant can no longer be restored"
 kind: security
 issue: 1590
+pr: 2852
 backport: "1.1.x"
 ---
 

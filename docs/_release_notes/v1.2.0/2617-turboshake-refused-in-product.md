@@ -1,7 +1,8 @@
 ---
-title: "in product mode, the TurboSHAKE HPKE key derivations are refused"
+title: "In product mode, the TurboSHAKE HPKE key derivations are refused"
 kind: security
 issue: 2617
+pr: 2620
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 

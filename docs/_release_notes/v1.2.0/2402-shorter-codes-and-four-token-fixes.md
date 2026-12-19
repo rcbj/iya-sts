@@ -2,6 +2,7 @@
 title: "Authorization codes live 60 seconds in product mode, and four token and cookie fixes"
 kind: security
 issue: 2402
+pr: 2407
 backport: "1.1.x"
 ---
 * **Authorization codes expire after 60 seconds in product mode** (ASVS

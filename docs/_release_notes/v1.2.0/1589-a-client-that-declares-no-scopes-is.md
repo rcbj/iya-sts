@@ -1,7 +1,8 @@
 ---
-title: "a client that declares no scopes is issued `openid` alone"
+title: "A client that declares no scopes is issued `openid` alone"
 kind: behaviour-change
 issue: 1589
+pr: 2114
 ---
 
 In product mode a client whose `oauthAllowedScope` lists nothing, typically

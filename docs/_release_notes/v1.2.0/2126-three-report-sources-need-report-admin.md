@@ -1,7 +1,8 @@
 ---
-title: "three report sources need `REPORT_ADMIN`"
+title: "Three report sources need `REPORT_ADMIN`"
 kind: behaviour-change
 issue: 2126
+pr: 2133
 ---
 
 The report sources `auditEvents`, `authActivity` and `credentialHolders`
