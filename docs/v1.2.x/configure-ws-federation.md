@@ -115,6 +115,38 @@ api applications/confirm-address '{"application":"urn:wsi:example:plain",
 `applications/discard-address` takes the same body. Adding the address
 yourself with `applications/add` confirms it too.
 
+## Encrypt the token
+
+To have the token encrypted to a relying party, put its encryption
+certificate in `samlEncryptionCertificate` on its application entry. No other
+setting is needed. Both token types are encrypted, the SAML 2.0 one as an
+`EncryptedAssertion` and the SAML 1.1 one as an `xenc:EncryptedData`, with
+AES-256-GCM, and RSA-OAEP (SHA-256) or ECDH-ES for the key
+([WS-Federation → The token](ws-federation.md#the-token)).
+
+**Console:** on the application's page, paste the certificate (PEM, or base64
+DER) into `samlEncryptionCertificate` and save. An application that is also a
+SAML 2.0 service provider gets it from the `use="encryption"` key in its SAML
+metadata, when you upload or fetch that.
+
+**API:**
+```bash
+api applications/set '{"application":"urn:wsi:example:plain",
+  "attribute":"samlEncryptionCertificate","value":"<PEM or base64 DER>"}'
+```
+
+To stop encrypting, remove the value. A certificate the service cannot use
+refuses the sign-in in product mode (`STS-WSFED-0034`) rather than sending
+the token in clear. In development the token is sent unencrypted and the
+code is logged. A certificate the realm's PKI policy refuses is refused in
+both modes (`STS-WSFED-0033`).
+
+**This service as the relying party:** a
+[WS-Federation federation relationship](configure-federation.md) publishes its
+encryption certificate in its metadata at `/federation/metadata/{id}`.
+Register that certificate here and the relationship decrypts the token. In
+product mode it refuses a token that was not encrypted (`STS-FED-0140`).
+
 ## Sign in: wsignin1.0
 
 The relying party sends the browser to:

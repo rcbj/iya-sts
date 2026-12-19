@@ -15099,6 +15099,21 @@ const CODES = [
       'built: the model describes the wire and does not reshape it, so ' +
       'this is a model gap to close.',
     spec: 'none (recorded only; the document is unchanged)' },
+  { code: 'STS-WSFED-0033',
+    summary: 'A WS-Federation sign-in was refused because the relying ' +
+      'party\'s samlEncryptionCertificate is refused as an encryption ' +
+      'recipient by the realm\'s certificate checks (paranoid PKI mode: ' +
+      'expired, not allowed to encipher, revoked), in either mode. Nothing ' +
+      'was issued; the token is never sent in clear instead (#2981).',
+    spec: 'HTTP 500 error page (the profile defines no error response)' },
+  { code: 'STS-WSFED-0034',
+    summary: 'The token of a WS-Federation sign-in could not be encrypted ' +
+      'to the relying party\'s samlEncryptionCertificate: it cannot be ' +
+      'read, its key has no XML Encryption key transport here (RSA, EC ' +
+      'and ML-KEM do), or the encryption failed. Product refuses the ' +
+      'sign-in; development sends the signed token in clear and logs this ' +
+      'every time (#2981).',
+    spec: 'HTTP 500 error page in product; none in development' },
   { code: 'STS-FED-0001',
     summary: 'A federation endpoint (login or assertion consumer service) ' +
       'was reached while federation.enabled is off.',

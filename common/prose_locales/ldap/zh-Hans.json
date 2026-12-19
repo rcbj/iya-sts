@@ -952,8 +952,8 @@
     "text": "服务提供方的元数据文档，原样缓存。它是刷新操作所存储的内容，也是为本服务无法访问其元数据的服务提供方在 SAML 2.0 页面上传（或通过 POST /admin-api/saml2/upload-metadata 上传）元数据时所存储的内容。使用它（2026-09-17）会把其中的 AssertionConsumerService 和 SingleLogoutService 端点写为已注册的回送地址（samlAssertionConsumerService、samlAcsEndpoint、samlSingleLogoutService、samlSloEndpoint），并写入其签名证书（samlSigningCertificate）、加密证书（samlEncryptionCertificate）、NameIDFormat、AuthnRequestsSigned 和 WantAssertionsSigned，以及 validUntil 和 cacheDuration。手工设置此属性只会存储文档而不使用任何内容——请使用上传。\n\n除提取出的内容外，还会保留文档本身，以便读者看到实际使用了什么。没有文档支撑的证书是一个无人能够核查的值。"
   },
   "applications.schema.attributes.samlEncryptionCertificate.what": {
-    "en": "9105bb16521de17b",
-    "text": "断言加密所用的证书，base64 DER 或 PEM。由元数据获取根据 <md:KeyDescriptor use=\"encryption\"> 写入——若没有，则退而使用未限定的 KeyDescriptor，规范说明它同时用于两种用途——对于完全没有元数据的服务提供方，也可以手工设置。\n\n它决定发出的内容。这里没有证书时，会使用已注册的 samlSigningCertificate，然后——仅在开发模式下——使用观察到的证书；都没有时，断言以明文发送（开发模式）或被拒绝（产品模式），页面会说明这一点。"
+    "en": "56c122f433ec3260",
+    "text": "断言加密所用的证书，base64 DER 或 PEM。由元数据获取根据 <md:KeyDescriptor use=\"encryption\"> 写入——若没有，则退而使用未限定的 KeyDescriptor，规范说明它同时用于两种用途——对于完全没有元数据的服务提供方，也可以手工设置。\n\n它决定发出的内容。这里没有证书时，会使用已注册的 samlSigningCertificate，然后——仅在开发模式下——使用观察到的证书；都没有时，断言以明文发送（开发模式）或被拒绝（产品模式），页面会说明这一点。\n\n**它也是 WS-Federation 令牌加密所针对的证书**（#2981）：条目中带有它的 wtrealm 会以 EncryptedAssertion 收到其 SAML 2.0 令牌，以 xenc:EncryptedData 收到其 SAML 1.1 令牌，无论 saml2.encryptAssertion 如何设置，并且只使用此证书——绝不使用签名证书。无法使用的证书会使产品模式拒绝登录，而不是以明文发送令牌。"
   },
   "applications.schema.attributes.samlAcsEndpoint.what": {
     "en": "3bc462623206e5a8",

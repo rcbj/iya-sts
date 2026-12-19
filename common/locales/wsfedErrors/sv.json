@@ -30,6 +30,8 @@
   "refusal.STS-WSFED-0027": "Ingen användbar svarsadress är registrerad för den förlitande parten <code>{realm}</code>, så det finns ingenstans att skicka token.",
   "refusal.STS-WSFED-0028": "Den förlitande parten <code>{realm}</code> får inte starta en inloggning här: det är avstängt för den.",
   "refusal.STS-WSFED-0031": "Du valde att inte logga in i det här programmet, så ingenting skickades till det.",
+  "refusal.STS-WSFED-0033": "Den förlitande parten <code>{realm}</code> har registrerat ett krypteringscertifikat som den här tjänsten inte krypterar till, så inget skickades till den i stället för en token som vem som helst kan läsa.",
+  "refusal.STS-WSFED-0034": "Token för den förlitande parten <code>{realm}</code> kunde inte krypteras till certifikatet den registrerade, så inget skickades till den i stället för en token som vem som helst kan läsa.",
   "accepts.heading": "Vad den accepterar",
   "accepts.note": "Den nekar avsiktligt i stället för att svara med en lösenordsinloggning: <code>wauth</code> är hur en förlitande part kräver en metod, och att ignorera det skulle få kravet att se uppfyllt ut.",
   "forward.heading": "Två sätt att gå vidare",

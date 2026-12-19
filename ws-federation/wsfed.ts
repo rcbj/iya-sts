@@ -214,6 +214,19 @@ const SAML11_TOKEN_TYPE = WsModel.term('wsfed.tokenType', 'saml11');
  */
 const SAML2_TOKEN_TYPE = WsModel.term('wsfed.tokenType', 'saml2');
 
+// THE TWO ALGORITHMS A TOKEN IS ENCRYPTED WITH (#2981), fixed rather than
+// settings: AES-GCM for the content (XML Encryption 1.1 section 5.2.4), and
+// XML Encryption 1.1's RSA-OAEP with SHA-256 and MGF1-SHA-256 for the key
+// (section 5.5.2) — exactly what a WS-Federation relationship of this
+// service publishes and accepts. An EC certificate is reached by ECDH-ES
+// key agreement and an ML-KEM one by encapsulation whatever the second
+// says: `crypto.encryptElement()` decides by the key. Never AES-CBC, whose
+// padding oracle is why XML Encryption 1.1 added GCM, and never rsa-1_5.
+// `encryptToken()` argues why there is no per-application choice.
+const TOKEN_CIPHER = 'aes256-gcm';
+
+const TOKEN_KEY_TRANSPORT = 'rsa-oaep';
+
 // The claim types a WS-Federation relying party keys off, and the metadata
 // offers (`wsfed.claim`). They are the Microsoft namespaces rather than
 // anything OASIS published, because that is what exists: WS-Federation
@@ -855,6 +868,210 @@ class WsFederation {
     log.debug("Leaving WsFederation.buildRstr(). " + wresult.length +
               " characters.");
     return wresult;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE TOKEN, ENCRYPTED TO THE RELYING PARTY (#2981; rcbj: "support it where
+  // the spec allows").
+  //
+  // WHAT THE SPECIFICATIONS ALLOW. WS-Federation 1.2 section 13.2.2 puts
+  // whatever token the RSTR carries in `wresult` and says nothing against
+  // sealing it; WS-Trust 1.3 section 4.4 leaves what RequestedSecurityToken
+  // holds to the token, and WSS SOAP Message Security 1.1 section 9 is how
+  // an XML token is sealed — an xenc:EncryptedData in its place. So the
+  // token is encrypted in the form its own specification gives it, and
+  // nothing else in the RSTR is:
+  //
+  //   * a SAML 2.0 assertion becomes `<saml:EncryptedAssertion>` (SAML core
+  //     2.0 section 2.3.4), the element a SAML 2.0 relying party reads;
+  //   * a SAML 1.1 assertion becomes a bare `<xenc:EncryptedData
+  //     Type="...#Element">` (XML Encryption section 3.4), because SAML 1.1
+  //     defines no encrypted assertion of its own, and an EncryptedData in
+  //     place of the token is how WS-Security and WS-Trust seal one.
+  //
+  // SIGNED FIRST, THEN ENCRYPTED, as `saml/CLAUDE.md` argues for SAML 2.0:
+  // the signature is inside the ciphertext, so what the relying party
+  // verifies is what it decrypted.
+  //
+  // WHOSE KEY: `samlEncryptionCertificate` on the wtrealm's application entry
+  // — the certificate the SAML 2.0 identity provider encrypts this
+  // application's assertions to, set on the console or through
+  // `/admin-api`, or written by consuming its SAML metadata. ONE certificate
+  // for one application's assertions, whichever profile carried them, as a
+  // relying-party trust holds one encryption certificate whatever protocol
+  // it speaks. Not a registered or observed SIGNING certificate, which the
+  // SAML 2.0 path falls back to: a WS-Federation relying party signs
+  // nothing in this profile, and a key it never published for encryption is
+  // not one it asked to be encrypted to.
+  //
+  // WHEN: whenever the certificate is there, in both modes. A passive
+  // request carries no recipient certificate and WS-Federation metadata has
+  // no "want encrypted" flag; the registered key is the request, as a
+  // SAML 2.0 service provider's `use="encryption"` KeyDescriptor is.
+  // With none the token goes out in clear, as it always has — that is the
+  // profile, not a downgrade, and the relying party's own policy decides
+  // whether it takes it (this service's relying party refuses plaintext in
+  // product, STS-FED-0140).
+  //
+  // WHAT HAPPENS WHEN THE KEY CANNOT BE USED is the SAML 2.0 identity
+  // provider's rule, `mode.sendsWeakerThanAsked()`:
+  //
+  //   * a certificate the realm's certificate checks refuse as a recipient
+  //     (paranoid PKI mode: expired, may not encipher, revoked) is REFUSED in
+  //     both modes (STS-WSFED-0033) — what SAML 2.0 does with one;
+  //   * a certificate that cannot be read or encrypted to (a key XML
+  //     Encryption has no transport for, a curve it does not know) is
+  //     REFUSED in product (STS-WSFED-0034): the relying party registered a
+  //     key and plaintext would be a downgrade it never agreed to. In
+  //     development the signed assertion goes out IN CLEAR, logged under the
+  //     same code every time, because a mock that stopped issuing when a key
+  //     was wrong would hide the defect from the person setting it up.
+  //
+  // THE ALGORITHMS ARE FIXED (`TOKEN_CIPHER`, `TOKEN_KEY_TRANSPORT`) and
+  // that is deliberate. The SAML 2.0 settings and their per-application
+  // overrides still offer AES-CBC and rsa-1_5 for old service providers;
+  // this profile has no such past, so it starts where XML Encryption 1.1
+  // ends up, and what it sends is what this service's own WS-Federation
+  // relationships accept by default.
+  // ---------------------------------------------------------------------------
+  /**
+   * Finds the certificate a relying party's token is encrypted to.
+   *
+   * @param realm - the wtrealm
+   * @returns `{ pem, source }`, `{ pem: '' }` when none is registered,
+   *   `{ refused, code }` when the certificate checks refuse it, or
+   *   `{ unusable }` when it cannot be encrypted to
+   */
+  private tokenRecipientFor(realm: string): any {
+    const { applications, errorCodes, log, stsCrypto } = this.deps;
+    log.debug("Entering WsFederation.tokenRecipientFor(). realm=" + realm);
+    const record = realm ? applications.get(realm) : null;
+    const value = ((record && record.fields) || {}).samlEncryptionCertificate;
+    const text = String((Array.isArray(value) ? value[0] : value) ||
+                        '').trim();
+    if (!text) {
+      log.debug("Leaving WsFederation.tokenRecipientFor(). None registered.");
+      return { pem: '' };
+    }
+    const pem = text.indexOf('-----BEGIN') === 0 ? text
+      : '-----BEGIN CERTIFICATE-----\n' +
+        (text.replace(/\s+/g, '').match(/.{1,64}/g) || []).join('\n') +
+        '\n-----END CERTIFICATE-----\n';
+    // THE KEY, read before anything is issued: RSA is wrapped to, EC agreed
+    // with and ML-KEM encapsulated to (`crypto.encryptElement()`); anything
+    // else has no XML Encryption key transport here.
+    let type = '';
+    try {
+      const key: any = stsCrypto.recipientPublicKey(pem);
+      type = String((key && key.asymmetricKeyType) || '');
+    } catch (e) {
+      log.debug("Caught in WsFederation.tokenRecipientFor(): " +
+                ((e && e.message) || e));
+      log.debug("Leaving WsFederation.tokenRecipientFor(). Unreadable.");
+      return { pem: '', unusable: 'samlEncryptionCertificate is not a ' +
+               'certificate this service can read (' +
+               ((e && e.message) || e) + ')' };
+    }
+    if (type !== 'rsa' && type !== 'ec' && !/^ml-kem/.test(type)) {
+      log.debug("Leaving WsFederation.tokenRecipientFor(). A " +
+                (type || 'unknown') + " key.");
+      return { pem: '', unusable: 'samlEncryptionCertificate holds a ' +
+               (type || 'unknown') + ' key, and XML Encryption here wraps ' +
+               'to RSA, agrees with EC or encapsulates to ML-KEM' };
+    }
+    // Held to its use case under paranoid PKI mode (#1360): in date, may
+    // encipher, not revoked. Registered on the application that named it,
+    // so it needs no chain — the SAML 2.0 identity provider's reading.
+    // Lazily, as `saml2_sso.ts` reaches it: the door reaches the authority.
+    const held = require('../common/certificate_trust')
+      .pinnedSync('encryption-recipient', pem, { named: true });
+    if (!held.ok) {
+      log.warn(errorCodes.tag(held.code) + 'wsfed: the encryption ' +
+               'certificate of "' + realm + '" is not encrypted to: ' +
+               held.why);
+      log.debug("Leaving WsFederation.tokenRecipientFor(). Refused.");
+      return { pem: '', refused: 'samlEncryptionCertificate is refused as ' +
+               'an encryption recipient: ' + held.why, code: held.code };
+    }
+    log.debug("Leaving WsFederation.tokenRecipientFor(). A " + type +
+              " certificate.");
+    return { pem: pem, source: 'samlEncryptionCertificate' };
+  }
+
+  /**
+   * Encrypts a signed assertion to its relying party, or hands it back.
+   *
+   * @param realm - the wtrealm
+   * @param tokenType - the token type URI
+   * @param assertionXml - the signed assertion
+   * @param recipient - what `tokenRecipientFor()` answered
+   * @returns `{ xml, encrypted }`, with `failed` set when it was to be
+   *   encrypted and could not be (`xml` is then the plaintext)
+   */
+  private encryptToken(realm: string, tokenType: string, assertionXml: string,
+                       recipient: any): any {
+    const { errorCodes, log, logArtifact, stsCrypto } = this.deps;
+    log.debug("Entering WsFederation.encryptToken(). realm=" + realm);
+    if (recipient && recipient.unusable) {
+      // Development only: product refused before the assertion was built.
+      log.error(errorCodes.tag('STS-WSFED-0034') + 'wsfed: the token for "' +
+                realm + '" is going out IN CLEAR because ' +
+                recipient.unusable + '. Product mode refuses the sign-in.');
+      log.debug("Leaving WsFederation.encryptToken(). Unusable; plaintext.");
+      return { xml: assertionXml, encrypted: false,
+               failed: recipient.unusable };
+    }
+    if (!recipient || !recipient.pem) {
+      log.debug("Leaving WsFederation.encryptToken(). No certificate; the " +
+                "token goes as it is.");
+      return { xml: assertionXml, encrypted: false };
+    }
+    const saml2Token = tokenType === SAML2_TOKEN_TYPE;
+    try {
+      const xml = stsCrypto.encryptElement(assertionXml, recipient.pem,
+        Object.assign({ algorithm: TOKEN_CIPHER,
+                        keyTransport: TOKEN_KEY_TRANSPORT,
+                        logArtifact: logArtifact },
+                      saml2Token ? { wrapper: 'saml:EncryptedAssertion' }
+                                 : { bare: true }));
+      log.info('wsfed: the ' + (saml2Token ? 'SAML 2.0' : 'SAML 1.1') +
+               ' token for "' + realm + '" is encrypted (' + TOKEN_CIPHER +
+               ', to the certificate on ' + recipient.source + ').');
+      log.debug("Leaving WsFederation.encryptToken(). Encrypted.");
+      return { xml: xml, encrypted: true };
+    } catch (e) {
+      log.debug("Caught in WsFederation.encryptToken(): " +
+                ((e && e.message) || e));
+      const why = 'the token could not be encrypted to ' + recipient.source +
+        ' (' + ((e && e.message) || e) + ')';
+      log.error(errorCodes.tag('STS-WSFED-0034') + 'wsfed: ' + why + ' for "' +
+                realm + '"' + (this.deps.mode.sendsWeakerThanAsked()
+                  ? ', so it is going out IN CLEAR (development mode).'
+                  : '; the sign-in is refused.'));
+      log.debug("Leaving WsFederation.encryptToken(). Failed.");
+      return { xml: assertionXml, encrypted: false, failed: why };
+    }
+  }
+
+  // The refusal when a registered certificate cannot be used. A page, for
+  // this profile's reason (section 13 has no error response); 500, because
+  // nothing about the request or the person is wrong — the relying party's
+  // registration is, and an operator fixes it. The CALLER marks the code, on
+  // the line before. The reason is logged under that code and not drawn: it
+  // can carry a library's message about the key, which is the operator's to
+  // read in the log, and the page's sentence already says what happened.
+  private refuseUnencrypted(res, realm: string) {
+    const { log } = this.deps;
+    log.debug("Entering WsFederation.refuseUnencrypted().");
+    log.debug("Leaving WsFederation.refuseUnencrypted().");
+    // error-code: none — both callers mark STS-WSFED-0033 or 0034 first
+    return this.wsfedError(res, HttpStatus.INTERNAL_SERVER_ERROR,
+                           'The token cannot be encrypted',
+                           'Relying party "' + realm + '" registered an ' +
+                           'encryption certificate, and the token cannot be ' +
+                           'encrypted to it. Correct ' +
+                           'samlEncryptionCertificate on its application ' +
+                           'entry.');
   }
 
   // The auto-submitting form of 13.2.2, and the two policy notes that go with
@@ -1845,7 +2062,7 @@ class WsFederation {
                              tokenType,
                              entry?: { path: string; riskStepUp: boolean }) {
     const { applications, buildSaml11AssertionAsync, buildSamlAssertionAsync,
-            config, errorCodes, gate, log } = this.deps;
+            config, errorCodes, gate, log, mode } = this.deps;
     log.debug("Entering WsFederation.issueSignInResponse(). tokenType=" +
               tokenType);
     const returnPath = (entry && entry.path) || PASSIVE_PATH;
@@ -2048,6 +2265,24 @@ class WsFederation {
         (t) => '<p>' + t.html('wsfedErrors.policy.note') + '</p>');
     }
 
+    // WHO THE TOKEN IS ENCRYPTED TO (#2981), decided BEFORE the sighting
+    // below records a token as issued: a registered certificate this realm
+    // will not use is a refusal, and a refusal issues nothing. The sealing
+    // itself waits for the signature (`sendSignInResponseFor()`), because
+    // the assertion is signed first and encrypted second.
+    const recipient = this.tokenRecipientFor(realm);
+    if (recipient.refused || (recipient.unusable &&
+                              !mode.sendsWeakerThanAsked())) {
+      log.debug("Leaving WsFederation.issueSignInResponse(). The " +
+                "relying party's encryption certificate cannot be used.");
+      if (recipient.refused) {
+        errorCodes.mark(res, 'STS-WSFED-0033');
+      } else {
+        errorCodes.mark(res, 'STS-WSFED-0034');
+      }
+      return this.refuseUnencrypted(res, realm);
+    }
+
     // THE APPLICATION. wtrealm is WS-Federation's name for the relying party,
     // and this is the point at which this service has decided to issue it a
     // token — every refusal above answered instead. It is recorded here rather
@@ -2187,19 +2422,32 @@ class WsFederation {
               "is being signed.");
     return built.then((assertion) => {
       this.sendSignInResponseFor(res, params, session, realm, wreply,
-                                 tokenType, lifetimeMin, user, assertion);
+                                 tokenType, lifetimeMin, user, assertion,
+                                 recipient);
     });
   }
 
   // The rest of `issueSignInResponse()` once its assertion is signed: the
   // RSTR, the session's record of the relying party, and the page.
   private sendSignInResponseFor(res, params, session, realm, wreply,
-                                tokenType, lifetimeMin, user, assertion) {
-    const { log, noteSessionChanged } = this.deps;
+                                tokenType, lifetimeMin, user, assertion,
+                                recipient) {
+    const { errorCodes, log, mode, noteSessionChanged } = this.deps;
     log.debug("Entering WsFederation.sendSignInResponseFor().");
     const trustVersion = String(params.trust ||
                                 '') === '1.3' ? '1.3' : '2005/02';
-    const wresult = this.buildRstr(tokenType, assertion, realm, lifetimeMin,
+    // THE SIGNED ASSERTION, ENCRYPTED where the relying party registered a
+    // certificate (#2981). A failure here is after the signature and before
+    // anything is recorded on the session: product refuses, development
+    // sends the signed assertion in clear and says so (`encryptToken()`).
+    const sealed = this.encryptToken(realm, tokenType, assertion, recipient);
+    if (sealed.failed && !mode.sendsWeakerThanAsked()) {
+      log.debug("Leaving WsFederation.sendSignInResponseFor(). It could " +
+                "not be encrypted.");
+      errorCodes.mark(res, 'STS-WSFED-0034');
+      return this.refuseUnencrypted(res, realm);
+    }
+    const wresult = this.buildRstr(tokenType, sealed.xml, realm, lifetimeMin,
                                    trustVersion);
 
     // Remember which relying parties this session has signed into, so
@@ -2658,14 +2906,23 @@ class WsFederation {
       ].map((r) => {
         return '<tr><td><code>' + r[0] + '</code></td><td>' + r[1] +
             '</td></tr>';
-      }).join('') + '</tbody></table><div class="meta"><div>Not implemented, ' +
+      }).join('') + '</tbody></table><h2>Token encryption</h2><p>A ' +
+      'relying party whose application entry carries ' +
+      '<code>samlEncryptionCertificate</code> receives its token ' +
+      'encrypted to that certificate, signed first: a SAML 2.0 token as ' +
+      '<code>saml:EncryptedAssertion</code>, a SAML 1.1 token as an ' +
+      '<code>xenc:EncryptedData</code> in the RequestedSecurityToken. The ' +
+      'content is AES-256-GCM and the key is wrapped with RSA-OAEP ' +
+      '(SHA-256, MGF1-SHA-256), agreed by ECDH-ES for an EC certificate. ' +
+      'With no certificate registered the token is sent as it is. A ' +
+      'registered certificate that cannot be used refuses the sign-in in ' +
+      'product mode rather than sending the token in clear.</p>' +
+      '<div class="meta"><div>Not implemented, ' +
       'and stated rather than left to be discovered: <code>wresultptr</code> ' +
       '(the response is always by value), the attribute and pseudonym ' +
       'services (<code>wattr1.0</code>, <code>wpseudo1.0</code>, both ' +
-      'answered 501), token encryption in this profile (a passive request ' +
-      'carries no recipient certificate; WS-Trust replaces the elements an ' +
-      'application names with xenc:EncryptedData), and the WS-Federation ' +
-      'metadata exchange over SOAP.</div></div>';
+      'answered 501), and the WS-Federation metadata exchange over ' +
+      'SOAP.</div></div>';
     log.debug("Leaving WsFederation.descriptionPage().");
     return inner;
   }
