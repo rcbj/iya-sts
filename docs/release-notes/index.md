@@ -6,8 +6,8 @@ title: Release notes
 
 Each release of iya-sts has a page of its own, newest first. A release's
 page lists what changed in it, grouped under Security, Behaviour changes,
-New features, Changes, Fixes and Dependencies. A group with nothing in it
-is left out.
+New features, Changes, Fixes, Dependencies and Metadata. A group with
+nothing in it is left out.
 {% assign rn_pages = site.pages | where_exp: "p", "p.release_order" | sort: "release_order" | reverse %}
 {% for v in site.data.versions %}
 {%- assign rn_line = v.label | remove: ".x" | append: "." %}
