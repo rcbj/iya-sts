@@ -2598,8 +2598,8 @@ Raised from: saml/.
 | `STS-SAML-0010` | The issuance policy refused a SAML 2.0 assertion for this person to this service provider. | samlp:Response with status Responder / RequestDenied |
 | `STS-SAML-0011` | In product mode, a SAML 2.0 assertion configured to be encrypted could not be encrypted (no usable certificate), so none was sent. | samlp:Response with status Responder and no assertion |
 | `STS-SAML-0012` | A SAML 2.0 assertion or logout NameID could not be encrypted to the service provider's certificate (usually a non-RSA key) and went out in clear. | — |
-| `STS-SAML-0013` | A SAML 2.0 protocol message (Response, LogoutResponse or LogoutRequest) could not be signed and was sent unsigned. | — |
-| `STS-SAML-0014` | The realm's identity provider metadata (one document for SAML 2.0, SAML 1.1 and WS-Federation since #523 and #524) could not be signed and was served unsigned. | — |
+| `STS-SAML-0013` | A SAML 2.0 protocol message (Response, LogoutResponse or LogoutRequest) could not be signed, so it was NOT sent (#1865; it went out unsigned until then): the browser gets the SAML error page, or the service provider a Responder status with no assertion. | — |
+| `STS-SAML-0014` | The realm's identity provider metadata (one document for SAML 2.0, SAML 1.1 and WS-Federation since #523 and #524) could not be signed, so it was NOT served: HTTP 500 (#1865; it was served unsigned until then). | — |
 | `STS-SAML-0015` | The body posted to the SAML 2.0 Artifact Resolution Service is not XML. | SOAP samlp:ArtifactResponse with status Requester (HTTP 200) |
 | `STS-SAML-0016` | The SOAP body posted to the SAML 2.0 Artifact Resolution Service carries no <samlp:ArtifactResolve>. | SOAP samlp:ArtifactResponse with status Requester (HTTP 200) |
 | `STS-SAML-0017` | A SAML 2.0 ArtifactResolve carries no <samlp:Artifact>. | SOAP samlp:ArtifactResponse with status Requester (HTTP 200) |
@@ -2608,8 +2608,8 @@ Raised from: saml/.
 | `STS-SAML-0020` | A SAML 2.0 LogoutRequest carried an <saml:EncryptedID> this service could not decrypt, so the session was not ended. | HTTP 400 page |
 | `STS-SAML-0021` *(retired)* | The demonstration SAML 2.0 service provider was handed an artifact that does not resolve (already resolved, expired or never issued). Retired by #592: the demonstration relying parties were deleted. | — |
 | `STS-SAML-0022` *(retired)* | A response delivered to the demonstration SAML 2.0 service provider failed at least one of its verification checks. Retired by #592: the demonstration relying parties were deleted. | — |
-| `STS-SAML-0023` | A SAML 2.0 assertion could not be signed and was returned unsigned. | — |
-| `STS-SAML-0024` | A SAML 1.1 assertion could not be signed and was returned unsigned. | — |
+| `STS-SAML-0023` | A SAML 2.0 assertion could not be signed, so it was NOT issued (#1865; it was returned unsigned until then). The protocol that asked answers with its own error. | — |
+| `STS-SAML-0024` | A SAML 1.1 assertion could not be signed, so it was NOT issued (#1865; it was returned unsigned until then). The protocol that asked answers with its own error. | — |
 | `STS-SAML-0025` | A SAML 1.1 browser flow resumed with a held-flow id that is unknown or has expired (saml11.requestTtlMin). | HTTP 400 page |
 | `STS-SAML-0026` *(retired)* | A SAML 1.1 flow named a profile other than post or artifact in the non-spec profile parameter. Retired 2026-11-13: the parameter was removed for spec compliance, and the binding registered for the shire decides the profile. | HTTP 400 page |
 | `STS-SAML-0027` *(retired)* | saml11.providerId is empty in a product-mode realm, so the SAML 1.1 identity provider has no name to issue or publish metadata under. Retired 2026-10-08 (#523): the name is the realm's OAuth issuer, which is never empty. | HTTP 503 page or text/plain at the inter-site transfer service and metadata; samlp:Response status Responder at the SAML responder |
@@ -2618,7 +2618,7 @@ Raised from: saml/.
 | `STS-SAML-0030` | A SAML 1.1 flow names no relying party: no providerId, no path segment and no TARGET origin to take one from. | HTTP 400 page |
 | `STS-SAML-0031` | The sign-in screen reported that a SAML 1.1 sign-in was cancelled or failed. | HTTP 400 page |
 | `STS-SAML-0032` | The issuance policy refused a SAML 1.1 assertion for this person to this relying party. | HTTP 403 page |
-| `STS-SAML-0033` | A SAML 1.1 <samlp:Response> could not be signed and was sent unsigned. | — |
+| `STS-SAML-0033` | A SAML 1.1 <samlp:Response> could not be signed, so it was NOT sent (#1865; it went out unsigned until then): the browser gets the SAML error page, the responder a Responder status with no assertion. | — |
 | `STS-SAML-0034` *(retired)* | The SAML 1.1 identity provider metadata could not be signed and was served unsigned. Retired 2026-10-08 (#523): there is one document for both SAML versions, and STS-SAML-0014 names its failure. | — |
 | `STS-SAML-0035` | The body posted to the SAML 1.1 SAML responder is not XML. | SOAP samlp:Response with status samlp:Requester (HTTP 200) |
 | `STS-SAML-0036` | The SOAP body posted to the SAML 1.1 SAML responder carries no <samlp:Request>. | SOAP samlp:Response with status samlp:Requester (HTTP 200) |

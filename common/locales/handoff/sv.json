@@ -28,6 +28,7 @@
   "saml2.idpLogout.spHeader": "Tjänsteleverantör",
   "saml2.idpLogout.send": "skicka en LogoutRequest",
   "saml2.idpLogout.nowhere": "ingenstans att skicka en",
+  "saml2.idpLogout.notSigned": "dess LogoutRequest kunde inte signeras, så ingen erbjuds",
   "saml2.idpLogout.linksNote": "Det här är LÄNKAR snarare än ett automatiskt utskick till alla, och det är avsiktligt. WS-Federations <code>wsignoutcleanup1.0</code> är en idempotent GET som fungerar som en bild på en pixel; en SAML LogoutRequest är ett signerat meddelande som en tjänsteleverantör SVARAR på, och att skicka dem i dolda ramar skulle ge en sida som påstår en utloggning i hela federationen som den inte kan se.",
   "saml2.idpLogout.none": "Den här sessionen var inte inloggad på någon tjänsteleverantör via den här profilen, så det finns inget att logga ut från.",
   "saml11.signingIn.title": "Loggar in — SAML 1.1",

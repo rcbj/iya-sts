@@ -641,6 +641,16 @@ A present signature, metadata expiry, a consumed ACS endpoint list and the
 one-shot artifact are enforced in **both** modes. See
 [What is not checked](what-is-not-checked.md).
 
+**A signature that cannot be made is never replaced by none (#1865), in
+either mode.** When the key cannot sign an assertion or a Response, the
+service provider is sent a `Responder` status with no assertion, and when
+that cannot be signed either, the browser gets the error page and nothing
+is posted. A LogoutRequest or LogoutResponse that cannot be signed is not
+sent, and the metadata answers HTTP 500 rather than an unsigned document.
+The SOAP attribute authority answers an unsigned `Responder` status with
+no assertion. The log and the audit log record each under its code
+(STS-SAML-0013, 0014 or 0023).
+
 ## Configuration
 
 ### SAML (shared with SAML 1.1, WS-Trust and WS-Federation)

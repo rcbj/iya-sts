@@ -30,6 +30,8 @@
   "refusal.STS-WSFED-0027": "Für die Relying Party <code>{realm}</code> ist keine verwendbare Antwortadresse registriert, daher gibt es keinen Ort, an den das Token gesendet werden kann.",
   "refusal.STS-WSFED-0028": "Die Relying Party <code>{realm}</code> darf hier keine Anmeldung starten: Das ist für sie ausgeschaltet.",
   "refusal.STS-WSFED-0031": "Sie haben sich entschieden, sich bei dieser Anwendung nicht anzumelden, daher wurde nichts an sie gesendet.",
+  "refusal.STS-SAML-0023": "Das Token für die vertrauende Seite <code>{realm}</code> konnte nicht signiert werden; daher wurde ihr nichts gesendet statt eines Tokens, dem sie nicht vertrauen sollte.",
+  "refusal.STS-SAML-0024": "Das Token für die vertrauende Seite <code>{realm}</code> konnte nicht signiert werden; daher wurde ihr nichts gesendet statt eines Tokens, dem sie nicht vertrauen sollte.",
   "accepts.heading": "Was akzeptiert wird",
   "accepts.note": "Es lehnt absichtlich ab, statt mit einer Anmeldung per Passwort zu antworten: <code>wauth</code> ist das Mittel, mit dem eine Relying Party ein Verfahren verlangt, und es zu ignorieren ließe die Forderung erfüllt erscheinen.",
   "forward.heading": "Zwei Wege weiter",

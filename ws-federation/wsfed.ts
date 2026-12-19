@@ -156,6 +156,9 @@ import authnContext = require('../saml/authn_context');
 import documentSettings = require('../saml/document_settings');
 import returnAddress = require('../saml/return_address');
 import personAttributes = require('../saml/person_attributes');
+// What the assertion builders throw when the token cannot be signed (#1865).
+// A leaf.
+import SigningFailure = require('../saml/signing_failure');
 // The error codes (common/error_codes.js). A LEAF that requires nothing; a code
 // is marked on the response object and never drawn on the error page.
 import errorCodes = require('../common/error_codes');
@@ -1985,67 +1988,77 @@ class WsFederation {
       Number(applications.settingFor(realm || '', 'wsfed.assertionLifetimeMin',
                                      config)) || 60;
     let assertion;
-    if (tokenType === SAML2_TOKEN_TYPE) {
-      assertion = buildSamlAssertion(user.username, realm, lifetimeMin, {
-        // The asked EAP class when the session earned it (#737). '' keeps
-        // methods.saml2, so a request that did not name the class is the
-        // assertion this profile has always issued, byte for byte.
-        authnContextClassRef: askedClass || methods.saml2,
-        issuer: issuer,
-        // THE SESSION, THE TIME AND THE CONFIRMATION (#1243), as
-        // saml2_sso.ts passes them; this call passed none of the three, so
-        // the builder's defaults went out.
-        //
-        // SessionIndex is the SESSION's id, not the default (the assertion's
-        // own ID): it is what a CAEP session-revoked names (the complex
-        // subject's `session`) and what /logout and Monitoring → Sessions end,
-        // so a relying party can match the event to the local session this
-        // sign-in started. With the assertion ID, a WS-Federation relying
-        // party could match nothing, and only account events reached it.
-        sessionIndex: session.id,
-        // When the person authenticated, not when this token was built: a
-        // relying party that bounds the authentication's age (what wfresh
-        // asks for) read every token as fresh. The SAML 1.1 branch below
-        // already passed it.
-        authnInstant: authnInstant,
-        // A SubjectConfirmationData. SAML Core 2.4.1.1 makes it optional and
-        // WS-Federation does not use the Web Browser SSO profile that
-        // requires it, but relying-party libraries written for SAML 2.0
-        // refuse a bare bearer confirmation ("no SubjectConfirmationData").
-        // Recipient is the wreply the token is posted to, which binds it to
-        // that address. NotOnOrAfter is omitted: the builder stamps the
-        // Conditions instant, skew included, so the two expiries are one
-        // string. A second iso() here disagreed by a millisecond
-        // (2026-11-01). No InResponseTo: a wsignin1.0 is not a SAML request,
-        // and there is nothing to answer.
-        subjectConfirmation: {
-          recipient: wreply
-        },
-        // The full claim URI in one Name, which is SAML 2.0's shape, with the
-        // NameFormat that says so. SAML 1.1 splits the same URI in two.
-        attributes: this.claimsFor(user, askedClass || methods.saml2,
-                                   authnInstant).map(
-            (c) => {
-          return { name: c.namespace + '/' + c.name,
-                   nameFormat: ATTRNAME_FORMAT_URI, value: c.value };
-        })
-      });
-    } else {
-      assertion = buildSaml11Assertion({
-        subject: user.username,
-        audience: realm,
-        lifetimeMin: lifetimeMin,
-        // The same ''-preserving read on the default token (#737). A SAML
-        // 1.1 AuthenticationMethod stays methods.saml11 unless the request
-        // named a class the session earned — otherwise the class would
-        // never appear on the token this profile issues by default, and
-        // the claim would disagree with it.
-        authnMethod: askedClass || methods.saml11,
-        authnInstant: authnInstant,
-        attributes: this.claimsFor(user, askedClass || methods.saml11,
-                                   authnInstant),
-        issuer: issuer
-      });
+    // A TOKEN THAT COULD NOT BE SIGNED (#1865) is thrown by the builders
+    // now, and answered by `tokenNotSigned()`.
+    try {
+      if (tokenType === SAML2_TOKEN_TYPE) {
+        assertion = buildSamlAssertion(user.username, realm, lifetimeMin, {
+          // The asked EAP class when the session earned it (#737). '' keeps
+          // methods.saml2, so a request that did not name the class is the
+          // assertion this profile has always issued, byte for byte.
+          authnContextClassRef: askedClass || methods.saml2,
+          issuer: issuer,
+          // THE SESSION, THE TIME AND THE CONFIRMATION (#1243), as
+          // saml2_sso.ts passes them; this call passed none of the three, so
+          // the builder's defaults went out.
+          //
+          // SessionIndex is the SESSION's id, not the default (the assertion's
+          // own ID): it is what a CAEP session-revoked names (the complex
+          // subject's `session`) and what /logout and Monitoring → Sessions
+          // end, so a relying party can match the event to the local session
+          // this sign-in started. With the assertion ID, a WS-Federation relying
+          // party could match nothing, and only account events reached it.
+          sessionIndex: session.id,
+          // When the person authenticated, not when this token was built: a
+          // relying party that bounds the authentication's age (what wfresh
+          // asks for) read every token as fresh. The SAML 1.1 branch below
+          // already passed it.
+          authnInstant: authnInstant,
+          // A SubjectConfirmationData. SAML Core 2.4.1.1 makes it optional and
+          // WS-Federation does not use the Web Browser SSO profile that
+          // requires it, but relying-party libraries written for SAML 2.0
+          // refuse a bare bearer confirmation ("no SubjectConfirmationData").
+          // Recipient is the wreply the token is posted to, which binds it to
+          // that address. NotOnOrAfter is omitted: the builder stamps the
+          // Conditions instant, skew included, so the two expiries are one
+          // string. A second iso() here disagreed by a millisecond
+          // (2026-11-01). No InResponseTo: a wsignin1.0 is not a SAML request,
+          // and there is nothing to answer.
+          subjectConfirmation: {
+            recipient: wreply
+          },
+          // The full claim URI in one Name, which is SAML 2.0's shape, with the
+          // NameFormat that says so. SAML 1.1 splits the same URI in two.
+          attributes: this.claimsFor(user, askedClass || methods.saml2,
+                                     authnInstant).map(
+              (c) => {
+            return { name: c.namespace + '/' + c.name,
+                     nameFormat: ATTRNAME_FORMAT_URI, value: c.value };
+          })
+        });
+      } else {
+        assertion = buildSaml11Assertion({
+          subject: user.username,
+          audience: realm,
+          lifetimeMin: lifetimeMin,
+          // The same ''-preserving read on the default token (#737). A SAML
+          // 1.1 AuthenticationMethod stays methods.saml11 unless the request
+          // named a class the session earned — otherwise the class would
+          // never appear on the token this profile issues by default, and
+          // the claim would disagree with it.
+          authnMethod: askedClass || methods.saml11,
+          authnInstant: authnInstant,
+          attributes: this.claimsFor(user, askedClass || methods.saml11,
+                                     authnInstant),
+          issuer: issuer
+        });
+      }
+    } catch (e) {
+      log.debug("Caught in WsFederation.issueSignInResponse(): " +
+                ((e && e.message) || e));
+      this.tokenNotSigned(res, realm, e);
+      log.debug("Leaving WsFederation.issueSignInResponse(). Not signed.");
+      return;
     }
     const trustVersion = String(params.trust ||
                                 '') === '1.3' ? '1.3' : '2005/02';
@@ -2540,17 +2553,60 @@ class WsFederation {
     return out;
   }
 
+  // A TOKEN THAT COULD NOT BE SIGNED (#1865). The SAML builders sent it
+  // unsigned until #1865, and this profile posted it to the wreply inside a
+  // wresult; they throw now, in every mode. WS-Federation's passive profile
+  // has no error message to post (section 13), so the answer is this
+  // profile's page and nothing goes to the relying party. Nothing was
+  // recorded on the session: that happens after the token exists. Any other
+  // error goes on to the express guard as before.
+  private tokenNotSigned(res, realm: string, e: any): void {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.tokenNotSigned().");
+    const failure = SigningFailure.of(e);
+    if (!failure || res.headersSent) {
+      log.debug("Leaving WsFederation.tokenNotSigned(). Rethrown.");
+      throw e;
+    }
+    errorCodes.mark(res, failure.errorCode);
+    // error-code: none — the failure's own code is marked on the line above
+    this.wsfedError(res, 500,
+                    'The token could not be signed',
+                    'This identity provider could not sign the ' +
+                    failure.what + ' for relying party "' + realm +
+                    '", so it sent nothing to it. Why is in the log, ' +
+                    'under the code the failure was recorded with.');
+    log.debug("Leaving WsFederation.tokenNotSigned(). " + failure.errorCode);
+  }
+
   // THE METADATA ROUTES' ONE ANSWER (#494): the document — the shared one
   // for no application.
   private sendMetadata(req, res, application?) {
     const { baseUrlOf, errorCodes, log } = this.deps;
     log.debug("Entering WsFederation.sendMetadata().");
+    let document;
+    try {
+      document = this.federationMetadata(baseUrlOf(req), application);
+    } catch (e) {
+      log.debug("Caught in WsFederation.sendMetadata(): " +
+                ((e && e.message) || e));
+      const failure = SigningFailure.of(e);
+      if (!failure) {
+        log.debug("Leaving WsFederation.sendMetadata(). Rethrown.");
+        throw e;
+      }
+      // NOT SERVED UNSIGNED (#1865): the one document's answer, a 500 under
+      // STS-SAML-0014, from the module that builds it.
+      require('../saml/saml2_sso').metadataSigningFailed(res, failure);
+      log.debug("Leaving WsFederation.sendMetadata(). Not signed.");
+      return;
+    }
     // no-store like every other document here that carries the signing key:
     // in development mode the key is regenerated on every start, so a cached
     // copy describes a key that is gone and the failure looks like a broken
     // signature rather than a stale document.
     res.status(200).type('application/xml').set('Cache-Control', 'no-store')
-       .send(this.federationMetadata(baseUrlOf(req), application));
+       .send(document);
     log.debug("Leaving WsFederation.sendMetadata().");
   }
 

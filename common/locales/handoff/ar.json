@@ -28,6 +28,7 @@
   "saml2.idpLogout.spHeader": "مزود الخدمة",
   "saml2.idpLogout.send": "إرسال LogoutRequest",
   "saml2.idpLogout.nowhere": "لا يوجد مكان لإرسال واحد",
+  "saml2.idpLogout.notSigned": "تعذّر توقيع LogoutRequest الخاص به، لذلك لا يُعرض أي منها",
   "saml2.idpLogout.linksNote": "هذه روابط وليست بثًا تلقائيًا، وذلك مقصود. إن <code>wsignoutcleanup1.0</code> في WS-Federation هو GET متماثل يعمل كصورة من بكسل واحد؛ أما LogoutRequest في SAML فهو رسالة موقَّعة يجيب عنها مزود الخدمة، وإطلاقها في إطارات مخفية ينتج صفحة تدّعي تسجيل خروج على نطاق الاتحاد لا تستطيع ملاحظته.",
   "saml2.idpLogout.none": "لم تسجّل هذه الجلسة الدخول إلى أي مزود خدمة عبر هذا الملف التعريفي، لذلك لا يوجد ما يُسجَّل الخروج منه.",
   "saml11.signingIn.title": "جارٍ تسجيل الدخول — SAML 1.1",
