@@ -564,6 +564,53 @@ function childMain() {
          'names, and every tab and SPIFFE sub-tab is drawn',
          certCalls.join(' '));
 
+    // --- 11. a new realm's administrator is drawn in the whole shell -----
+    // (#2995) A realm made drops the shell, for its switcher; the page
+    // drawn next is the answer's own (the administrator, shown once), and
+    // it was drawn with no shell at all: no sidebar, and the gate unread,
+    // so "This console is not protected" whatever the gate said.
+    const shellOf = function (html) {
+      return { sidebar: html.indexOf('href="/admin/users"') >= 0,
+               open: html.indexOf('This console is not protected') >= 0 };
+    };
+    // Only a PRODUCT realm's administrator is given a password, and this
+    // child is development; so the stand-in fetch adds one to the real
+    // create's answer. What is held is how the runtime draws that answer —
+    // the act itself runs, so the shell asked again does list the realm.
+    const realmEnv = makeEnv('/admin/realms', '', async function (url, init) {
+      const answer = await fetch(url, init);
+      if (!(init && init.method === 'POST' &&
+            /\/admin-api\/realms\/create$/.test(String(url).split('?')[0]))) {
+        return answer;
+      }
+      const json = await answer.json();
+      if (json && json.ok && !json.password) {
+        json.password = 'shown-once-' + stamp;
+      }
+      return new Response(JSON.stringify(json), { status: answer.status,
+        headers: { 'Content-Type': 'application/json' } });
+    });
+    runtime = new ConsoleRuntime(realmEnv.env);
+    await signedIn(runtime);
+    await runtime.route();
+    const before = shellOf(realmEnv.env.document.body.innerHTML);
+    const realmId = ('cr11-' + stamp).toLowerCase()
+      .replace(/[^a-z0-9-]/g, '').slice(0, 30);
+    await runtime.submit({ getAttribute: function (name) {
+      return name === 'action' ? '/admin/realms' : '';
+    }, fields: { action: 'create', id: realmId, name: 'Runtime eleven',
+                 domain: realmId + '.example.com' } }, null);
+    const madeHtml = realmEnv.env.document.body.innerHTML;
+    const made = shellOf(madeHtml);
+    note(madeHtml.indexOf('class="secret"') >= 0 && before.sidebar &&
+         made.sidebar && made.open === before.open,
+         '11. the page a new realm\'s administrator is shown on is drawn ' +
+         'in the whole shell: the sidebar, and the gate banner every other ' +
+         'page draws',
+         JSON.stringify({ before: before, made: made,
+                          secret: madeHtml.indexOf('class="secret"') >= 0,
+                          start: madeHtml.slice(0, 160) }));
+
 
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));

@@ -1800,9 +1800,12 @@ const SPECS: Spec[] = [
               'already answers, wresultptr, the attribute service (wattr1.0) ' +
               'and the pseudonym service (wpseudo1.0) which both answer 501, ' +
               'wreqptr (refused — dereferencing a URL from a query parameter ' +
-              'is a server-side request forgery), token encryption in this ' +
-              'profile (a passive request carries no recipient certificate), ' +
-              'and any authorization or policy enforcement. wreply is used ' +
+              'is a server-side request forgery), and any authorization or ' +
+              'policy enforcement. The token is encrypted to a relying ' +
+              'party that registered samlEncryptionCertificate (#2981), ' +
+              'signed first: a SAML 2.0 token as EncryptedAssertion, a ' +
+              'SAML 1.1 token as an xenc:EncryptedData, under AES-256-GCM ' +
+              'with RSA-OAEP or ECDH-ES. wreply is used ' +
               'as sent in development mode and must be a registered ' +
               'wsfedReplyUrl in PRODUCT mode (2026-09-12). Beyond the ' +
               'specification, which has no such request: an ' +
@@ -8437,6 +8440,18 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'GET /admin/wsfed over JSON: the one wsfed.* setting, how wauth ' +
           'is answered (a step-up where the session cannot meet it) and that ' +
           'wreqptr is never dereferenced. Read-only.' },
+  { path: '/admin-api/wsfed/:action', group: 'Management API',
+    name: 'WS-Federation relying party actions',
+    specs: ['ws-federation', 'saml2-metadata'],
+    effect: 'writes to the LDAP directory — the application entry, in one ' +
+            'save',
+    what: 'NON-SPEC. One action, upload-metadata (#2993): a relying ' +
+          'party\'s WS-Federation 1.2 metadata, pasted or uploaded and ' +
+          'never fetched, consumed onto its application. The ' +
+          'fed:ApplicationServiceType role\'s encryption key becomes ' +
+          'samlEncryptionCertificate, and its PassiveRequestorEndpoint ' +
+          'the reply address where the entry has none. Mirrors POST ' +
+          '/admin/wsfed.' },
   { path: '/admin-api/tls', group: 'Management API', name: 'TLS / mutual TLS ' +
       'settings',
     specs: ['rfc8446', 'rfc5280', 'openapi'],

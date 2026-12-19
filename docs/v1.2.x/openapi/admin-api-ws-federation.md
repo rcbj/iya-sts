@@ -133,4 +133,70 @@ Scope: `admin:read`.
 | `settings.sharedWith.{key}[].path` | string |  |  |
 | `title` | string |  |  |
 | `what` | string |  |  |
+
+## POST /admin-api/wsfed/upload-metadata
+
+`uploadWsFedMetadata`
+
+**Consume a WS-Federation relying party's metadata document**
+
+Reads the relying party's WS-Federation 1.2 metadata (section 3.1): the one `<md:RoleDescriptor>` of `xsi:type` `fed:ApplicationServiceType` (section 3.1.2.5; no other role type is counted) whose `protocolSupportEnumeration` names the WS-Federation namespace. It WRITES two things onto the application, in one save:
+
+* its ENCRYPTION certificate — a `<md:KeyDescriptor use="encryption">`, else one with no `use` (SAML metadata section 2.4.1.1), never a `use="signing"` one — as `samlEncryptionCertificate`, which every token issued to this wtrealm is then encrypted to (RSA-OAEP, ECDH-ES or ML-KEM, AES-256-GCM);
+* its `fed:PassiveRequestorEndpoint` (section 3.1.13) as `wsfedReplyUrl`, ONLY where the entry has none: a registered reply address is never displaced.
+
+REFUSED, with nothing changed: an application that does not exist or is not declared for WS-Federation; a document over `saml2.spMetadataMaxBytes`, not well-formed, or with no such role; an entityID that is not this application's wtrealm; a `validUntil` that has passed; an explicit encryption key whose type a token cannot be encrypted to; and — when a trust anchor is configured (`samlSpMetadataSigningCertificate` on the entry or the realm's `saml2.metadataTrustAnchors`) — a document whose signature verifies against none of them, or that is unsigned. With no anchor a signature is recorded `signed-not-verified` and not believed. Nothing is fetched: there is no URL form of this operation.
+
+**Mirrors** `POST /admin/wsfed` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| (the answer) | any JSON |  | The document must not be blank: `document` or `file.text` must hold the metadata XML (`document` is used when both are given and non-blank). |
+
+**200**: What was consumed: `signature`, `certificateUse`, the passive endpoint and what became of it (`replyUrlState`), and `skipped`.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | string |  |  |
+| `certificateUse` | one of empty, `encryption`, `unspecified` |  |  |
+| `entityId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `how` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `replyUrl` | string |  |  |
+| `replyUrlState` | one of `added`, `present`, `kept`, `none` |  |  |
+| `signature` | one of `verified`, `signed-not-verified`, `unsigned` |  |  |
+| `skipped` | list |  |  |
+| `skipped[]` | string |  |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `application` | string |  |  |
+| `certificateUse` | one of empty, `encryption`, `unspecified` |  |  |
+| `entityId` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `how` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean | yes |  |
+| `replyUrl` | string |  |  |
+| `replyUrlState` | one of `added`, `present`, `kept`, `none` |  |  |
+| `signature` | one of `verified`, `signed-not-verified`, `unsigned` |  |  |
+| `skipped` | list |  |  |
+| `skipped[]` | string |  |  |
 {% endraw %}

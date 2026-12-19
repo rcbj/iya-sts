@@ -26,7 +26,10 @@
 //   * `federation.provision-idle` disables a person whose
 //     `federationLastSeen` is old and whose only path is that relationship,
 //     and leaves a password, a missing timestamp and a second link alone;
-//   * a cap that is not a count is `STS-FED-0163`.
+//   * a cap that is not a count is `STS-FED-0163`;
+//   * a SAML 1.1 sign-in sends `shire` as the plain ACS URL and its flow
+//     handle only on `TARGET`, and the ACS finds the flow from the posted
+//     TARGET — and from no TARGET that is another resource (#2979);
 //   * plain OAuth 2.0's JWT access token is held to RFC 9068 section 4
 //     (#2980): a header typ other than at+jwt is `STS-FED-0272`, an aud
 //     without the relationship's `fedAccessTokenAudience` is `STS-FED-0273`,
@@ -251,12 +254,12 @@ function childMain() {
         '</samlp:Status>' + signed + '</samlp:Response>';
     }
 
-    function postSaml(id, xml) {
-      return request('POST', '/federation/acs/' + id, { form: {
-        SAMLResponse: Buffer.from(xml).toString('base64') } });
+    function postSaml(id, xml, extra) {
+      return request('POST', '/federation/acs/' + id, { form: Object.assign({
+        SAMLResponse: Buffer.from(xml).toString('base64') }, extra || {}) });
     }
 
-    async function created(id, issuer, subject, version) {
+    async function created(id, issuer, subject, version, extra) {
       const from = marks.length;
       const name = uid(id, subject);
       let xml;
@@ -284,7 +287,7 @@ function childMain() {
       const r = version === 'wsfed'
         ? await request('POST', '/federation/acs/' + id, { form: {
           wa: 'wsignin1.0', wresult: xml } })
-        : await postSaml(id, xml);
+        : await postSaml(id, xml, extra);
       return { r: r, name: name, entry: person(name),
                marked: saw(from, 'STS-FED-0090'), from: from };
     }
@@ -433,6 +436,77 @@ function childMain() {
          !unsolicitedOff.entry,
          '5b. SAML 1.1 with the switch off refuses STS-FED-0090',
          snippet(unsolicitedOff.r));
+
+    // THE SHIRE IS THE PLAIN ACS URL, AND THE FLOW COMES BACK IN TARGET
+    // (#2979). A product-mode identity provider compares the shire exactly
+    // against the address it registered, so it may carry no per-flow handle;
+    // the handle rides in TARGET, which the partner posts back unchanged.
+    federation.update(SAML11, {
+      field: 'fedAutocreateUsers', value: 'TRUE' });
+    async function startSaml11(query) {
+      const r = await request('GET', '/federation/login/' + SAML11 +
+                              (query || ''));
+      const location = String(r.headers.location || '');
+      let sent = null;
+      try {
+        sent = new URL(location);
+      } catch (e) {
+        console.log('Caught in startSaml11(): ' + ((e && e.message) || e));
+      }
+      return { r: r, location: location,
+               shire: sent ? sent.searchParams.get('shire') : null,
+               target: sent ? sent.searchParams.get('TARGET') : null,
+               providerId: sent ? sent.searchParams.get('providerId') : null };
+    }
+    const acs = base + '/federation/acs/' + SAML11;
+    const started = await startSaml11();
+    const targetUrl = started.target ? new URL(started.target) : null;
+    const handle = targetUrl ? targetUrl.searchParams.get('fedctx') : '';
+    note(started.r.status === HttpStatus.FOUND &&
+         started.location.indexOf(ISS11 + '/sso?') === 0 &&
+         started.shire === acs && targetUrl &&
+         targetUrl.origin + targetUrl.pathname === acs &&
+         /^fed-[A-Za-z0-9_-]{1,64}$/.test(String(handle)) &&
+         started.providerId === ENTITY,
+         '5c. a SAML 1.1 sign-in sends shire as the plain ACS URL and the ' +
+         'flow handle only on TARGET',
+         started.r.status + ' ' + started.location);
+
+    // The flow is FOUND from TARGET: a sign-in started with a returnTo ends
+    // there (303), which only the context the handle names can say. In
+    // development no flow cookie binds it, so the browser is not checked.
+    const RETURN = '/home/jit-2979';
+    function returnedTo(r) {
+      return r.status === HttpStatus.SEE_OTHER &&
+        String(r.headers.location || '').indexOf(RETURN) >= 0;
+    }
+    const withReturn = await startSaml11('?returnTo=' +
+                                         encodeURIComponent(RETURN));
+    const fromTarget = await created(SAML11, ISS11, 'saml11-target', '1.1',
+                                     { TARGET: withReturn.target });
+    note(withReturn.shire === acs && returnedTo(fromTarget.r) &&
+         fromTarget.entry,
+         '5d. the ACS reads the flow handle from the posted TARGET and the ' +
+         'sign-in ends at its returnTo',
+         snippet(fromTarget.r) + ' location=' +
+         String(fromTarget.r.headers.location || ''));
+
+    // A TARGET that is not this relationship's ACS address — a partner-
+    // initiated sign-in's resource — names no flow, even with a handle on
+    // it: the response is served unsolicited, and nothing is spent, so the
+    // same handle on the ACS address still finds its flow afterwards.
+    const third = await startSaml11('?returnTo=' + encodeURIComponent(RETURN));
+    const thirdHandle = new URL(third.target).searchParams.get('fedctx');
+    const elsewhere = await created(SAML11, ISS11, 'saml11-elsewhere', '1.1',
+      { TARGET: 'https://app.example/landing?fedctx=' +
+        encodeURIComponent(thirdHandle) });
+    const after = await created(SAML11, ISS11, 'saml11-after', '1.1',
+                                { TARGET: third.target });
+    note(elsewhere.r.status === HttpStatus.OK && elsewhere.entry &&
+         returnedTo(after.r),
+         '5e. a TARGET that is another resource is an unsolicited response ' +
+         'and spends no flow',
+         snippet(elsewhere.r) + ' || ' + snippet(after.r));
 
     const wsfed = makeRel(WSFED, 'wsfed',
                           xmlFields(ISSWS, { unsolicited: true }));

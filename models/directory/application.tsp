@@ -1648,7 +1648,7 @@ model Application {
     editable: "set",
     kind: "single",
     from: "metadata, or by hand",
-    what: "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so."
+    what: "THE CERTIFICATE AN ASSERTION IS ENCRYPTED TO, base64 DER or PEM. Written by the metadata fetch from the <md:KeyDescriptor use=\"encryption\"> — falling back to an unqualified KeyDescriptor, which the specification says serves both uses — and settable by hand for a service provider with no metadata at all.\n\nIt decides what goes out. With none here a registered samlSigningCertificate is used, then — in development only — the observed one, and with none of them the assertion is sent in clear (development) or refused (product), and the page says so.\n\n**IT IS ALSO WHAT A WS-FEDERATION TOKEN IS ENCRYPTED TO** (#2981): a wtrealm whose entry carries it receives its SAML 2.0 token as an EncryptedAssertion and its SAML 1.1 token as an xenc:EncryptedData, whatever saml2.encryptAssertion says, and only this certificate is used — never a signing one. A certificate that cannot be used refuses the sign-in in product rather than sending the token in clear."
   })
   samlEncryptionCertificate?: string;
   // ---------------------------------------------------------------------

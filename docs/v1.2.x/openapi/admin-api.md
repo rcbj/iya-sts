@@ -83,7 +83,7 @@ Every answer is checked against the model shown here before it is sent, and no a
 | [UserInfo claims](admin-api-userinfo-claims.html) | 9 |  |
 | [Users](admin-api-users.html) | 71 | Who it has authenticated, and what each of them holds. |
 | [Verifier request](admin-api-verifier-request.html) | 8 | What this realm's OID4VP Verifier asks a wallet for. |
-| [WS-Federation](admin-api-ws-federation.html) | 1 |  |
+| [WS-Federation](admin-api-ws-federation.html) | 2 |  |
 | [WS-Trust](admin-api-ws-trust.html) | 1 |  |
 | [WebAuthn](admin-api-webauthn.html) | 1 |  |
 | [XACML](admin-api-xacml.html) | 100 |  |

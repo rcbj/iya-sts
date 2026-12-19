@@ -177,10 +177,14 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
 ```
 
 * **`kind`** is one of `security`, `behaviour-change`, `added`,
-  `changed`, `fixed`, `dependency` (a library bump), and decides the GROUP
-  the note is drawn in (rcbj, 2026-12-18): `### Security`, `### Behaviour
-  changes`, `### New features`, `### Changes`, `### Fixes`,
-  `### Dependencies`, in that order, a group drawn only when it has notes.
+  `changed`, `fixed`, `dependency` (a library bump), `metadata`, and
+  decides the GROUP the note is drawn in (rcbj, 2026-12-18): `### Security`,
+  `### Behaviour changes`, `### New features`, `### Changes`, `### Fixes`,
+  `### Dependencies`, `### Metadata`, in that order, a group drawn only
+  when it has notes. **Metadata** (rcbj, 2026-12-19) is a change to what
+  describes a release rather than to what it does, such as the tags an
+  image carries; it is last because it is the least urgent for an
+  operator.
   Each note is a `####` heading: its **`title`**, a sentence that starts
   with a capital (a package and its version keep their case,
   `protobufjs 7.6.6`) and carries no label, since the group says it.
@@ -226,17 +230,18 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
 
 **A maintenance release's `## M.N.O` section takes the same shape**
 (rcbj, 2026-12-18; 1.1.1 was the first): `### Security`, `### Fixes`,
-`### Dependencies` (and any other of the six groups, in their order, when
-a patch changes something that is neither), each entry a `####` sentence
-with no label, ending with its pull request. **`prepare-release.sh` reads
-and writes that form** (`release-prepare-notes.js` `gather`): a port's
-note is in the section already when an entry ends with its pull request
-or has its heading without the label, and a note it adds goes into its
-group as a `####` entry with its pull request — `### Security:` and
-`### Fixed:` in a port's `## M.N.x release note` say which group, a title
-`<package> <version>` is Dependencies, a develop note a port carried goes
-by its `kind`, and a note nothing places is refused by name, so the person
-preparing it writes it into the section by hand.
+`### Dependencies`, `### Metadata` (and any other of the seven groups, in
+their order, when a patch changes something that is none of them), each
+entry a `####` sentence with no label, ending with its pull request.
+**`prepare-release.sh` reads and writes that form**
+(`release-prepare-notes.js` `gather`): a port's note is in the section
+already when an entry ends with its pull request or has its heading
+without the label, and a note it adds goes into its group as a `####`
+entry with its pull request — `### Security:`, `### Fixed:` and
+`### Metadata:` in a port's `## M.N.x release note` say which group, a
+title `<package> <version>` is Dependencies, a develop note a port carried
+goes by its `kind`, and a note nothing places is refused by name, so the
+person preparing it writes it into the section by hand.
 
 **The change log on a GitHub release is `## What's changed in M.N.O`**,
 GitHub's generated list rewritten by `tests/tools/release-changelog.js`

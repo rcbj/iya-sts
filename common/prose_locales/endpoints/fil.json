@@ -1635,6 +1635,10 @@
     "en": "87ba4432c64fb34a",
     "text": "Mga setting ng WS-Federation"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "Mga aksyon ng WS-Federation relying party"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "Mga setting ng TLS / mutual TLS"

@@ -26,7 +26,8 @@
 //   4. the page: the loop is there, over this folder and the same kinds,
 //      drawing a `###` heading per group and a `####` heading per note
 //      (rcbj, 2026-12-18: Security, Behaviour changes, New features,
-//      Changes, Fixes, Dependencies), and no 1.2.0 entry is left inline;
+//      Changes, Fixes, Dependencies; Metadata after them, 2026-12-19), and
+//      no 1.2.0 entry is left inline;
 //   5. the collection is declared in _config.yml, never output;
 //   6. a `security` fragment says which maintained releases need the fix
 //      too (`backport`, rcbj 2026-12-16): one or more maintenance branches
@@ -64,14 +65,15 @@ const PAGE = path.join(PAGES, 'v1.2.0.md');
 const CONFIG = path.join(ROOT, 'docs', '_config.yml');
 
 // The kinds, in the order the page draws them, with each group's heading
-// (rcbj, 2026-12-18).
+// (rcbj, 2026-12-18; Metadata, last, 2026-12-19).
 const KINDS = {
   security: 'Security',
   'behaviour-change': 'Behaviour changes',
   added: 'New features',
   changed: 'Changes',
   fixed: 'Fixes',
-  dependency: 'Dependencies'
+  dependency: 'Dependencies',
+  metadata: 'Metadata'
 };
 const KEYS = { title: true, kind: true, issue: true, pr: true,
                backport: true };
@@ -373,7 +375,7 @@ function checkFold(t) {
   t.check(groups.join('|') === present.join('|'),
           'the fold draws a ### heading for each group that has notes, in ' +
           'the order Security, Behaviour changes, New features, Changes, ' +
-          'Fixes, Dependencies', groups.join(' | '));
+          'Fixes, Dependencies, Metadata', groups.join(' | '));
   const order = Object.keys(KINDS);
   const kinds = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
     return order.indexOf(f.fields.kind);

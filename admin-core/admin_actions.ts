@@ -161,6 +161,9 @@ import claimAttributes = require('../common/claim_attributes');
 import auditLog = require('../common/audit');
 import applications = require('../common/applications');
 import spMetadata = require('../saml/sp_metadata');
+// A WS-Federation relying party's metadata (#2993). A library over
+// sp_metadata's verifier, requiring nothing that reaches back here.
+import wsfedRpMetadata = require('../ws-federation/rp_metadata');
 import saml2 = require('../saml/saml2_sso');
 import saml11 = require('../saml/saml11_sso');
 import authorizationServers = require('../oauth-oidc/authorization_servers');
@@ -1121,6 +1124,7 @@ interface AdminActionsDeps {
   auditLog: typeof auditLog;
   applications: typeof applications;
   spMetadata: typeof spMetadata;
+  wsfedRpMetadata: typeof wsfedRpMetadata;
   saml2: typeof saml2;
   saml11: typeof saml11;
   authorizationServers: typeof authorizationServers;
@@ -1220,6 +1224,7 @@ class AdminActions {
       auditLog: auditLog,
       applications: applications,
       spMetadata: spMetadata,
+      wsfedRpMetadata: wsfedRpMetadata,
       saml2: saml2,
       saml11: saml11,
       authorizationServers: authorizationServers,
@@ -10318,6 +10323,61 @@ class AdminActions {
                                       'mdq-import.'] });
   }
 
+  // ---------------------------------------------------------------------------
+  // WS-FEDERATION'S ONE ACTION (#2993): a relying party's metadata, uploaded
+  // or pasted on its application and consumed exactly as `saml2Action()`'s
+  // `upload-metadata` consumes a service provider's —
+  // `ws-federation/rp_metadata.ts`'s `upload()`. `document` is a pasted
+  // document; `file` is what the console's file input carries,
+  // `{ name, text }`, in the model's one type each. There is no
+  // fetch-from-a-URL action beside it, for the reason that module's header
+  // gives.
+  // ---------------------------------------------------------------------------
+  /**
+   * Consumes a WS-Federation relying party's metadata onto its application:
+   * the console's form on the application's WS-Federation tab and
+   * `POST /admin-api/wsfed/upload-metadata`.
+   *
+   * @param body - the parsed form or JSON body, whose `action` names the act
+   * @param context - who is acting (`actor`)
+   * @returns `{ ok, errors, … }`; an unknown action is refused with the
+   *   sentence naming every action
+   */
+  wsfedAction(body: IyaApi.AdminActionBody<'/admin-api/wsfed'>,
+              context?): any {
+    const { log, wsfedRpMetadata } = this.deps;
+    log.debug("Entering AdminActions.wsfedAction(). action=" +
+              (body.action || '(none)'));
+    const action = String(body.action || '');
+    if (action !== 'upload-metadata') {
+      log.debug("Leaving AdminActions.wsfedAction(). Unknown action.");
+      return this.refused('STS-ADMIN-1134', { ok: false, errors: ['Unknown ' +
+        'action "' + action + '". The one is: upload-metadata.'] });
+    }
+    const identifier = String(body.rp || '').trim();
+    if (!identifier) {
+      log.debug("Leaving AdminActions.wsfedAction(). No relying party.");
+      return this.refused('STS-ADMIN-1134', { ok: false, errors: ['Name the ' +
+        'relying party by its application identifier (its wtrealm), in ' +
+        '`rp`.'] });
+    }
+    const documentText = typeof body.document === 'string'
+      ? body.document : '';
+    const fileText = body.file && typeof body.file.text === 'string'
+      ? body.file.text : '';
+    const text = documentText || fileText;
+    if (!text.trim()) {
+      log.debug("Leaving AdminActions.wsfedAction(). No document.");
+      return this.refused('STS-ADMIN-1134', { ok: false, errors: ['Send ' +
+        'the metadata document in `document`.'] });
+    }
+    const result = wsfedRpMetadata.upload(identifier, text,
+      String((context || {}).actor || ''));
+    log.debug("Leaving AdminActions.wsfedAction(). upload-metadata " +
+              (result.ok ? 'ok' : 'refused') + ".");
+    return this.refusedBy('STS-ADMIN-1134', result);
+  }
+
   // Replace a service provider's registered signing certificates with one —
   // or with none, for an empty value. The NEW one is added first, so a
   // refused certificate leaves the old list exactly as it was.
@@ -15199,6 +15259,7 @@ export = {
   asAction: slot.forward('asAction'),
   SAML2_SP_KIND: SAML2_SP_KIND,
   saml2Action: slot.forward('saml2Action'),
+  wsfedAction: slot.forward('wsfedAction'),
   SAML11_RP_KIND: SAML11_RP_KIND,
   saml11Action: slot.forward('saml11Action'),
   MFA_ACTIONS: MFA_ACTIONS,

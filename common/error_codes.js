@@ -15117,6 +15117,64 @@ const CODES = [
       'built: the model describes the wire and does not reshape it, so ' +
       'this is a model gap to close.',
     spec: 'none (recorded only; the document is unchanged)' },
+  { code: 'STS-WSFED-0033',
+    summary: 'A WS-Federation sign-in was refused because the relying ' +
+      'party\'s samlEncryptionCertificate is refused as an encryption ' +
+      'recipient by the realm\'s certificate checks (paranoid PKI mode: ' +
+      'expired, not allowed to encipher, revoked), in either mode. Nothing ' +
+      'was issued; the token is never sent in clear instead (#2981).',
+    spec: 'HTTP 500 error page (the profile defines no error response)' },
+  { code: 'STS-WSFED-0034',
+    summary: 'The token of a WS-Federation sign-in could not be encrypted ' +
+      'to the relying party\'s samlEncryptionCertificate: it cannot be ' +
+      'read, its key has no XML Encryption key transport here (RSA, EC ' +
+      'and ML-KEM do), or the encryption failed. Product refuses the ' +
+      'sign-in; development sends the signed token in clear and logs this ' +
+      'every time (#2981).',
+    spec: 'HTTP 500 error page in product; none in development' },
+  { code: 'STS-WSFED-0035',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: ' +
+      'there is no application by that identifier, or it is not ' +
+      'declared for WS-Federation (#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0036',
+    summary: 'An uploaded WS-Federation relying party metadata document ' +
+      'exceeded saml2.spMetadataMaxBytes and was not read (#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0037',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: it ' +
+      'is not well-formed, is not an EntityDescriptor (or an ' +
+      'aggregate describing the application once), or has no single ' +
+      'fed:ApplicationServiceType role naming WS-Federation in ' +
+      'protocolSupportEnumeration (#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0038',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: ' +
+      'its entityID is not a wtrealm of the application it was ' +
+      'uploaded for (#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0039',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: ' +
+      'its effective validUntil has passed (saml-metadata-2.0-os ' +
+      'section 2.2.1, #2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0040',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: a ' +
+      'trust anchor is configured (samlSpMetadataSigningCertificate ' +
+      'or saml2.metadataTrustAnchors) and the document\'s signature ' +
+      'verifies against none of them, or it is unsigned (#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0041',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: ' +
+      'its use="encryption" certificate cannot be read or holds a key ' +
+      'the token cannot be encrypted to (RSA, EC and ML-KEM can) ' +
+      '(#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
+  { code: 'STS-WSFED-0042',
+    summary: 'A WS-Federation relying party\'s metadata was not consumed: ' +
+      'the application entry would not take what it registers ' +
+      '(#2993).',
+    spec: 'the caller\'s refusal (errors on a console or /admin-api reply)' },
   { code: 'STS-FED-0001',
     summary: 'A federation endpoint (login or assertion consumer service) ' +
       'was reached while federation.enabled is off.',
@@ -32041,6 +32099,11 @@ const CODES = [
       'JWT with no jti). Nothing was changed, and the action neither kept ' +
       'nor logged the value (#2863).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1134',
+    summary: 'A WS-Federation console or management API action was ' +
+      'refused: an unknown action, no relying party named, no metadata ' +
+      'document sent, or consuming it was refused (#2993).',
+    spec: 'HTTP 400 (API) or a 303 with error=' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',
@@ -32574,9 +32637,15 @@ const CODES = [
       'existing entry (#2971) — a group\'s or a role\'s members, a ' +
       'person\'s uid, cn or sn, the name of an entry — and the token does ' +
       'not carry admin:write with a subject holding ADMIN_WRITE: an ' +
-      'owner\'s token, a Security Administrator\'s, or development\'s open ' +
-      'API. The directory refused the write (STS-LDAP-0308).',
+      'owner\'s token, development\'s open API, or a Security ' +
+      'Administrator\'s on anything but who holds SECURITY_ADMIN. The ' +
+      'directory refused the write (STS-LDAP-0308).',
     spec: 'HTTP 403 { error: "forbidden" }' },
+  { code: 'STS-API-0153',
+    summary: 'A management API WS-Federation action was refused ' +
+      '(including an unknown action) and the action layer attached no ' +
+      'more specific code (#2993).',
+    spec: 'HTTP 400 { ok: false, errors }' },
   { code: 'STS-PORTAL-0001',
     summary: 'A user portal request\'s query string or form body did not ' +
       'match the shape its route accepts, and was refused before ' +

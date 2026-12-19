@@ -30,6 +30,8 @@
 //   4. applications add-owner                  (application.add-owner)
 //   5. consent      grant-global-consent       (the registry's update)
 //   6. saml2        upload-metadata            (the registry's update)
+//      wsfed        upload-metadata            (the registry's update,
+//                                               #2993)
 //   7. logout       retry-backchannel          (the actor handed to
 //                                               `backchannel.retry()`,
 //                                               observed by a stand-in, as
@@ -212,6 +214,26 @@ function samlEntity(entityId) {
     '</md:EntityDescriptor>';
 }
 
+// A WS-Federation relying party's metadata (#2993): the role, its
+// protocol, and a passive endpoint, which is enough to write a row.
+function wsfedEntity(entityId) {
+  log.debug("Entering wsfedEntity().");
+  const fed = 'http://docs.oasis-open.org/wsfed/federation/200706';
+  const epr = '<wsa:EndpointReference ' +
+    'xmlns:wsa="http://www.w3.org/2005/08/addressing"><wsa:Address>' +
+    'https://aaa-rp.test/wsfed</wsa:Address></wsa:EndpointReference>';
+  log.debug("Leaving wsfedEntity().");
+  return '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:' +
+    'metadata" entityID="' + entityId + '"><md:RoleDescriptor ' +
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:fed="' +
+    fed + '" xsi:type="fed:ApplicationServiceType" ' +
+    'protocolSupportEnumeration="' + fed + '">' +
+    '<fed:ApplicationServiceEndpoint>' + epr +
+    '</fed:ApplicationServiceEndpoint><fed:PassiveRequestorEndpoint>' + epr +
+    '</fed:PassiveRequestorEndpoint></md:RoleDescriptor>' +
+    '</md:EntityDescriptor>';
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const stamp = crypto.randomBytes(4).toString('hex');
@@ -258,6 +280,16 @@ async function run(t) {
           JSON.stringify(registered.body && registered.body.errors));
   await act(t, '6b. saml2 upload-metadata', '/admin-api/saml2/:action',
             'upload-metadata', { sp: sp, document: samlEntity(sp) });
+  // 6c. wsfed (#2993): a relying party with no reply address, whose
+  // metadata's passive endpoint becomes one.
+  const rp = 'urn:aaa1579-rp-' + stamp;
+  const madeRp = applications.createApplication({ identifier: rp,
+                                                  protocols: ['wsfed'] });
+  t.check(madeRp && madeRp.ok !== false,
+          '6c. the WS-Federation relying party exists',
+          JSON.stringify(madeRp && madeRp.errors));
+  await act(t, '6d. wsfed upload-metadata', '/admin-api/wsfed/:action',
+            'upload-metadata', { rp: rp, document: wsfedEntity(rp) });
 
   // 7. logout: the stand-in records the actor it was handed.
   const realRetry = backchannel.retry;
