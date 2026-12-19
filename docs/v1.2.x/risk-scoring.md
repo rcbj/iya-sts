@@ -1185,6 +1185,7 @@ its own client holds for that person (product mode), as the
 
 ## Related
 
+- [Risk scoring, in one video](risk-scoring-video.md): the datasets loaded, a realm configured, and one person's sign-ins scored LOW, MEDIUM and HIGH, on the console and the portal
 - [XACML](xacml.md): the issuance policy, and the console where it is
   edited.
 - [CAEP events](caep-events.md): `risk-level-change`, which risk scoring will

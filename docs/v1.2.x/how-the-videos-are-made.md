@@ -309,3 +309,21 @@ The administrator's call to `/admin-api` that ends the person's session, in the 
 | Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
 
 The two realms, the loopback dial, acme's custom attribute and administrator, and partner's application and its secret were made by the recording script off camera, through `/admin-api`.
+
+### Risk scoring, in one video {#risk-scoring-video}
+
+[Risk scoring, in one video](risk-scoring-video.md)
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode, with two extra Docker networks (the café and the flagged network), each with a small Node.js forwarding proxy on it |
+| Client recorded | iya-sts itself: the realm's user portal and the admin console |
+| Browser control and screen capture | Google Chrome (headless for the administrator, a visible window for each sign-in, because product mode refuses a headless browser's sign-in on risk), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`). The new computer and the other person's computer are Chrome reporting another browser and operating system (`Network.setUserAgentOverride`) |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Datasets | Downloaded from DB-IP, the Tor Project and FireHOL before the recording, and uploaded on camera through the console's form (`DOM.setFileInputFiles`), so no file dialog appears |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+Alice's first sign-in, where she chose her password and set up her authenticator app, was made by the recording script off camera, as was the wait while the city database loaded in the background.
