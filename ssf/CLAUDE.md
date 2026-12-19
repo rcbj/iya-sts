@@ -582,6 +582,22 @@ elsewhere is left
 alone. The receive endpoints stay, and refuse a push while the stream is poll
 (`STS-SSF-0146`). `tests/internal_signals_poll.js` holds it.
 
+**A RUN THAT HOLDS ITS THREAD FOR A SECOND SAYS WHERE (#2614, 2026-12-19).**
+In cluster mode this job's body was the one activity in flight in 215 of 222
+STS-STORE-0192 reports, runs of 50–520 s on a request worker blocked about
+10 s per window, mostly during and after `sts_directory_bulk_load_scim` and
+`sts_admin_console`. What inside it held the loop was not logged, so each
+run adds up its SYNCHRONOUS steps (`pollFigures`, this thread's, reset per
+run): finding what is waiting (`streamFor()`, `queueOf()` — an on-demand
+`minted.byIndex` read per stream), and per SET taken: reading and verifying,
+`actOn()`, `record_()` with `keepAnnouncement()`, the audit row. A run whose
+steps held the thread for `SsfProperties.POLL_REPORT_MS` (1 s) or more logs
+them at info, with the longest SET and the time awaited (the loopback polls,
+the catch-ups), which leaves the loop free. Figures only, never a SET or
+who it named. With the store-read figures STS-STORE-0192 now carries
+(`persistence/CLAUDE.md`), the next cluster run that blocks says which step
+and whether it was the database. `tests/internal_signals_poll.js` P3, P6b.
+
 **2. TWO OF `ssf_http.ts`'s FOUR BOUNDS DO NOT APPLY TO THAT ONE ADDRESS, AND A
 THIRD DELIBERATELY DOES.** `ssf.pushAllowedHosts` exists to stop this service
 dialling a host somebody named in a stream configuration, and this host is not

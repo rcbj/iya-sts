@@ -6102,7 +6102,10 @@ let originConfirmedAt = 0;
 // requests and job bodies that thread had in flight, and the longest that
 // finished in the window — after the fact, because a blocked loop runs
 // nothing (the module's header argues it). Every window resets the
-// register's longest, so they line up with the histogram's window.
+// register's longest, so they line up with the histogram's window. Since
+// the second part of #2614 the line also gives the window's synchronous
+// store reads on that thread, by question and store, which says whether a
+// block was the database or computation.
 // ---------------------------------------------------------------------------
 const LAG_JOB = 'persistence.event-loop-lag';
 const LAG_REPORT_MS = PersistenceProperties.LAG_REPORT_MS;
@@ -6216,7 +6219,9 @@ function reportLag() {
              'held the loop is at least ' + sample.maxMs + ' ms long; if ' +
              'none is, the block was outside every request and job body (a ' +
              'listener, a timer, a replicated change applied, garbage ' +
-             'collection).');
+             'collection). A synchronous store read holds the loop for its ' +
+             'whole wait: reads that add up to the block were the database, ' +
+             'and reads that do not leave computation.');
   }
   log.debug("Leaving reportLag().");
   return sample;

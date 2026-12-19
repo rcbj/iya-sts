@@ -1067,6 +1067,20 @@ list with the histogram's window. A block inside no request or job (a
 listener, a replicated change applied, garbage collection) shows as nothing
 of the block's length in either list, which is itself an answer.
 
+**And how long that thread sat in a synchronous store read (#2614's second
+part, 2026-12-19).** Thirteen cluster runs of the first part named one
+activity in 215 of 222 reports: the `ssf.internal-poll` job body, in flight
+for 50–520 s while its worker was blocked about 10 s in every window. Whether
+that was computation or `common/sync_query.ts`'s reads (each holds the loop
+for a database round trip, and the runner's postgres was at 50–120 % CPU)
+was not in the log. So `SyncQuery.query()` tells `thread_activity.ts`
+(`noteSyncWait()`) every wait, by the question's name and, for a
+`minted.*` question, the store it read — never an argument beyond that —
+and STS-STORE-0192 ends with the window's count, total and the five kinds
+that waited longest. Reads that add up to the block were the database;
+reads that do not leave computation, which `ssf/CLAUDE.md`'s per-run line
+of the poll then splits by step.
+
 ### IT BINDS NOTHING, AND IT STILL GOES FIRST — THE ORDERING IS A DEPENDENCY
 
 **This moved here from the root `CLAUDE.md`'s *Four modules start listeners*

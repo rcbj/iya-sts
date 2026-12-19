@@ -49,6 +49,21 @@
 // request (its sanitised path) is built only when it is reported or when it
 // enters the KEEP longest, never for every request.
 //
+// AND HOW LONG THE THREAD SAT IN A SYNCHRONOUS STORE READ (#2614, second
+// part, 2026-12-19). The first part's reports, over thirteen cluster runs,
+// named one activity in 215 of 222 blocks: the `ssf.internal-poll` job body,
+// in flight for 50–520 s while its thread was blocked ~10 s per window. It
+// could not say WHAT in that body held the loop, and the two answers differ
+// in kind: computation, or a read of the store through `sync_query.ts`,
+// which holds the whole loop for one database round trip (its header), on a
+// database the runner had at 50–120 % CPU. So every synchronous question a
+// bridge asks on this thread is counted here (`noteSyncWait()`, called by
+// `SyncQuery.query()`), by its name and — for an on-demand store's
+// `minted.*` question — the store it read, and the report names the window's
+// total and the questions that waited longest. Waits that add up to the block
+// say the block was the database; waits that do not say it was computation.
+// The names are a query's and a store's, never a value asked about.
+//
 // A LEAF: it requires `worker_threads`, `perf_hooks` and `bunyan`, and
 // nothing of this service, so `request_pool.js`, `app.js`, `persistence.js`
 // and the scheduler may all require it without joining a cycle.
@@ -89,11 +104,24 @@ interface Activity {
   ms: number;
 }
 
+// One kind of synchronous store question in the window.
+interface SyncWait {
+  what: string;
+  count: number;
+  ms: number;
+  longestMs: number;
+}
+
 interface Report {
   thread: string;
   inFlightCount: number;
   inFlight: Activity[];
   longest: Activity[];
+  // The window's synchronous store reads on this thread: how many, how long
+  // they waited in all, and the KEEP kinds that waited longest.
+  syncCount: number;
+  syncMs: number;
+  syncWaits: SyncWait[];
 }
 
 // THIS THREAD'S register. Module state, which is per thread (see the
@@ -102,6 +130,15 @@ const live = new Map<number, Entry>();
 let nextToken = 1;
 // The KEEP longest finished in the current window, longest first.
 let longest: Activity[] = [];
+// The window's synchronous store reads, by kind. Bounded: a kind is a
+// query's name and a store's, a fixed vocabulary, and the map is cleared
+// with every window; SYNC_KINDS_MAX keeps a surprise from growing it.
+let syncWaits = new Map<string, SyncWait>();
+let syncCount = 0;
+let syncMs = 0;
+const SYNC_KINDS_MAX = CommonProperties.THREAD_SYNC_KINDS_MAX;
+// A store name is echoed only when it looks like one.
+const STORE_NAME = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 class ThreadActivity {
   /**
@@ -196,6 +233,45 @@ class ThreadActivity {
     longest.splice(at, 0, done);
     if (longest.length > KEEP) {
       longest.length = KEEP;
+    }
+  }
+
+  // HOT PATH, once per synchronous store question: no Entering/Leaving
+  // pair, for begin()'s reason.
+  /**
+   * Counts one synchronous store question this thread waited for
+   * (`SyncQuery.query()`), in the current window.
+   *
+   * @param name - the question's name (`minted.byIndex`, a directory query)
+   * @param args - its arguments: only a `minted.*` question's first, the
+   *   store's name, is read, and only when it looks like one
+   * @param ms - how long the thread waited for the answer
+   */
+  static noteSyncWait(name: string, args: unknown[], ms: number): void {
+    let what = String(name || '?');
+    const store = Array.isArray(args) ? args[0] : undefined;
+    if (what.indexOf('minted.') === 0 && typeof store === 'string' &&
+        STORE_NAME.test(store)) {
+      what += ' ' + store;
+    }
+    const waited = Math.max(0, Number(ms) || 0);
+    syncCount += 1;
+    syncMs += waited;
+    let kind = syncWaits.get(what);
+    if (!kind) {
+      if (syncWaits.size >= SYNC_KINDS_MAX) {
+        what = '(other)';
+        kind = syncWaits.get(what);
+      }
+      if (!kind) {
+        kind = { what: what, count: 0, ms: 0, longestMs: 0 };
+        syncWaits.set(what, kind);
+      }
+    }
+    kind.count += 1;
+    kind.ms += waited;
+    if (waited > kind.longestMs) {
+      kind.longestMs = waited;
     }
   }
 
@@ -299,16 +375,26 @@ class ThreadActivity {
       return { kind: one.entry.kind, what: ThreadActivity.whatOf(one.entry),
                ms: one.ms };
     });
+    const kinds = Array.from(syncWaits.values()).sort(function (a, b) {
+      return b.ms - a.ms;
+    }).slice(0, KEEP).map(function (one: SyncWait): SyncWait {
+      return { what: one.what, count: one.count, ms: one.ms,
+               longestMs: one.longestMs };
+    });
     const out: Report = {
       thread: ThreadActivity.label(), inFlightCount: flying.length,
       inFlight: named,
       longest: longest.filter(function (one: Activity): boolean {
         return !(exclude && one.kind === 'job' &&
                  one.what.split(' ')[0] === exclude);
-      }).slice()
+      }).slice(),
+      syncCount: syncCount, syncMs: syncMs, syncWaits: kinds
     };
     if (reset) {
       longest = [];
+      syncWaits = new Map<string, SyncWait>();
+      syncCount = 0;
+      syncMs = 0;
     }
     log.debug('Leaving ThreadActivity.report().');
     return out;
@@ -329,11 +415,19 @@ class ThreadActivity {
       }).join(', ') : 'nothing';
     };
     const more = report.inFlightCount - report.inFlight.length;
+    const waits = report.syncWaits || [];
+    const reads = !report.syncCount
+      ? 'no synchronous store read'
+      : report.syncCount + ' synchronous store read(s), ' + report.syncMs +
+        ' ms waited in all (' + waits.map(function (one: SyncWait): string {
+          return one.what + ' ' + one.count + 'x ' + one.ms +
+            ' ms, longest ' + one.longestMs + ' ms';
+        }).join('; ') + ')';
     log.debug('Leaving ThreadActivity.describe().');
     return 'in flight: ' + list(report.inFlight) +
       (more > 0 ? ' and ' + more + ' more' : '') +
       '; the longest that finished in the window: ' +
-      list(report.longest) + '.';
+      list(report.longest) + '; and in the window, ' + reads + '.';
   }
 
   /**
@@ -372,6 +466,9 @@ class ThreadActivity {
     log.debug('Entering ThreadActivity.resetForTest().');
     live.clear();
     longest = [];
+    syncWaits = new Map<string, SyncWait>();
+    syncCount = 0;
+    syncMs = 0;
     log.debug('Leaving ThreadActivity.resetForTest().');
   }
 

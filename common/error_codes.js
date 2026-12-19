@@ -2582,8 +2582,10 @@ const CODES = [
   { code: 'STS-STORE-0192',
     summary: 'A thread\'s event loop (the front process or a named request ' +
       'worker) was blocked past persistence.blockReportMs; the line lists ' +
-      'the requests and scheduler job bodies that thread had in flight and ' +
-      'the longest that finished in the window (#2614).',
+      'the requests and scheduler job bodies that thread had in flight, ' +
+      'the longest that finished in the window, and the window\'s ' +
+      'synchronous store reads on that thread by question and store ' +
+      '(#2614).',
     spec: 'none — a warning in the log' },
   { code: 'STS-STORE-0193',
     summary: 'A write was made after the operation it ran in had ended (a ' +
