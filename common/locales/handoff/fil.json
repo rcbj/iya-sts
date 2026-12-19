@@ -12,6 +12,8 @@
   "common.leaving.held": "Walang ipapadala hanggang magpatuloy ka. Ang Kanselahin ay nananatili rito.",
   "common.leaving.continue": "Magpatuloy",
   "common.leaving.cancel": "Kanselahin",
+  "common.leaving.remember": "Huwag nang magtanong muli para sa <code>{origin}</code> sa session na ito",
+  "common.leaving.continueRemember": "Magpatuloy, at huwag nang magtanong muli para sa {origin} sa session na ito",
   "saml2.continueToSp": "Magpatuloy sa service provider",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, ibinalik nang eksaktong byte por byte",
   "saml2.relayStateNone": "RelayState: walang dala ang request, kaya walang ibinabalik",

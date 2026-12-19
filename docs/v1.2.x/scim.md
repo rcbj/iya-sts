@@ -1168,6 +1168,7 @@ from this service, verified like any other, may be signed with ML-DSA
 
 ## Related
 
+* [SCIM servers and SCIM clients, in one video](scim-video.md): one realm's client pushes people, a group and a custom attribute to another realm's `/scim/v2`, and keeps its administrators out
 * [LDAP](ldap.md): the directory SCIM writes into
 * [Applications](applications.md): an outbound SCIM client is an application
   entry

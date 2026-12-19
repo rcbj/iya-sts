@@ -352,6 +352,7 @@ declare namespace IyaDomain {
     userinfoUrl?: string;
     emailsUrl?: string;
     jwks?: string;
+    accessTokenAudience?: string;
     trustAnchor?: string;
     signingCertificate?: string;
     responseMode?: string;

@@ -35,10 +35,19 @@
 //     site asks, which is what 3.7.3 requires — and drawing it publishes
 //     the list to anybody who loads a page, which the setting's
 //     description says.
+//   * `data-sts-leaving-remember` — `on` while the realm's
+//     `security.leavingNoticeRemember` is (the default in both modes,
+//     #2982): the dialog then offers a box that keeps a Continue's origin
+//     for the signed-in subject in the tab's sessionStorage
+//     (`common/web_leaving.ts` argues where and for how long). Off, it is
+//     not drawn, so the browser neither offers the box nor reads what an
+//     earlier page kept.
 //
 // EACH ATTRIBUTE IS DRAWN ONLY WHERE IT HAS A VALUE, so a service with no
-// custom listener, no pinned base and the switch off draws the shell it
-// always did, byte for byte.
+// custom listener, no pinned base, the trust switch off and remembering
+// off draws the shell it drew before #2982, byte for byte; with
+// remembering at its default the one attribute more is
+// `data-sts-leaving-remember="on"`.
 //
 // A LIBRARY (rule 3) and a static utility class: `helpers`, `config`, and
 // `listener_map` reached lazily (it requires `helpers` and `config`, and
@@ -59,6 +68,8 @@ class LeavingNotice {
   static readonly TRUSTED_ATTRIBUTE = 'data-sts-trusted-hosts';
   static readonly SWITCH = 'security.leavingNoticeTrustsOutboundHosts';
   static readonly GATE_LIST = 'security.outboundAllowedHosts';
+  static readonly REMEMBER_ATTRIBUTE = 'data-sts-leaving-remember';
+  static readonly REMEMBER_SETTING = 'security.leavingNoticeRemember';
 
   // THE LIST'S ADDRESS ENTRIES ARE LEFT OUT (#2587): a group word
   // (`private`, `loopback`, ...) and a CIDR say which internal addresses
@@ -172,7 +183,9 @@ class LeavingNotice {
     log.debug("Entering LeavingNotice.shellAttributes().");
     const out: Array<[string, string]> = [
       [LeavingNotice.OWN_ATTRIBUTE, LeavingNotice.ownOrigins().join(' ')],
-      [LeavingNotice.TRUSTED_ATTRIBUTE, LeavingNotice.trustedHosts().join(',')]
+      [LeavingNotice.TRUSTED_ATTRIBUTE, LeavingNotice.trustedHosts().join(',')],
+      [LeavingNotice.REMEMBER_ATTRIBUTE,
+       config.value(LeavingNotice.REMEMBER_SETTING) === true ? 'on' : '']
     ];
     log.debug("Leaving LeavingNotice.shellAttributes().");
     return out;

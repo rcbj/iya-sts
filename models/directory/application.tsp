@@ -1097,7 +1097,7 @@ model Application {
     from: "the console (the AuthZEN tab), the management API, or by hand",
     families: #["oauth2", "oidc"],
     familyWhy: "It is the retry bound of a callback URL registered for this client at /access/v1, and that API is an OAuth 2.0 resource; on an entry declared for no OAuth family it would read like a delivery in service.",
-    what: "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20) and backoff=S (60 to 86400), either or both. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller."
+    what: "AUTHZEN CALLBACK RETRY (#1202): one registered callback URL and the attempts and backoff that override authzen.callbackAttempts and authzen.callbackBackoffS for it. The value is the URL, then attempts=N (1 to 20), backoff=S (60 to 86400) and subscribe, any of them; subscribe (#2022, at most one URL) makes the URL a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on. The URL must also be an appAuthzenCallbackUri value. Absent, that URL uses the realm's settings. Set by an administrator, never by the caller."
   })
   appAuthzenCallbackConfig?: string[];
   // -------------------------------------------------------------------

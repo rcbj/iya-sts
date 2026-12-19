@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Continuar del aviso de salida"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Qué es la superficie XACML"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "El catálogo de derechos de una solicitud de acceso"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "El catálogo dependiente de una solicitud de acceso"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",

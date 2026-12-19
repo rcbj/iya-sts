@@ -817,6 +817,12 @@ class CommonProperties {
   // authn/registration_signups.ts: how many limits' search hints one
   // process keeps per realm; past it the oldest goes (a longer search)
   static readonly REGISTRATION_SIGNUP_WINDOW_HINTS = 1024;
+  // common/redirect_notice.ts: how many destination origins one sign-on
+  // session keeps as "do not ask again" (#2982); past it the oldest goes
+  static readonly LEAVING_REMEMBER_CAP = 32;
+  // common/redirect_notice.ts: how long a held hop's Continue ticket
+  // verifies (#2982)
+  static readonly LEAVING_TICKET_TTL_S = 300;
   // common/websecurity.ts
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts

@@ -261,6 +261,17 @@ model FederationRelationship {
     what: "The partner's public keys as a JWKS document, verbatim. Read BEFORE fedJwksUri and never refreshed, so a relationship carrying this makes no outbound request for keys at all."
   })
   fedJwks?: string;
+  // RFC 9068 SECTION 4 STEP 4 (#2980): the audience a plain OAuth 2.0
+  // relationship's JWT access token must carry. See federation/CLAUDE.md,
+  // *A PARTNER'S JWT ACCESS TOKEN IS HELD TO RFC 9068*.
+  @attr(#{
+    editable: "set",
+    kind: "single",
+    role: "service-provider",
+    from: "this register",
+    what: "PLAIN OAUTH 2.0 ONLY, AND REQUIRED WHERE fedJwks OR fedJwksUri IS SET (#2980). The identifier this relationship expects for itself in a JWT access token's aud claim: RFC 9068 section 4 makes the relying party the token's resource server, and a resource server MUST refuse a token whose aud does not contain its own identifier (STS-FED-0273), and one whose header typ is not at+jwt (STS-FED-0272). Without it a token the partner minted for any of its other APIs would sign a person in here, so a relationship that reads JWT access tokens is not ready until it is set. An absolute URI is also sent as RFC 8707's resource parameter in the authorization and token requests, the standard way to ask the partner for that audience; any other value (a partner that addresses tokens to an API's name, or to a scope) is checked and not sent, because RFC 8707 takes only an absolute URI. Opaque access tokens read through fedUserinfoUrl are not affected."
+  })
+  fedAccessTokenAudience?: string;
   // OPENID FEDERATION (#134, 2026-09-23): an `oidc` relationship whose OP
   // is DISCOVERED through its Trust Chain rather than configured by hand.
   // See oidfed/oidfed_rp.ts, and federation/CLAUDE.md for why this is

@@ -17,6 +17,7 @@
 //   POST /access/v1/access-requests
 //   GET  /access/v1/access-requests/schema
 //   GET  /access/v1/access-requests/catalogs/:evaluation[/entitlements]
+//   GET  /access/v1/access-requests/catalogs/:evaluation/entitlement-scopes
 //   GET  /access/v1/access-requests/:id
 //   POST|DELETE /access/v1/access-requests/:id/cancel
 //                                 the Access Request and Approval Profile's
@@ -1820,12 +1821,13 @@ class AuthzenSurface {
                                                      : 'Not admitted.'));
       return caller;
     };
-    app.post(REQUESTS, function (req, res) {
+    app.post(REQUESTS, function (req: Req, res: Res, next: any):
+      Promise<void> | undefined {
       log.debug('Entering POST ' + REQUESTS + '.');
       const caller = requestsOpen(req, res, 'POST ' + REQUESTS);
       if (!caller) {
         log.debug('Leaving POST ' + REQUESTS + '. Refused.');
-        return;
+        return undefined;
       }
       // SECTION 10.1'S MUST, as `notJson()` holds it for the evaluation,
       // batch and search endpoints (#936), in the profile's own error
@@ -1837,13 +1839,32 @@ class AuthzenSurface {
                    'carry Content-Type: application/json (AuthZEN 1.0 ' +
                    'section 10.1).');
         log.debug('Leaving POST ' + REQUESTS + '. Not JSON.');
-        return;
+        return undefined;
       }
-      ar.submit(req, res, caller, AuthzenSurface.bodyOf(req),
-                function (who: any, application: string): any {
-                  return self.deps.caller.applicationOf(who, application);
-                });
+      // AN ACTOR ASSERTION (#2022) is verified and spent first, which is
+      // asynchronous; the submission itself is not. A throw goes down
+      // Express's error path rather than leaving the request unanswered.
+      const body = AuthzenSurface.bodyOf(req);
+      const answered = ar.actorAssertionOf(req, caller, body)
+        .then(function (read: any): void {
+          if (read.problem) {
+            // error-code: none — actorAssertionOf()'s own code.
+            ar.problem(res, read.status, '', read.code, read.problem);
+            return;
+          }
+          ar.submit(req, res, read.caller, body,
+                    function (who: any, application: string): any {
+                      return self.deps.caller.applicationOf(who,
+                                                            application);
+                    });
+        })
+        .catch(function (e: any) {
+          log.debug('Caught in POST ' + REQUESTS + ': ' +
+                    ((e && e.message) || e));
+          next(e);
+        });
       log.debug('Leaving POST ' + REQUESTS + '.');
+      return answered;
     });
     // THE SUBMISSION SCHEMA (#1204), registered before `/:id` so Express
     // does not read "schema" as a task id. Public, as the metadata is:
@@ -1870,7 +1891,8 @@ class AuthzenSurface {
       const url = ar.baseOf(req) + accessRequests.SCHEMA_PATH;
       res.status(HttpStatus.OK).type('application/json')
          .set('Cache-Control', 'no-store')
-         .send(JSON.stringify(ar.submissionSchema(url, ar.catalogsOn())));
+         .send(JSON.stringify(ar.submissionSchema(url, ar.catalogsOn(),
+                                                  ar.catalogScopesOn())));
       log.debug('Leaving GET ' + accessRequests.SCHEMA_PATH + '.');
     });
     // THE CATALOG COMPANION (#1204): a denial's Catalogs Document and its
@@ -1907,6 +1929,23 @@ class AuthzenSurface {
       ar.catalogItems(req, res, caller, String(req.params.evaluation || ''),
                       scopeOf);
       log.debug('Leaving GET ' + CATALOGS + '/:evaluation/entitlements.');
+    });
+    // THE DEPENDENT CATALOG (#2022, the CATALOG companion's scope_params):
+    // the items under the entitlement the PEP chose, the same door.
+    app.get(CATALOGS + '/:evaluation/entitlement-scopes', function (req, res) {
+      log.debug('Entering GET ' + CATALOGS +
+                '/:evaluation/entitlement-scopes.');
+      const caller = requestsOpen(req, res, 'GET ' + CATALOGS +
+                                  ' entitlement-scopes');
+      if (!caller) {
+        log.debug('Leaving GET ' + CATALOGS +
+                  '/:evaluation/entitlement-scopes. Refused.');
+        return;
+      }
+      ar.catalogItems(req, res, caller, String(req.params.evaluation || ''),
+                      scopeOf, true);
+      log.debug('Leaving GET ' + CATALOGS +
+                '/:evaluation/entitlement-scopes.');
     });
     app.get(REQUESTS + '/:id', function (req, res) {
       log.debug('Entering GET ' + REQUESTS + '/:id.');

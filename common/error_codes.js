@@ -9979,6 +9979,24 @@ const CODES = [
       'is not honoured for that request and is not ended.',
     spec: 'none — the door gives its own disabled refusal (STS-AUTHN-0200, ' +
       'STS-AUTHN-0201)' },
+  { code: 'STS-AUTHN-0643',
+    summary: 'A Continue on a held protocol hop\'s leaving notice was ' +
+      'posted to /authn/leaving from a page of another site (its Origin ' +
+      'or Sec-Fetch-Site). The notice is this service\'s own page, so ' +
+      'nothing is remembered and the browser is not sent anywhere (#2982).',
+    spec: 'HTTP 403, plain text' },
+  { code: 'STS-AUTHN-0644',
+    summary: 'A Continue was posted to /authn/leaving by a browser with no ' +
+      'signed-in session in this realm: it ended, was signed out, or the ' +
+      'cookie was not sent. A Continue ticket belongs to one session ' +
+      '(#2982).',
+    spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0645',
+    summary: 'A Continue posted to /authn/leaving carried no ticket, or one ' +
+      'that is not this session\'s or this realm\'s, has expired ' +
+      '(five minutes), or names nothing Continue may follow. Only this ' +
+      'service mints one, for the address the notice showed (#2982).',
+    spec: 'HTTP 400, plain text' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -16274,6 +16292,26 @@ const CODES = [
       'both registering could not be asked. The sign-in is refused; the ' +
       'next one finds the registration made.',
     spec: 'HTTP 502 page' },
+  { code: 'STS-FED-0272',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token verified, and ' +
+      'its header typ is not at+jwt (or application/at+jwt, compared ' +
+      'case-insensitively): RFC 9068 section 4 step 1. A JWT of another ' +
+      'type, an ID Token signed by the same key among them, is not an ' +
+      'access token (#2980). Refused in every mode.',
+    spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0273',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token verified, and ' +
+      'its aud does not contain the relationship\'s fedAccessTokenAudience: ' +
+      'RFC 9068 section 4 step 4. The partner minted it for another resource ' +
+      '(#2980). Refused in every mode.',
+    spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0274',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token arrived at a ' +
+      'relationship with no fedAccessTokenAudience, so RFC 9068 section 4 ' +
+      'step 4 has nothing to hold its aud to (#2980). readinessOf() names ' +
+      'the field once fedJwks or fedJwksUri is set; this is the sign-in ' +
+      'that began before it was cleared.',
+    spec: 'HTTP 401 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -22695,6 +22733,12 @@ const CODES = [
       'written before the push could not be committed first (#1590). It ' +
       'was not signed badly; the store refused a write.',
     spec: 'none (the transmit report says it was not delivered)' },
+  { code: 'STS-SSF-0169',
+    summary: 'access-request-finished could not be built or sent for an ' +
+      'AuthZEN access request an application submitted (#2022). Logged ' +
+      'and nothing else: the event is a hint, the task\'s status endpoint ' +
+      'is the record the PEP enforces from.',
+    spec: 'none (a log line)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -29748,6 +29792,57 @@ const CODES = [
       'node\'s delivery and is not this code.',
     spec: 'logged; the callback is not sent now and is tried again by the ' +
       'authzen.access-requests job' },
+  { code: 'STS-AUTHZEN-0163',
+    summary: 'The dependent access request catalog was asked without the ' +
+      'entitlement it is scoped by, or under one the entitlements catalog ' +
+      'does not list (#2022, the CATALOG companion\'s scope_params).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0164',
+    summary: 'The dependent access request catalog was asked while ' +
+      'authzen.accessRequestCatalogScopes is off (#2022).',
+    spec: 'HTTP 403 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0165',
+    summary: 'A submission\'s requested_access.entitlement_scope was ' +
+      'missing where the entitlement chosen has a dependent catalog, was ' +
+      'not one of its items, or was given where it has none (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0166',
+    summary: 'A submission\'s client.actor.assertion did not verify: not a ' +
+      'compact JWS, no key set bound to its issuer assigned to the ' +
+      'authzen-actor-assertion truststore use case, a bad signature, ' +
+      'audience or lifetime, an azp other than the caller, or a sub and ' +
+      'act chain that is not one (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0167',
+    summary: 'A submission carried a client.actor.assertion already ' +
+      'presented: its issuer and jti were claimed by an earlier submission, ' +
+      'at this node or another (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0168',
+    summary: 'A submission\'s client.actor.assertion could not be spent, ' +
+      'because the claim store could not be asked; nothing was submitted ' +
+      '(#2022).',
+    spec: 'HTTP 503 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0169',
+    summary: 'set-callbacks was refused: more than one of an ' +
+      'application\'s callback URLs was marked subscribe, and an ' +
+      'application has at most one standing subscription (#2022).',
+    spec: 'HTTP 400 { ok: false, errors } on /admin-api; the console ' +
+      'shows it; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0170',
+    summary: 'The first attempt of a standing subscription\'s callback for ' +
+      'one status could not be claimed, because the claim store could not ' +
+      'be asked, so nothing was sent then (#2022). The access-requests job ' +
+      'asks again.',
+    spec: 'logged; the callback is not sent now and is tried again by the ' +
+      'job' },
+  { code: 'STS-AUTHZEN-0171',
+    summary: 'An access request\'s Shared Signals event could not be ' +
+      'claimed, because the claim store could not be asked, so nothing was ' +
+      'sent then (#2022). The access-requests job asks again from this ' +
+      'process.',
+    spec: 'logged; the event is not sent now and is tried again by the ' +
+      'job' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

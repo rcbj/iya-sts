@@ -2163,6 +2163,29 @@ const SETTINGS = [
                  'headers is sent on either way, and an address on this ' +
                  'service does not ask. Product mode defaults to on.' },
 
+  // A CONTINUE CAN BE REMEMBERED (#2982, rcbj 2026-12-19: "Remember this
+  // decision for each user / session"). Both notices offer a box, never
+  // ticked by default, that keeps one destination ORIGIN for the person
+  // and the session: the browser notice in the tab's sessionStorage under
+  // the signed-in subject (`common/web_leaving.ts`), the protocol notice
+  // on the sign-on session (`common/redirect_notice.ts`). Only a Continue
+  // is kept, never a Cancel. On in both modes, as rcbj asked: the address
+  // has been shown once and the person chose to go on. Off, no box is
+  // drawn and nothing kept is honoured, so turning it off asks again at
+  // once.
+  { key: 'security.leavingNoticeRemember', group: 'Web security',
+    label: 'Let a person skip the leaving notice for a site they chose',
+    env: 'STS_SECURITY_LEAVING_NOTICE_REMEMBER', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the notice shown before a link or a protocol ' +
+                 'redirect leaves this service has a box, not ticked, ' +
+                 'that skips the notice for that site for the rest of the ' +
+                 'session once the person continues with it ticked. It is ' +
+                 'kept for the site (its scheme, host and port), for the ' +
+                 'person signed in and for this sign-on session only, and ' +
+                 'it is forgotten at sign-out. Cancel is never kept. Off, ' +
+                 'no box is drawn and every notice asks again.' },
+
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
   // evidence or a custom attribute a realm marked masked as dots with a
@@ -19321,6 +19344,21 @@ const SETTINGS = [
                  'tuple. Informational for the PEP, never a decision. ' +
                  'Needs authzen.accessRequestCatalogs. Off, an item is its ' +
                  'value and label only.' },
+  { key: 'authzen.accessRequestCatalogScopes', group: 'AuthZEN',
+    label: 'Dependent catalog on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_CATALOG_SCOPES', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'The AuthZEN Access Request Catalog Profile\'s ' +
+                 'scope_params (#2022): where the advice gives ' +
+                 'entitlement-scope items (entitlement|value|label), the ' +
+                 'Catalogs Document names a second field, ' +
+                 'requested_access.entitlement_scope, whose Catalog ' +
+                 'Endpoint is scoped by the entitlement chosen (the one ' +
+                 'scope parameter accepted), and a submission must choose ' +
+                 'one of its items for that entitlement. The approval ' +
+                 'carries it to the policy as a trusted fact. Needs ' +
+                 'authzen.accessRequestCatalogs. Off, the advice\'s items ' +
+                 'are ignored.' },
   { key: 'authzen.accessRequestActor', group: 'AuthZEN',
     label: 'Acting parties on access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR', type: 'bool', dflt: false,
@@ -19346,6 +19384,19 @@ const SETTINGS = [
                  'access-control policy. Needs ' +
                  'authzen.accessRequestActor. Off, that advice routes to ' +
                  'nobody.' },
+  { key: 'authzen.accessRequestActorAssertions', group: 'AuthZEN',
+    label: 'Actor assertions on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ASSERTIONS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'This service\'s own proof of an actor chain (#2022), ' +
+                 'pending the AuthZEN Actor Delegation Profile: ' +
+                 'client.actor.assertion, a JWT whose iss vouches for the ' +
+                 'chain (sub, then act), audienced to this realm\'s ' +
+                 'access request endpoint, azp the submitting PEP, living ' +
+                 'at most ten minutes, spent once. Verified against the ' +
+                 'key sets the authzen-actor-assertion truststore use ' +
+                 'case names that are bound to actor-issuer:<iss>. Needs ' +
+                 'authzen.accessRequestActor. Off, the member is ignored.' },
   { key: 'authzen.accessRequestBulk', group: 'AuthZEN',
     label: 'Bulk access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK', type: 'bool', dflt: false,
@@ -19378,6 +19429,29 @@ const SETTINGS = [
     description: 'The most items one bulk access request may carry ' +
                  '(#1204). Each counts against ' +
                  'authzen.accessRequestMaxPending.' },
+  { key: 'authzen.accessRequestStandingCallbacks', group: 'AuthZEN',
+    label: 'Standing access request subscriptions',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_STANDING_CALLBACKS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'This service\'s own deployment-level event subscription ' +
+                 '(#2022), pending the AuthZEN drafts: an application\'s ' +
+                 'callback URL marked subscribe in set-callbacks (at most ' +
+                 'one) receives every event of every access request the ' +
+                 'application submits without a callback of its own, sent ' +
+                 'and retried as a request\'s callback is, once per event ' +
+                 'across the cluster. Off, the mark is kept and ignored.' },
+  { key: 'authzen.accessRequestSignals', group: 'AuthZEN',
+    label: 'Access request events over Shared Signals',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_SIGNALS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'This service\'s own deployment-level event subscription ' +
+                 'over Shared Signals (#2022), pending the AuthZEN drafts: ' +
+                 'each access request an application submitted sends ' +
+                 'urn:iya:sts:secevent:event-type:access-request-finished ' +
+                 'to the streams the application owns once it finishes, ' +
+                 'once per status across the cluster. It carries the task ' +
+                 'and its status endpoint, never the result. Off, nothing ' +
+                 'is sent.' },
   { key: 'authzen.callbackAttempts', group: 'AuthZEN',
     label: 'Access request callback attempts',
     env: 'STS_AUTHZEN_CALLBACK_ATTEMPTS', type: 'int',

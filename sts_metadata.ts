@@ -711,7 +711,13 @@ const SPECS: Spec[] = [
               'refuses is not. A bulk request\'s callback, sent once for ' +
               'the bundle\'s aggregate status with the partial event and ' +
               'its items, while authzen.accessRequestBulkCallbacks is on. ' +
-              'Missing: deployment-level event subscriptions.' },
+              'Deployment-level event subscriptions in this service\'s ' +
+              'own two forms, pending the drafts: an application\'s ' +
+              'callback URL marked subscribe ' +
+              '(authzen.accessRequestStandingCallbacks), and an ' +
+              'access-request-finished event over Shared Signals ' +
+              '(authzen.accessRequestSignals). Missing: a subscription ' +
+              'format of the drafts\' own, which none defines yet.' },
   { id: 'authzen-arap-catalog',
     name: 'AuthZEN Access Request Catalog Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -726,8 +732,10 @@ const SPECS: Spec[] = [
               'at submission and reaching the policy as a trusted fact of ' +
               'the approval; risk_level and owner from the advice and ' +
               'granted from a live approval of the subject\'s, while ' +
-              'authzen.accessRequestCatalogItemFields is on. Missing: ' +
-              'scope_params (one catalog has nothing to scope by) and the ' +
+              'authzen.accessRequestCatalogItemFields is on; scope_params ' +
+              'on a dependent field, requested_access.entitlement_scope, ' +
+              'scoped by the entitlement, validated at submission, while ' +
+              'authzen.accessRequestCatalogScopes is on. Missing: the ' +
               'agent protocol catalogs.' },
   { id: 'authzen-arap-actor',
     name: 'AuthZEN Actor Delegation Profile 1.0 (draft)',
@@ -743,8 +751,12 @@ const SPECS: Spec[] = [
               'the approvers and never a policy fact; approval routed to ' +
               'the owners of the applications and service accounts the ' +
               'chain names, where the advice asks, while ' +
-              'authzen.accessRequestActorRouting is on. Missing: signed ' +
-              'assertions or deployment policies as proof of a chain.' },
+              'authzen.accessRequestActorRouting is on; a signed assertion ' +
+              'as proof of a chain, client.actor.assertion, this ' +
+              'service\'s own form pending the draft, verified against a ' +
+              'key set bound to its issuer and spent once, while ' +
+              'authzen.accessRequestActorAssertions is on. Missing: ' +
+              'deployment policies as proof of a chain.' },
   { id: 'authzen-arap-bulk',
     name: 'AuthZEN Bulk Access Requests Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -4444,6 +4456,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'continues the same search and limit is clamped to 50. The same ' +
           'caller as the Catalogs Document. A submission\'s ' +
           'requested_access.entitlement must be one of them.' },
+  { path: '/access/v1/access-requests/catalogs/:evaluation/' +
+          'entitlement-scopes',
+    group: 'AuthZEN',
+    name: 'An access request\'s dependent catalog',
+    specs: ['authzen-arap-catalog'],
+    what: 'GET the items of the dependent field ' +
+          'requested_access.entitlement_scope under one entitlement, the ' +
+          'scope parameter entitlement (#2022, scope_params): q, cursor ' +
+          'and limit as the entitlements catalog. 400 without an ' +
+          'entitlement the denial lists; 403 while ' +
+          'authzen.accessRequestCatalogScopes is off. The same caller as ' +
+          'the Catalogs Document.' },
   { path: '/access/v1/access-requests/:id', group: 'AuthZEN',
     name: 'An access request\'s task status',
     specs: ['authzen-arap', 'authzen-arap-bulk'],
@@ -10001,6 +10025,22 @@ const ENDPOINTS: EndpointEntry[] = [
           'too, because it outranks the cookie. A page\'s language is ' +
           'ui_locales, then preferredLanguage, then this cookie, then ' +
           'Accept-Language, then the locale policy\'s default.' },
+  { path: '/authn/leaving', group: 'Authentication',
+    name: 'Leaving notice Continue',
+    specs: ['oidc'],
+    effect: 'keeps a destination origin on the sign-on session when the ' +
+            'box was ticked, and sends the browser on with a 303 (or a 307 ' +
+            'for a partner\'s form)',
+    what: 'A HELD PROTOCOL HOP\'S CONTINUE (#2982, ASVS 5.0.0 3.7.3). The ' +
+          'page a hop stops on while security.protocolLeavingNotice is on ' +
+          'posts here with a ticket this service MACed over the realm, the ' +
+          'session and the address; a ticked "do not ask again" box keeps ' +
+          'the address\'s origin so this session is not asked about it ' +
+          'again (security.leavingNoticeRemember). Refused from another ' +
+          'site (STS-AUTHN-0643), without a signed-in session ' +
+          '(STS-AUTHN-0644) and with a ticket that is not this session\'s ' +
+          '(STS-AUTHN-0645). It takes no address a caller names, so it is ' +
+          'not a redirector.' },
   { path: '/authn/password-change', group: 'Authentication',
     name: 'Forced password change step',
     specs: ['oidc'],

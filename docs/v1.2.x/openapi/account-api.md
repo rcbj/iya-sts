@@ -117,6 +117,7 @@ Scope: `account:manage`.
 | `mine[].approvedUntil` | number |  |  |
 | `mine[].createdAt` | number | yes |  |
 | `mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `mine[].expiresAt` | number | yes |  |
 | `mine[].id` | string | yes |  |
 | `mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -145,6 +146,7 @@ Scope: `account:manage`.
 | `task.approvedUntil` | number |  |  |
 | `task.createdAt` | number | yes |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number | yes |  |
 | `task.id` | string | yes |  |
 | `task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -168,6 +170,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -196,6 +199,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -255,6 +259,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -283,6 +288,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -306,6 +312,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -334,6 +341,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -394,6 +402,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -422,6 +431,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -463,6 +473,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -491,6 +502,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -514,6 +526,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -542,6 +555,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -565,6 +579,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -593,6 +608,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -616,6 +632,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -644,6 +661,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -667,6 +685,7 @@ Scope: `account:manage`.
 | `view.mine[].approvedUntil` | number |  |  |
 | `view.mine[].createdAt` | number | yes |  |
 | `view.mine[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.mine[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.mine[].expiresAt` | number | yes |  |
 | `view.mine[].id` | string | yes |  |
 | `view.mine[].origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -695,6 +714,7 @@ Scope: `account:manage`.
 | `view.task.approvedUntil` | number |  |  |
 | `view.task.createdAt` | number | yes |  |
 | `view.task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `view.task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `view.task.expiresAt` | number | yes |  |
 | `view.task.id` | string | yes |  |
 | `view.task.origin` | one of `form`, `pep` | yes | `form`: made here; `pep`: made by the application. |
@@ -729,6 +749,7 @@ Scope: `account:manage`.
 | `granted` | list |  |  |
 | `granted[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `granted[].actor` | object |  |  |
+| `granted[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `granted[].actor.chain` | list |  |  |
 | `granted[].actor.chain[].id` | string |  |  |
 | `granted[].actor.chain[].issuer` | string |  |  |
@@ -767,6 +788,7 @@ Scope: `account:manage`.
 | `granted[].decidedBy` | string |  |  |
 | `granted[].emergency` | boolean |  |  |
 | `granted[].entitlement` | string |  |  |
+| `granted[].entitlementScope` | string |  |  |
 | `granted[].expiresAt` | string or number, or null |  |  |
 | `granted[].finishedAt` | string or number, or null |  |  |
 | `granted[].formSubmittedBy` | string |  |  |
@@ -783,6 +805,7 @@ Scope: `account:manage`.
 | `rows` | list |  |  |
 | `rows[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `rows[].actor` | object |  |  |
+| `rows[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `rows[].actor.chain` | list |  |  |
 | `rows[].actor.chain[].id` | string |  |  |
 | `rows[].actor.chain[].issuer` | string |  |  |
@@ -821,6 +844,7 @@ Scope: `account:manage`.
 | `rows[].decidedBy` | string |  |  |
 | `rows[].emergency` | boolean |  |  |
 | `rows[].entitlement` | string |  |  |
+| `rows[].entitlementScope` | string |  |  |
 | `rows[].expiresAt` | string or number, or null |  |  |
 | `rows[].finishedAt` | string or number, or null |  |  |
 | `rows[].formSubmittedBy` | string |  |  |
@@ -937,6 +961,7 @@ Scope: `account:manage`.
 | `view.granted` | list |  |  |
 | `view.granted[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `view.granted[].actor` | object |  |  |
+| `view.granted[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `view.granted[].actor.chain` | list |  |  |
 | `view.granted[].actor.chain[].id` | string |  |  |
 | `view.granted[].actor.chain[].issuer` | string |  |  |
@@ -975,6 +1000,7 @@ Scope: `account:manage`.
 | `view.granted[].decidedBy` | string |  |  |
 | `view.granted[].emergency` | boolean |  |  |
 | `view.granted[].entitlement` | string |  |  |
+| `view.granted[].entitlementScope` | string |  |  |
 | `view.granted[].expiresAt` | string or number, or null |  |  |
 | `view.granted[].finishedAt` | string or number, or null |  |  |
 | `view.granted[].formSubmittedBy` | string |  |  |
@@ -991,6 +1017,7 @@ Scope: `account:manage`.
 | `view.rows` | list |  |  |
 | `view.rows[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `view.rows[].actor` | object |  |  |
+| `view.rows[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `view.rows[].actor.chain` | list |  |  |
 | `view.rows[].actor.chain[].id` | string |  |  |
 | `view.rows[].actor.chain[].issuer` | string |  |  |
@@ -1029,6 +1056,7 @@ Scope: `account:manage`.
 | `view.rows[].decidedBy` | string |  |  |
 | `view.rows[].emergency` | boolean |  |  |
 | `view.rows[].entitlement` | string |  |  |
+| `view.rows[].entitlementScope` | string |  |  |
 | `view.rows[].expiresAt` | string or number, or null |  |  |
 | `view.rows[].finishedAt` | string or number, or null |  |  |
 | `view.rows[].formSubmittedBy` | string |  |  |

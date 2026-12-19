@@ -2035,6 +2035,9 @@ Raised from: authn/, common/credentials.ts, common/totp.ts, common/backup_codes.
 | `STS-AUTHN-0640` | A wallet presentation answered a passwordless (passkey alone) sign-in step, a decoy one included (ASVS 5.0.0 6.3.8). A wallet is a second factor only after a first factor somebody gave; after a passkey that stood in for the password it would be the only one, and a decoy step never signs anybody in. Refused in the words any refused passkey gets, before anything else is asked. | none (the wallet surface's refusal, HTTP 403) |
 | `STS-AUTHN-0641` | A password policy save was refused because its minimum length is below 8 characters (ASVS 5.0.0 6.2.1, #2403). A stored policy below 8 is read at the floor of 8 and its problem shown on Directory → Policies until it is saved again. | action result with the reason |
 | `STS-AUTHN-0642` | Whether an account is disabled (pwdAccountLockedTime) could not be read, because the directory's read threw. The account is treated as disabled and refused at every door that asks, until the directory answers (#2865); a session found while it cannot be read is not honoured for that request and is not ended. | none — the door gives its own disabled refusal (STS-AUTHN-0200, STS-AUTHN-0201) |
+| `STS-AUTHN-0643` | A Continue on a held protocol hop's leaving notice was posted to /authn/leaving from a page of another site (its Origin or Sec-Fetch-Site). The notice is this service's own page, so nothing is remembered and the browser is not sent anywhere (#2982). | HTTP 403, plain text |
+| `STS-AUTHN-0644` | A Continue was posted to /authn/leaving by a browser with no signed-in session in this realm: it ended, was signed out, or the cookie was not sent. A Continue ticket belongs to one session (#2982). | HTTP 400, plain text |
+| `STS-AUTHN-0645` | A Continue posted to /authn/leaving carried no ticket, or one that is not this session's or this realm's, has expired (five minutes), or names nothing Continue may follow. Only this service mints one, for the address the notice showed (#2982). | HTTP 400, plain text |
 
 ## STS-OAUTH
 
@@ -3339,6 +3342,9 @@ Raised from: federation/.
 | `STS-FED-0258` | A FAPI 1.0 Advanced relationship is about to present a TLS client certificate whose row says it was issued for another realm or another relationship, so the row was copied onto this one. The line names the certificate, where it was issued and the frames that asked; it is presented anyway (#2615). | none — a warning |
 | `STS-FED-0270` | A Bluesky (atproto-oauth) sign-in was refused before it started: the server's metadata lists dpop_signing_alg_values_supported without the algorithm the relationship's fedDpopAlg names, so it would refuse every DPoP proof. The line names both (#2694). | HTTP 502 page |
 | `STS-FED-0271` | A relationship with fedRegister needed registering at its partner — it held no client for this issuer, or what its signing depends on (fedFapiSigningAlg, fedRequestObjectSigningAlg, the key) changed since its client was registered (#2737) — and another request was already registering it, whose client did not appear within the wait; or the claim store that keeps two requests from both registering could not be asked. The sign-in is refused; the next one finds the registration made. | HTTP 502 page |
+| `STS-FED-0272` | A plain OAuth 2.0 partner's JWT access token verified, and its header typ is not at+jwt (or application/at+jwt, compared case-insensitively): RFC 9068 section 4 step 1. A JWT of another type, an ID Token signed by the same key among them, is not an access token (#2980). Refused in every mode. | HTTP 401 page |
+| `STS-FED-0273` | A plain OAuth 2.0 partner's JWT access token verified, and its aud does not contain the relationship's fedAccessTokenAudience: RFC 9068 section 4 step 4. The partner minted it for another resource (#2980). Refused in every mode. | HTTP 401 page |
+| `STS-FED-0274` | A plain OAuth 2.0 partner's JWT access token arrived at a relationship with no fedAccessTokenAudience, so RFC 9068 section 4 step 4 has nothing to hold its aud to (#2980). readinessOf() names the field once fedJwks or fedJwksUri is set; this is the sign-in that began before it was cleared. | HTTP 401 page |
 
 ## STS-OIDFED
 
@@ -4726,6 +4732,7 @@ Raised from: ssf/.
 | `STS-SSF-0166` | pep-policies-changed could not be built or sent for a remote PEP embedded in an application (#2028). Logged and nothing else: the event is a hint, the policy change it follows has happened, and the PEP converges on its fallback poll. | none (a log line) |
 | `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
 | `STS-SSF-0168` | A Security Event Token was not pushed, because what was written before the push could not be committed first (#1590). It was not signed badly; the store refused a write. | none (the transmit report says it was not delivered) |
+| `STS-SSF-0169` | access-request-finished could not be built or sent for an AuthZEN access request an application submitted (#2022). Logged and nothing else: the event is a hint, the task's status endpoint is the record the PEP enforces from. | none (a log line) |
 
 ## STS-RISK
 
@@ -6193,6 +6200,15 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0160` | A bulk access request carried a callback while authzen.accessRequestBulkCallbacks is off (#1204, #2022). | none — 400 problem+json |
 | `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation, a bundle's included; the code is recorded, not sent |
 | `STS-AUTHZEN-0162` | The first attempt of a bulk access request's callback for one aggregate status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again; a claim another node holds is that node's delivery and is not this code. | logged; the callback is not sent now and is tried again by the authzen.access-requests job |
+| `STS-AUTHZEN-0163` | The dependent access request catalog was asked without the entitlement it is scoped by, or under one the entitlements catalog does not list (#2022, the CATALOG companion's scope_params). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0164` | The dependent access request catalog was asked while authzen.accessRequestCatalogScopes is off (#2022). | HTTP 403 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0165` | A submission's requested_access.entitlement_scope was missing where the entitlement chosen has a dependent catalog, was not one of its items, or was given where it has none (#2022). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0166` | A submission's client.actor.assertion did not verify: not a compact JWS, no key set bound to its issuer assigned to the authzen-actor-assertion truststore use case, a bad signature, audience or lifetime, an azp other than the caller, or a sub and act chain that is not one (#2022). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0167` | A submission carried a client.actor.assertion already presented: its issuer and jti were claimed by an earlier submission, at this node or another (#2022). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0168` | A submission's client.actor.assertion could not be spent, because the claim store could not be asked; nothing was submitted (#2022). | HTTP 503 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0169` | set-callbacks was refused: more than one of an application's callback URLs was marked subscribe, and an application has at most one standing subscription (#2022). | HTTP 400 { ok: false, errors } on /admin-api; the console shows it; the code is recorded, not sent |
+| `STS-AUTHZEN-0170` | The first attempt of a standing subscription's callback for one status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again. | logged; the callback is not sent now and is tried again by the job |
+| `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 
 ## STS-FGA
 

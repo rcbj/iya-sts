@@ -13,7 +13,10 @@
 // Continue. A client that sends no browser navigation headers, a same-origin
 // hop and an iframe are sent on. #2588 added the OpenID4VP / SIOPv2
 // verifier's completion page (J), UMA's claims redirect (K) and the
-// portal's provider hops (L).
+// portal's provider hops (L). #2982 added a Continue remembered on the
+// sign-on session (M): the box beside Continue, the second button on a
+// partner's form, `POST /authn/leaving` and its refusals, per session,
+// bounded, merged as a union, and nothing kept with the setting off.
 
 const fs = require('fs');
 const os = require('os');
@@ -619,6 +622,285 @@ function inAChild(t) {
   log.debug("Leaving inAChild().");
 }
 
+// --- M. a Continue remembered on the sign-on session (#2982) -----------
+// A stand-in for the session module, found in require.cache where the
+// service finds the real one (`RedirectNotice.sessionModule()`): a
+// request names its session by a header, and each write-back is counted.
+function fakeSessions() {
+  log.debug("Entering fakeSessions().");
+  const rows = {
+    s1: { id: 's1', user: { username: 'alice' } },
+    s2: { id: 's2', user: { username: 'bob' } },
+    arrival: { id: 'arrival', user: { username: 'carol' },
+               authenticated: false }
+  };
+  const fake = {
+    rows: rows,
+    written: 0,
+    sessionOf: function (req) {
+      return rows[String((req.headers || {})['x-session'] || '')] || null;
+    },
+    noteSessionChanged: function (session) {
+      fake.written++;
+      return !!rows[session.id];
+    }
+  };
+  log.debug("Leaving fakeSessions().");
+  return fake;
+}
+
+function withSessions(fake, fn) {
+  log.debug("Entering withSessions().");
+  const name = require.resolve(ROOT + '/authn/authn');
+  const before = require.cache[name];
+  require.cache[name] = { id: name, filename: name, loaded: true,
+                          exports: fake };
+  try {
+    return fn();
+  } finally {
+    if (before) {
+      require.cache[name] = before;
+    } else {
+      delete require.cache[name];
+    }
+    log.debug("Leaving withSessions().");
+  }
+}
+
+function sessionReq(sid, extra) {
+  log.debug("Entering sessionReq().");
+  const req = documentReq(Object.assign({ 'sec-fetch-dest': 'document',
+                                          'x-session': sid }, extra || {}));
+  log.debug("Leaving sessionReq().");
+  return req;
+}
+
+// A response that also records a redirect.
+function redirectRes(req) {
+  log.debug("Entering redirectRes().");
+  const res = stubRes(req);
+  res.location = '';
+  res.redirect = function (code, url) {
+    res.code = code;
+    res.location = url;
+    return res;
+  };
+  log.debug("Leaving redirectRes().");
+  return res;
+}
+
+// Posts a Continue: the ticket and box in the body, or in the query.
+function postContinue(RedirectNotice, req, fields, inQuery) {
+  log.debug("Entering postContinue().");
+  req.method = 'POST';
+  req.query = inQuery ? fields : {};
+  let parsed = 0;
+  const res = redirectRes(req);
+  RedirectNotice.answerContinue(req, res, function () {
+    parsed++;
+    return inQuery ? { t: 'partner-field', remember: '1' } : fields;
+  });
+  res.parsed = parsed;
+  log.debug("Leaving postContinue().");
+  return res;
+}
+
+function ticketOf(html) {
+  log.debug("Entering ticketOf().");
+  const m = /name="t" value="([^"]+)"/.exec(html);
+  log.debug("Leaving ticketOf().");
+  return m ? m[1].replace(/&amp;/g, '&') : '';
+}
+
+function checkRemembered(t, RedirectNotice) {
+  log.debug("Entering checkRemembered().");
+  const errorCodes = require(ROOT + '/common/error_codes');
+  const config = require(ROOT + '/common/config');
+  const fake = fakeSessions();
+  withSessions(fake, function () {
+    const req = sessionReq('s1');
+    t.equal(RedirectNotice.holds(req, OUTSIDE), true,
+            'M1. a signed-in session that kept nothing is asked');
+    // The box beside Continue.
+    const page = stubRes(sessionReq('s1'));
+    RedirectNotice.send(page, { url: OUTSIDE });
+    const ticket = ticketOf(page.body);
+    t.check(ticket && page.body.indexOf('action="/authn/leaving"') > 0 &&
+            /<input type="checkbox" name="remember" value="1"> /
+              .test(page.body) &&
+            page.body.indexOf('checked') < 0,
+            'M2. the notice posts Continue to /authn/leaving with the box, ' +
+            'not ticked');
+    t.check(page.body.indexOf('https://rp.example</code>') > 0 &&
+            page.body.indexOf('href="' + ESCAPED + '"') < 0,
+            'M3. the box names the origin, and Continue is the form\'s ' +
+            'button rather than a link');
+    // Unticked: sent on, nothing kept.
+    let res = postContinue(RedirectNotice, sessionReq('s1'),
+                           { t: ticket });
+    t.check(res.code === 303 && res.location === OUTSIDE &&
+            !fake.rows.s1.leavingRemembered,
+            'M4. Continue with the box unticked goes on with a 303 and ' +
+            'keeps nothing', res.code + ' ' + res.location);
+    t.equal(RedirectNotice.holds(sessionReq('s1'), OUTSIDE), true,
+            'M5. so the next hop asks again');
+    // Ticked: kept, the origin alone.
+    res = postContinue(RedirectNotice, sessionReq('s1'),
+                       { t: ticket, remember: '1' });
+    t.check(res.code === 303 && res.location === OUTSIDE &&
+            JSON.stringify(fake.rows.s1.leavingRemembered) ===
+              JSON.stringify(['https://rp.example']) && fake.written === 1,
+            'M6. a ticked Continue keeps the origin on the session and ' +
+            'writes it back', JSON.stringify(fake.rows.s1));
+    t.check(res.headers['cache-control'] === 'no-store' &&
+            res.headers['referrer-policy'] === 'no-referrer',
+            'M7. the answer is not stored and sends no referrer');
+    t.equal(RedirectNotice.holds(sessionReq('s1'),
+                                 'https://rp.example/other?code=9'), false,
+            'M8. a later hop to that origin, any path, is not held');
+    t.equal(RedirectNotice.holds(sessionReq('s1'),
+                                 'https://other.example/cb'), true,
+            'M9. another origin still asks');
+    t.equal(RedirectNotice.holds(sessionReq('s1'), 'http://rp.example/cb'),
+            true, 'M10. another scheme is another origin');
+    t.equal(RedirectNotice.holds(sessionReq('s2'), OUTSIDE), true,
+            'M11. another person\'s session is asked');
+    t.equal(RedirectNotice.holds(sessionReq('arrival'), OUTSIDE), true,
+            'M12. an arrival nobody signed in to is asked');
+    t.equal(RedirectNotice.holds(documentReq({ 'sec-fetch-dest':
+      'document' }), OUTSIDE), true,
+            'M13. a browser with no session is asked');
+    const none = stubRes(documentReq({ 'sec-fetch-dest': 'document' }));
+    RedirectNotice.send(none, { url: OUTSIDE });
+    t.check(none.body.indexOf('/authn/leaving') < 0 &&
+            none.body.indexOf('href="' + ESCAPED + '"') > 0,
+            'M14. and is offered no box: Continue is the plain link');
+    // The setting off.
+    config.setOverride('security.leavingNoticeRemember', 'false');
+    try {
+      t.equal(RedirectNotice.holds(sessionReq('s1'), OUTSIDE), true,
+              'M15. with the setting off a kept origin asks again');
+      const off = stubRes(sessionReq('s1'));
+      RedirectNotice.send(off, { url: OUTSIDE });
+      t.check(off.body.indexOf('/authn/leaving') < 0 &&
+              RedirectNotice.rememberControl(sessionReq('s1'),
+                { html: function () {
+                  return 'x';
+                } }, OUTSIDE, 'f') === '',
+              'M16. and offers no box and no second button');
+      const kept = fake.rows.s1.leavingRemembered.slice();
+      res = postContinue(RedirectNotice, sessionReq('s1'),
+                         { t: ticket, remember: '1' });
+      t.check(res.code === 303 && JSON.stringify(
+        fake.rows.s1.leavingRemembered) === JSON.stringify(kept),
+              'M17. a Continue posted then goes on and keeps nothing new');
+    } finally {
+      config.clearOverride('security.leavingNoticeRemember');
+    }
+    // The refusals.
+    res = postContinue(RedirectNotice, sessionReq('s1',
+      { origin: 'https://evil.example' }), { t: ticket, remember: '1' });
+    t.check(res.code === 403 && errorCodes.codeOf(res) === 'STS-AUTHN-0643' &&
+            !res.location,
+            'M18. a post from another site is refused, STS-AUTHN-0643',
+            res.code + ' ' + errorCodes.codeOf(res));
+    res = postContinue(RedirectNotice, documentReq({}),
+                       { t: ticket, remember: '1' });
+    t.check(res.code === 400 && errorCodes.codeOf(res) === 'STS-AUTHN-0644',
+            'M19. without a session, STS-AUTHN-0644');
+    res = postContinue(RedirectNotice, sessionReq('s2'),
+                       { t: ticket, remember: '1' });
+    t.check(res.code === 400 && errorCodes.codeOf(res) === 'STS-AUTHN-0645' &&
+            !fake.rows.s2.leavingRemembered,
+            'M20. another session\'s ticket is refused, STS-AUTHN-0645, and ' +
+            'keeps nothing');
+    const dot = ticket.indexOf('.');
+    const forged = Buffer.from(JSON.stringify({
+      d: 'https://evil.example/', k: 'go', e: 9999999999 }), 'utf8')
+      .toString('base64url') + ticket.slice(dot);
+    res = postContinue(RedirectNotice, sessionReq('s1'), { t: forged });
+    t.check(res.code === 400 && errorCodes.codeOf(res) === 'STS-AUTHN-0645',
+            'M21. a ticket naming another address is refused: not a ' +
+            'redirector');
+    res = postContinue(RedirectNotice, sessionReq('s1'), {});
+    t.check(res.code === 400 && errorCodes.codeOf(res) === 'STS-AUTHN-0645',
+            'M22. no ticket is refused');
+    const realNow = Date.now;
+    Date.now = function () {
+      return realNow() + 301 * 1000;
+    };
+    try {
+      res = postContinue(RedirectNotice, sessionReq('s1'), { t: ticket });
+    } finally {
+      Date.now = realNow;
+    }
+    t.check(res.code === 400 && errorCodes.codeOf(res) === 'STS-AUTHN-0645',
+            'M23. an expired ticket is refused');
+    // A partner's form: a second button, and a 307.
+    const tr = { html: function (key, params) {
+      return key + ':' + JSON.stringify(params || {});
+    } };
+    const button = RedirectNotice.rememberControl(sessionReq('s2'), tr,
+      'https://sp.example/acs', 'saml2-form');
+    const action = (/formaction="([^"]+)"/.exec(button) || [])[1] || '';
+    t.check(/^<p><button type="submit" form="saml2-form" formmethod="post"/
+      .test(button) && action.indexOf('/authn/leaving?t=') === 0 &&
+            /&amp;remember=1$/.test(action),
+            'M24. a partner\'s form gets a second button, its ticket and ' +
+            'the choice in the route\'s query', button);
+    const query = {};
+    new URLSearchParams(action.replace(/&amp;/g, '&').split('?')[1])
+      .forEach(function (v, k) {
+        query[k] = v;
+      });
+    res = postContinue(RedirectNotice, sessionReq('s2'), query, true);
+    t.check(res.code === 307 && res.location === 'https://sp.example/acs' &&
+            res.parsed === 0 &&
+            JSON.stringify(fake.rows.s2.leavingRemembered) ===
+              JSON.stringify(['https://sp.example']),
+            'M25. it keeps the origin and answers 307, so the browser posts ' +
+            'the partner its own fields; the partner\'s body is not read',
+            res.code + ' ' + res.parsed);
+    t.equal(RedirectNotice.rememberControl(documentReq({}), tr,
+      'https://sp.example/acs', 'saml2-form'), '',
+            'M26. no session, no second button');
+    // The bound, and two nodes' copies.
+    const row = { id: 's1', user: { username: 'alice' } };
+    for (let i = 0; i <= 32; i++) {
+      RedirectNotice.remember(row, 'https://h' + i + '.example/x');
+    }
+    t.check(row.leavingRemembered.length === 32 &&
+            row.leavingRemembered.indexOf('https://h0.example') < 0 &&
+            row.leavingRemembered[31] === 'https://h32.example',
+            'M27. a session keeps at most 32 origins, the oldest dropped');
+    const merged = RedirectNotice.mergeRemembered(
+      ['https://a.example', 'https://b.example'],
+      ['https://b.example', 'https://c.example', 'javascript:x', 7]);
+    t.equal(JSON.stringify(merged), JSON.stringify(['https://a.example',
+      'https://b.example', 'https://c.example']),
+            'M28. two nodes\' copies merge as a union of origins, and ' +
+            'nothing that is not one survives');
+  });
+  const authnSrc = fs.readFileSync(path.join(ROOT, 'authn', 'authn.ts'),
+                                   'utf8');
+  t.check(/out\.leavingRemembered = RedirectNotice\.mergeRemembered\(\s*base\.leavingRemembered, other\.leavingRemembered\)/
+    .test(authnSrc), 'M29. Authn.mergeSessionRows() merges the list');
+  t.check(/app\.post\(LEAVING_PATH,[\s\S]{0,200}RedirectNotice\.answerContinue\(req, res, parseBody\)/
+    .test(authnSrc), 'M30. authn registers POST /authn/leaving');
+  // Every partner-form page draws the button beside its Cancel.
+  [['saml/saml2_sso.ts', 'saml2-form'], ['saml/saml11_sso.ts', 'saml11-form'],
+   ['ws-federation/wsfed.ts', 'wsfed-form'],
+   ['oauth-oidc/oauth2.ts', 'oauth2-form'],
+   ['federation/federation_sp.ts', 'federation-post-form']]
+    .forEach(function (one) {
+      const src = fs.readFileSync(path.join(ROOT, one[0]), 'utf8');
+      t.check(src.indexOf("'" + one[1] + "') +") > 0 &&
+              src.indexOf('RedirectNotice.rememberControl(') > 0,
+              'M31. ' + one[0] + ' offers the second button for ' + one[1]);
+    });
+  log.debug("Leaving checkRemembered().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const config = require(ROOT + '/common/config');
@@ -631,6 +913,7 @@ async function run(t) {
     checkHref(t, RedirectNotice);
     checkSend(t, RedirectNotice);
     checkRedirect(t, RedirectNotice);
+    checkRemembered(t, RedirectNotice);
     checkForms(t);
     checkSources(t);
     inAChild(t);

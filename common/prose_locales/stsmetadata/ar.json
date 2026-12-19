@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "متابعة قفزة بروتوكول موقوفة (#2982، ASVS 5.0.0 3.7.3). الصفحة التي تتوقف عندها القفزة أثناء تشغيل security.protocolLeavingNotice ترسل إلى هنا تذكرة وضعت عليها هذه الخدمة MAC على النطاق (realm) والجلسة والعنوان؛ ومربع \"لا تسأل مرة أخرى\" المحدد يحفظ أصل العنوان حتى لا تُسأل هذه الجلسة عنه مرة أخرى (security.leavingNoticeRemember). يُرفض من موقع آخر (STS-AUTHN-0643)، ومن دون جلسة مسجّلة الدخول (STS-AUTHN-0644)، ومع تذكرة لا تخص هذه الجلسة (STS-AUTHN-0645). لا يقبل أي عنوان يسمّيه المتصل، لذا فهو ليس أداة إعادة توجيه."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "يحفظ أصل الوجهة في جلسة تسجيل الدخول عندما يكون المربع محددًا، ويرسل المتصفح بـ 303 (أو بـ 307 لنموذج الشريك)"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full لما تحتاج إليه واجهة الإدارة البرمجية، وهو معظم المستند ولا شيء من الأجزاء الصعبة: المسارات والعمليات ومعاملات الاستعلام وأجسام طلبات JSON مع أمثلة ومخططات المكوّنات والوسوم ومتطلب أمان فارغ — وهذا الأخير هو الطريقة التي يصرّح بها OpenAPI بأن «هذا لا يحتاج إلى بيانات اعتماد»، وهو صحيح في كل عملية هنا. لا securitySchemes، ولا callbacks، ولا webhooks، ولا links، ولا discriminated unions. يُولَّد المستند من جدول المسارات الذي يسجّل المسارات، لذا يصف هذا الصف مُسلسِلاً لا ملفاً مكتوباً باليد."
@@ -108,16 +116,16 @@
     "text": "partial: الرفض القابل للطلب (context.access_request وevaluation_id وevaluated_at وreason) حيث تضع سياسة النطاق علامة على Deny باستخدام نصيحة access-request، مربوطًا بالقيمة عبر binding_token يوقعه هذا النطاق (مطالبات مضمنة وbinding_hash) وبالمرجع من سجل الرفض؛ والطلب مع Idempotency-Key و201 أو 202 وTask Handle؛ ونقطة نهاية حالة المهمة مع Retry-After؛ والإلغاء عبر POST أو DELETE؛ والحالات الست؛ ووضع الإكمال reevaluate، وapproval.id المحلول في حالة موثوقة، وapproval.state الصادر والمتحقق منه مع بقاء البحث مطلوبًا، ووصول الموافقة إلى السياسة كحقائق موثوقة؛ وnext_action والأسباب الخمسة؛ وكل نوع مشكلة؛ وعضو البيانات الوصفية وjwks_uri والقدرة؛ وrequest_schema_url على الرفض القابل للطلب، أي مخطط JSON Schema من الأصل نفسه لإضافات الطلب الاختيارية؛ وdisplay على الرفض القابل للطلب وعلى Task Handle، بكلمات الـ advice نفسها أو بكلمات الخدمة باللغة المطلوبة، ما دام authzen.accessRequestDisplay مفعّلًا؛ وform_url، النموذج المستضاف في البوابة الذي يقدّم فيه صاحب الرفض الطلب، وlinks.ticket، ما دام authzen.accessRequestForm مفعّلًا. الناقص: لا شيء من الملف الأساسي؛ وتذكر ملاحظة كل مرافق ما ينقصه."
   },
   "stsmetadata.specs.authzen-arap-callback.coverage": {
-    "en": "c7d551ac6f0e7981",
-    "text": "partial: استدعاء التقديم (endpoint وstate وevents)، وتقييد نقطة النهاية بعناوين URL التي سجّلها المسؤول لـ PEP الطالب، واستدعاء للإشعار فقط لكل حدث نهائي مطلوب، تُصادَق عليه برمز JWT قصير يوقّعه نطاق الثقة هذا، تحت السياسة الصادرة. يُعاد محاولة خطأ الشبكة أو انتهاء المهلة أو HTTP 5xx حتى حد المحاولات؛ ولا يُعاد HTTP 4xx أو عنوان ترفضه السياسة الصادرة. واستدعاء الطلب المجمّع، يُرسَل مرة واحدة للحالة المجمّعة للحزمة مع حدث partial وitems الخاصة بها، ما دام authzen.accessRequestBulkCallbacks مفعّلًا. الناقص: اشتراكات الأحداث على مستوى النشر."
+    "en": "41cc18fb891ea1aa",
+    "text": "partial: استدعاء التقديم (endpoint وstate وevents)، وتقييد نقطة النهاية بعناوين URL التي سجّلها المسؤول لـ PEP الطالب، واستدعاء للإشعار فقط لكل حدث نهائي مطلوب، تُصادَق عليه برمز JWT قصير يوقّعه نطاق الثقة هذا، تحت السياسة الصادرة. يُعاد محاولة خطأ الشبكة أو انتهاء المهلة أو HTTP 5xx حتى حد المحاولات؛ ولا يُعاد HTTP 4xx أو عنوان ترفضه السياسة الصادرة. واستدعاء الطلب المجمّع، يُرسَل مرة واحدة للحالة المجمّعة للحزمة مع حدث partial وitems الخاصة بها، ما دام authzen.accessRequestBulkCallbacks مفعّلًا. واشتراكات الأحداث على مستوى النشر بشكلَي هذه الخدمة الخاصَّين، إلى حين صدور المسودات: عنوان URL لاستدعاء تطبيق مُعلَّم بـ subscribe (authzen.accessRequestStandingCallbacks)، وحدث access-request-finished عبر Shared Signals (authzen.accessRequestSignals). الناقص: صيغة اشتراك خاصة بالمسودات نفسها، إذ لا تعرّف أيٌّ منها واحدة بعد."
   },
   "stsmetadata.specs.authzen-arap-catalog.coverage": {
-    "en": "e90a8932816f8d29",
-    "text": "partial: request_catalogs_url على رفض قابل للطلب مسجَّل يسرد advice السياسة فيه استحقاقات، ما دام authzen.accessRequestCatalogs مفعّلًا؛ وCatalogs Document بحقله الوحيد requested_access.entitlement؛ وCatalog Endpoint مع q وcursor وlimit، ولا يجيب إلا المستدعي الذي أُجيب بالرفض؛ والقيمة التي يُتحقق منها عند التقديم وتصل إلى السياسة حقيقةً موثوقة من الموافقة؛ وrisk_level وowner من الـ advice وgranted من موافقة سارية للموضوع، ما دام authzen.accessRequestCatalogItemFields مفعّلًا. الناقص: scope_params (فهرس واحد لا شيء يُقيَّد به) والفهارس عبر بروتوكول الوكلاء."
+    "en": "0e0afd23cf4520fe",
+    "text": "partial: request_catalogs_url على رفض قابل للطلب مسجَّل يسرد advice السياسة فيه استحقاقات، ما دام authzen.accessRequestCatalogs مفعّلًا؛ وCatalogs Document بحقله الوحيد requested_access.entitlement؛ وCatalog Endpoint مع q وcursor وlimit، ولا يجيب إلا المستدعي الذي أُجيب بالرفض؛ والقيمة التي يُتحقق منها عند التقديم وتصل إلى السياسة حقيقةً موثوقة من الموافقة؛ وrisk_level وowner من الـ advice وgranted من موافقة سارية للموضوع، ما دام authzen.accessRequestCatalogItemFields مفعّلًا؛ وscope_params على حقل تابع، requested_access.entitlement_scope، مقيَّد بالاستحقاق ويُتحقق منه عند التقديم، ما دام authzen.accessRequestCatalogScopes مفعّلًا. الناقص: الفهارس عبر بروتوكول الوكلاء."
   },
   "stsmetadata.specs.authzen-arap-actor.coverage": {
-    "en": "0dcbb77a7414ffa6",
-    "text": "partial: client.actor، وid وissuer وtype الخاصة به وسلسلة act المتداخلة، يُتحقق منها مقابل بيانات اعتماد المستدعي نفسه (حلقة هي المستدعي نفسه، أو سلسلة act في رمز الوصول الخاص به، حلقةً حلقة) وتُرفض خلاف ذلك، ما دام authzen.accessRequestActor مفعّلًا؛ وclient.source مسجَّل بيانات تدقيق؛ ويُعرض كلاهما على المعتمدين ولا يكون أبدًا حقيقةً في السياسة؛ وتُوجَّه الموافقة إلى مالكي التطبيقات وحسابات الخدمة التي تسمّيها السلسلة، حيث يطلب الـ advice ذلك، ما دام authzen.accessRequestActorRouting مفعّلًا. الناقص: التأكيدات الموقّعة أو سياسات النشر دليلًا على سلسلة."
+    "en": "47c9b2477fcb285e",
+    "text": "partial: client.actor، وid وissuer وtype الخاصة به وسلسلة act المتداخلة، يُتحقق منها مقابل بيانات اعتماد المستدعي نفسه (حلقة هي المستدعي نفسه، أو سلسلة act في رمز الوصول الخاص به، حلقةً حلقة) وتُرفض خلاف ذلك، ما دام authzen.accessRequestActor مفعّلًا؛ وclient.source مسجَّل بيانات تدقيق؛ ويُعرض كلاهما على المعتمدين ولا يكون أبدًا حقيقةً في السياسة؛ وتُوجَّه الموافقة إلى مالكي التطبيقات وحسابات الخدمة التي تسمّيها السلسلة، حيث يطلب الـ advice ذلك، ما دام authzen.accessRequestActorRouting مفعّلًا؛ وتأكيد موقَّع دليلًا على سلسلة، client.actor.assertion، بشكل هذه الخدمة الخاص إلى حين صدور المسودة، يُتحقق منه مقابل مجموعة مفاتيح مرتبطة بمُصدره ويُستهلك مرة واحدة، ما دام authzen.accessRequestActorAssertions مفعّلًا. الناقص: سياسات النشر دليلًا على سلسلة."
   },
   "stsmetadata.specs.authzen-arap-bulk.coverage": {
     "en": "dc5c384a26444e28",
@@ -966,6 +974,10 @@
   "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlements.what": {
     "en": "307d85d64e66c5d4",
     "text": "GET للاستحقاقات التي يسردها advice سياسة الرفض، بوصفها Catalog Items (value وlabel): يطابق q أيًّا منهما، ويواصل cursor البحث نفسه، ويُحدّ limit بـ 50. المستدعي نفسه كما في Catalogs Document. يجب أن يكون requested_access.entitlement في الطلب واحدًا منها."
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.what": {
+    "en": "bf0cbb5ef20dc910",
+    "text": "GET لبنود الحقل التابع requested_access.entitlement_scope تحت استحقاق واحد، معامل النطاق entitlement (#2022، scope_params): q وcursor وlimit كما في فهرس الاستحقاقات. 400 دون استحقاق يسرده الرفض؛ 403 ما دام authzen.accessRequestCatalogScopes موقوفًا. المستدعي نفسه كما في Catalogs Document."
   },
   "stsmetadata.endpoints./access/v1/access-requests/:id.what": {
     "en": "264083b977756230",

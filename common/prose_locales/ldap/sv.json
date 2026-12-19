@@ -740,8 +740,8 @@
     "text": "CALLBACK FÖR AUTHZEN-ÅTKOMSTBEGÄRAN (#1180): en https-URL som den här klienten, som AuthZEN PEP, får ange som en åtkomstbegärans callback.endpoint — en per värde, matchad exakt. En begäran som anger någon annan avvisas; den här tjänsten anropar aldrig en callback-URL som enbart hämtats från en begäran. Sätts av en administratör, aldrig av anroparen."
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN-CALLBACK-OMFÖRSÖK (#1202): en registrerad callback-URL och de försök och den backoff som åsidosätter authzen.callbackAttempts och authzen.callbackBackoffS för den. Värdet är URL:en, sedan attempts=N (1 till 20) och backoff=S (60 till 86400), det ena eller båda. URL:en måste också vara ett appAuthzenCallbackUri-värde. Om den saknas använder den URL:en sfärens inställningar. Sätts av en administratör, aldrig av anroparen."
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN-CALLBACK-OMFÖRSÖK (#1202): en registrerad callback-URL och de försök och den backoff som åsidosätter authzen.callbackAttempts och authzen.callbackBackoffS för den. Värdet är URL:en, sedan attempts=N (1 till 20), backoff=S (60 till 86400) och subscribe, vilka som helst av dem; subscribe (#2022, högst en URL) gör URL:en till en stående prenumeration på varje åtkomstbegäran som programmet lämnar in utan callback, medan authzen.accessRequestStandingCallbacks är på. URL:en måste också vara ett appAuthzenCallbackUri-värde. Om den saknas använder den URL:en sfärens inställningar. Sätts av en administratör, aldrig av anroparen."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",

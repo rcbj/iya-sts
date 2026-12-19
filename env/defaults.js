@@ -90,6 +90,7 @@ var config = {
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    leavingNoticeRemember: true,                                                                                                       // Let a person skip the leaving notice for a site they chose
     maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
@@ -1451,11 +1452,15 @@ var config = {
     accessRequestForm: false,          // Hosted form for access requests
     accessRequestCatalogs: false,      // Catalogs for access requests
     accessRequestCatalogItemFields: false, // Catalog item details on access requests
+    accessRequestCatalogScopes: false, // Dependent catalog on access requests
     accessRequestActor: false,         // Acting parties on access requests
     accessRequestActorRouting: false,  // Route access requests by actor
+    accessRequestActorAssertions: false, // Actor assertions on access requests
     accessRequestBulk: false,          // Bulk access requests
     accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
     accessRequestMaxBulkItems: 16,     // Items in one bulk access request
+    accessRequestStandingCallbacks: false, // Standing access request subscriptions
+    accessRequestSignals: false,       // Access request events over Shared Signals
     callbackAttempts: 5,               // Access request callback attempts
     callbackBackoffS: 60,              // Access request callback backoff (seconds)
     externalPdp: false,                // Ask an external PDP before a token exchange.

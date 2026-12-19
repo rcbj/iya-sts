@@ -1,4 +1,12 @@
 {
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "被拦下的协议跳转的继续 (#2982, ASVS 5.0.0 3.7.3)。在 security.protocolLeavingNotice 开启时跳转停留的页面会向此处提交一张票据，本服务已对 realm、会话和地址计算 MAC；勾选“不再询问”复选框会记住该地址的源，使本次会话不再就此询问 (security.leavingNoticeRemember)。来自其他站点的请求 (STS-AUTHN-0643)、没有已登录会话的请求 (STS-AUTHN-0644) 以及票据不属于本会话的请求 (STS-AUTHN-0645) 会被拒绝。它不接受调用方指定的任何地址，因此不是重定向器。"
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "复选框已勾选时在登录会话上记住目标源，并以 303（对合作方的表单则为 307）将浏览器发送过去"
+  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full：覆盖管理 API 所需的部分，即文档的大部分内容，但不含任何难点：路径、操作、查询参数、带示例的 JSON 请求体、组件架构、标签以及一个空的安全要求——最后这一项是 OpenAPI 表达“此操作无需凭据”的方式，这对此处的每个操作都成立。没有 securitySchemes，没有 callbacks，没有 webhooks，没有 links，没有可区分联合类型。该文档是从注册这些路由的路由表生成的，因此本行描述的是一个序列化器，而不是手写的文件。"
@@ -108,16 +116,16 @@
     "text": "partial：可申请的拒绝（context.access_request、evaluation_id、evaluated_at、reason），即领域策略用 access-request 建议标记的 Deny，通过本领域签名的 binding_token 按值绑定（内联声明和 binding_hash），并通过拒绝记录按引用绑定；带 Idempotency-Key 的提交、201 或 202 以及 Task Handle；带 Retry-After 的任务状态端点；通过 POST 或 DELETE 取消；六种状态；reevaluate 完成模式、在可信状态中解析的 approval.id、签发并验证的 approval.state（仍需查找），以及以可信事实到达策略的批准；next_action 和五种原因；每种问题类型；元数据成员、jwks_uri 和能力；可申请拒绝上的 request_schema_url，即同源的提交可选补充内容的 JSON Schema；在 authzen.accessRequestDisplay 开启时，可申请拒绝和 Task Handle 上的 display，使用 advice 自己的措辞或服务以所请求语言给出的措辞。在 authzen.accessRequestForm 开启时，提供 form_url（拒绝的主体在其中提交申请的门户托管表单）和 links.ticket。缺少：基础配置文件无缺；各配套规范自己的说明写明其所缺。"
   },
   "stsmetadata.specs.authzen-arap-callback.coverage": {
-    "en": "c7d551ac6f0e7981",
-    "text": "partial：提交的回调（endpoint、state、events），endpoint 限于管理员为请求方 PEP 注册的 URL，为每个请求的终态事件发送仅通知的回调，由本领域签署的短 JWT 认证，并受出站策略约束。网络错误、超时或 HTTP 5xx 会重试至尝试上限；HTTP 4xx 或出站策略拒绝的 URL 不会重试。在 authzen.accessRequestBulkCallbacks 开启时，批量申请的回调针对该批的汇总状态发送一次，附带 partial 事件及其 items。缺失：部署级事件订阅。"
+    "en": "41cc18fb891ea1aa",
+    "text": "partial：提交的回调（endpoint、state、events），endpoint 限于管理员为请求方 PEP 注册的 URL，为每个请求的终态事件发送仅通知的回调，由本领域签署的短 JWT 认证，并受出站策略约束。网络错误、超时或 HTTP 5xx 会重试至尝试上限；HTTP 4xx 或出站策略拒绝的 URL 不会重试。在 authzen.accessRequestBulkCallbacks 开启时，批量申请的回调针对该批的汇总状态发送一次，附带 partial 事件及其 items。在草案出台之前，以本服务自己的两种形式提供部署级事件订阅：应用程序标记为 subscribe 的回调 URL（authzen.accessRequestStandingCallbacks），以及通过 Shared Signals 发送的 access-request-finished 事件（authzen.accessRequestSignals）。缺失：草案自身的订阅格式，目前尚无草案定义。"
   },
   "stsmetadata.specs.authzen-arap-catalog.coverage": {
-    "en": "e90a8932816f8d29",
-    "text": "partial：在 authzen.accessRequestCatalogs 开启时，策略 advice 列出权限的已记录可申请拒绝上的 request_catalogs_url；只有一个字段 requested_access.entitlement 的 Catalogs Document；带 q、cursor 和 limit 的 Catalog Endpoint，只答复该拒绝所答复的调用方；在提交时校验、并作为批准的可信事实带给策略的值；在 authzen.accessRequestCatalogItemFields 开启时，取自 advice 的 risk_level 和 owner，以及取自主体有效批准的 granted。缺少：scope_params（单个目录没有可据以限定的内容）以及通过代理协议提供的目录。"
+    "en": "0e0afd23cf4520fe",
+    "text": "partial：在 authzen.accessRequestCatalogs 开启时，策略 advice 列出权限的已记录可申请拒绝上的 request_catalogs_url；只有一个字段 requested_access.entitlement 的 Catalogs Document；带 q、cursor 和 limit 的 Catalog Endpoint，只答复该拒绝所答复的调用方；在提交时校验、并作为批准的可信事实带给策略的值；在 authzen.accessRequestCatalogItemFields 开启时，取自 advice 的 risk_level 和 owner，以及取自主体有效批准的 granted；在 authzen.accessRequestCatalogScopes 开启时，从属字段 requested_access.entitlement_scope 上的 scope_params，按权限限定并在提交时校验。缺少：通过代理协议提供的目录。"
   },
   "stsmetadata.specs.authzen-arap-actor.coverage": {
-    "en": "0dcbb77a7414ffa6",
-    "text": "partial：在 authzen.accessRequestActor 开启时，client.actor（其 id、issuer、type 及嵌套的 act 链）依据调用方自己的凭据校验（调用方本身这一环，或其自身访问令牌的 act 链，逐环比对），否则拒绝；client.source 作为审计元数据记录；两者都展示给审批人，且从不作为策略事实；在 authzen.accessRequestActorRouting 开启且 advice 要求时，审批路由给链所指明的应用程序和服务账户的所有者。缺少：以签名断言或部署策略证明链。"
+    "en": "47c9b2477fcb285e",
+    "text": "partial：在 authzen.accessRequestActor 开启时，client.actor（其 id、issuer、type 及嵌套的 act 链）依据调用方自己的凭据校验（调用方本身这一环，或其自身访问令牌的 act 链，逐环比对），否则拒绝；client.source 作为审计元数据记录；两者都展示给审批人，且从不作为策略事实；在 authzen.accessRequestActorRouting 开启且 advice 要求时，审批路由给链所指明的应用程序和服务账户的所有者；在 authzen.accessRequestActorAssertions 开启时，以签名断言 client.actor.assertion 证明链（在草案出台之前为本服务自己的形式），依据绑定到其签发方的密钥集校验，且只能使用一次。缺少：以部署策略证明链。"
   },
   "stsmetadata.specs.authzen-arap-bulk.coverage": {
     "en": "dc5c384a26444e28",
@@ -966,6 +974,10 @@
   "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlements.what": {
     "en": "307d85d64e66c5d4",
     "text": "GET 拒绝的策略 advice 所列的权限，作为 Catalog Item（value 和 label）：q 匹配其中任一，cursor 继续同一搜索，limit 上限为 50。与 Catalogs Document 相同的调用方。提交的 requested_access.entitlement 必须是其中之一。"
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.what": {
+    "en": "bf0cbb5ef20dc910",
+    "text": "GET 某一权限下从属字段 requested_access.entitlement_scope 的项，范围参数为 entitlement（#2022，scope_params）：q、cursor 和 limit 与权限目录相同。没有拒绝所列的权限时返回 400；authzen.accessRequestCatalogScopes 关闭时返回 403。与 Catalogs Document 相同的调用方。"
   },
   "stsmetadata.endpoints./access/v1/access-requests/:id.what": {
     "en": "264083b977756230",

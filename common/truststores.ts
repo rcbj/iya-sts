@@ -121,9 +121,10 @@ const KEYSET_VIEWS: Json = {
     'a claims provider\'s jwksUri. Changed where each party is registered.'
 };
 // `oidfed-anchor` (#2150): an OpenID Federation Trust Anchor, by its Entity
-// Identifier.
-const PARTY =
-  /^(client|federation|claims-provider|oidfed-anchor):[^\s]{1,255}$/;
+// Identifier. `actor-issuer` (#2022): the issuer of an AuthZEN access
+// request's `client.actor.assertion`, by its `iss`.
+const PARTY = new RegExp('^(client|federation|claims-provider|' +
+  'oidfed-anchor|actor-issuer):[^\\s]{1,255}$');
 const MAX_KEYS = 32;
 // A JWK member that makes it a private or a symmetric key.
 const SECRET_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
@@ -1706,18 +1707,25 @@ class Truststores {
     if (withParty && !PARTY.test(party)) {
       why = 'a key set names the one party it speaks for: client:<client_id>' +
         ', federation:<relationship id>, claims-provider:<provider id> or ' +
-        'oidfed-anchor:<entity id>';
+        'oidfed-anchor:<entity id> or actor-issuer:<iss>';
     } else if (!!jwks === !!uri) {
       why = 'a key set is either pasted keys or a jwks_uri, not both and ' +
         'not neither';
     } else if (jwks) {
       why = Truststores.keysOfText(jwks).why;
-    } else if (/^oidfed-anchor:/.test(String((spec && spec.boundTo) ||
-                                            party))) {
+    } else if (/^(oidfed-anchor|actor-issuer):/.test(String(
+      (spec && spec.boundTo) || party))) {
+      // An actor assertion's issuer (#2022) is the caller's word: its key
+      // set is pasted too, so no request makes this service dial a URL it
+      // names (root CLAUDE.md, *Things this service deliberately does not
+      // do*).
       // A Trust Anchor's keys are trusted out of band (OpenID Federation
       // 1.1, 10.2), and `Oidfed.anchors()` reads them synchronously (#2150).
-      why = 'a Trust Anchor\'s key set is pasted keys: its keys are trusted ' +
-        'out of band, never fetched';
+      why = /^actor-issuer:/.test(String((spec && spec.boundTo) || party))
+        ? 'an actor assertion issuer\'s key set is pasted keys: its keys ' +
+          'are trusted out of band, never fetched'
+        : 'a Trust Anchor\'s key set is pasted keys: its keys are trusted ' +
+          'out of band, never fetched';
     } else {
       let url: URL | null = null;
       try {

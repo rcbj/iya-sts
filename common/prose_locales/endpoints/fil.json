@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Magpatuloy ng abiso sa pag-alis"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Kung ano ang XACML surface"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "Ang catalog ng mga entitlement ng isang kahilingan sa access"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "Ang dependent na catalog ng isang kahilingan sa access"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
