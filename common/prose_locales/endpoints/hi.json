@@ -1635,6 +1635,10 @@
     "en": "87ba4432c64fb34a",
     "text": "WS-Federation सेटिंग्स"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "WS-Federation रिलाइंग पार्टी क्रियाएँ"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "TLS / पारस्परिक TLS सेटिंग्स"
