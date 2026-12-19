@@ -2,6 +2,7 @@
 title: "ECDSA, EdDSA and sized RSA TLS server certificates"
 kind: added
 issue: 2681
+pr: 2682
 ---
 `tls.certificateAlgorithms` takes `rsa-2048`, `rsa-3072`, `rsa-4096`,
 `ec-p256`, `ec-p384`, `ec-p521`, `ed25519` and `ed448` beside `rsa` and the

@@ -1,7 +1,8 @@
 ---
-title: "a rolled-back operation leaves the value that beat its own"
+title: "A rolled-back operation leaves the value that beat its own"
 kind: security
 issue: 1590
+pr: 2782
 backport: "none — the rollback of units of work (#1590) is new in 1.2.0"
 ---
 

@@ -2,6 +2,7 @@
 title: "Choose the PIV enrolment files from disk on the portal"
 kind: added
 issue: 2294
+pr: 2295
 ---
 The portal's **Tokens and keys → PIV** form has a file chooser beside each
 of its three boxes: the certificate request, the slot attestation and the f9

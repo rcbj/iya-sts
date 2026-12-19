@@ -1,7 +1,8 @@
 ---
-title: "policy revisions hold under sign-in load and outages"
+title: "Policy revisions hold under sign-in load and outages"
 kind: changed
 issue: 2376
+pr: 2378
 ---
 
 A policy pull that finds nothing changed costs no work, even under a heavy

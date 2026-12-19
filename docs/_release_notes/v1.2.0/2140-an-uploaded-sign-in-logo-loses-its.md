@@ -1,7 +1,8 @@
 ---
-title: "an uploaded sign-in logo loses its metadata"
+title: "An uploaded sign-in logo loses its metadata"
 kind: behaviour-change
 issue: 2140
+pr: 2147
 ---
 
 A realm's sign-in logo is shown to everybody who opens a sign-in page, so

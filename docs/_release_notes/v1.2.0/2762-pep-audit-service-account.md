@@ -2,6 +2,7 @@
 title: "An embedded PEP's decision records are accepted in product mode"
 kind: fixed
 issue: 2762
+pr: 2764
 ---
 
 In product mode, `POST /admin-api/pep-audit` refused every embedded PEP

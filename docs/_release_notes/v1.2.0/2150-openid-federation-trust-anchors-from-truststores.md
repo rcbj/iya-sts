@@ -2,6 +2,7 @@
 title: "OpenID Federation Trust Anchors from truststores"
 kind: added
 issue: 2150
+pr: 2203
 ---
 
 A realm's OpenID Federation Trust Anchors may now come from key-set

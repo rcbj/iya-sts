@@ -2,6 +2,7 @@
 title: "The peer RSA floor is a setting, and an upgrade keeps 2048"
 kind: fixed
 issue: 2479
+pr: 2497
 ---
 The 3072-bit peer RSA floor of #2461 was a constant behind the process's
 mode, and refused things 1.1.x accepted with no way back. It is now

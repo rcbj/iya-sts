@@ -1,7 +1,8 @@
 ---
-title: "a new TLS stack is recorded after a successful sign-in"
+title: "A new TLS stack is recorded after a successful sign-in"
 kind: behaviour-change
 issue: 1389
+pr: 2749
 ---
 
 A browser update changes the TLS client fingerprint (JA4). That used to

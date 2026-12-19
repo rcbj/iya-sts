@@ -1,8 +1,8 @@
 ---
 title: "HSTS can be preloaded"
-heading: "HSTS can be preloaded"
 kind: added
 issue: 2165
+pr: 2172
 ---
 
 A new setting, `security.hstsPreload` (off by default), adds `preload` to

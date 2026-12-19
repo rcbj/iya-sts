@@ -1,7 +1,8 @@
 ---
-title: "a realm defined again on another node, and the audit floor on MariaDB"
+title: "A realm defined again on another node, and the audit floor on MariaDB"
 kind: fixed
 issue: 2403
+pr: 2424
 ---
 A node that learned of a realm only after it had been removed and defined
 again elsewhere kept the realm it held, with the earlier realm's sessions,

@@ -2,6 +2,7 @@
 title: "WS-Trust requests signed by Apache WSS4J or CXF"
 kind: fixed
 issue: 1918
+pr: 2007
 ---
 
 A WS-Security signature carrying an `InclusiveNamespaces` prefix list on its

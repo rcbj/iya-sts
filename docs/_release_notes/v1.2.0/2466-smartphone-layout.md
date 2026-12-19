@@ -1,7 +1,8 @@
 ---
-title: "the user portal and the sign-in screens have a smartphone layout"
+title: "The user portal and the sign-in screens have a smartphone layout"
 kind: added
 issue: 2466
+pr: 2469
 ---
 
 On a screen 640 CSS pixels wide or narrower — chosen by the width, never by

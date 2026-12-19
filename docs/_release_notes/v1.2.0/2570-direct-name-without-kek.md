@@ -2,6 +2,7 @@
 title: "The direct mutual-TLS name's sign-in is offered without a key-encryption key"
 kind: fixed
 issue: 2570
+pr: 2571
 ---
 A development-mode service running without request workers holds no
 key-encryption key, and on such a service the sign-in screen never offered

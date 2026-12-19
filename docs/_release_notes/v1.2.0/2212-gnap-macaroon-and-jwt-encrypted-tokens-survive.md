@@ -2,6 +2,7 @@
 title: "GNAP macaroon and `jwt-encrypted` tokens survive a signing rotation"
 kind: fixed
 issue: 2212
+pr: 2215
 ---
 
 A signing rotation no longer stops GNAP macaroons and `jwt-encrypted`

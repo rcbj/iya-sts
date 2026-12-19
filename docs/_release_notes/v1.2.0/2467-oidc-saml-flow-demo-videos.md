@@ -2,6 +2,7 @@
 title: "Ten videos: every OpenID Connect sign-in flow and SAML browser profile, with idptools.com"
 kind: added
 issue: 2467
+pr: 2471
 ---
 
 A new page, [OpenID Connect and SAML, with idptools.com](oidc-saml-flow-demos.md),

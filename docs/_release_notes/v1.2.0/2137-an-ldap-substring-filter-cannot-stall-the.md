@@ -1,7 +1,8 @@
 ---
-title: "an LDAP substring filter cannot stall the directory"
+title: "An LDAP substring filter cannot stall the directory"
 kind: fixed
 issue: 2137
+pr: 2153
 backport: "1.1.x"
 ---
 

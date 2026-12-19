@@ -2,6 +2,7 @@
 title: "A post-quantum DID linkage verifies: no iat in the Domain Linkage Credential"
 kind: fixed
 issue: 2535
+pr: 2536
 ---
 A realm signing its credentials with ML-DSA (or EdDSA or ES256K) published a
 Domain Linkage Credential at `/.well-known/did-configuration.json` whose JWT
