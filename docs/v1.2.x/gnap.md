@@ -1072,8 +1072,6 @@ and at the front of the log line. The code is never sent to a client. See
 
 ## What is not built yet, and why
 
-* **A key proof by a post-quantum key** is refused today, by value or in a
-  certificate. It is being built (#2709).
 * Third-party macaroon caveats and Biscuit blocks, and ZCAP-LD invocation
   over HTTP: a zcap is presented as a GNAP access token.
 * A resource server that checks a macaroon or zcap token on its own does not

@@ -97,7 +97,6 @@ RFC 9635, RFC 9767, and the token formats they carry. See
 
 | What is not built | Why | Roadmap |
 |---|---|---|
-| A key proof by a post-quantum (AKP) key, presented by value or inside a certificate | The key proofs refuse a post-quantum key today. rcbj, 2026-12-19: build it now, reading a post-quantum certificate's key into an AKP JWK. | **In progress**, #2709 |
 | Third-party caveats and discharge macaroons | First-party caveats carry the token model. | Not scheduled |
 | Third-party Biscuit blocks | Not needed by the token model. | Not scheduled |
 | ZCAP-LD capability invocation over HTTP | The capability is presented as a GNAP access token. | Not scheduled |
@@ -125,10 +124,7 @@ with its companion drafts. The decisions below are rcbj's, 2026-12-19. See
 |---|---|---|
 | A **bundle denial** and the bulk `binding_hash` (Bulk Access Requests Profile) | The working group has not settled them. This service issues per-item denials only. | **Waiting on the specification**, #2957 |
 | **Agent-protocol catalogs** (Access Request Catalog Profile) | Deferred until the working group settles them. | **Waiting on the specification**, #2957 |
-| `scope_params` in a catalog | To be built accepting `entitlement` only, the one catalog field this service has. | **In progress**, #2022 |
-| Deployment-level event subscriptions (Callback Notifications Profile) | To be built as two configurable options: an application's registered callback URL as a standing subscription, and delivery over a Shared Signals stream with event types of this service's own. This is this service's own design, not the draft's. | **In progress**, #2022 |
-| Signed actor-chain proofs (Actor Delegation Profile) | To be built as a `client.actor.assertion` JWT verified against a named JWKS truststore. The member is this service's own and will follow the draft when it defines one. | **In progress**, #2022 |
-| Approval routing by an actor in the chain; the catalog's `granted`, `risk_level` and `owner`; per-item callbacks and the `partial` event on a bulk request | Being built. | **In progress**, #2022 |
+| Deployment policies as the proof of an actor chain (Actor Delegation Profile) | A chain is proved by the caller's own credential, or by a signed actor assertion. | Not scheduled |
 | Per-result obligations in a search, and the AuthZEN OAuth profile | The OAuth profile is a draft. | Waiting on the specification |
 | Searches, access requests, the Obligations Profile, the token-exchange binding and `signed_metadata` at the edge PDP | The edge PDP answers evaluations and batches only. | Not scheduled |
 
@@ -444,7 +440,6 @@ PKCS #11 3.2 and RFC 7512. See [Keys in a hardware security module](hsm.md).
 
 | What is not built | Why | Roadmap |
 |---|---|---|
-| Destroying a superseded CA key object in the token | rcbj, 2026-12-19: a superseded CA key is destroyed only after a grace period **and** after the last certificate over it has expired. | **In progress**, #2354 |
 | ML-DSA and SLH-DSA signatures in a token that does not list PKCS #11 3.2's mechanisms for them | Those signatures stay in software until the token offers the mechanism. | Not scheduled |
 | Importing keys into a token or exporting them; acting as a module | The service is an application calling a module. | Not planned |
 | The `type`, `manufacturer`, `model` and library URI attributes narrowing a match, and `module-name` | Accepted and ignored. A PIN in a URI is refused. | Not scheduled |
