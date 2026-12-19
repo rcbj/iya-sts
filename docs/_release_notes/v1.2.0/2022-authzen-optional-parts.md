@@ -2,6 +2,7 @@
 title: AuthZEN access requests route to an actor's owners, describe catalog items, and call back on a bulk request
 kind: added
 issue: 2022
+pr: 2951
 ---
 
 Three more optional parts of the AuthZEN Access Request and Approval drafts,
