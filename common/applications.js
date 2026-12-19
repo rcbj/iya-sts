@@ -8147,7 +8147,16 @@ function authzenAttributeProblem(attribute, value) {
   }
   // Lazily: the catalogue is a library over the engine's model and this
   // module is required long before the XACML family.
-  const parsed = require('../authzen/authzen_catalogue').parse(text);
+  const catalogue = require('../authzen/authzen_catalogue');
+  // Before the grammar: its sentences can quote the value, and a quoted
+  // code in a 400 body is sent (#3020, #1426).
+  const coded = catalogue.operatorCodeProblem(text);
+  if (coded) {
+    log.debug("Leaving authzenAttributeProblem(). An operator code.");
+    return { code: 'STS-AUTHZEN-0172', message: attribute + ': ' + coded +
+             '.' };
+  }
+  const parsed = catalogue.parse(text);
   log.debug("Leaving authzenAttributeProblem(). " +
             (parsed.row ? 'A row.' : parsed.code));
   return parsed.row ? null

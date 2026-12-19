@@ -6219,6 +6219,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0169` | set-callbacks was refused: more than one of an application's callback URLs was marked subscribe, and an application has at most one standing subscription (#2022). | HTTP 400 { ok: false, errors } on /admin-api; the console shows it; the code is recorded, not sent |
 | `STS-AUTHZEN-0170` | The first attempt of a standing subscription's callback for one status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again. | logged; the callback is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
+| `STS-AUTHZEN-0172` | An AuthZEN attribute catalogue row was refused because one of its members contains an operator error code. The row is returned on every page and answer that lists the catalogue, and a code is recorded rather than sent (#3020). | the write is refused; the sentence does not quote the value |
 
 ## STS-FGA
 
