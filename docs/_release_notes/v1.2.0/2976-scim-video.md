@@ -2,6 +2,7 @@
 title: "SCIM servers and SCIM clients, in one video"
 kind: added
 issue: 2976
+pr: 2977
 ---
 
 A new page, [SCIM servers and SCIM clients, in one video](scim-video.md),
