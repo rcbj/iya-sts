@@ -2,6 +2,7 @@
 title: "A WS-Federation relying party can be configured from its own metadata"
 kind: added
 issue: 2993
+pr: 2997
 ---
 
 An administrator can consume a WS-Federation relying party's WS-Federation
