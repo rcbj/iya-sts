@@ -20,7 +20,7 @@
 //     `keystore.open` for a row nobody reads the key of;
 //   * the people: `persons()`, `allPersons()` and the roster's candidates
 //     read the kept, sorted keys — no walk of the realm once they are kept;
-//   * the groups: one walk for the list and one for the memberOf index,
+//   * the groups: one walk for the list (the memberOf index went with #1622),
 //     however many groups (the walk of the realm counted);
 //   * /admin/ldap/directory: attributes copied for the shown rows only
 //     (`withheldValues()` counted);
@@ -124,7 +124,6 @@ function seed(t) {
     log.debug("Leaving seed(). Refused.");
     return false;
   }
-  const groupsDn = ldap.groupsDn();
   const created = ldap.createGroup(TAG + '-g0', { members: [] });
   if (!created.ok) {
     t.bad('the first group could not be created', JSON.stringify(created));
@@ -145,11 +144,6 @@ function seed(t) {
                                         stamp: 'x', derivedAt: '',
                                         event: 'set' })]
     };
-    // Every fiftieth person claims a group their group does not list.
-    if (i % 50 === 0) {
-      attributes.memberof = ['cn=' + TAG + '-g' + (i % GROUPS) + ',' +
-                             groupsDn];
-    }
     // Every other person is linked through the relationship.
     if (i % 2 === 0) {
       attributes.federationlink = [REL + ' ' + ISSUER + ' sub-' + i];
@@ -507,42 +501,29 @@ function checkGroups(t) {
   });
   t.check(walks.calls <= 2 && mine.length === GROUPS,
           'the list of ' + walks.answer.groups.length + ' groups walks the ' +
-          'realm at most twice — the list and the memberOf index — where it ' +
-          'walked once per group', walks.calls + ' walk(s)');
-  // The old claimed count, rebuilt: people whose memberOf names the group
-  // and whom it does not list.
-  const people = ldap.allPersons();
+          'realm at most twice, where it walked once per group',
+          walks.calls + ' walk(s)');
+  // The list's counts against each group's own page. (The claimed count,
+  // the entries whose own memberOf named a group that did not list them,
+  // went with #1622.)
   const wrong = mine.filter(function (g) {
     const detail = ldap.groupsFor(g.dn).group;
-    const listed = {};
-    detail.members.forEach(function (m) {
-      listed[ldap.normalizeDn(m.dn)] = true;
-    });
-    const claimed = people.filter(function (p) {
-      const values = (p.attributes.memberOf || []).map(ldap.normalizeDn);
-      return values.indexOf(ldap.normalizeDn(g.dn)) >= 0 &&
-             !listed[ldap.normalizeDn(p.dn)];
-    });
-    return claimed.length !== g.claimedCount ||
-           claimed.length !== detail.claimed.length ||
-           g.memberCount !== detail.memberCount ||
+    return g.memberCount !== detail.memberCount ||
            g.presentCount !== detail.presentCount ||
            g.danglingCount !== detail.danglingCount;
   });
   t.check(wrong.length === 0,
-          'every group\'s counts and claimants are what resolving each ' +
-          'member and walking for claims gave',
+          'every group\'s counts are what resolving each member gave',
           wrong.map(function (g) {
             return g.cn;
           }).join(', ') || 'all ' + mine.length);
   const again = counting(ldap.entries, 'forEach', function () {
     return mine.map(function (g) {
-      return ldap.groupsFor(g.dn).group.claimed.length;
+      return ldap.groupsFor(g.dn).group.memberCount;
     });
   });
   t.check(again.calls <= mine.length,
-          'and a group\'s own page walks once for the list, not again for ' +
-          'its claimants', again.calls + ' walk(s) for ' + mine.length +
+          'and a group\'s own page walks at most once', again.calls + ' walk(s) for ' + mine.length +
           ' page(s)');
   log.debug("Leaving checkGroups().");
 }

@@ -340,8 +340,8 @@
     "text": "目錄反向連結修復"
   },
   "sched.jobs.ldap.back-link-repair.describe": {
-    "en": "92d7c9f5fb9e5cae",
-    "text": "將每個項目的 memberOf 與 stsMemberOfRole 設為列出它的群組與指名它的角色，並清除寫入失敗或兩個節點同時操作所留下的內容。#1622 之後某個領域的首次執行會先把項目為自己寫入的每個 memberOf 變成該群組的成員資格，因此沒有人失去或獲得存取權。"
+    "en": "578c12693f4675bb",
+    "text": "將每個項目的 memberOf 與 stsMemberOfRole 設為列出它的群組與指名它的角色，並清除寫入失敗或兩個節點同時操作所留下的內容。#1622 之後某個領域的首次執行會刪除項目為自己寫入、而其群組並未列出的每個 memberOf 值，並將每一個記錄到稽核日誌中，以便重新加入真實的成員資格。"
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",

@@ -863,6 +863,10 @@
     "en": "bcd2a9278e87d9d7",
     "text": "Une connexion liée a été fermée sans Unbind"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "La mise à niveau de memberOf a supprimé une valeur qu’une entrée avait écrite pour elle-même et que son groupe ne listait pas"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "Une application a été vue pour la première fois"

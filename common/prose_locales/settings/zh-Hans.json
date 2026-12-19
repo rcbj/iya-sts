@@ -11180,12 +11180,12 @@
     "text": "每个值是组的通用名称（`developers`）还是其完整 DN（`cn=developers,ou=groups,dc=example,dc=com`）。两者都是真实身份提供方的做法——OIDC 提供方通常发送名称，Active Directory 发送 DN——只解析过其中一种的客户端从未走过另一条路径。"
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "信任条目自身的 memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "信任条目自身的 memberOf（已停用，忽略）"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "dffae829c558396c",
-    "text": "当组条目没有反向列出此人时，由此人自身 `memberOf` 指名的组是否算作成员资格。自 #1622 起，目录根据组维护 memberOf，且没有客户端写入它，因此两者只会在以下情况下不一致：此前的某个值未能被反向链接修复变为成员资格，或者两个节点追平之前的片刻；/admin/groups 会显示这种情况。此设置决定令牌相信哪一方。默认开启，这样此类值在解决之前仍保留它所授予的访问权限；关闭则让组条目始终是唯一权威。无论哪种情况，组都必须在此存在——不指名任何内容的 memberOf 不会凭空创造一个组放进令牌。"
+    "en": "2fb69449ede4dcb2",
+    "text": "已于 2026-12-19 停用并被忽略。个人自身的 memberOf 从不被信任：目录根据列出此人的组来维护它，任何客户端都不得写入，组声明只携带列出此人的组。该设置仍被接受，因此提到它的配置仍能启动；开启后不会改变任何内容，并且每个进程记录一次（STS-REG-0381）。请将其删除。"
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

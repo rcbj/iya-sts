@@ -128,12 +128,9 @@ class GroupsPage {
         // answers `presentCount` and `danglingCount`, which a client may
         // check.
         '<td class="num">' + group.memberCount + '</td>' +
-        '<td class="num">' + (group.claimedCount
-          ? '<span class="state-expired" title="' +
-            kit.esc(t.text('consoleGroups.body.claimedTitle')) + '">' +
-            group.claimedCount +
-            '</span>'
-          : '<span class="state-none">0</span>') + '</td>' +
+        // NO CLAIMED COLUMN (#1622): an entry's own memberOf naming a group
+        // that does not list it is no membership, so there is no second
+        // count to show.
         '<td class="num">' + group.attributeCount + '</td>' +
         '<td>' + kit.esc(group.origin) + '</td>' +
         '<td><code>' + kit.esc(group.modifiedAt) + '</code></td></tr>';
@@ -178,12 +175,11 @@ class GroupsPage {
       '</th><th>DN</th><th>' + t.html('consoleGroups.body.thRule') +
       '</th><th ' +
       'class="num">' + t.html('consoleGroups.body.thMembers') +
-      '</th><th class="num">' + t.html('consoleGroups.body.thClaimed') +
       '</th><th ' +
       'class="num">' + t.html('consoleGroups.body.thAttributes') +
       '</th><th>' + t.html('consoleGroups.body.thOrigin') + '</th><th>' +
       t.html('consoleGroups.body.thModified') + '</th></tr>' +
-      (rows || '<tr><td colspan="8">' +
+      (rows || '<tr><td colspan="7">' +
                t.html('consoleGroups.body.noMatch',
                       { filtered: wantedText ? 'yes' : 'no' }) +
                '</td></tr>') + '</table>' +
@@ -422,8 +418,6 @@ class GroupsPage {
       const params = kit.pageParamsOf(ctx.query);
       const membersNav = kit.pageNavPair('/admin/groups', params,
                                           json.membersPaging, t);
-      const claimedNav = kit.pageNavPair('/admin/groups', params,
-                                          json.claimedPaging, t);
       // NO STATE COLUMN (2026-11-10): every member is an entry that exists.
       const memberRows = group.members.map(function (member) {
         return '<tr><td class="who">' + GroupsPage.memberLink(member, known) +
@@ -451,28 +445,6 @@ class GroupsPage {
           '<td class="who"><code>' + kit.esc(member.value) +
             '</code></td></tr>';
       }).join('');
-
-      const claimedRows = group.claimed.map(function (entry) {
-        return '<tr><td class="who"><code>' + kit.esc(entry.dn) +
-               '</code></td>' +
-          '<td>' +
-          (entry.cn ? kit.esc(entry.cn) : '<span class="state-none">—</span>') +
-          '</td><td>' + (entry.mail ? '<code>' + kit.esc(entry.mail) + '</code>'
-                               : '<span class="state-none">—</span>') +
-                                 '</td>' +
-          '<td>' + GroupsPage.usersPageCell(entry.userKey, known, t) +
-            '</td></tr>';
-      }).join('');
-
-      const claimedSection = json.claimedPaging.total
-        ? '<h2>' + t.html('consoleGroups.detail.claimedHeading') + '</h2>' +
-          claimedNav.head +
-          '<table><tr><th>DN</th><th>cn</th><th>mail</th><th>' +
-          t.html('consoleGroups.detail.thUsersPage') + '</th></tr>' +
-          claimedRows + '</table>' +
-          claimedNav.foot +
-          kit.note(t.html('consoleGroups.detail.claimedNote'))
-        : '';
 
       // TWO TABS SINCE #603 (rcbj: "Call the primary tab group. Call this
       // new tab owners"): Group — everything this page drew before — and
@@ -504,8 +476,6 @@ class GroupsPage {
         kit.frame('<h2>' + t.html('consoleGroups.body.thMembers') + '</h2>' +
         '<div class="tiles">' +
         kit.tile(group.memberCount, t.text('consoleGroups.body.tileValues')) +
-        kit.tile(json.claimedPaging.total,
-                 t.text('consoleGroups.detail.tileClaim')) +
         '</div>' +
         (group.memberCount
           ? membersNav.head +
@@ -523,7 +493,6 @@ class GroupsPage {
           attributes: group.memberAttributes.join('</code>, <code>'),
           usersDn: info.usersDn })) +
         kit.note(t.html('consoleGroups.detail.usersColumn'))) +
-        kit.frame(claimedSection) +
 
         // ---------------------------------------------------------------------
         // ADD SOMEBODY (2026-09-06). On the drill-down rather than on the list,
@@ -916,12 +885,11 @@ class GroupsPage {
     return label;
   }
 
-  // The "On the users page" cell, for a member and for a memberOf claimant
-  // alike. Three states and they are all worth telling apart: a name this
+  // The "On the users page" cell, for a member. Three states and they are all worth telling apart: a name this
   // console has seen authenticate, a name it could file somebody under but
   // never has, and an entry named in a way that yields no user name at all.
   /**
-   * Draws the "On the users page" cell for a member or a memberOf claimant:
+   * Draws the "On the users page" cell for a member:
    * a link, a name marked never here, or a dash when there is no name.
    *
    * @param userKey - the user name derived from the entry, or empty

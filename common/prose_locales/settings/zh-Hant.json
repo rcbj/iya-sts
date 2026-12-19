@@ -11180,12 +11180,12 @@
     "text": "每個值是群組的通用名稱（`developers`）還是其完整 DN（`cn=developers,ou=groups,dc=example,dc=com`）。兩者都是真實身分提供者會做的——OIDC 提供者通常傳送名稱，Active Directory 傳送 DN——而只解析過其中一種的用戶端從未執行過另一條路徑。"
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "採信項目自身的 memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "採信項目自身的 memberOf（已停用，忽略）"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "dffae829c558396c",
-    "text": "當群組項目沒有反向列出此人時，由此人自身 `memberOf` 指名的群組是否算作成員資格。自 #1622 起，目錄依據群組維護 memberOf，且沒有用戶端寫入它，因此兩者只會在以下情況不一致：此前的某個值未能被反向連結修復變成成員資格，或兩個節點追上之前的片刻；/admin/groups 會顯示這種情況。此設定決定權杖相信哪一方。預設開啟，讓此類值在解決之前保留它所授予的存取權；關閉則讓群組項目始終是唯一權威。無論如何，群組都必須在此存在——不指名任何內容的 memberOf 不會憑空創造一個群組放進權杖。"
+    "en": "2fb69449ede4dcb2",
+    "text": "已於 2026-12-19 停用並被忽略。個人自身的 memberOf 從不被採信：目錄根據列出此人的群組來維護它，任何用戶端都不得寫入，群組宣告只攜帶列出此人的群組。該設定仍被接受，因此提到它的設定仍能啟動；開啟後不會改變任何內容，並且每個程序記錄一次（STS-REG-0381）。請將其刪除。"
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

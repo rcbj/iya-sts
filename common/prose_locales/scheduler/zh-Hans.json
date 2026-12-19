@@ -340,8 +340,8 @@
     "text": "目录反向链接修复"
   },
   "sched.jobs.ldap.back-link-repair.describe": {
-    "en": "92d7c9f5fb9e5cae",
-    "text": "将每个条目的 memberOf 和 stsMemberOfRole 设置为列出它的组和指名它的角色，并清除写入失败或两个节点同时操作所遗留的内容。#1622 之后某个领域的首次运行会先把条目为自己写入的每个 memberOf 变为该组的成员资格，因此没有人失去或获得访问权限。"
+    "en": "578c12693f4675bb",
+    "text": "将每个条目的 memberOf 和 stsMemberOfRole 设置为列出它的组和指名它的角色，并清除写入失败或两个节点同时操作所遗留的内容。#1622 之后某个领域的首次运行会删除条目为自己写入、而其组并未列出的每个 memberOf 值，并将每一个记录到审计日志中，以便重新添加真实的成员资格。"
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",

@@ -863,6 +863,10 @@
     "en": "bcd2a9278e87d9d7",
     "text": "Eine gebundene Verbindung wurde ohne Unbind geschlossen"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "Das memberOf-Upgrade hat einen Wert entfernt, den ein Eintrag für sich selbst geschrieben hatte und den seine Gruppe nicht aufführte"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "Eine Anwendung wurde zum ersten Mal gesehen"

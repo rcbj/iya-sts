@@ -348,12 +348,15 @@ memberships at once their writes are merged, and the scheduler job
 every link to what the groups and roles say.
 
 **Upgrading a store from before 1.2.0.** A `memberOf` a client wrote used to
-grant the group even when the group did not list the entry. The realm's first
-`ldap.back-link-repair` run adds each such entry to the group it names, so
-nobody gains or loses access, drops a value naming no group, and records
-`stsBackLinkVersion: 1` on the realm's base entry. A group that refuses one of
-those members is logged (`STS-LDAP-0307`), the entry is left as it was, and
-the next run tries again. Nothing has to be run by hand.
+grant the group even when the group did not list the entry. It grants nothing
+now: group membership is what the group lists, written only by an
+administrator (`admin:write`, Admin Write). The realm's first
+`ldap.back-link-repair` run drops every `memberOf` value no group's member
+list backs, records each one in the audit log as
+`directory.memberof-dropped` (the entry and the group it named), logs the
+count (`STS-LDAP-0307`) and records `stsBackLinkVersion: 1` on the realm's
+base entry. Nothing has to be run by hand. Where a dropped value was a real
+membership, add the person to the group.
 
 **A group grants nothing by being a group.** The exceptions are the groups a
 role or roster names: the console's `cn=admin-read` and `cn=admin-write`, the
@@ -476,7 +479,7 @@ provisioning client must.
 | `groups.claim` | `STS_GROUPS_CLAIM` | `true` | yes | Puts the person's directory groups in every access token, ID Token and SAML assertion, omitted for somebody in no group. |
 | `groups.claimName` | `STS_GROUPS_CLAIM_NAME` | `groups` | yes | The claim or SAML attribute name the groups are carried under. |
 | `groups.claimValue` | `STS_GROUPS_CLAIM_VALUE` | `cn` | yes | Whether each group is named by its common name or its whole DN. |
-| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `true` | yes | Whether a group named in the person's own `memberOf` counts when the group does not list them back. |
+| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `false` | yes | **Retired in 1.2.0 and ignored**: a person's own `memberOf` never counts. Still accepted; on, it logs `STS-REG-0381` once per process. |
 | `groups.claimMaxBytes` | `STS_GROUPS_CLAIM_MAX_BYTES` | `4096` | yes | The largest groups claim an access token or ID Token carries. Past it the token points at `/oauth2/groups` for the whole list instead (OpenID Connect Core section 5.6.2). `0` turns the cap off. |
 | `credentials.factorScanLimit` | `STS_CREDENTIALS_FACTOR_SCAN_LIMIT` | `5000` | yes | How many entries the second-factor columns on `/admin/users` and `GET /admin-api/mfa` read before they stop. |
 | `logout.ldapDisconnect` | `LOGOUT_LDAP_DISCONNECT` | `true` | yes | Whether a sign-out closes the directory connections bound as that person. |

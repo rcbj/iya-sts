@@ -11180,12 +11180,12 @@
     "text": "Ob jeder Wert der Common Name der Gruppe (`developers`) oder ihr ganzes DN (`cn=developers,ou=groups,dc=example,dc=com`) ist. Beides tut der echte Identity Provider von jemandem — ein OIDC-Anbieter sendet gewöhnlich Namen und Active Directory sendet DNs —, und ein Client, der immer nur eines davon ausgewertet hat, hat den anderen Pfad nie durchlaufen."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Dem eigenen memberOf eines Eintrags glauben"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Dem eigenen memberOf eines Eintrags glauben (zurückgezogen, ignoriert)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "dffae829c558396c",
-    "text": "Ob eine Gruppe, die das eigene `memberOf` der PERSON nennt, als Mitgliedschaft zählt, wenn der Gruppeneintrag die Person nicht zurück aufführt. Seit #1622 pflegt das Verzeichnis memberOf aus den Gruppen und kein Client schreibt es, daher weichen beide nur bei einem Wert aus der Zeit davor ab, den die Reparatur der Rückverweise nicht zu einer Mitgliedschaft machen konnte, oder für einen Moment, während zwei Knoten aufholen; /admin/groups zeigt es. Diese Einstellung bestimmt, welcher Seite ein Token glaubt. Standardmäßig an, damit ein solcher Wert den Zugriff behält, den er gab, bis er bereinigt ist; aus ist der Weg, den Gruppeneintrag zur einzigen Autorität zu machen. So oder so muss die Gruppe hier EXISTIEREN — ein memberOf, das nichts nennt, erfindet keine Gruppe für ein Token."
+    "en": "2fb69449ede4dcb2",
+    "text": "ZURÜCKGEZOGEN AM 2026-12-19 UND IGNORIERT. Dem eigenen memberOf einer Person wird nie geglaubt: Das Verzeichnis führt es aus den Gruppen, die sie aufführen, kein Client darf es schreiben, und ein Gruppen-Claim trägt die Gruppen, die eine Person aufführen, und sonst nichts. Die Einstellung wird weiter akzeptiert, damit eine Konfiguration, die sie nennt, weiter startet; eingeschaltet ändert sie nichts und wird einmal je Prozess protokolliert (STS-REG-0381). Entfernen Sie sie."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

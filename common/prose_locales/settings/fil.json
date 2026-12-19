@@ -11180,12 +11180,12 @@
     "text": "Kung ang bawat value ay ang common name ng group (`developers`) o ang buong DN nito (`cn=developers,ou=groups,dc=example,dc=com`). Pareho itong ginagawa ng tunay na identity provider ng isang tao — karaniwang nagpapadala ng mga pangalan ang OIDC provider at nagpapadala ng mga DN ang Active Directory — at ang client na isa lang ang na-parse kailanman ay hindi pa napapatakbo ang kabilang path."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Paniwalaan ang sariling memberOf ng entry"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Paniwalaan ang sariling memberOf ng entry (retirado, binabalewala)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "dffae829c558396c",
-    "text": "Kung ang grupong pinangalanan ng sariling `memberOf` ng TAO ay ituturing na membership kapag hindi siya inililista pabalik ng entry ng grupo. Mula #1622 pinananatili ng direktoryo ang memberOf mula sa mga grupo at walang client na sumusulat nito, kaya nagkakaiba lamang ang dalawa sa isang value mula noon pa na hindi nagawang membership ng pag-aayos ng back-link, o sandali habang humahabol ang dalawang node; ipinapakita ito ng /admin/groups. Ang setting na ito ang nagpapasya kung aling panig ang paniniwalaan ng token. Naka-on bilang default, kaya pinananatili ng ganitong value ang access na ibinigay nito hanggang maayos; ang off ang paraan para manatiling iisang awtoridad ang entry ng grupo. Alinman dito, kailangang UMIRAL dito ang grupo — ang memberOf na walang pinapangalanan ay hindi gumagawa ng grupo para ilagay sa token."
+    "en": "2fb69449ede4dcb2",
+    "text": "NIRETIRO NOONG 2026-12-19 AT BINABALEWALA. Hindi kailanman pinaniniwalaan ang sariling memberOf ng tao: pinapanatili ito ng directory mula sa mga grupong naglilista sa kanila, walang client na maaaring sumulat nito, at ang groups claim ay nagdadala lamang ng mga grupong naglilista sa tao. Tinatanggap pa rin ang setting, kaya patuloy na nagsisimula ang configuration na nagpapangalan dito; kapag naka-on, wala itong binabago at isang beses itong itinatala bawat proseso (STS-REG-0381). Alisin ito."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

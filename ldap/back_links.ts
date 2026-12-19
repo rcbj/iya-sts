@@ -56,14 +56,17 @@
 // `common/cell_sessions.ts`): its `memberOf` is the groups its HOME cell
 // says, and a write to it would be sent home.
 //
-// **THE UPGRADE (`repair()` with `promote`)**: an entry's own `memberOf`
-// naming a group that does not list it back GRANTED that group until now
-// (`groupsOfUser()`'s `viaMemberOf`, `admin_rbac.ts`), so dropping it would
-// take access away from people who hold it today. The first repair in a
-// realm whose base entry does not carry `stsBackLinkVersion` therefore ADDS
-// each such entry to the group first (`promote`), so nobody gains or loses
-// anything, and then derives every link. A repair after that derives only:
-// a disagreement is now a fault, and the group is the authority.
+// **THE UPGRADE (`repair()` with `upgrade`)**: until #1622 an entry's own
+// `memberOf` naming a group that did not list it back GRANTED that group
+// (`groupsOfUser()`'s `viaMemberOf`, `admin_rbac.ts`), and any client that
+// could write its own entry could write it. rcbj's decision (2026-12-19):
+// a client never writes its own `memberOf`, and membership is written only by
+// a session holding admin:write / ADMIN_WRITE. So the first repair in a
+// realm whose base entry does not carry `stsBackLinkVersion` DROPS every
+// value no group's member list backs — it never makes one a membership —
+// and records each as an audit row (`directory.memberof-dropped`: the
+// entry, the group DN), so an administrator can add back a membership that
+// was real. Then it derives every link, as every repair after it does.
 //
 // A LIBRARY: no route, no store of its own. Everything it touches is the
 // directory's and arrives through the constructor (#50). It reads and writes
@@ -121,8 +124,7 @@ interface BackLinkDeps {
   applicationEntry(identifier: string): Stored | null;
   holdersOf(attribute: string, fn: (stored: Stored) => void): void;
   baseEntry(): Stored | null;
-  promote(groupDn: string, memberDn: string):
-    { ok: boolean; changed?: boolean; reason?: string };
+  recordDropped(entryDn: string, groupDn: string): void;
   errorTag(code: string): string;
 }
 
@@ -131,8 +133,7 @@ interface BackLinkDeps {
  */
 interface RepairReport {
   realm: string;
-  promoted: number;
-  promotionsFailed: number;
+  dropped: number;
   entriesChanged: number;
   upgraded: boolean;
   version: string;
@@ -363,70 +364,30 @@ class BackLinks {
 
   /**
    * Brings every link in the ambient realm into line with its groups and
-   * roles. With `promote` (the first repair of a realm, see the header), an
-   * entry's own `memberOf` naming a group that does not list it is first
-   * made a real membership of that group.
+   * roles. On the upgrade (the first repair of a realm, see the header),
+   * every `memberOf` value the group named does not back is dropped and
+   * recorded, one audit row per value.
    *
-   * @param options - `promote`: true, false, or `'auto'` (the default:
-   *   promote while the realm's base entry does not carry the version)
+   * @param options - `upgrade`: true, false, or `'auto'` (the default:
+   *   upgrade while the realm's base entry does not carry the version)
    * @returns what was done
    */
-  repair(options?: { promote?: boolean | 'auto' }): RepairReport {
+  repair(options?: { upgrade?: boolean | 'auto' }): RepairReport {
     log.debug("Entering BackLinks.repair().");
     const self = this;
     const norm = self.deps.normalizeDn;
     const base = self.deps.baseEntry();
     const version = BackLinks.first(base && base.attributes,
                                     VERSION_ATTRIBUTE);
-    const asked = options && options.promote !== undefined
-      ? options.promote : 'auto';
-    const promote = asked === 'auto' ? version !== VERSION : !!asked;
+    const asked = options && options.upgrade !== undefined
+      ? options.upgrade : 'auto';
+    const upgrade = asked === 'auto' ? version !== VERSION : !!asked;
     const report: RepairReport = {
-      realm: self.deps.realmId(), promoted: 0, promotionsFailed: 0,
-      entriesChanged: 0, upgraded: false, version: version
+      realm: self.deps.realmId(), dropped: 0, entriesChanged: 0,
+      upgraded: false, version: version
     };
-    // Entries whose claim could not be made a membership: left exactly as
-    // they are this time, so a failure takes nothing away.
-    const untouchable = new Set<string>();
 
-    // 1. THE UPGRADE: every claim honoured until now becomes a membership.
-    if (promote) {
-      const index = self.deps.groupIndex();
-      const wanted: Array<{ group: string; member: string; key: string }> =
-        [];
-      self.deps.holdersOf(GROUP_LINK, function (stored) {
-        if (BackLinks.projected(stored)) {
-          return;
-        }
-        const key = norm(stored.dn);
-        const listed = index.byMember.get(key);
-        (stored.attributes[GROUP_LINK] || []).forEach(function (value) {
-          const groupKey = norm(String(value));
-          const group = index.byDn.get(groupKey);
-          if (group && groupKey !== key && !(listed && listed.has(groupKey))) {
-            wanted.push({ group: group.dn, member: stored.dn, key: key });
-          }
-        });
-      });
-      wanted.forEach(function (one) {
-        const done = self.deps.promote(one.group, one.member);
-        if (done && done.ok) {
-          if (done.changed !== false) {
-            report.promoted++;
-          }
-          return;
-        }
-        report.promotionsFailed++;
-        untouchable.add(one.key);
-        log.error(self.deps.errorTag('STS-LDAP-0307') + 'ldap: the ' +
-                  'memberOf claim of ' + one.member + ' on ' + one.group +
-                  ' could not be made a membership (' +
-                  String((done && done.reason) || 'refused') + '); the ' +
-                  'entry is left as it is and the next repair tries again.');
-      });
-    }
-
-    // 2. EVERY ENTRY A GROUP OR A ROLE NAMES, set to exactly that.
+    // 1. EVERY ENTRY A GROUP OR A ROLE NAMES, and what it should carry.
     const index = self.deps.groupIndex();
     const wantedGroups = new Map<string, string[]>();
     index.byMember.forEach(function (groups, memberKey) {
@@ -447,15 +408,37 @@ class BackLinks {
         wantedRoles.set(key, list);
       });
     });
+
+    // 2. THE UPGRADE: every memberOf value no group backs, noted before it
+    // goes. Until #1622 such a value was a claim an entry could write for
+    // itself, and rcbj's decision (2026-12-19) is that it is never believed:
+    // it is dropped, not made a membership, and each one is recorded so an
+    // administrator can add a membership that was real.
+    const dropped: Array<{ entry: string; group: string }> = [];
+    if (upgrade) {
+      self.deps.holdersOf(GROUP_LINK, function (stored) {
+        if (BackLinks.projected(stored)) {
+          return;
+        }
+        const backed = new Set<string>();
+        (wantedGroups.get(norm(stored.dn)) || []).forEach(function (dn) {
+          backed.add(norm(dn));
+        });
+        (stored.attributes[GROUP_LINK] || []).forEach(function (value) {
+          if (!backed.has(norm(String(value)))) {
+            dropped.push({ entry: stored.dn, group: String(value) });
+          }
+        });
+      });
+    }
+
+    // 3. EACH OF THOSE ENTRIES set to exactly that.
     const seen = new Set<string>();
     const settle = function (key: string): void {
       if (seen.has(key)) {
         return;
       }
       seen.add(key);
-      if (untouchable.has(key)) {
-        return;
-      }
       const stored = self.deps.getEntry(key);
       if (!stored || BackLinks.projected(stored)) {
         return;
@@ -473,7 +456,7 @@ class BackLinks {
     wantedRoles.forEach(function (_dns, key) {
       settle(key);
     });
-    // 3. AND EVERY ENTRY STILL CARRYING A LINK NOTHING NAMES: a group or a
+    // 4. AND EVERY ENTRY STILL CARRYING A LINK NOTHING NAMES: a group or a
     // role deleted on another node while this one wrote the link, an older
     // store, a restore.
     [GROUP_LINK, ROLE_LINK].forEach(function (attribute) {
@@ -484,16 +467,30 @@ class BackLinks {
       holders.forEach(settle);
     });
 
-    // 4. THE REALM IS AT THIS VERSION once nothing was left behind.
-    if (version !== VERSION && !report.promotionsFailed && base) {
+    // 5. WHAT THE UPGRADE DROPPED, one audit row per value, once the values
+    // are gone — so a row never names a value that is still there.
+    dropped.forEach(function (one) {
+      self.deps.recordDropped(one.entry, one.group);
+    });
+    report.dropped = dropped.length;
+    if (dropped.length) {
+      log.warn(self.deps.errorTag('STS-LDAP-0307') + 'ldap: the memberOf ' +
+               'upgrade dropped ' + dropped.length + ' value(s) in the "' +
+               report.realm + '" realm that no group\'s member list backed; ' +
+               'each is an audit row (directory.memberof-dropped) naming ' +
+               'the entry and the group.');
+    }
+
+    // 6. THE REALM IS AT THIS VERSION.
+    if (upgrade && version !== VERSION && base) {
       base.attributes[VERSION_ATTRIBUTE] = [VERSION];
       self.deps.touch(base.dn);
       report.upgraded = true;
       report.version = VERSION;
     }
     log.info('ldap: back-links repaired in the "' + report.realm + '" ' +
-             'realm: ' + report.promoted + ' memberOf claim(s) made ' +
-             'memberships, ' + report.entriesChanged + ' entry/entries ' +
+             'realm: ' + report.dropped + ' unbacked memberOf value(s) ' +
+             'dropped, ' + report.entriesChanged + ' entry/entries ' +
              'changed' + (report.upgraded ? ', the realm brought to ' +
              'version ' + VERSION : '') + '.');
     log.debug("Leaving BackLinks.repair().");

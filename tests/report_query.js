@@ -1142,12 +1142,11 @@ function directoryDouble(windowed) {
     groupsOfUser: function (name) {
       calls.groups++;
       // Ada is listed by two groups (#1002: a filter on one of them must
-      // still find her, as rcbj in group1 was not found on 8081) and claims
-      // a third through her own memberOf, which the row leaves out.
+      // still find her, as rcbj in group1 was not found on 8081). Since
+      // #1622 groupsOfUser() answers only the groups that list a person.
       return { groups: name === 'ada' ? [
-        { cn: 'staff', via: ['member'], viaMemberOf: false },
-        { cn: 'ops', via: ['member'], viaMemberOf: false },
-        { cn: 'claimed', via: [], viaMemberOf: true }
+        { cn: 'staff', via: ['member'] },
+        { cn: 'ops', via: ['member'] }
       ] : [] };
     },
     residentsPageAsync: function () {

@@ -340,8 +340,8 @@
     "text": "Reparation av katalogens bakåtlänkar"
   },
   "sched.jobs.ldap.back-link-repair.describe": {
-    "en": "92d7c9f5fb9e5cae",
-    "text": "Sätter varje posts memberOf och stsMemberOfRole till de grupper som listar den och de roller som namnger den, och tar bort det som en misslyckad skrivning eller två noder samtidigt lämnade efter sig. En realms första körning efter #1622 gör först varje memberOf som en post skrev för sig själv till ett medlemskap i den gruppen, så att ingen förlorar eller får åtkomst."
+    "en": "578c12693f4675bb",
+    "text": "Sätter varje posts memberOf och stsMemberOfRole till de grupper som listar den och de roller som namnger den, och tar bort det som en misslyckad skrivning eller två noder samtidigt lämnade efter sig. En realms första körning efter #1622 tar bort varje memberOf-värde som en post skrev för sig själv och som dess grupp inte listar, och registrerar vart och ett i granskningsloggen så att ett verkligt medlemskap kan läggas till igen."
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",

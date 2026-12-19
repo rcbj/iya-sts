@@ -370,10 +370,11 @@ from `listen()`* is the rule this is an instance of.
    do referential integrity before 2026-11-10, so an older store may hold one;
    since then a write may not add one and a delete takes its DN out of every
    group), a member that is
-   itself a **group** (nesting is shown, never expanded — nothing here walks it),
-   and an entry whose own `memberOf` names a group that does not list it back
-   (since #1622 only a value from before then that the back-link repair could
-   not make a membership, or a link two nodes are still settling). Note
+   and a member that is
+   itself a **group** (nesting is shown, never expanded — nothing here walks it).
+   The third, an entry whose own `memberOf` named a group that did not list it
+   back (the *Claimed* column), went with #1622: such a value is no
+   membership and grants nothing (rcbj, 2026-12-19). Note
    also that `memberUid` holds a bare name where `member` and `uniqueMember` hold a
    DN — resolving the three alike is how every `posixGroup` member gets reported as
    dangling.
@@ -717,7 +718,7 @@ ldif or multi-cell service is unchanged.
     lookups, the group index, the listings and a search answer as a whole
     directory does (rcbj, 2026-09-29; `tests/directory_window.js` section J
     compares the two modes).
-  - `memberOfClaims()` (#352's claims index), `holdingAny()` and
+  - `holdingAny()` and
     `holdersWithValues()` visit the holders only (`eachHolderOfAny()`);
     `personRows()` pages `ou=users` read-only; `batchHasChildren()` asks
     `hasChildren()`; `countDeviceEntries()` and `personCount()` are
@@ -761,7 +762,7 @@ ldif or multi-cell service is unchanged.
     watchdog in the postgres modes (`tests/subjects_resolved_together.js`).
   - `eachHolderOfAny()` for a walk that acts only on holders of an attribute
     (`withAttribute`, paged): consent, claim-source tokens, self-issued
-    subjects, federation links, claimed memberships, delegation flags, a
+    subjects, federation links, the back-link repair, delegation flags, a
     person attribute's holders, Kerberos key infos; `anybodyHoldsACredential()`
     asks `anyWithAttribute`.
   - **`holdersAsync(kind, attribute, names)` — the holders for a SCHEDULER
@@ -1537,26 +1538,38 @@ that are not obvious from it:
    `memberOf` (STS-LDAP-0156). An INTERNAL create keeps a value it is handed
    (that is how a test stands up a store from before #1622); no door passes
    one.
-6. **THE UPGRADE PROMOTES, IT DOES NOT DROP (rcbj's decision owed; the
-   default chosen on #1622).** A store from before #1622 holds client-written
-   `memberOf` values that GRANT today (`groupsOfUser()`'s `viaMemberOf`,
-   `admin_rbac.ts`'s roles). The realm's first repair (no
-   `stsBackLinkVersion` on the base entry) first adds each such entry to the
-   group it names through `addGroupMember()` — audited `group.add-member`,
-   origin `the memberOf upgrade (#1622)` — so nobody gains or loses access,
-   then derives everything and sets the version. A value naming no group is
-   dropped (it granted nothing). A promotion a group refuses is logged
-   STS-LDAP-0307, that entry is left exactly as it was, and the realm stays
-   un-upgraded until a run promotes everything. **After the upgrade a repair
-   never promotes**: a disagreement is a fault and the group is the
-   authority. Not a SQL upgrade script: the rows are a directory's, and the
-   job runs on every store mode alike.
-7. **THE READERS OF A CLAIM ARE UNCHANGED**: `groupsOfUser()` still reads
-   the entry's own `memberOf` (a cell projection's groups ARE its
-   `memberOf`), `groups.claimFromMemberOf` and `admin_rbac.ts`'s claimed
-   members still exist, and `/admin/groups`' *claimed* column stays, as the
-   evidence of a value the upgrade could not promote. Retiring them is a
-   decision for after every realm reports version 1.
+6. **THE UPGRADE DROPS, IT NEVER PROMOTES (rcbj's decision, 2026-12-19:
+   "a client application should never write its own memberOf entry. Group
+   membership information held in the group and user objects should be
+   protected fields that only properly authenticated sessions with the
+   admin:write (scope) / ADMIN_WRITE role should be able to update").** A
+   store from before #1622 holds client-written `memberOf` values that
+   granted their group until then. The realm's first repair (no
+   `stsBackLinkVersion` on the base entry) drops every value no group's
+   member list backs — never `addGroupMember()` — and writes one audit row
+   per dropped value, `directory.memberof-dropped` (target the entry,
+   `detail.entry` and `detail.group`), so an administrator can add back a
+   membership that was real; it logs the count once (STS-LDAP-0307) and sets
+   the version. Nothing can refuse a drop, so the realm is always upgraded by
+   that run. A repair after it records nothing: a disagreement then is a race
+   and the group is the authority. Not a SQL upgrade script: the rows are a
+   directory's, and the job runs on every store mode alike.
+7. **A PERSON'S OWN `memberOf` IS BELIEVED NOWHERE (the same decision).**
+   `groupsOfUser()` answers only the groups that list the person — its
+   `viaMemberOf` rows are gone, so `admin_rbac.ts` grants no console role
+   and a groups claim carries no group on one — with ONE exception: a cell
+   **projection** (origin `projection:<home>`), whose `memberOf` is the
+   groups its home listed it in, written by home's `projectionOf()` and by no
+   client; its rows carry `via: ['memberOf']`. Retired with it:
+   `groups.claimFromMemberOf` and `appGroupsClaimFromMemberOf` (rows kept,
+   ignored, STS-REG-0381 once per process, so an older `env/` still starts),
+   `memberOfClaims()` and `claimedMembersOf()`, the roster's claimed members
+   and `STS-ADMIN-0586`, and `/admin/groups`' *Claimed* column with
+   `claimedCount`, `claimed` and `claimedPaging` (`claimedPage` is still
+   accepted, and ignored). `securityNeedOf()` no longer reads `memberOf`: no
+   client can write it. `tests/directory_back_links.js` section G holds a
+   self-written `memberOf` naming the console role groups to granting nothing,
+   in development and in product mode.
 
 **Cost.** A group write edits each member whose membership changed, and
 nothing else; a role write each holder. A create asks the role-name index
@@ -1567,8 +1580,10 @@ name, indexed on postgres) and of `stsmemberofrole`, which is NOT in
 index expression and a schema version, owed if the daily walk shows up.
 
 `tests/directory_back_links.js` holds every write, the refusals, the upgrade
-and the repair, forty interleaved changes, two nodes merged, and the library
-against stubs (each edit inside the write's turn, a projection untouched).
+(the drops and their audit rows) and the repair, forty interleaved changes,
+two nodes merged, the library against stubs (each edit inside the write's
+turn, a projection untouched), and a self-written `memberOf` granting nothing
+in either mode.
 
 ## `entryUUID`: THE ONE THING ABOUT AN ENTRY THAT NEVER CHANGES, AND A PERSON'S `sub` (2026-09-14)
 
@@ -2071,12 +2086,10 @@ one statement; the function's own comment names the statement.
   `rdnPage` of the direct children of `ou=users` and drops projections and
   entries with no `uid`. The order is the RDN's, which for `uid=<name>` is
   that name, and the cursor answered in `next` is that RDN.
-* **`memberOfClaims()`**: who claims each group through their own `memberOf`,
-  one walk for every group, kept on `directoryVersion` (a `memberOf` can be on
-  any entry, the base included, which no container clock covers).
-  `claimedMembersOf()` was a walk of the realm per group, and `/admin/groups`
-  and the roster asked it once per group and per role. The list's member
-  counts are a Map lookup per value (`memberPresenceOf()`), not a resolution.
+* **The list's member counts** are a Map lookup per value
+  (`memberPresenceOf()`), not a resolution. (`memberOfClaims()`, the one
+  walk that answered who claimed each group through their own `memberOf`,
+  went with that column in #1622.)
 * **`/admin/ldap/directory`** sorts `{ dn, origin }` with one collator and
   copies the attributes of the shown rows only (`directoryRowOf()`); a `q`
   that the DN does not decide is the one thing that still looks inside an
@@ -2134,10 +2147,9 @@ by a read.
 a membership write touches exactly one group entry, so its contributions to
 `byMember` and `byDn` could be withdrawn and re-added rather than the whole
 thing rebuilt. That is a real piece of work rather than a stamp, because the
-membership is asserted from BOTH ends and this service deliberately does not
-reconcile them (see `claimedMembersOf()`), so an incremental update has to
-handle a group that names a person and a person who names a group as two
-separate edits. It was not attempted on 2026-09-07; the three fixes above were,
+membership's back-links (`memberOf`, `stsMemberOfRole`, #1622) are edited
+in the same turn, so an incremental update has to withdraw and re-add a
+group's contributions without disturbing the links `back_links.ts` writes. It was not attempted on 2026-09-07; the three fixes above were,
 and this is the measurement that says where the next one would go.
 
 ## THE CONSOLE GATE'S REMEMBERED USERNAMES (#880; its review, 2026-11-13)
@@ -3906,12 +3918,12 @@ an unchanged hash written back, are handled before any of that. A refusal is
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
 Write rule: an entry under a Directory → Policies container, the role's
 group (`admin.securityGroup`), a policy reference attribute on an add or a
-modify, a `memberOf` naming that group (a grant, since `admin_rbac.ts`
-honours both directions), and a holder's entry other than the bound DN's
+modify, and a holder's entry other than the bound DN's
 own need the Security Administrator's role (`rolesGrant(roles,
 'security')`), held through the default realm's roster or the operation's
 realm's — Admin Write or not; anybody else is refused `STS-LDAP-0203`.
-Product mode only, as the rest of this rule. The add and the modify pass
+Product mode only, as the rest of this rule. (A `memberOf` naming that group
+was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
 

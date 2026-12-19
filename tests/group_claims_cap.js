@@ -21,8 +21,8 @@
 //      assertion's attribute still carry the whole list.
 //   C. /oauth2/groups answers the list as a signed JWT for the access
 //      token's subject, as that token would have carried it below the cap:
-//      the whole list for a client released every group, only the released
-//      ones for a client whose settings filter some; no token, a forged one,
+//      the whole list for a client released every group, and in the form a
+//      client's own settings ask for (its DNs); no token, a forged one,
 //      and a token with no overage reference (a small list, or a client with
 //      the claim off) are 401.
 //   D. 0 turns the cap off; a typed claim of the same name is never cut; a
@@ -116,11 +116,8 @@ function childMain() {
       const out = [];
       for (let i = 0; i < count; i++) {
         const cn = name + '-group-' + String(i).padStart(4, '0');
-        // Every odd group names the person only through their own memberOf:
-        // a client with appGroupsClaimFromMemberOf FALSE is released the
-        // even half alone.
         out.push({ dn: 'cn=' + cn + ',ou=groups,dc=example,dc=com', cn: cn,
-                   via: i % 2 ? [] : ['member'] });
+                   via: ['member'] });
       }
       return out;
     };
@@ -149,7 +146,11 @@ function childMain() {
                                 oauthRedirectUri: 'https://' + id +
                                   '.example/cb' }, fields) });
     };
-    client('gc-filtered', { appGroupsClaimFromMemberOf: 'FALSE' });
+    // A client whose own settings shape the claim: the groups' whole DNs
+    // (appGroupsClaimValue). It used to release only the groups that list
+    // the person (appGroupsClaimFromMemberOf FALSE), which every client is
+    // since #1622.
+    client('gc-filtered', { appGroupsClaimValue: 'dn' });
     client('gc-off', { appGroupsClaim: 'FALSE' });
     const grant = async function (who, clientId) {
       const got = await request(port, 'POST', '/oauth2/token', {
@@ -251,12 +252,12 @@ function childMain() {
     const filteredGroups = filteredAnswer.status === HttpStatus.OK
       ? (claimsOf(filteredAnswer.text).groups || []) : [];
     note(/\/oauth2\/groups$/.test(reference(filteredAt)) &&
-         filteredGroups.length === 200 &&
-         filteredGroups.every(function (cn) {
-           return Number(cn.slice(-4)) % 2 === 0;
+         filteredGroups.length === 400 &&
+         filteredGroups.every(function (dn) {
+           return /^cn=.+,ou=groups,dc=example,dc=com$/.test(dn);
          }),
-         'C6. a client whose settings release only some groups is answered ' +
-         'only those, as its token would have carried them',
+         'C6. a client whose settings shape the claim (DNs) is answered ' +
+         'in that shape, as its token would have carried it',
          filteredAnswer.status + ' ' + filteredGroups.length + ' ' +
          JSON.stringify(filteredGroups.slice(0, 3)));
     const off = await grant(LARGE, 'gc-off');

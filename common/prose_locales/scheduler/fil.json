@@ -340,8 +340,8 @@
     "text": "Pag-aayos ng mga back-link ng direktoryo"
   },
   "sched.jobs.ldap.back-link-repair.describe": {
-    "en": "92d7c9f5fb9e5cae",
-    "text": "Itinatakda ang memberOf at stsMemberOfRole ng bawat entry sa mga grupong naglilista nito at sa mga papel na nagpapangalan dito, at inaalis ang naiwan ng isang nabigong pagsulat o ng dalawang node nang sabay. Ang unang takbo ng isang realm pagkatapos ng #1622 ay ginagawa munang membership sa grupong iyon ang bawat memberOf na isinulat ng isang entry para sa sarili nito, kaya walang nawawalan o nadaragdagan ng access."
+    "en": "578c12693f4675bb",
+    "text": "Itinatakda ang memberOf at stsMemberOfRole ng bawat entry sa mga grupong naglilista nito at sa mga papel na nagpapangalan dito, at inaalis ang naiwan ng isang nabigong pagsulat o ng dalawang node nang sabay. Ang unang takbo ng isang realm pagkatapos ng #1622 ay nag-aalis ng bawat value ng memberOf na isinulat ng isang entry para sa sarili nito na hindi inililista ng grupo nito, at itinatala ang bawat isa sa audit log para maidagdag muli ang tunay na membership."
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",

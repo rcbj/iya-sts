@@ -340,8 +340,8 @@
     "text": "Reparación de los vínculos inversos del directorio"
   },
   "sched.jobs.ldap.back-link-repair.describe": {
-    "en": "92d7c9f5fb9e5cae",
-    "text": "Ajusta memberOf y stsMemberOfRole de cada entrada a los grupos que la incluyen y a los roles que la nombran, y elimina lo que dejó una escritura fallida o dos nodos a la vez. La primera ejecución de un reino después de #1622 convierte primero cada memberOf que una entrada escribió para sí misma en una pertenencia a ese grupo, de modo que nadie pierde ni gana acceso."
+    "en": "578c12693f4675bb",
+    "text": "Ajusta memberOf y stsMemberOfRole de cada entrada a los grupos que la incluyen y a los roles que la nombran, y elimina lo que dejó una escritura fallida o dos nodos a la vez. La primera ejecución de un reino después de #1622 elimina cada valor de memberOf que una entrada escribió para sí misma y que su grupo no incluye, y registra cada uno en el registro de auditoría para que una pertenencia real pueda volver a añadirse."
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",

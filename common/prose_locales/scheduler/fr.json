@@ -340,8 +340,8 @@
     "text": "Réparation des liens inverses de l'annuaire"
   },
   "sched.jobs.ldap.back-link-repair.describe": {
-    "en": "92d7c9f5fb9e5cae",
-    "text": "Aligne memberOf et stsMemberOfRole de chaque entrée sur les groupes qui la listent et les rôles qui la nomment, et retire ce qu'une écriture échouée ou deux nœuds simultanés ont laissé. La première exécution d'un domaine après #1622 transforme d'abord chaque memberOf qu'une entrée a écrit pour elle-même en appartenance à ce groupe, de sorte que personne ne perd ni ne gagne d'accès."
+    "en": "578c12693f4675bb",
+    "text": "Aligne memberOf et stsMemberOfRole de chaque entrée sur les groupes qui la listent et les rôles qui la nomment, et retire ce qu'une écriture échouée ou deux nœuds simultanés ont laissé. La première exécution d'un domaine après #1622 supprime chaque valeur memberOf qu'une entrée a écrite pour elle-même et que son groupe ne liste pas, et consigne chacune dans le journal d'audit pour qu'une appartenance réelle puisse être rajoutée."
   },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",

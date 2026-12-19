@@ -18856,12 +18856,12 @@ const CODES = [
       'run, or Run now on /admin/scheduler, tries again.',
     spec: 'none — a scheduler run failure' },
   { code: 'STS-LDAP-0307',
-    summary: 'The back-link upgrade (#1622) could not make a memberOf value ' +
-      'an entry wrote for itself a membership of the group it names: the ' +
-      'group refused the member (its membership rule, or the group is ' +
-      'read-only here). The entry and its memberOf are left as they were, ' +
-      'the realm is not marked upgraded, and the next repair tries again; ' +
-      'add the member to the group, or remove the value, to settle it.',
+    summary: 'The back-link upgrade (#1622) dropped memberOf values entries ' +
+      'had written for themselves that no group\'s member list backed: such ' +
+      'a value granted its group until then and grants nothing now. Each ' +
+      'is an audit row, directory.memberof-dropped, naming the entry and ' +
+      'the group; add the person to the group where the membership was ' +
+      'real.',
     spec: 'none — a logged warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
@@ -30652,8 +30652,10 @@ const CODES = [
   { code: 'STS-ADMIN-0586',
     summary: 'A console role revoke was refused because the person holds the ' +
       'role through a memberOf value on their own entry, which this ' +
-      'console does not write.',
-    spec: 'HTTP 400 (API) or a 303 with error=' },
+      'console does not write. Retired with #1622: a person\'s own ' +
+      'memberOf grants no role, so there is nothing such a revoke could ' +
+      'leave behind.',
+    spec: 'HTTP 400 (API) or a 303 with error=', retired: true },
   { code: 'STS-ADMIN-0587',
     summary: 'The console roles\' directory slot was offered a filler ' +
       'missing required functions and was not installed; the roles read as ' +
@@ -34248,6 +34250,13 @@ const CODES = [
     spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
       'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
       'sent' },
+  { code: 'STS-REG-0381',
+    summary: 'groups.claimFromMemberOf, or an application\'s ' +
+      'appGroupsClaimFromMemberOf, is set on and was ignored: both are ' +
+      'retired (#1622). A person\'s own memberOf is never believed, so a ' +
+      'groups claim carries the groups that list them and nothing else. ' +
+      'Said once per process; remove the setting.',
+    spec: 'none — a logged warning' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',

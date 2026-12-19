@@ -11180,12 +11180,12 @@
     "text": "Om varje värde är gruppens common name (`developers`) eller hela dess DN (`cn=developers,ou=groups,dc=example,dc=com`). Båda är vad någons verkliga identitetsleverantör gör — en OIDC-leverantör skickar vanligen namn och Active Directory skickar DN — och en klient som bara har tolkat det ena har aldrig kört den andra vägen."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Tro på en posts egen memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Tro på en posts egen memberOf (pensionerad, ignoreras)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "dffae829c558396c",
-    "text": "Om en grupp som namnges av PERSONENS eget `memberOf` räknas som medlemskap när gruppens post inte listar personen tillbaka. Sedan #1622 håller katalogen memberOf utifrån grupperna och ingen klient skriver det, så de två skiljer sig bara för ett värde från tiden före som reparationen av bakåtlänkar inte kunde göra till ett medlemskap, eller en kort stund medan två noder kommer ikapp; /admin/groups visar det. Den här inställningen avgör vilken sida en token tror på. På som standard, så att ett sådant värde behåller den åtkomst det gav tills det är löst; av är hur gruppens post förblir den enda auktoriteten. Hur som helst måste gruppen FINNAS här — ett memberOf som inte namnger något hittar inte på en grupp att lägga i en token."
+    "en": "2fb69449ede4dcb2",
+    "text": "PENSIONERAD 2026-12-19 OCH IGNORERAS. En persons egen memberOf tros aldrig: katalogen håller den utifrån de grupper som listar personen, ingen klient får skriva den, och ett gruppanspråk bär de grupper som listar en person och inget annat. Inställningen accepteras fortfarande, så en konfiguration som nämner den startar ändå; påslagen ändrar den ingenting och loggas en gång per process (STS-REG-0381). Ta bort den."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

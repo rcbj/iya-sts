@@ -3893,7 +3893,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0304` | A directory entry another process changed was applied here, and claim_locales.ts could not be told, so this process's list of stored claim language tags (discovery's claims_locales_supported) may stay stale until the next change it hears of. The entry itself was applied (#2596). | none — logged |
 | `STS-LDAP-0305` | A federation relationship's fedClientCertificate (its FAPI 1.0 Advanced TLS client certificate) was replaced or removed by a directory write that is not federation.writeClientCertificate(), its one writer. The line names both certificates and the frames that wrote; the write stands. Evidence for #2615, where a relationship presented a certificate no logged issuance made. | none — a warning |
 | `STS-LDAP-0306` | The back-link repair (the ldap.back-link-repair scheduler job, #1622) failed in a realm: memberOf and stsMemberOfRole there are as the membership writes left them, and the realm keeps the back-link version it had. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
-| `STS-LDAP-0307` | The back-link upgrade (#1622) could not make a memberOf value an entry wrote for itself a membership of the group it names: the group refused the member (its membership rule, or the group is read-only here). The entry and its memberOf are left as they were, the realm is not marked upgraded, and the next repair tries again; add the member to the group, or remove the value, to settle it. | none — a logged warning |
+| `STS-LDAP-0307` | The back-link upgrade (#1622) dropped memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 
 ## STS-ATTR
 
@@ -6423,7 +6423,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0583` | A console role grant named somebody whose name cannot be a directory entry under ou=users. | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-0584` | A console role revoke named nobody. | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-0585` | The directory refused the group write behind a console role grant or revoke. | HTTP 400 (API) or a 303 with error= |
-| `STS-ADMIN-0586` | A console role revoke was refused because the person holds the role through a memberOf value on their own entry, which this console does not write. | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-0586` *(retired)* | A console role revoke was refused because the person holds the role through a memberOf value on their own entry, which this console does not write. Retired with #1622: a person's own memberOf grants no role, so there is nothing such a revoke could leave behind. | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-0587` | The console roles' directory slot was offered a filler missing required functions and was not installed; the roles read as having no directory. | — |
 | `STS-ADMIN-0588` *(retired)* | A key pair export was refused because the caller does not hold Admin Write. | HTTP 403 |
 | `STS-ADMIN-0589` | A key pair export named a key this realm does not hold. | HTTP 400 (JSON or API) or a 303 with error= |
@@ -7192,6 +7192,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0378` | A Kerberos SPN has an entry of its own (SPN@REALM) and an application also lists it on krb5ServicePrincipalName; the entry of its own is the service and the application is not (#2668). Said once per process. | — |
 | `STS-REG-0379` | Two or more applications list one Kerberos SPN on krb5ServicePrincipalName and none is named after it, so the SPN is none of them: the KDC holds no key for it and the delegation policy knows no such service (#2668). Said once per process. | — |
 | `STS-REG-0380` | A seeded application of this service was refused removal. Forgetting it through the console or POST /admin-api/applications/forget, deleting or renaming its directory entry, or deleting or replacing its appIdentifier, takes the surface it names offline. Redirect URIs, the secret, scopes and other attributes can still be changed, and withdrawing its dynamic registration leaves the entry. sts-debugger-api is not one of these and a start still removes a seeded copy (#1717). An identifier that is not in the directory is still STS-REG-0021. applications.seedInternal off does not make the names deletable (#1393). | LDAP result code 53, unwillingToPerform; /admin-api and the console HTTP 400 {ok:false, errors}. The code is recorded, not sent |
+| `STS-REG-0381` | groups.claimFromMemberOf, or an application's appGroupsClaimFromMemberOf, is set on and was ignored: both are retired (#1622). A person's own memberOf is never believed, so a groups claim carries the groups that list them and nothing else. Said once per process; remove the setting. | none — a logged warning |
 
 ## STS-DBG
 

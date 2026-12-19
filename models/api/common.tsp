@@ -1249,7 +1249,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithAccessTokenTtlSIdTokenTtlSRefreshTokenTtlSEtc4 { `accessTokenTtlS`?: numeric; `idTokenTtlS`?: numeric; `refreshTokenTtlS`?: numeric; `clockSkewS`?: numeric }
 
-@hoisted model WithCnDnRuleEtc5 { `cn`?: NullableString; `dn`?: string; `rule`?: NullableString; `via`?: (string)[]; `viaMemberOf`?: boolean }
+@hoisted model WithCnDnRuleEtc5 { `cn`?: NullableString; `dn`?: string; `rule`?: NullableString; `via`?: (string)[] }
 
 @hoisted model WithClustersApplicationsLargestEtc5 { `clusters`?: integer; `applications`?: integer; `largest`?: integer; `alone`?: integer; `joined`?: integer }
 
@@ -1469,7 +1469,6 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithValueAttributeHoldsEtc10 { `value`?: string; `attribute`?: string; `holds`?: string; `dn`?: string; `present`?: boolean; `kind`?: string; `userKey`?: string; `cn`?: string; `mail`?: string; `displayName`?: string }
 
-@hoisted model WithDnKindUserKeyEtc10 { `dn`?: string; `kind`?: string; `userKey`?: string; `cn`?: string; `mail`?: string; `displayName`?: string; `value`?: string; `attribute`?: string; `holds`?: string; `present`?: boolean }
 
 @hoisted model WithActivityReasonRequiredEtc9 { `activity`?: string; `reason`?: string; `required`?: boolean; `canSkip`?: boolean; `method`?: string; `failed`?: string; `separate`?: boolean; `snoozeDays`?: numeric; `deadline`?: string; @js(#{`description`:"The mail-encryption activity's step (#2009): what it offers (`openpgp`, `smime`), what the person's mail is encrypted to now, the OpenPGP challenge it issued (null until asked), and how many days a replaced classical OpenPGP key is kept."}) `mail`?: PostLoginMailStepView; @js(#{`description`:"The PIV re-issue's step (#2009): each due slot with its certificate and why, and what the step has issued, with the command that writes it to the card."}) `piv`?: PostLoginPivStepView }
 
@@ -1611,7 +1610,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithEnabledReadyPerRealmEtc13 { `enabled`?: boolean; `ready`?: boolean; `perRealm`?: boolean; `trustDomain`?: NullableString; `authoritySource`?: string; `svidKeyType`?: string; `authorityKeyType`?: string; `x509KeyType`?: string; `jwtKeyType`?: string; `x509Authorities`?: integer; `authorityFingerprint`?: NullableString; `trustAnchors`?: integer; `jwtAuthorities`?: integer }
 
-@hoisted model WithDnCnRuleEtc14 { `dn`?: string; `cn`?: string; `rule`?: string; `description`?: string; `objectClass`?: (string)[]; `origin`?: string; `createdAt`?: NullOrStringOrNumeric; `modifiedAt`?: NullOrStringOrNumeric; `memberCount`?: numeric; `presentCount`?: numeric; `danglingCount`?: numeric; `claimedCount`?: numeric; `ownerCount`?: numeric; `attributeCount`?: numeric }
+@hoisted model WithDnCnRuleEtc14 { `dn`?: string; `cn`?: string; `rule`?: string; `description`?: string; `objectClass`?: (string)[]; `origin`?: string; `createdAt`?: NullOrStringOrNumeric; `modifiedAt`?: NullOrStringOrNumeric; `memberCount`?: numeric; `presentCount`?: numeric; `danglingCount`?: numeric; `ownerCount`?: numeric; `attributeCount`?: numeric }
 
 @hoisted model WithNameWhatKindEtc16 { `name`?: string; `what`?: string; `kind`?: string; `from`?: string; `role`?: string; `standard`?: boolean; `sensitive`?: boolean; `secret`?: boolean; `identifier`?: boolean; `identifierName`?: string; `editable`?: BooleanOrString; `enum`?: (string)[]; `families`?: (string)[]; `familyWhy`?: string; `overrides`?: string; `strictOverride`?: boolean; @js(#{`description`:"True when the attribute's value is one JSON document rather than a set of separate fields."}) `jsonBlob`?: boolean }
 
@@ -2089,7 +2088,7 @@ model XacmlPepListenerTuningFields {
 // to issue it. `subjectDn` and `entryDn` stay off the shared signing model.
 @hoisted model PersonTlsClientView { `ok`?: boolean; `kind`?: string; `holder`?: string; `implicitName`?: string; `certificates`?: (WithSerialHexLabelSubjectEtc11)[]; `active`?: numeric; `max`?: numeric; `keyAlgorithms`?: (string)[]; `defaultKeyAlg`?: string; `revocationReasons`?: (string)[]; `passwordMin`?: numeric; `caAvailable`?: boolean; `entryDn`?: string; `subjectDn`?: string }
 
-@hoisted model WithUserKeyApplicationEtc13 { `user`?: string; `key`?: NullableString; `application`?: string; `enabled`?: boolean; `loaded`?: boolean; `claim`?: NullableString; `valueForm`?: NullableString; `memberOfCounts`?: boolean; `reason`?: string; `dn`?: NullableString; `entryFound`?: boolean; `groups`?: (WithCnDnRuleEtc5)[]; `values`?: (string)[] }
+@hoisted model WithUserKeyApplicationEtc13 { `user`?: string; `key`?: NullableString; `application`?: string; `enabled`?: boolean; `loaded`?: boolean; `claim`?: NullableString; `valueForm`?: NullableString; `reason`?: string; `dn`?: NullableString; `entryFound`?: boolean; `groups`?: (WithCnDnRuleEtc5)[]; `values`?: (string)[] }
 
 @hoisted model WithKeyIdentifierSpellingsEtc13 { `key`?: string; `identifier`?: string; `spellings`?: (string)[]; `roles`?: WithInitialIntermediaryTarget; `protocols`?: (string)[]; `acts`?: integer; `issued`?: integer; `refused`?: integer; `credentials`?: integer; `firstAt`?: NullableNumber; `lastAt`?: NullableNumber; `identityKey`?: string; `chains`?: integer }
 
@@ -2129,7 +2128,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithTotalOkFailedEtc13 { `total`?: numeric; `ok`?: numeric; `failed`?: numeric; `firstAt`?: NumericOrStringOrNull; `lastAt`?: NumericOrStringOrNull; `operations`?: (WithOperationLabelMethodEtc5)[]; `resourceTypes`?: (WithResourceTypeCount)[]; @js(#{`description`:"A count per name."}) `byStatus`?: Record<numeric>; @js(#{`description`:"A count per name."}) `byScimType`?: Record<numeric>; @js(#{`description`:"A count per name."}) `byAuthScheme`?: Record<numeric> }
 
-@hoisted model WithDnCnRuleEtc16 { `dn`?: string; `cn`?: string; `rule`?: string; `origin`?: string; `createdAt`?: NullOrStringOrNumeric; `modifiedAt`?: NullOrStringOrNumeric; `operational`?: (string)[]; `memberAttributes`?: (string)[]; `attributes`?: Record<StringOrString>; `members`?: (WithValueAttributeHoldsEtc10)[]; `memberCount`?: numeric; `presentCount`?: numeric; `danglingCount`?: numeric; `claimed`?: (WithDnKindUserKeyEtc10)[]; `owners`?: (WithDnKindNameEtc4)[]; `maxOwners`?: numeric }
+@hoisted model WithDnCnRuleEtc16 { `dn`?: string; `cn`?: string; `rule`?: string; `origin`?: string; `createdAt`?: NullOrStringOrNumeric; `modifiedAt`?: NullOrStringOrNumeric; `operational`?: (string)[]; `memberAttributes`?: (string)[]; `attributes`?: Record<StringOrString>; `members`?: (WithValueAttributeHoldsEtc10)[]; `memberCount`?: numeric; `presentCount`?: numeric; `danglingCount`?: numeric; `owners`?: (WithDnKindNameEtc4)[]; `maxOwners`?: numeric }
 
 @hoisted model WithOauthGrantTypeObservedOauthResponseTypeObservedAppRedirectUriObservedEtc10 { `oauthGrantTypeObserved`?: (WithValueDeclared)[]; `oauthResponseTypeObserved`?: (WithValueDeclared)[]; `appRedirectUriObserved`?: (WithValueDeclared)[]; `oauthScope`?: (WithValueDeclared)[]; `appAuthorizationServer`?: (WithValueDeclared)[]; `samlNameIdFormat`?: (WithValueDeclared)[]; `samlResponseBinding`?: (WithValueDeclared)[]; `samlLastRequest`?: NullableObject66; `samlObservedSigningCertificate`?: NullableObject67; `oauthAllowedTokenResponseTypes`?: WithEnabledEnforcedWaived; `undeclaredClientScopes`?: NullableUndeclaredClientScopes; `emptyResponseModes`?: NullableEmptyResponseModes }
 
@@ -2285,7 +2284,7 @@ model XacmlPepListenerTuningFields {
 
 @hoisted model WithIdKindLaneEtc11 { `id`?: string; `kind`?: string; `lane`?: string; `challenge`?: string; `rpId`?: string; `user`?: string; `userHandle`?: string; `display`?: string; `exclude`?: (string)[]; `options`?: WithRpAlgorithmsAttestationEtc8; `fallback`?: WithAsksPostQuantumClassicalRetrying }
 
-@hoisted model WithEnabledLoadedClaimEtc11 { `enabled`?: boolean; `loaded`?: boolean; `claim`?: NullableString; `valueForm`?: NullableString; `memberOfCounts`?: boolean; `maxBytes`?: integer; `sets`?: (string)[]; `problem`?: string; `grants`?: string; `precedence`?: string; `settings`?: (string)[]; `preview`?: WithUserKeyApplicationEtc13 }
+@hoisted model WithEnabledLoadedClaimEtc11 { `enabled`?: boolean; `loaded`?: boolean; `claim`?: NullableString; `valueForm`?: NullableString; `maxBytes`?: integer; `sets`?: (string)[]; `problem`?: string; `grants`?: string; `precedence`?: string; `settings`?: (string)[]; `preview`?: WithUserKeyApplicationEtc13 }
 
 @hoisted model WithSupportedMembersMaxClaimsEtc9 { `supported`?: boolean; `members`?: (string)[]; `maxClaims`?: numeric; `requestable`?: (WithClaimLdapLabelEtc4)[]; `fromTheSignIn`?: (string)[]; `precedence`?: (string)[]; `notEnforced`?: (string)[]; `directParameter`?: WithNoteSpellingsMalformedIsRefused; `preview`?: WithAskedOkErrorEtc17 }
 

@@ -24,11 +24,13 @@
 //      in development mode too, and an overwrite of the entry through
 //      `putEntry()` keeps the links whatever it was handed.
 //   D. THE UPGRADE AND THE REPAIR: a realm whose base entry carries no
-//      `stsBackLinkVersion` makes each `memberOf` an entry wrote for itself
-//      a membership of the group (nobody gains or loses access), and is
-//      brought to version 1; after that a repair takes out a link nothing
-//      names (a group deleted on another node while this one linked it) and
-//      one a group does not list, and a second repair changes nothing.
+//      `stsBackLinkVersion` DROPS each `memberOf` value no group backs —
+//      never making one a membership (rcbj, 2026-12-19) — writes one audit
+//      row per dropped value (`directory.memberof-dropped`: the entry, the
+//      group), and is brought to version 1; after that a repair takes out a
+//      link nothing names (a group deleted on another node while this one
+//      linked it) and one a group does not list, recording nothing, and a
+//      second repair changes nothing.
 //   E. CONCURRENCY: forty membership changes interleaved across awaits, on
 //      twelve people and four groups, leave every link equal to what the
 //      groups say; and the same entry's links changed on two nodes at once
@@ -38,6 +40,11 @@
 //      `touch()` before the write's own call returns — which is what puts
 //      the edit in the write's unit of work under `persistence.atomicUnits`
 //      — and a projection of another cell's person is never written.
+//   G. A SELF-WRITTEN `memberOf` GRANTS NOTHING, in development and in
+//      product mode (rcbj's decision of 2026-12-19): one naming the Admin
+//      Write and Admin Read groups holds neither role, puts no group in a
+//      groups claim, and cannot be written over LDAP — beside a control
+//      person the group lists, who does hold the role.
 //
 // WHAT NEEDS A RUNNING SERVICE — the edits rolled back with a refused
 // request on a postgres store, and two real nodes — is the cluster mode's;
@@ -52,6 +59,9 @@ const roles = require('../common/roles');
 const audit = require('../common/audit');
 const merge = require('../persistence/directory_merge');
 const BackLinks = require('../ldap/back_links');
+const config = require('../common/config');
+const adminRbac = require('../admin-ui/admin_rbac');
+const groupClaims = require('../common/group_claims');
 
 const log = require('bunyan').createLogger({ name: 'directory_back_links',
   level: process.env.LOG_LEVEL || 'info' });
@@ -176,7 +186,12 @@ function lastCodeFor(target) {
 
 function person(t, uid) {
   log.debug("Entering person(). " + uid);
-  const made = ldap.createUser(uid, { invent: false, origin: 'test' });
+  // Every attribute a product realm's attribute policy requires, so the
+  // same person is made in either mode (section G).
+  const made = ldap.createUser(uid, { invent: false, origin: 'test',
+                                      attributes: {
+                                        cn: uid, givenName: 'Test', sn: uid,
+                                        mail: uid + '@example.test' } });
   t.check(!!(made && made.ok !== false), 'created ' + uid,
           JSON.stringify(made));
   log.debug("Leaving person().");
@@ -355,6 +370,17 @@ async function sectionC(t) {
 // ---------------------------------------------------------------------------
 // D. THE UPGRADE AND THE REPAIR.
 // ---------------------------------------------------------------------------
+// The audit rows the upgrade wrote for one entry.
+function droppedRowsFor(dn) {
+  log.debug("Entering droppedRowsFor().");
+  const rows = audit.list().filter(function (event) {
+    return event.action === 'directory.memberof-dropped' &&
+      plain(event.target) === plain(dn);
+  });
+  log.debug("Leaving droppedRowsFor(). " + rows.length);
+  return rows;
+}
+
 async function sectionD(t) {
   log.debug("Entering sectionD().");
   t.log.info('=== D. the upgrade and the repair ===');
@@ -363,45 +389,61 @@ async function sectionD(t) {
     t.check(!!base && JSON.stringify(base.attributes.stsbacklinkversion) ===
               JSON.stringify([BackLinks.VERSION]),
             'D1. a realm created since #1622 is seeded at version 1, so its ' +
-            'first repair promotes nothing',
+            'first repair drops nothing',
             JSON.stringify(base && base.attributes.stsbacklinkversion));
     ldap.createGroup('dbl-legacy', { origin: 'test' });
+    ldap.createGroup('dbl-kept', { origin: 'test' });
     // An entry as a store from before #1622 holds it: a memberOf written by
-    // a client, naming a group that does not list it, and one naming no
-    // group at all. A create through an internal door keeps what it is
-    // handed, which is how an old store is stood up here.
-    const gus = personDn('dbl-gus');
-    ldap.writePerson(gus, { objectclass: ['inetOrgPerson'],
-                            uid: ['dbl-gus'], cn: ['dbl-gus'],
-                            sn: ['dbl-gus'],
-                            memberof: [groupDn('dbl-legacy'),
-                                       groupDn('dbl-nowhere')] });
-    t.check(same(links(gus, 'memberOf'), [groupDn('dbl-legacy'),
+    // a client naming a group that does not list it, one naming no group at
+    // all, and one the group really backs. Set on the stored entry itself,
+    // as an old store would have it.
+    const gus = person(t, 'dbl-gus');
+    ldap.addGroupMember('dbl-kept', 'dbl-gus', { origin: 'test' });
+    stored(gus).attributes.memberof = [groupDn('dbl-kept'),
+                                       groupDn('dbl-legacy'),
+                                       groupDn('dbl-nowhere')];
+    t.check(same(links(gus, 'memberOf'), [groupDn('dbl-kept'),
+                                          groupDn('dbl-legacy'),
                                           groupDn('dbl-nowhere')]),
-            'D2. the legacy claims are in place before the upgrade');
+            'D2. the legacy values are in place before the upgrade');
     // And the base entry as a store from before #1622 holds it.
     delete base.attributes.stsbacklinkversion;
     const report = ldap.repairBackLinks();
-    t.check(report.promoted === 1 && report.upgraded === true &&
+    t.check(report.dropped === 2 && report.upgraded === true &&
             report.version === BackLinks.VERSION,
-            'D3. the first repair of an old realm makes the claim a ' +
-            'membership and brings the realm to version 1',
+            'D3. the first repair of an old realm drops the two values no ' +
+            'group backs and brings the realm to version 1',
             JSON.stringify(report));
     const legacy = ldap.readGroupEntry(groupDn('dbl-legacy'));
-    t.check(!!legacy && (legacy.members || []).some(function (one) {
+    t.check(!!legacy && !(legacy.members || []).some(function (one) {
       return plain(one.dn || one.value) === plain(gus);
-    }), 'D4. so the group now lists the person — nobody lost the access ' +
-        'the claim gave', JSON.stringify(legacy && legacy.members));
-    t.check(same(links(gus, 'memberOf'), [groupDn('dbl-legacy')]),
-            'D5. and the claim naming no group is gone',
+    }), 'D4. it makes no value a membership: the group still does not list ' +
+        'the person (rcbj, 2026-12-19)', JSON.stringify(legacy &&
+                                                        legacy.members));
+    t.check(same(links(gus, 'memberOf'), [groupDn('dbl-kept')]),
+            'D5. the entry keeps only the group that lists it',
             JSON.stringify(links(gus, 'memberOf')));
+    const rows = droppedRowsFor(gus);
+    const named = rows.map(function (row) {
+      return plain((row.detail && row.detail.group) || '');
+    }).sort();
+    t.check(rows.length === 2 &&
+            JSON.stringify(named) ===
+              JSON.stringify([groupDn('dbl-legacy'),
+                              groupDn('dbl-nowhere')].map(plain).sort()),
+            'D6. each dropped value is one audit row, ' +
+            'directory.memberof-dropped, naming the entry and the group',
+            JSON.stringify(rows.map(function (row) {
+              return { target: row.target, detail: row.detail };
+            })));
     t.check(JSON.stringify(stored(ldap.baseDn()).attributes
       .stsbacklinkversion) === JSON.stringify([BackLinks.VERSION]),
-            'D6. the base entry records the version');
+            'D7. the base entry records the version');
     const again = ldap.repairBackLinks();
-    t.check(again.promoted === 0 && again.entriesChanged === 0 &&
-            again.upgraded === false,
-            'D7. a second repair changes nothing', JSON.stringify(again));
+    t.check(again.dropped === 0 && again.entriesChanged === 0 &&
+            again.upgraded === false && droppedRowsFor(gus).length === 2,
+            'D8. a second repair changes nothing and records nothing',
+            JSON.stringify(again));
 
     // What a race between nodes can leave: a link to a group another node
     // deleted, and one to a group that does not list the entry.
@@ -410,14 +452,15 @@ async function sectionD(t) {
     held.attributes.memberof = held.attributes.memberof.concat(
       [groupDn('dbl-deleted'), groupDn('dbl-race')]);
     const after = ldap.repairBackLinks();
-    t.check(after.promoted === 0 && after.entriesChanged === 1 &&
-            same(links(gus, 'memberOf'), [groupDn('dbl-legacy')]),
-            'D8. after the upgrade a repair does not promote: a link no ' +
-            'group answers for is taken out, the group being the authority',
+    t.check(after.dropped === 0 && after.entriesChanged === 1 &&
+            same(links(gus, 'memberOf'), [groupDn('dbl-kept')]) &&
+            droppedRowsFor(gus).length === 2,
+            'D9. after the upgrade a repair takes out a link no group ' +
+            'answers for, the group being the authority, and records no row',
             JSON.stringify([after, links(gus, 'memberOf')]));
     const dbl = ldap.readGroupEntry(groupDn('dbl-race'));
     t.check(!!dbl && (dbl.members || []).length === 0,
-            'D9. and the group it named was not given a member by it');
+            'D10. and the group it named was not given a member by it');
   });
   log.debug("Leaving sectionD().");
 }
@@ -572,9 +615,7 @@ function sectionF(t) {
     baseEntry: function () {
       return null;
     },
-    promote: function () {
-      return { ok: true };
-    },
+    recordDropped: function () {},
     errorTag: function (code) {
       return '[' + code + '] ';
     }
@@ -608,6 +649,87 @@ function sectionF(t) {
   log.debug("Leaving sectionF().");
 }
 
+// ---------------------------------------------------------------------------
+// G. A SELF-WRITTEN memberOf GRANTS NOTHING, IN EVERY MODE (rcbj's decision
+// of 2026-12-19).
+// ---------------------------------------------------------------------------
+async function sectionGIn(t, mode) {
+  log.debug("Entering sectionGIn(). " + mode);
+  await withRealm(t, 'dbl-roles-' + mode, async function (realm) {
+    const realmId = typeof realm === 'string' ? realm : realm.id;
+    const writeCn = String(config.value('admin.writeGroup') || '').trim();
+    const readCn = String(config.value('admin.readGroup') || '').trim();
+    // The control: somebody the Admin Write group really lists holds it,
+    // so the question below is not answered "no" for every name.
+    const ann = person(t, 'dbl-ann-' + mode);
+    const granted = adminRbac.grant('dbl-ann-' + mode, 'write',
+                                    { via: 'test', actor: 'test',
+                                      realm: realmId });
+    const annRoles = adminRbac.rolesOf('dbl-ann-' + mode, realmId);
+    t.check(!!granted && granted.ok !== false && annRoles.write === true,
+            'G1. (' + mode + ') a person the Admin Write group lists holds ' +
+            'Admin Write', JSON.stringify({ granted: granted,
+                                           roles: annRoles.roles }));
+    // The person whose own entry names both role groups: what a client
+    // could write before #1622 and what an old store still holds, set on
+    // the stored entry as such a store has it.
+    const bo = person(t, 'dbl-bo-' + mode);
+    // A second grant, Admin Read for somebody else, so the roster is not
+    // empty when the control's grant is taken away in G6: an empty roster
+    // opens a development console to everybody, which is not the question.
+    person(t, 'dbl-cy-' + mode);
+    adminRbac.grant('dbl-cy-' + mode, 'read',
+                    { via: 'test', actor: 'test', realm: realmId });
+    stored(bo).attributes.memberof = [groupDn(writeCn), groupDn(readCn)];
+    const boRoles = adminRbac.rolesOf('dbl-bo-' + mode, realmId);
+    t.check(boRoles.write === false && boRoles.read === false &&
+            boRoles.roles.length === 0 && boRoles.groups.length === 0,
+            'G2. (' + mode + ') a memberOf on their own entry naming the ' +
+            'Admin Write and Admin Read groups grants neither role',
+            JSON.stringify({ roles: boRoles.roles, groups: boRoles.groups }));
+    const asked = ldap.groupsOfUser('dbl-bo-' + mode);
+    t.check(asked.groups.length === 0,
+            'G3. (' + mode + ') and the directory answers no group for them',
+            JSON.stringify(asked.groups));
+    const claim = groupClaims.groupsOf('dbl-bo-' + mode);
+    t.check(claim.values.indexOf(writeCn) < 0 && claim.values.length === 0,
+            'G4. (' + mode + ') nor does a groups claim carry one',
+            JSON.stringify(claim.values));
+    // And they cannot write it for themselves over LDAP either.
+    const refused = await modify(bo, bo, [['add', 'memberOf',
+                                           groupDn(writeCn)]]);
+    t.check(refused.ok === false &&
+            adminRbac.rolesOf('dbl-bo-' + mode, realmId).write === false,
+            'G5. (' + mode + ') an LDAP modify of their own memberOf is ' +
+            'refused, and still grants nothing',
+            JSON.stringify({ ok: refused.ok, error: refused.errorName,
+                             code: lastCodeFor(bo) }));
+    const taken = adminRbac.revoke('dbl-ann-' + mode, 'write',
+                                   { via: 'test', actor: 'test',
+                                     realm: realmId });
+    t.check(!!taken && taken.ok !== false &&
+            adminRbac.rolesOf('dbl-ann-' + mode, realmId).write === false,
+            'G6. (' + mode + ') and the control loses the role once the ' +
+            'group no longer lists ' + ann, JSON.stringify(taken));
+  });
+  log.debug("Leaving sectionGIn().");
+}
+
+async function sectionG(t) {
+  log.debug("Entering sectionG().");
+  t.log.info('=== G. a self-written memberOf grants nothing, in every ' +
+             'mode ===');
+  for (const mode of ['development', 'product']) {
+    config.setOverride('global.mode', mode);
+    try {
+      await sectionGIn(t, mode);
+    } finally {
+      config.clearOverride('global.mode');
+    }
+  }
+  log.debug("Leaving sectionG().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await sectionA(t);
@@ -616,6 +738,7 @@ async function run(t) {
   await sectionD(t);
   await sectionE(t);
   sectionF(t);
+  await sectionG(t);
   log.debug("Leaving run().");
 }
 
@@ -623,6 +746,7 @@ module.exports = {
   name: 'directory_back_links',
   describe: 'memberOf and stsMemberOfRole kept from the groups and roles ' +
             '(#1622): every write, the refusals, the upgrade and the repair, ' +
-            'concurrent changes and two nodes merged',
+            'concurrent changes, two nodes merged, and a self-written ' +
+            'memberOf granting nothing in either mode',
   run: run
 };

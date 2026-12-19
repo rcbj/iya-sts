@@ -263,7 +263,7 @@ let directory = null;
 const DIRECTORY_MEMBERS = ['groupsOfUser', 'readGroupEntry', 'writeGroupEntry',
                            'groupDnFor', 'normalizeDn', 'existingUserEntry',
                            'usernameOfEntry', 'nameUsableInDn', 'allPersons',
-                           'claimedMembersOf', 'usersDn', 'groupsDn'];
+                           'usersDn', 'groupsDn'];
 
 // The operational attributes `writableAttributes()` leaves out of a group it
 // writes back; the reason is above that method.
@@ -543,14 +543,13 @@ class AdminRbac {
     const cn = self.groupCnFor(role);
     // Every member of this shape is present on EVERY branch, including the two
     // that return early. A role whose group does not exist used to come back
-    // without `claimedCount` at all, so a caller walking both roles hit an
+    // without a count at all, so a caller walking both roles hit an
     // undefined on one of them — the sort of asymmetry that is invisible until
     // something iterates.
     const out: any = { role: role.id, label: role.label, what: role.what,
                        implies: role.implies.slice(0), cn: cn, dn: '',
                        exists: false, members: [], memberCount: 0,
-                       presentCount: 0, danglingCount: 0, claimed: [],
-                       claimedCount: 0 };
+                       presentCount: 0, danglingCount: 0 };
     if (!directory) {
       log.debug("Leaving AdminRbac.rosterFor(). No directory is loaded.");
       return out;
@@ -588,77 +587,20 @@ class AdminRbac {
     out.presentCount = out.members.filter(function (
         m) { return m.present; }).length;
     out.danglingCount = out.memberCount - out.presentCount;
-    self.addClaimedMembers(out);
     log.debug("Leaving AdminRbac.rosterFor(). " + out.memberCount +
-              " member value(s), " + out.claimedCount +
-              " of them claimed from the other side.");
+              " member value(s).");
     return out;
   }
 
   // ---------------------------------------------------------------------------
-  // THE OTHER DIRECTION OF MEMBERSHIP, AND THE REASON IT IS NOT OPTIONAL HERE.
-  //
-  // A group lists its members; an entry's own `memberOf` claims a group.
-  // Nothing in this directory keeps the two in step — `memberOf` is not even a
-  // standard attribute — so a client can write one and produce a disagreement,
-  // which is a state `/admin/groups` reports rather than repairs.
-  //
-  // `groupsOfUser()` HONOURS BOTH DIRECTIONS, which means somebody added that
-  // way REALLY HOLDS THE ROLE. So a roster built from the group entry alone
-  // would have shown a console that person could use and a list they were not
-  // on — a permissions page that under-reports who has access, which is the
-  // single worst thing this page could do. They are merged in and marked, not
-  // hidden and not silently promoted: the row says which side of the
-  // disagreement it came from.
-  //
-  // **The edge worth knowing, because it cost a test to find:** a `memberOf`
-  // naming a group that DOES NOT EXIST grants nothing. `groupsOfUser()`
-  // resolves each claimed DN against the group index, and an unresolvable one
-  // is skipped — so writing `memberOf: cn=admin-read,...` onto an entry before
-  // anybody has ever been granted Admin Read does nothing at all, and starts
-  // working the moment the first ordinary grant creates that group. That is the
-  // directory's rule rather than this module's, and it is the same rule
-  // `/admin/groups` applies when it decides what counts as a group.
+  // A PERSON'S OWN `memberOf` GRANTS NOTHING (#1622, rcbj's decision of
+  // 2026-12-19). Until then an entry's own `memberOf` naming a role's group
+  // held the role, and the roster merged those people in as "claimed" so it
+  // never under-reported who had access. The group's member list is now the
+  // only authority — `groupsOfUser()` answers nothing else, and `memberOf` is
+  // the back-link the directory derives from it — so the roster IS the group
+  // entry's members and nothing more.
   // ---------------------------------------------------------------------------
-  private addClaimedMembers(out) {
-    const { log } = this.deps;
-    const self = this;
-    log.debug("Entering AdminRbac.addClaimedMembers().");
-    if (!out.exists) {
-      // Nothing claims a group that is not there — see the edge above. The
-      // lookup would answer honestly anyway; skipping it says why.
-      out.claimed = [];
-      out.claimedCount = 0;
-      log.debug("Leaving AdminRbac.addClaimedMembers().");
-      return;
-    }
-    const claimed = directory.claimedMembersOf(out.dn) || [];
-    out.claimed = claimed.map(function (row) {
-      return { dn: row.dn, userKey: row.userKey, cn: row.cn, mail: row.mail };
-    });
-    out.claimedCount = out.claimed.length;
-    claimed.forEach(function (row) {
-      out.members.push({
-        value: row.dn,
-        // Named for what it IS rather than dressed as a `member` value: no
-        // attribute on the group holds this, and a revoke has to go to the
-        // PERSON'S entry instead — which this module does not do, and says so.
-        attribute: 'memberOf (on their own entry)',
-        holds: 'dn',
-        dn: row.dn,
-        present: true,
-        kind: 'claimed',
-        userKey: row.userKey,
-        username: self.usernameOfMember({ holds: 'dn', dn: row.dn,
-                                          value: row.dn })
-      });
-    });
-    out.memberCount = out.members.length;
-    out.presentCount = out.members.filter(function (
-        m) { return m.present; }).length;
-    out.danglingCount = out.memberCount - out.presentCount;
-    log.debug("Leaving AdminRbac.addClaimedMembers().");
-  }
 
   // What to CALL a membership value on the screen and in a revoke button.
   //
@@ -864,7 +806,7 @@ class AdminRbac {
                securitySeeded: security };
     }
     const administeredBy = self.roster().reduce(function (names, row) {
-      row.members.concat(row.claimed || []).forEach(function (member) {
+      row.members.forEach(function (member) {
         const who = String(member.username || '');
         if (who && who.toLowerCase() !== name.toLowerCase() &&
             names.indexOf(who) < 0) {
@@ -1169,8 +1111,8 @@ class AdminRbac {
   // granting a role to a future colleague quietly leaving the door open.
   //
   // THE GROUPS' OWN MEMBER LISTS ARE ASKED FIRST (2026-09-26). The full roster
-  // also walks every entry in the realm for one naming the group in its own
-  // `memberOf` (claimedMembersOf()), and `credentials.mfaRequirementFor()`
+  // walked every entry in the realm for one naming the group in its own
+  // `memberOf` until #1622, and `credentials.mfaRequirementFor()`
   // asks this once PER PERSON — so `/admin-api/users` over 5,750 people spent
   // four seconds of a stopped event loop on a question the group entry had
   // already answered. A listed member settles it; the walk is only needed when
@@ -1211,16 +1153,15 @@ class AdminRbac {
   // Membership is asked of `groupsOfUser()` rather than read off the group
   // entry, and that is not the same question asked backwards. That function
   // does the three-shaped lookup every other reader here uses — a local name, a
-  // certificate's subject DN, a `did:` — and it reads BOTH directions of
-  // membership: the group listing the person, and the person's own `memberOf`
-  // naming the group. So somebody an LDAP client added by writing `memberOf` on
-  // their entry holds the role, which is what an administrator of a real
-  // directory would expect and is not what a scan of `member` would have said.
+  // certificate's subject DN, a `did:` — and it answers the groups that LIST
+  // the person. Their own `memberOf` grants nothing since #1622 (rcbj's
+  // decision of 2026-12-19): it is the directory's back-link, and no client
+  // writes it.
   /**
    * Answers every role a person holds, with Admin Write expanded to Admin Read.
    *
-   * Membership is asked of the directory in both directions: the group listing
-   * the person, and the person's own `memberOf` naming the group.
+   * Membership is the groups that list the person; their own `memberOf`
+   * grants nothing.
    * @param username - a local name, a certificate subject DN or a `did:`
    * @returns the roles held, `read`, `write` and `security` flags, the groups,
    * and whether
@@ -1260,7 +1201,7 @@ class AdminRbac {
         return;
       }
       out.groups.push({ role: role.id, cn: group.cn, dn: group.dn,
-                        via: group.via, viaMemberOf: group.viaMemberOf });
+                        via: group.via });
       held[role.id] = true;
       role.implies.forEach(function (implied) { held[implied] = true; });
     });
@@ -1812,44 +1753,6 @@ class AdminRbac {
     const target = self.memberValueFor(name);
     const hits = self.memberIndex(existing, name, target.dn);
     if (!hits.length) {
-      // A CLAIMED membership is the one case where "not in the group" and "does
-      // not hold the role" come apart, and answering the ordinary "nothing was
-      // changed" here would be a revoke that reports success and leaves
-      // somebody with access. It is REFUSED with where to go instead, because
-      // the value is on the PERSON'S entry and this module writes only to
-      // groups — writing to a person from here would make the console a second
-      // definition of what an entry may hold, which is the thing every slot in
-      // this feature avoids.
-      const claimed = (directory.claimedMembersOf(dn) || []).filter(
-          function (row) {
-        return directory.normalizeDn(row.dn) ===
-               directory.normalizeDn(target.dn);
-      });
-      if (claimed.length) {
-        log.debug("Leaving AdminRbac.revoke(). Claimed through memberOf; " +
-                  "refused.");
-        return self.refused('STS-ADMIN-0586',
-                            { ok: false, reason: 'claimed', role: role.id,
-                              username: name, dn: dn,
-                              errors: [name + ' holds ' + role.label +
-                                       ' through a memberOf ' +
-                                       'value on THEIR OWN entry ' +
-                                       '(' + target.dn + ') rather than ' +
-                                       'through a member value ' +
-                                       'on ' + dn + ', so there is nothing ' +
-                                       'in the group to remove. It is a ' +
-                                       'value from before #1622, when a ' +
-                                       'client wrote memberOf, that the ' +
-                                       'back-link repair could not make a ' +
-                                       'membership, and this console ' +
-                                       'writes only to groups, ' +
-                                       'deliberately. Settle what the ' +
-                                       'group refused (the repair logs it) ' +
-                                       'and run ' +
-                                       'ldap.back-link-repair on ' +
-                                       '/admin/scheduler, which makes it a ' +
-                                       'membership; then revoke it here.'] });
-      }
       log.debug("Leaving AdminRbac.revoke(). Not a member.");
       return { ok: true, changed: false, role: role.id, username: name, dn: dn,
                message: name + ' does not hold ' + role.label +

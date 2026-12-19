@@ -1168,8 +1168,8 @@
     "text": "Indique si la revendication porte le nom de chaque groupe ou son DN complet, en remplaçant groups.claimValue. Les parties de confiance diffèrent réellement : l’une effectue la correspondance sur `cn` et la suivante a été écrite pour un DN LDAP."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "D’où les groupes sont lus pour cette application, en remplaçant groups.claimFromMemberOf — l’attribut memberOf de la personne, ou une recherche dans le conteneur des groupes. Les deux concordent dans cet annuaire ; il vaut la peine de les distinguer, car le memberOf d’un annuaire réel peut accuser un retard."
+    "en": "2b12b14d43e5c22a",
+    "text": "Retiré et ignoré (#1622). Il remplaçait groups.claimFromMemberOf, retiré avec lui : le memberOf propre d’une personne n’est jamais cru, si bien que la revendication de groupes porte les groupes qui la listent, quoi que celui-ci contienne. Une entrée qui le porte se charge toujours ; supprimez-le."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",
