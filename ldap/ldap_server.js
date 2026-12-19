@@ -26164,6 +26164,9 @@ applications.setDirectory({
   allApplications: allApplications,
   countApplications: applicationCount,
   deleteApplication: deleteApplicationEntry,
+  // Where an application's entry is, for the unit that would undo its
+  // create (#1590 P8, `importApplicationLdif()`).
+  applicationDnOf: applicationDnOf,
   // The store's compare-and-swap on an entry under the container (#2714),
   // for a door that reads, merges and sets one value (`didPrivateKeys`).
   guardWrite: guardDirectoryWrite,

@@ -15458,6 +15458,20 @@ provided by `websecurity.ts` at require time. What a maintainer needs:
   (`cert_enrollment.ts`'s `throttledShared()`), GNAP's user code, `POST
   /xacml/pip` and the LDAP bind. Same buckets, window, limits, refusals and
   codes as the synchronous three, which stay for the tests that drive them.
+* **`attemptAndShare()` is the fourth form, for a door that cannot wait
+  (#2935)**: the resource doors' unknown opaque access tokens
+  (`opaque_access_token.ts`'s `noteMiss()`, under the synchronous
+  `presentedAccessToken()`). It answers from this process's bucket and
+  sends the same miss to `countInWindow()` beside it; a count back past the
+  limit raises the local bucket (never lowered, its window never
+  shortened). Its bound is per PROCESS (each request worker has its own gap until the replicated bucket reaches it), K of them: about the limit N plus K against a guesser one attempt at a time, and N plus K times min(N, the attempts each process answers before its first count past the limit comes back) against a burst, which sent to every process at once can still get K times N.
+  **What it asks of the store is bounded**, because the counts share the
+  few connections every other cluster-wide limit uses: no count for an
+  attempt already refused here, at most one in flight per bucket (the
+  misses meanwhile owe at most one more, so a burst is under-counted
+  there), and at most `SHARED_COUNTS_IN_FLIGHT` buckets at once
+  (`common/properties.ts`), past which a miss is counted here only.
+  `tests/counters_monitors_nodes.js` D4 and D5.
 * **`subjectActShared()` is a SIGNED-IN subject's budget (#2167)**, not a
   guess limiter: `/account-api`'s writes and `/report-api`'s four expensive
   acts, keyed by realm and token `sub`, the address bucket out of reach
@@ -16604,7 +16618,17 @@ credential store, the portal and the console must agree on is here:
 - **THE FAILURES** are counted on the entry (`stsMailFactorFailures`): a count
   on a step dies with the step and an attacker starts another. At the
   policy's `emailFailureLimit` (at most 100, section 3.2.2) the opt-in is
-  cleared and the person and their administrators are told.
+  cleared and the person and their administrators are told. **Where windows
+  are shared, each failure is also counted in `cluster_counters.js`'s
+  window** (`authn.mail-factor-failures`, thirty days, cleared with every
+  reset of the entry) and the entry takes the larger count (#2903): the
+  entry is read, added to and written back, so two nodes' wrong codes
+  inside the replication lag counted once. `noteFailureShared()`, which
+  `authn/email_factor.ts` awaits. **The window is keyed by the entry's
+  `entryUUID`, never the name**: a person deleted and made again under the
+  same name inherits none of the old one's failures (a deleted object
+  inherits nothing), and an entry with no `entryUUID` to read is counted
+  on the entry alone.
 
 An emailed factor is `amr ["otp"]` (RFC 8176 has no value for email, D2) and
 meets NO risk step-up (`risk_engine.satisfiedBy()`'s `kinds`, D1).
@@ -16904,7 +16928,14 @@ and what a maintainer must not undo is this:
   (`noteRegistration()`). A scheduled run skips a realm where neither moved;
   Run now and a list's activation (`requestRecheck()`, a manual trigger)
   always run; no list or a stale one rechecks nothing and forgets the
-  version, so the first current list rechecks everything.
+  version, so the first current list rechecks everything. **The mark is
+  moved TWICE (#2903)**: at once, and again once the registration's unit has
+  committed and the directory has committed what it held then
+  (`writeScope.afterCommit()`, `persistence.commitThrough()`). The mark is a
+  minted row and the key is on an entry, and a flush already out when the
+  key was written could publish the mark before the entry, so a recheck at
+  another node covered a mark whose key it had not read. No recheck can
+  cover the second mark without the key.
 * **THE BACKFILL** runs once per realm (`MARKER_BACKFILL`) before the first
   recheck, over the holders of the keys themselves, re-reading each person
   or device whose marker is wrong in the same tick as the rewrite, so a
@@ -17486,6 +17517,19 @@ decision: both halves, configured and learned.
   browser. A success that asked for ML-DSA removes the entry, which is how
   "none succeeded" holds and the way back. The entry is a new object at
   every write (#999).
+* **TWO NODES MERGE, AND A CLEAR IS A ROW (#2903).** The store's `mergeRow`
+  (`PasskeyClients.mergeEntry()`, `mergeOnApply`) takes the union of the
+  failures by person, so none is lost. A success or a clear writes a
+  CLEARED ROW (`clearedAt`, no failures) rather than deleting, because a
+  delete is not merged and a node holding the old entry wrote it back with
+  its next failure. The merge drops every failure at or before
+  `clearedAt`, and every learning made on a copy that had not seen that
+  clear (`learnedSince`, the `clearedAt` the learning knew of); `firstAt`
+  is the earliest failure kept. Each of those depends on the copies, never
+  on how they were grouped, so the merge is commutative and associative
+  (#2929's review: a learning compared with the failures a merge happened
+  to hold was kept or lost by the grouping). A cleared row is listed
+  nowhere, and the sweep removes it once the window has passed it.
 * **The periodic half is a scheduler job**, `passkeys.client-learning-sweep`
   (cluster, per realm, hourly), removing entries never learned whose
   failures aged out; the window is applied at every count as well, which is

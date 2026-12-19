@@ -239,8 +239,15 @@ async function summary(t) {
     pools.workerPoolsView = poolsWas;
   }
   const text = JSON.stringify(sum);
-  t.check(text.indexOf('10.61.0.165') < 0 && text.indexOf('8081') < 0 &&
-          text.indexOf('"pid"') < 0 && text.indexOf('1234') < 0,
+  // THE PORT AND THE PID ARE LOOKED FOR AS WHOLE NUMBERS: the summary
+  // carries the build, `M.N.O.<yyyymmddhhmmss>`, and a build stamped at
+  // 08:08 to 08:18 holds the digits 8081 inside it ("…1218081837"), which
+  // failed this check on CI with nothing leaked.
+  const wholeNumber = function (n) {
+    return new RegExp('(^|[^0-9])' + n + '([^0-9]|$)').test(text);
+  };
+  t.check(text.indexOf('10.61.0.165') < 0 && !wholeNumber('8081') &&
+          text.indexOf('"pid"') < 0 && !wholeNumber('1234'),
           'A1. a cell\'s summary carries no host, port or pid — of a member ' +
           'or of a pool', text.slice(0, 300));
   const live = (sum.members && sum.members.live) || [];

@@ -846,6 +846,14 @@ file's header argues each point. What a maintainer needs quickly:
     ends it as `failed`, outcome unknown (`0985`), after
     `DUAL_CONTROL_ABANDONED_S`. It says the service stopped only when the
     node is known to be gone, and "may still be running" otherwise;
+  - the request worker THREAD running it dies while its front lives on
+    (#2825): the start still reads alive, so the runner also names the
+    thread's own run (`cluster.js`'s `threadRun()`, drawn by
+    `request_pool.js`'s `fork()`), and the front's `reap()` records the run
+    in `dualControl.goneThreads` (default realm, global tier, kept
+    `RUNNING_MAX_S` and an hour). The job reads a runner whose thread is
+    listed there as gone, and ends the act as the service stopped after
+    `DUAL_CONTROL_ABANDONED_S`, not at the day's limit;
   - the approval is rolled back while the act is still running: `failed`,
     outcome not known (`0985`), never "undone".
   None of them can be approved again: the administrator asks again. What an

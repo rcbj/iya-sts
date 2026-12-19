@@ -2690,6 +2690,15 @@ class Registration {
       log.debug("Leaving Registration.compensate(). None.");
       return;
     }
+    // THE UNIT FIRST (#1590 P8): where it holds the entry's image, its
+    // rollback undoes the entry and everything the request wrote after it
+    // (the password, the defaults, the facts), and tells no observer of
+    // a person who never stood. The delete below is for where it cannot.
+    if (writeScope.undoOperation('a registration that did not finish',
+                                 [['d', dn]])) {
+      log.debug("Leaving Registration.compensate(). The unit undoes it.");
+      return;
+    }
     const dir = this.directory();
     try {
       if (dir && typeof dir.deletePerson === 'function') {

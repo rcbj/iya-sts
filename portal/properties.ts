@@ -33,6 +33,9 @@ class PortalProperties {
   static readonly WRONG_CODE_WINDOW_MS = 10 * 60 * 1000;
   // portal/portal_device.ts
   static readonly WRONG_CODE_SESSIONS = 10000;
+  // portal/portal_device.ts, portal/portal_ciba.ts: the Retry-After of an
+  // answer the shared store could not be asked about (STS-OAUTH-1033)
+  static readonly ANSWER_RETRY_AFTER_S = 5;
   // portal/portal_mail.ts
   static readonly SENT_PER_PAGE = 20;
   // portal/portal_sign_ins.ts

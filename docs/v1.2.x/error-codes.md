@@ -369,6 +369,7 @@ Raised from: common/request_pool.js, common/request_worker.ts, common/service_st
 | `STS-WORKER-0056` | A request worker retired because its change-log pull was wedged (STS-WORKER-0055) did not finish draining within 8000 ms and was ended; its replacement follows as for any worker that exits. | — |
 | `STS-WORKER-0057` | A request worker was ended, or exited, with its own flush still out past ten times workers.readBarrierTimeoutMs after it began (5 minutes by default): the flush was given up on, and the writes in it may not have reached the store. A flush that settles before then is waited for. | Log line |
 | `STS-WORKER-0058` | The front process could not catch up on the realm and settings change logs before forwarding an answer that wrote a setting (the catch-up ran out or failed): the answer is forwarded, and a check the front makes before dispatch meets the new value at its next change-log pull (#2019). | Log line |
+| `STS-WORKER-0059` | The front process reaped a request worker and could not record its thread as gone for two-person approval (#2825). An approved held act that worker was running is no longer ended as "the service stopped" after the abandon delay; it stays approved, and nobody can ask for it again, until the one-day limit ends it. | Log line |
 
 ## STS-STORE
 
@@ -2820,7 +2821,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-1030` | UserInfo refused an access token whose subject names nobody now: the person it was issued for was deleted. Its username is not used instead, because a new person may hold that name (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge (RFC 6750 section 3.1) |
 | `STS-OAUTH-1031` | The groups endpoint refused an access token whose subject names nobody now: the person it was issued for was deleted (product mode, `mode.refusesTokenForGoneSubject()`). | 401 invalid_token with a WWW-Authenticate challenge |
 | `STS-OAUTH-1032` | A person's answer to a CIBA request or a device authorization was refused because the request had already been answered, at this node or another: the answer is claimed once across the cluster (#2845). The first answer stands; the person is told the request was already answered. | none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the console test control (STS-ADMIN-0813) refuses |
-| `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the console test control (STS-ADMIN-0813) refuses |
+| `STS-OAUTH-1033` | A person's answer to a CIBA request or a device authorization was refused because the claim store could not be asked whether the request had already been answered (#2845). It fails closed: nothing is recorded, and the person may try again. | none — the portal answers HTTP 503 with Retry-After under this code; the console test control (STS-ADMIN-0813) refuses |
 
 ## STS-SAML
 

@@ -2102,6 +2102,12 @@ const JOBS = [
   // one node while the other is polled for it: what was asked is what both
   // answer afterwards. The nodes are STS_TEST_NODE_URLS, as above.
   { file: 'sts_ssf_cluster_streams.js', browser: false, local: true },
+  // #1590 P6: a realm created at node A becomes whole at node B — a
+  // LIVENESS check: partial sightings are counted, not failed, until #2931
+  // applies a page in one turn — and a refused field-grid save writes
+  // nothing at either (its modifyTimestamp held). STS_TEST_NODE_URLS names
+  // the nodes.
+  { file: 'sts_unit_atomicity.js', browser: false, local: true },
   // D12 (#444): the directory's socket rules in a product and a
   // development realm — binds and reads (directory_read_security,
   // directory_read_authorization), writes (directory_write_authorization),

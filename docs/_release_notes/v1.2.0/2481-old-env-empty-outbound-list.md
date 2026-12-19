@@ -1,5 +1,5 @@
 ---
-title: "a 1.1.x env/ that sets the outbound host list empty now refuses every public host"
+title: "A 1.1.x env/ that sets the outbound host list empty now refuses every public host"
 kind: behaviour-change
 issue: 2481
 pr: 2504

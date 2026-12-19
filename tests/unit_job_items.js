@@ -21,18 +21,23 @@
 //      rolled back) answers `{ ok: false }` with the cascade's code, and
 //      the job goes on
 //   E  units switched off: an item runs as plain code
-//   F  each job puts its register's call inside an item: the krbtgt and
-//      service-key rotations, the CA renewals, the credential signers, the
-//      request-decryption keys. Two do not: the service-account rotation
-//      pushes first and commits after, and a rollback after the push would
-//      leave the destination holding a password the directory does not;
-//      and the signing rotation, whose `replaceKeySet()` publishes a
-//      generation a unit cannot put back
+//   F  the krbtgt and service-key rotations and the CA renewals put their
+//      register's call inside an item. The rotations of a REALM'S KEY SET
+//      do not (signing, credential signers, request decryption): a key set
+//      is no unit's write, so an item would claim an undo it cannot do. Nor
+//      does the service-account rotation: it pushes first and commits after
+//   H  THE REAL ROTATIONS, REFUSED, in a child process over an ldif store:
+//      a krbtgt rotation that made its entry and could not store the key
+//      leaves no entry, and the next one works; a signing rotation refused
+//      after the refresh-token keys moved throws, and what moved stays
+//      moved and usable, in memory and at the next rotation
 //   G  CONCURRENCY: thirty items of three jobs at once, every third one
 //      failing: exactly the failed ones are undone
 // ===========================================================================
 
+const childProcess = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const log = require('bunyan').createLogger({ name: 'unit_job_items',
@@ -70,6 +75,121 @@ function makeStore(scope) {
       scope.wrote('j', key);
     }
   };
+}
+
+// H, in the child.
+async function childMain() {
+  log.debug("Entering childMain().");
+  const out = [];
+  const check = function (ok, what, detail) {
+    out.push({ ok: !!ok, what: what, detail: String(detail || '') });
+  };
+  try {
+    require('../common/protocol_stack');
+    const realms = require('../common/realms');
+    const helpers = require('../common/helpers');
+    const keystore = require('../common/keystore');
+    const errorCodes = require('../common/error_codes');
+    const personKeys = require('../kerberos/krb5_person_keys');
+    const krbtgt = require('../kerberos/krb5_krbtgt_rotation');
+    const signing = require('../common/signing_rotation');
+    await require('../persistence/persistence').start();
+    const entry = function () {
+      return personKeys.currentDirectory()
+        .readService(personKeys.krbtgtIdentifier()) ? 1 : 0;
+    };
+    await realms.run(realms.DEFAULT_REALM, async function () {
+      const hooks = personKeys.currentDirectory();
+      const write = hooks.writeService;
+      const before = entry();
+      hooks.writeService = function () {
+        return false;
+      };
+      const refused = await krbtgt.rotate('default', { reason: 'the test' });
+      hooks.writeService = write;
+      check(refused.ok === false && entry() === before,
+            'H. a krbtgt rotation that could not store its key leaves no ' +
+            'entry behind', JSON.stringify([refused.errors, before, entry()]));
+      const done = await krbtgt.rotate('default', { reason: 'the test' });
+      check(done.ok === true && entry() === before + 1,
+            'H. and the next one makes it', JSON.stringify(
+              [done.ok, done.errors, entry()]));
+
+      const keysNow = function () {
+        return helpers.stsKeysFor.of('default');
+      };
+      const kid = function () {
+        return helpers.refreshTokenKeysFor(keysNow()).secretKid;
+      };
+      const was = kid();
+      const generationOf = function () {
+        return Number(keysNow().generations.generation);
+      };
+      // Every move of a key set is proposed through the keystore (#1392's
+      // `proposeKeySet()`, which ends in `replaceKeySet()` inside the
+      // module): the refresh-token keys first, then the promotion, which is
+      // refused here.
+      const replace = keystore.proposeKeySet;
+      let calls = 0;
+      let between = '';
+      const whys = [];
+      keystore.proposeKeySet = function (_realm, _keys, why) {
+        calls += 1;
+        whys.push(String(why));
+        if (!between && !/refresh-token keys/.test(String(why)) &&
+            kid() !== was) {
+          between = kid();
+          return Promise.resolve({ ok: false, reason: 'the test' });
+        }
+        return replace.apply(this, arguments);
+      };
+      let threw = null;
+      try {
+        await signing.rotate('default', { reason: 'the test' });
+      } catch (e) {
+        log.debug("Caught in childMain(): " + ((e && e.message) || e));
+        threw = e;
+      } finally {
+        keystore.proposeKeySet = replace;
+      }
+      check(threw && errorCodes.codeOf(threw) === 'STS-KEYS-0063' &&
+            between !== was && kid() === between,
+            'H. a signing rotation refused after the refresh-token keys ' +
+            'moved throws, and the new ones stay in use',
+            JSON.stringify([String(threw), calls, was, between, kid(), whys]));
+      const generation = generationOf();
+      const again = await signing.rotate('default', { reason: 'the test' });
+      check(again.rotated.length > 1 && generationOf() > generation &&
+            kid() !== between, 'H. and the next rotation moves every key',
+            JSON.stringify([again.rotated.length, generation,
+                            generationOf()]));
+    });
+  } catch (e) {
+    log.debug("Caught in childMain(): " + ((e && e.message) || e));
+    check(false, 'the child threw', e && e.stack);
+  }
+  fs.writeSync(1, '\nRESULT ' + JSON.stringify(out) + '\n');
+  log.debug("Leaving childMain().");
+  process.exit(0);
+}
+
+function realRotations(t) {
+  log.debug("Entering realRotations().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-uji-'));
+  const child = childProcess.spawnSync(process.execPath, [__filename], {
+    env: Object.assign({}, process.env, { UNIT_JOB_ITEMS_CHILD: '1',
+      STS_PERSISTENCE_MODE: 'ldif', STS_PERSISTENCE_DATA_DIR: dir,
+      STS_PERSISTENCE_WRITE_DELAY: '0' }),
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 180000 });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const line = /RESULT (.*)/.exec(child.stdout || '');
+  const rows = line ? JSON.parse(line[1]) : [];
+  rows.forEach(function (row) {
+    t.check(row.ok, row.what, row.detail);
+  });
+  t.equal(rows.length, 4, 'H. every assertion of the child ran',
+          String(child.stderr || '').slice(-500));
+  log.debug("Leaving realRotations().");
 }
 
 async function run(t) {
@@ -157,11 +277,7 @@ async function run(t) {
       ['kerberos/krb5_krbtgt_rotation.ts', 'async rotateServicesDue(',
        'keys().rotateServicePrincipal('],
       ['common/key_renewal.ts', 'async renewCasDue(',
-       'pki().renewCaCertificate('],
-      ['common/key_renewal.ts', 'async rotateCredentialSignersDue(',
-       'credentialSigner().rotateFamilyAsync('],
-      ['common/key_renewal.ts', 'async rotateEncryptionKeysDue(',
-       'keys().rotateEncryptionKeys(']
+       'pki().renewCaCertificate(']
     ];
     sites.forEach(function (site) {
       const body = bodyOf(site[0], site[1]);
@@ -171,10 +287,19 @@ async function run(t) {
               'F. ' + site[0] + ' calls ' + site[2].replace(/\($/, '') +
               ' inside writeScope.item()');
     });
-    t.check(bodyOf('common/signing_rotation.ts', 'async rotate(realmId')
-      .indexOf('writeScope.item(') < 0,
-            'F. the signing rotation is not an item: replaceKeySet() ' +
-            'publishes a generation no unit can put back');
+    const around = function (file, start, call) {
+      const body = bodyOf(file, start);
+      return body.slice(0, body.indexOf(call)).slice(-300);
+    };
+    t.check([around('common/signing_rotation.ts', 'async rotate(realmId',
+                    'helpers.promoteGenerations('),
+             around('common/key_renewal.ts',
+                    'async rotateCredentialSignersDue(',
+                    'credentialSigner().rotateFamilyAsync('),
+             around('common/key_renewal.ts', 'async rotateEncryptionKeysDue(',
+                    'keys().rotateEncryptionKeys(')].every(function (body) {
+      return body && body.indexOf('writeScope.item(') < 0;
+    }), 'F. the rotations of a realm\'s key set are not items');
     t.check(bodyOf('common/service_account_rotation.ts',
                    'async rotateOne(').indexOf('writeScope.item(') < 0,
             'F. the service-account rotation is not an item: its push ' +
@@ -212,6 +337,7 @@ async function run(t) {
     t.check(!wrong.length, 'G. of thirty items raced, exactly the failed ' +
             'ones were undone', wrong.join(', '));
   });
+  realRotations(t);
   log.debug("Leaving run().");
 }
 
@@ -223,3 +349,7 @@ module.exports = {
             'its register\'s call inside one',
   run: run
 };
+
+if (process.env.UNIT_JOB_ITEMS_CHILD === '1') {
+  childMain();
+}

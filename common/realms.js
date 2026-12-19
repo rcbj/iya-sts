@@ -1433,6 +1433,19 @@ function rememberRealmUpdate(realm, spec) {
   }
 }
 
+
+/**
+ * The name `create()` gives the compensation that removes a realm it
+ * created, so an operation that would remove it by hand can ask its unit
+ * to (`writeScope.undoOperation()`, #1590 P8).
+ * @param id - the realm's id
+ * @returns the compensation's tag
+ */
+function createdTag(id) {
+  log.debug("Entering createdTag().");
+  log.debug("Leaving createdTag().");
+  return 'realm-created\u0000' + String(id);
+}
 /**
  * Puts one realm field back to the value a failed operation replaced.
  * Does not journal: the caller decides whether the restored value is
@@ -1599,7 +1612,7 @@ function create(given) {
                  (undone && undone.ok ? '.' : ', and the removal failed.'));
       }
       log.debug("Leaving create()'s compensation.");
-    });
+    }, createdTag(id));
   }
   log.debug("Leaving create().");
   return { ok: true, errors: [], realm: realm };
@@ -6136,6 +6149,7 @@ module.exports = {
   list: list,
   count: count,
   create: create,
+  createdTag: createdTag,
   update: update,
   remove: remove,
   setOverride: setOverride,

@@ -614,66 +614,85 @@ application role may not change the schema (the recommended arrangement),
 have the owner run `postgres/upgrade-1.1.0.sql` or `mariadb/upgrade-1.1.0.sql`
 (or the schema script again) **before the first node of this build starts**.
 
-**A request's rows in one save stand or fall together.** If one value a
-request wrote can never be stored (a number out of range, a NUL character, a
-value that cannot be serialised), none of that request's rows in the same save
-are written, and what this process holds in memory for them is put back to
-the value before the request. The request is a **permanent** failure, never
-with `Retry-After`: HTTP `500` with `{"error": "server_error"}`, LDAP
-`unwillingToPerform` (53), Kerberos `KRB_ERR_GENERIC` (60). The log names the
-request and the store and realm of what was dropped (`STS-STORE-0183`).
-Correct the value and send the request again. Another request writing at the
-same moment still commits.
+**One operation is one unit of work** (ASVS 5.0.0 2.3.3). Each HTTP request,
+LDAP operation and Kerberos exchange is either applied whole or not applied
+at all:
 
-This is a promise about **one save**, not a database transaction around the
-whole request, and its limits are these:
+* **When it fails** (an exception, a `5xx` answer, an LDAP or Kerberos
+  failure), everything it changed is put back: in memory, in the store, and
+  in the other cells it reached. Nothing it wrote is left half done.
+* **When it refuses after it has written** (a SCIM create whose resource
+  turns out invalid, an LDIF import whose client secrets cannot be stored, a
+  service account that cannot be flagged as one, a product realm whose
+  administrator cannot be given a password, a self-registration that does
+  not finish), it is put back the same way and answered with its refusal:
+  the error the protocol gives, and in the log the code that says which
+  step failed (`STS-SCIM-0010`, `STS-REG-0352`, `STS-SVCACCT-0069`,
+  `STS-ADMIN-0998`). The audit log records the rollback as
+  `persistence.unit-rolled-back`, with the reason.
+* **Any other refusal (a `4xx`) keeps what the operation wrote**: a
+  refusal the operation chose is a result, not a failure.
+* **None of an operation's rows reaches the database before it has
+  finished**, and on PostgreSQL and MariaDB its realm, setting and directory
+  rows are written in one transaction. A crash, a killed container or a
+  request worker's death part way through leaves nothing of it stored.
+  Signing-key rows and session and token rows are written separately, and
+  join that transaction only when they are ready at the same moment.
+* **A value one operation spent stays spent** when it is rolled back: a
+  DPoP proof, a nonce, an authorization code, a replay-cache entry, a
+  rate-limit count, a revocation. Putting one back would give a replayed
+  credential a second attempt.
+* **The audit log is never rolled back**, and **nothing leaves the
+  service before the operation commits**: mail, Shared Signals events,
+  back-channel logout and outbound SCIM calls are sent after the commit, and
+  not at all when it is rolled back. A call to another system that an
+  operation must make before it can finish is made between two committed
+  steps, and its effect there is undone when the second step fails.
+* **Two operations that change the same thing at once are ordered.** The
+  second waits for the first, at most `persistence.unitDependencyWaitMs`
+  (5 seconds). If the first is rolled back, the second is put back too and
+  answered `503` with `Retry-After` (`STS-STORE-0194`), and past the wait
+  it is answered the same way (`STS-STORE-0196`). Retry it.
+* **A value the database can never hold** (a number out of range, a NUL
+  character, a value that cannot be serialised) fails its operation as a
+  **permanent** failure, never with `Retry-After`: HTTP `500` with
+  `{"error": "server_error"}`, LDAP `unwillingToPerform` (53), Kerberos
+  `KRB_ERR_GENERIC` (60), logged `STS-STORE-0183`. Correct the value and
+  send the request again. Another operation writing at the same moment
+  still commits.
+* **A transient store failure** (a lost connection, a lock timeout, a
+  deadlock the database could not resolve) is answered `503` with
+  `Retry-After`, as described above, and the rows are retried.
 
-* **A request that waits between its writes may be split across saves.** Rows
-  an earlier save already committed stay stored, and are not put back.
-* **A crash, a killed container or a request worker's death** between two
-  saves leaves the first one's rows stored.
-* **A transient failure** (a lost connection, a lock timeout, a deadlock) is
-  not a refusal of the value: the rows stay in memory and are retried, and the
-  request is answered `503` as described above.
-* **The audit log and outbound side effects are not undone.** An audit row, a
-  mail sent, a Shared Signals event or a SCIM call made to another system
-  during the request stands.
-* **A row another save has already sent is left as that save will store it**,
-  so memory and the database agree (`STS-STORE-0188`). The request is still
-  refused.
-* **A request that writes an unusually large number of rows at once** — more
-  than the bound on the values held for putting back — is taken off that path:
-  a value it wrote that cannot be stored is still refused, but nothing it
-  wrote is put back (`STS-STORE-0187`, counted on the persistence status as
-  `minted.scope.overflows`).
-* **A value somebody else wrote after the request is not put back.** When a
-  later request or a background job changed the same value — a counter, a
-  list it appended to — after the refused request, that later value stands,
-  and it may still carry the refused request's part (the later writer read
-  it). The refused request's value is put back only where nobody has written
-  it since.
+**Its limits:**
 
-Making a whole request one database transaction is a separate piece of work
-(#1590).
+* **A background job is not an operation.** A scheduled job's write is
+  applied at once and stands, and when a job writes a value an operation
+  had changed and the operation is then rolled back, the job's value is
+  kept (`STS-STORE-0197`).
+* **In memory mode (`persistence.mode=memory`) a directory entry is not
+  put back by the rollback**: nothing keeps the entry it replaced. The
+  refusals listed above undo their own step there instead, and a person's
+  field save reads back and restores what it refused.
+* **An operation that writes an unusually large number of values at once**
+  is taken off the undo path (`STS-STORE-0187`, counted on the persistence
+  status as `minted.scope.overflows`): a value of it that cannot be stored
+  still fails it, but nothing it wrote is put back. A scheduled job's bulk
+  work runs as many small items so that it never reaches this. **A SCIM
+  Bulk request is one operation holding a savepoint per operation inside
+  it**: each is answered and, when refused, undone on its own (RFC 7644
+  section 3.7), and a very large Bulk can reach this bound.
+* **Another node sees a committed operation a moment later**, through the
+  change log, and can see part of it for that moment (#2931).
+* **`persistence.atomicUnits` off** (`STS_PERSISTENCE_ATOMIC_UNITS=false`)
+  restores the earlier behaviour for this release: only a value the store
+  refused is put back, rows are written as they come, and the refusals
+  above undo their own step by hand.
 
-A write no request is waiting for — a scheduled job, a background sweep —
-still stores every value the database can hold and keeps the one it cannot in
-this process's memory only, so one bad value cannot stop every later write.
-
-**Some multi-step operations are undone when a later step fails**, so they do
-not leave a half-made object behind (ASVS 5.0.0 2.3.3):
-
-* a SCIM create refused after its entry was written deletes the entry again;
-* an application imported from LDIF whose client secrets cannot be written is
-  deleted again, and nothing is imported (`STS-REG-0352`);
-* a person created as a service account who cannot be made one is deleted
-  again, before any password is set (`STS-SVCACCT-0069`);
-* a realm created in product mode whose administrator cannot be created or
-  given a password is removed again, its keys with it (`STS-ADMIN-0998`);
-* a dynamic client registration that was not stored is refused rather than
-  answered `201`.
-
-These undo steps are the operation's own, beside the restore above.
+A write no request is waiting for (a scheduled job, a background sweep)
+still stores every value the database can hold and keeps the one it cannot
+in this process's memory only, so one bad value cannot stop every later
+write.
 
 With `persistence.mode=ldif` or `memory`, a write is answered at once, as
 before. An ldif write is a whole file on a delay, and memory mode has nothing

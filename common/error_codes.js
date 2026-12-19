@@ -1842,6 +1842,13 @@ const CODES = [
       'and a check the front makes before dispatch meets the new value at ' +
       'its next change-log pull (#2019).',
     spec: 'Log line' },
+  { code: 'STS-WORKER-0059',
+    summary: 'The front process reaped a request worker and could not ' +
+      'record its thread as gone for two-person approval (#2825). An ' +
+      'approved held act that worker was running is no longer ended as ' +
+      '"the service stopped" after the abandon delay; it stays approved, ' +
+      'and nobody can ask for it again, until the one-day limit ends it.',
+    spec: 'Log line' },
   { code: 'STS-STORE-0001',
     summary: 'A scheduled persistence flush threw past its own handler.',
     spec: '' },
@@ -13682,8 +13689,8 @@ const CODES = [
       'authorization was refused because the claim store could not be ' +
       'asked whether the request had already been answered (#2845). It ' +
       'fails closed: nothing is recorded, and the person may try again.',
-    spec: 'none — the portal (STS-PORTAL-0089, STS-PORTAL-0095) or the ' +
-      'console test control (STS-ADMIN-0813) refuses' },
+    spec: 'none — the portal answers HTTP 503 with Retry-After under ' +
+      'this code; the console test control (STS-ADMIN-0813) refuses' },
   { code: 'STS-SAML-0001',
     summary: 'A SAML 2.0 sign-in resumed with a held-request id that is ' +
       'unknown or has expired (saml2.requestTtlMin), so there is no ' +
