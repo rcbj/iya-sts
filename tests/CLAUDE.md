@@ -5262,7 +5262,15 @@ a real database when `STS_TEST_POSTGRES_URL` names one.
   their ONE trusted proxy — not the subnet, which would let any container on
   the network name its own client address. So a non-loopback connection to a
   node from anywhere else is refused, and the suite has no such client (the
-  healthchecks are loopback, the remote PEP dials `sts-lb`).
+  healthchecks are loopback, the remote PEP dials `sts-lb`). **A job that
+  must reach ONE node dials it through the balancer too** (#3019,
+  2026-12-19): `STS_TEST_NODE_URLS` is `https://sts-lb:18081` (node A only)
+  and `https://sts-lb:28081` (node B only), `haproxy.cfg`'s `node_a_https`
+  and `node_b_https`. It named `sts:8081` and `sts2:8081` until then, which
+  only the opt-in `sts_cluster_single_use.js` read until
+  `sts_ssf_cluster_streams.js` and `sts_unit_atomicity.js` (12-16) did by
+  default — and each failed its first request, `fetch failed`, with
+  STS-PROXY-0001 in the node's log.
   `STS_TEST_CLUSTER_PROXY_PROTOCOL=off ./run-tests.sh` runs the mode
   without it, which is how a PROXY-protocol failure is told from a cluster
   one. The rate limits needed no raising either way: the suite already came

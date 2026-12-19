@@ -157,10 +157,13 @@ services:
     environment:
       # tools/fresh-connections.js, sts_cluster_alternation.js and
       # run-report.js's bulk lane — the mode names all three (modes.sh); the
-      # base file has no line to carry them.
+      # base file has no line to carry them. STS_TEST_NODE_URLS is each
+      # node's main port ALONE through the balancer (haproxy.cfg,
+      # node_a_https and node_b_https, #3019): a node refuses a connection
+      # that comes around the balancer while PROXY protocol v2 is on.
       - STS_TEST_FRESH_CONNECTIONS=${STS_TEST_FRESH_CONNECTIONS:-1}
       - STS_TEST_CLUSTER_NODES=${STS_TEST_CLUSTER_NODES:-2}
-      - STS_TEST_NODE_URLS=${STS_TEST_NODE_URLS:-https://sts:8081,https://sts2:8081}
+      - STS_TEST_NODE_URLS=${STS_TEST_NODE_URLS:-https://sts-lb:18081,https://sts-lb:28081}
       - STS_TEST_BULK_LAST=${STS_TEST_BULK_LAST:-1}
       # The cluster restarted part way through the run (2026-11-18): how
       # many times, and the directory the launcher's broker answers in
