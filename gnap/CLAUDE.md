@@ -1764,3 +1764,32 @@ approved under does not, and is asked for once more.
 
 **A screen that asks for an approval keeps the request as it was shown, or is
 answered by a digest of it.** A new one picks one of the two.
+
+## A post-quantum client key is its AKP JWK (#2709, 2026-12-19)
+
+**`describeJwk()` keeps an `AKP` key (RFC 9964) as the JWK itself, never a
+KeyObject.** Node makes no KeyObject for a composite, and the HTTP message
+signature check does not take one for ML-DSA. So each of the twelve
+post-quantum JOSE algorithms was refused by every proofing method, although
+`gnap.md` documented them. `crypto.js`'s `akpPublicKeyProblem()` checks the
+`pub` length for its `alg` first (STS-GNAP-0014). The descriptor's
+`publicKey` is then `{ kty, alg, pub }`, keeping `use` and `key_ops`.
+`jwsSignatureValid()` and `verifyHttpMessage()` take that JWK directly.
+
+* **`mtls`**: the key's SubjectPublicKeyInfo is built from the registry's
+  X.509 spelling around the same `pub` (`GnapProof.akpSpki()`, as
+  `acme_jws.ts`'s `spkiOfJwk()`). It is compared with the certificate's
+  SPKI as the issuer signed it (`certificateSpkiDer()`), because node
+  cannot load most of these keys.
+* **`keys.postQuantumSigning` off**: refused at the proof, not at
+  `describe()`. A stored descriptor is described again on every read, and
+  turning the setting off must not make an existing grant unreadable.
+  `checkJwsLayer()` asks the JOSE accept policy before verifying. This gives
+  STS-KEYS-0157, not the STS-GNAP-0270 that `verifyJwsBytes()` returns for
+  anything that throws. `httpsig` already returned STS-KEYS-0176.
+* **Not done**: a `cert` key with a post-quantum certificate.
+  `jwsAlgForKeyObject()` names no algorithm for one, so the key is not
+  usable for a signature method.
+
+`tests/gnap_pq_key_proofs.js` holds all three signature methods for every
+algorithm, ML-DSA-65 over `mtls`, and the refusals.
