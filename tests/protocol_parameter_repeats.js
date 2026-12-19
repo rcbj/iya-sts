@@ -65,6 +65,7 @@ function childMain() {
     const mode = require(ROOT + '/common/mode');
     const federation = require(ROOT + '/federation/federation');
     const repeats = require(ROOT + '/common/protocol_repeats');
+    const HttpStatus = require(ROOT + '/common/http_status');
 
     const marks = [];
     const mark = errorCodes.mark;
@@ -180,7 +181,8 @@ function childMain() {
                            })]));
 
       const refused = function (r) {
-        return r.status === 400 && r.codes.indexOf('STS-CORE-0173') >= 0;
+        return r.status === HttpStatus.BAD_REQUEST &&
+               r.codes.indexOf('STS-CORE-0173') >= 0;
       };
       const notForRepeat = function (r) {
         return r.status !== 0 && r.codes.indexOf('STS-CORE-0173') < 0;
