@@ -2,6 +2,7 @@
 title: "WebAuthn requests ES384 by default again"
 kind: behaviour-change
 issue: 2438
+pr: 2439
 ---
 
 The default `webauthn.algorithms` is seven algorithms again, in this order:

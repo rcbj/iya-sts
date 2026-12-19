@@ -1,7 +1,8 @@
 ---
 title: "protobufjs 7.6.6"
-kind: security
+kind: dependency
 issue: 2820
+pr: 2834
 backport: "1.1.x"
 ---
 protobufjs is updated from 7.6.5 to 7.6.6, which fixes two moderate

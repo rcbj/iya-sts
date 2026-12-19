@@ -1,7 +1,8 @@
 ---
-title: "the SAML 1.1 description page's metadata button has its label again"
+title: "The SAML 1.1 description page's metadata button has its label again"
 kind: fixed
 issue: 2744
+pr: 2746
 ---
 
 The SAML 1.1 description page at `/saml11` drew its metadata link as an

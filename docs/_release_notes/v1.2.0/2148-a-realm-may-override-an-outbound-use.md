@@ -1,7 +1,8 @@
 ---
-title: "a realm may override an outbound use case's truststores"
+title: "A realm may override an outbound use case's truststores"
 kind: added
 issue: 2148
+pr: 2187
 ---
 
 A trust realm may now give an outbound service-wide use case (a federation

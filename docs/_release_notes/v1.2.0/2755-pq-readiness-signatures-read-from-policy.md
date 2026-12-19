@@ -2,6 +2,7 @@
 title: "Cryptography: the post-quantum tab reads each signature surface from the signature policy"
 kind: fixed
 issue: 2755
+pr: 2758
 ---
 
 The **Post-quantum readiness** tab of **Cryptography** (`/admin/crypto-metadata`)

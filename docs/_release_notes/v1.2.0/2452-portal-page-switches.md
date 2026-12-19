@@ -2,6 +2,7 @@
 title: "An administrator can hide any user-portal page"
 kind: added
 issue: 2452
+pr: 2453
 ---
 
 Server configuration → Portal pages follows the user portal's column: a

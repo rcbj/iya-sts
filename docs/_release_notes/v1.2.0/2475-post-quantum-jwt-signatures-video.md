@@ -2,6 +2,7 @@
 title: "Post-quantum JWT signatures: ML-DSA on access tokens and ID tokens, in a video"
 kind: added
 issue: 2475
+pr: 2477
 ---
 
 A new page, [Post-quantum JWT signatures](post-quantum-jwt-signatures.md),

@@ -1,7 +1,8 @@
 ---
-title: "mutual TLS behind a CDN uses a direct name"
+title: "Mutual TLS behind a CDN uses a direct name"
 kind: behaviour-change
 issue: 1342
+pr: 2456
 ---
 
 A CDN ends TLS, so a client certificate never reaches a node through the

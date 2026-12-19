@@ -1,7 +1,8 @@
 ---
-title: "what a failed operation spent stays spent"
+title: "What a failed operation spent stays spent"
 kind: behaviour-change
 issue: 1590
+pr: 2751
 ---
 
 When an operation fails and is rolled back, a value it spent is no longer

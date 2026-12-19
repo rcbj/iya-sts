@@ -2,6 +2,7 @@
 title: "WS-Trust logs a refused message signature once, and only when the request is refused"
 kind: fixed
 issue: 2594
+pr: 2598
 ---
 
 A WS-Trust request signed with a WS-Security message signature is read more

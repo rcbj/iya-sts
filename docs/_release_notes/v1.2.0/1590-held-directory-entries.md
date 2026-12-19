@@ -1,7 +1,8 @@
 ---
-title: "a rolled-back change to a person or device never reaches the database"
+title: "A rolled-back change to a person or device never reaches the database"
 kind: fixed
 issue: 1590
+pr: 2773
 ---
 
 On PostgreSQL, a change to a person or a device was written to the database

@@ -145,6 +145,11 @@ function makeRepo(opts) {
     "          'and it says the release this branch builds');\n");
   write(seed, 'docs/v1.1.0/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
+  if (opts.pages) {
+    // Every release's own page (rcbj, 2026-12-18), on the line too.
+    write(seed, 'docs/release-notes/v1.1.0.md', notes.skeleton('1.1.0') +
+      '\n## 1.1.0\n\nThe first.\n');
+  }
   git(seed, ['add', '-A']);
   git(seed, ['commit', '-q', '-m', 'v1.1.0'], at('2026-11-20T07:00:00Z'));
   git(seed, ['tag', 'v1.1.0']);
@@ -158,8 +163,12 @@ function makeRepo(opts) {
   // notes and a maintenance release's section goes as a prerelease (#2908).
   write(seed, 'docs/v1.1.x/release-notes.md', '---\ntitle: Release notes\n' +
     '---\n\n# Release notes\n\n## 1.1.0\n\nThe first.\n');
+  if (opts.pages) {
+    write(seed, 'docs/release-notes/v1.2.0.md', notes.skeleton('1.2.0') +
+      '\n## 1.2.0\n\n' + LOOP + '\n');
+  }
   write(seed, 'docs/_release_notes/v1.2.0/2700-new-thing.md',
-    fragment(2700, 'added', 'A new thing', '', 'It is new.'));
+    fragment(2700, 'added', 'A new thing', '', 'See [it](ldap.md#it).'));
   write(seed, 'docs/_release_notes/v1.2.0/2600-changed-default.md',
     fragment(2600, 'behaviour-change', 'A default changed', '',
       'It changed.'));
@@ -234,7 +243,7 @@ const PRS = [
   // The line's form, `## 1.1.x release note` (#2908).
   { number: 10, title: 'A 1.1.x fix', mergedAt: '2026-12-10T00:00:00Z',
     url: 'u', files: [{ path: 'fix.txt' }],
-    body: 'Fixes it.\n\n## 1.1.x release note\n\n### A thing is fixed\n\n' +
+    body: 'Fixes it.\n\n## 1.1.x release note\n\n### Fixed: A thing is fixed\n\n' +
       'Text of the fix.\n\n🤖 Generated with [Claude Code](x)\n' },
   { number: 11, title: 'CI only', mergedAt: '2026-12-11T00:00:00Z',
     url: 'u', files: [],
@@ -445,6 +454,73 @@ function notesSections(t) {
     { 'v1.2.0/7-x.md': { pr: 8 } }), 0, '`ports: #8` does');
   t.equal(owedBy([{ number: 31, title: 'Port', body: 'ports: #8' }], {}), 1,
           'and a note whose develop pull request is not known is owed');
+  t.log.info('=== the section in rcbj\'s format of 2026-12-18 ===');
+  const U = 'https://github.com/rcbj/iya-sts/pull/';
+  const grouped = '# R\n\n## 1.1.1\n\n### Security\n\n' +
+    '#### The debug log keeps no credential ([#15](' + U + '15))\n\nD.\n\n' +
+    '### Fixes\n\n#### A remembered browser is recognised again ([#13](' +
+    U + '13))\n\nR.\n\n## 1.1.0\n\nold\n';
+  function gatherInto(page, prs, fragments, developPrs) {
+    log.debug("Entering gatherInto().");
+    log.debug("Leaving gatherInto().");
+    return notes.gather({ pageText: page, pagePath: P, release: '1.1.1',
+      line: '1.1.x', allowOwed: false, fragments: fragments || [],
+      developPrs: developPrs || {}, prs: prs });
+  }
+  const same = gatherInto(grouped, [
+    { number: 15, title: 'P', url: U + '15', body: '## 1.1.x release note' +
+      '\n\n### Security: the debug log keeps no credential\n\nD.' },
+    { number: 13, title: 'P', url: U + '13', body: '## 1.1.x release note' +
+      '\n\n### Fixed: a remembered browser is recognised again\n\nR.' },
+    { number: 14, title: 'P', url: U + '14', body: '## 1.1.x release note' +
+      '\n\n### Fixed: A Remembered Browser Is Recognised Again\n\nR.' }]);
+  t.check(same.ok && same.added === 0 && same.text === grouped,
+    'a port whose entry is in the grouped section already (by its link, ' +
+    'or by its heading without the label, in any case) adds nothing',
+    same.report + '\n' + same.problem);
+  const placed = gatherInto(grouped, [
+    { number: 21, title: 'P', url: U + '21', body: '## 1.1.x release note' +
+      '\n\n### Security: a new refusal\n\nS.\n\n#### Upgrading\n\nU.' },
+    { number: 22, title: 'P', url: U + '22', body: '## 1.1.x release note' +
+      '\n\n### protobufjs 7.7.0\n\nB.\n\n### Fixed: a new fix\n\nF.' }]);
+  const heads = placed.text.split('\n').filter(function (l) {
+    return /^#{2,5} /.test(l);
+  });
+  t.equal(heads.join(' | '), '## 1.1.1 | ### Security | ' +
+    '#### The debug log keeps no credential ([#15](' + U + '15)) | ' +
+    '#### A new refusal ([#21](' + U + '21)) | ##### Upgrading | ' +
+    '### Fixes | #### A remembered browser is recognised again ([#13](' +
+    U + '13)) | #### A new fix ([#22](' + U + '22)) | ### Dependencies | ' +
+    '#### protobufjs 7.7.0 ([#22](' + U + '22)) | ## 1.1.0',
+  'a new note goes into its group as a #### entry with its pull request, ' +
+  'a group not there yet is made in order, and the rest stays');
+  t.check(placed.ok && placed.added === 3 && /\n\nS\.\n\n##### Upgrading/
+    .test(placed.text), 'with its body and its sub-heading one level down',
+  placed.problem);
+  const refused = gatherInto(grouped, [
+    { number: 31, title: 'P', url: U + '31', body: '## 1.1.x release note' +
+      '\n\n### Something nobody labelled\n\nX.' },
+    { number: 32, title: 'P', url: U + '32', body: '## 1.1.x release note' +
+      '\n\nA paragraph under no heading.' }]);
+  t.check(!refused.ok && refused.unplaced.length === 2 &&
+          refused.text === grouped,
+    'a note nothing places in a group is refused by name, and the page ' +
+    'is left as it was', refused.report);
+  const port = gatherInto(grouped, [{ number: 41, title: 'Port',
+    url: U + '41', body: 'ports: #40' }], [{ file: 'v1.2.0/9-s.md',
+    body: 'Sec.\n', fields: { title: 'a ported refusal', kind: 'security',
+      issue: '9', backport: '1.1.x' } }], { 'v1.2.0/9-s.md': { pr: 40 } });
+  t.check(port.ok && port.added === 1 && /### Security\n[\s\S]*#### A ported refusal \(\[#41\]\([^)]*\/pull\/41\)\)\n\nSec\.\n\n### Fixes/
+    .test(port.text),
+  'a develop note a port carried with no note of its own goes into its ' +
+  'kind\'s group, with the port\'s pull request', port.text);
+  const old = gatherInto('# R\n\n## 1.1.1\n\n### Fixed: a thing\n\nT.\n',
+    [{ number: 51, title: 'P', url: U + '51', body: '## 1.1.x release ' +
+      'note\n\n### Fixed: another\n\nA.' }]);
+  t.check(!old.ok && /not one of its groups/.test(String(old.problem)),
+    'a section in the form before 2026-12-18 is refused, not mixed',
+    String(old.problem));
+
   t.check(!notes.section('## 1.2.0\n\n{%- for x %}\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.2.0\n\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.1.0\n\nx', '1.2.0').ok &&
@@ -454,17 +530,23 @@ function notesSections(t) {
   write(dir, 'v1.2.0/2-b.md', fragment(2, 'fixed', 'Fixed b', '', 'B.'));
   write(dir, 'v1.2.0/1-a.md', fragment(1, 'fixed', 'Fixed a', '', 'A.'));
   write(dir, 'v1.2.0/9-s.md', fragment(9, 'security', 'Sec', '1.1.x', 'S.'));
-  write(dir, 'v1.2.0/5-h.md', '---\ntitle: "x"\nkind: added\nissue: 5\n' +
-    'heading: "Own heading"\n---\nH.\n');
+  write(dir, 'v1.2.0/5-h.md', '---\ntitle: "New thing"\nkind: added\n' +
+    'issue: 5\npr: 50\n---\nH.\n\n#### Inside\n\nI.\n');
+  write(dir, 'v1.2.0/6-d.md', fragment(6, 'dependency', 'node-forge 1.4.4',
+    '', 'D.'));
   const folded = notes.fold('# R\n\n## 1.2.0\n\n' + LOOP + '\n\n## 1.1.0\n' +
     '\nold\n', '1.2.0', dir);
   const hs = folded.ok ? folded.text.split('\n').filter(function (l) {
-    return /^### /.test(l);
+    return /^#{3,5} /.test(l);
   }) : [];
-  t.equal(hs.join(' | '), '### Security: Sec | ### Own heading | ' +
-          '### Fixed: Fixed a | ### Fixed: Fixed b',
-  'the fold draws the loop\'s order: by kind, then by issue, a heading ' +
-  'that is given replacing the drawn one');
+  t.equal(hs.join(' | '), '### Security | #### Sec | ### New features | ' +
+          '#### New thing ([#50](https://github.com/rcbj/iya-sts/pull/50)) | ' +
+          '##### Inside | ### Fixes | #### Fixed a | #### Fixed b | ' +
+          '### Dependencies | #### node-forge 1.4.4',
+  'the fold draws the loop\'s groups (rcbj, 2026-12-18): a ### heading ' +
+  'for each kind that has notes, in order; each note a #### heading by ' +
+  'issue, ending with its pull request when it names one; a #### in a ' +
+  'body drawn as #####');
   t.check(folded.ok && !/\{%|<!--/.test(folded.text) &&
           /## 1\.1\.0\n\nold\n$/.test(folded.text),
   'the fold leaves no Liquid or comment, and the next section as it was',
@@ -484,6 +566,20 @@ function notesSections(t) {
             'docs/v1.1.x/ is taken over docs/v1.1.0/ when both are there');
     t.equal(notes.pageOf('1.3.0'), '', 'a line with no page is refused');
     t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is refused');
+    fs.mkdirSync(path.join(pages, 'docs', 'release-notes'));
+    t.equal(notes.pageOf('1.1.1'), 'docs/release-notes/v1.1.1.md',
+            'with docs/release-notes/, a release is given its own page ' +
+            '(rcbj, 2026-12-18), before it exists');
+    t.equal(notes.pageOf('1.3.0'), 'docs/release-notes/v1.3.0.md',
+            'a release of any line is');
+    t.equal(notes.pageOf('1.1'), '', 'what is not M.N.O is still refused');
+    t.check(notes.isNotesPage('docs/v1.1.0/release-notes.md',
+      'docs/release-notes/v1.1.1.md') &&
+      notes.isNotesPage('docs/release-notes/v1.1.1.md',
+        'docs/release-notes/v1.1.1.md') &&
+      !notes.isNotesPage('docs/v1.1.x/ldap.md', 'docs/release-notes/v1.1.1.md'),
+    'a port that changed a line\'s old page wrote its note, as one that ' +
+    'changed the release\'s own page did');
   } finally {
     process.chdir(cwd);
     fs.rmSync(pages, { recursive: true, force: true });
@@ -539,10 +635,11 @@ function run(t) {
   const devOut = r.out.indexOf(DEV) >= 0 ?
     r.out.slice(r.out.indexOf(DEV)) : '';
   const added = lineOut.split('\n').filter(function (l) {
-    return /^\+### /.test(l);
+    return /^\+#{3,4} /.test(l);
   });
-  t.equal(added.join(' | '), '+### A thing is fixed | ' +
-          '+### Security: An approval covers what was shown',
+  t.equal(added.join(' | '), '+### Security | +#### An approval covers ' +
+          'what was shown ([#12](u)) | +### Fixes | +#### A thing is fixed ' +
+          '([#10](u))',
   'the section holds the note merged after the tag and the develop note ' +
   'whose port carried none; not the `None` note, not the one before the ' +
   'tag, not develop\'s notes for other lines', r.out);
@@ -557,11 +654,12 @@ function run(t) {
     'develop pull request, `ports: #2801` (#2908)', r.out);
   // #2908: the same section on develop's page of the line, a prerelease.
   const devAdded = devOut.split('\n').filter(function (l) {
-    return /^\+(## |### |\*Prerelease)/.test(l);
+    return /^\+(## |#{3,4} |\*Prerelease)/.test(l);
   });
   t.equal(devAdded.join(' | '), '+## 1.1.1 | +' +
-          notes.PRERELEASE_MARKER + ' | +### A thing is fixed | ' +
-          '+### Security: An approval covers what was shown',
+          notes.PRERELEASE_MARKER + ' | +### Security | +#### An approval ' +
+          'covers what was shown ([#12](u)) | +### Fixes | +#### A thing is ' +
+          'fixed ([#10](u))',
   'the develop pull request carries the section, under the prerelease ' +
   'marker (#2908)', devOut);
   t.check(/^\+\+\+ b\/docs\/v1\.1\.x\/release-notes\.md$/m.test(devOut) &&
@@ -616,11 +714,11 @@ function run(t) {
   t.check(/^-1\.1\.0\n\+1\.2\.0$/m.test(m.out) || /the merge of develop/
     .test(m.out), 'VERSION is develop\'s 1.2.0 (by the merge)');
   const mh = m.out.split('\n').filter(function (l) {
-    return /^\+### /.test(l);
+    return /^\+#{3,4} /.test(l);
   });
-  t.equal(mh.join(' | '), '+### Behaviour change: A default changed | ' +
-          '+### Security: An approval covers what was shown | ' +
-          '+### New: A new thing',
+  t.equal(mh.join(' | '), '+### Security | +#### An approval covers what ' +
+          'was shown | +### Behaviour changes | +#### A default changed | ' +
+          '+### New features | +#### A new thing',
   'the loop is folded into the notes, by kind', m.out);
   t.check(/^\+\+\+ b\/docs\/v1\.2\.x\/release-notes\.md$/m.test(m.out),
           'develop\'s page is its docs/v1.2.x/ (#2897)', m.out);
@@ -690,7 +788,7 @@ function run(t) {
       url: 'u', files: [], body: '## 1.1.1 release note\n\n### Late\n\nL.' },
     { number: 21, title: 'Written for the line',
       mergedAt: '2026-12-15T00:00:00Z', url: 'u', files: [],
-      body: '## 1.1.x release note\n\n### On time\n\nO.' }
+      body: '## 1.1.x release note\n\n### Fixed: On time\n\nO.' }
   ];
   const before3 = refs(later);
   const lateR = prepare(later, ['1.1.x', '--dry-run'], late);
@@ -701,7 +799,7 @@ function run(t) {
   'and names the pull request and the line\'s form (#2908)', lateR.err);
   const lineOnly = prepare(later, ['1.1.x', '--dry-run'], [early, late[2]]);
   t.check(lineOnly.status === 0 && /^\+## 1\.1\.2$/m.test(lineOnly.out) &&
-          /^\+### On time$/m.test(lineOnly.out),
+          /^\+#### On time \(\[#21\]/m.test(lineOnly.out),
   'and the line\'s form alone prepares 1.1.2 with it', lineOnly.err);
   t.check(/2799-approval-shown\.md[^\n]*ported in #12, before the last release tag/
     .test(lineOnly.out) && !/^\+### Security: An approval/m.test(lineOnly.out),
@@ -709,6 +807,34 @@ function run(t) {
   'neither owes it nor repeats it', lineOnly.out);
   nothingLeft(t, later, before3, 'the 1.1.2 dry runs');
   fs.rmSync(later.dir, { recursive: true, force: true });
+
+  t.log.info('=== every release its own page (rcbj, 2026-12-18) ===');
+  const own = makeRepo({ pages: true });
+  const before4 = refs(own);
+  const o = prepare(own, ['1.1.x', '--dry-run'], PRS);
+  t.check(o.status === 0, 'a dry run of 1.1.x with release pages succeeds',
+    o.err);
+  const oLine = o.out.indexOf(DEV) >= 0 ? o.out.slice(0, o.out.indexOf(DEV)) :
+    o.out;
+  const oDev = o.out.indexOf(DEV) >= 0 ? o.out.slice(o.out.indexOf(DEV)) : '';
+  t.check(/^\+\+\+ b\/docs\/release-notes\/v1\.1\.1\.md$/m.test(oLine) &&
+    /^new file mode/m.test(oLine) && !/docs\/v1\.1\.0\/release-notes/
+      .test(oLine) && /^\+release_order: 1001001$/m.test(oLine) &&
+    /^\+## 1\.1\.1$/m.test(oLine),
+  'the patch gets a page of its own, made with its front matter, and the ' +
+  'line\'s old page is left alone', oLine);
+  t.check(/^\+\+\+ b\/docs\/release-notes\/v1\.1\.1\.md$/m.test(oDev) &&
+    oDev.indexOf('+' + notes.PRERELEASE_MARKER) >= 0 &&
+    !/docs\/v1\.1\.x\/release-notes/.test(oDev),
+  'and develop gets the same page, marked as a prerelease', oDev);
+  const om = prepare(own, ['main', '--dry-run'], []);
+  t.check(om.status === 0 &&
+    /^\+\+\+ b\/docs\/release-notes\/v1\.2\.0\.md$/m.test(om.out) &&
+    /^\+See \[it\]\(\.\.\/v1\.2\.x\/ldap\.md#it\)\.$/m.test(om.out),
+  'main folds 1.2.0\'s own page, each note\'s link pointed at its line\'s ' +
+  'pages', om.err + om.out);
+  nothingLeft(t, own, before4, 'the release-page dry runs');
+  fs.rmSync(own.dir, { recursive: true, force: true });
   log.debug("Leaving run().");
 }
 

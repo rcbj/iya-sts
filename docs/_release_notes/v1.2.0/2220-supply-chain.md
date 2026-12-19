@@ -2,6 +2,7 @@
 title: "The supply-chain gaps on the risky components page are closed"
 kind: security
 issue: 2220
+pr: 2225
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 The service image no longer carries xml-crypto, which only the tests use, and

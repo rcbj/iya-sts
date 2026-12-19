@@ -2,6 +2,7 @@
 title: "Four management API findings from the request-schema fuzz run"
 kind: fixed
 issue: 2698
+pr: 2702
 ---
 
 - `POST /admin-api/spiffe/federation-remove` answered 500 to a `trustDomain`

@@ -2,6 +2,7 @@
 title: An attribute source's scheduled refresh keeps its place on several nodes
 kind: fixed
 issue: 1590
+pr: 2902
 ---
 
 A scheduled refresh of an attribute source kept its place in the list of

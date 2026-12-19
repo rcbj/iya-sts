@@ -2,6 +2,7 @@
 title: "Post-quantum verifiable credentials with idptools.com, in two videos"
 kind: added
 issue: 2578
+pr: 2579
 ---
 
 A new page, [Post-quantum verifiable credentials](verifiable-credential-pqc-videos.md),

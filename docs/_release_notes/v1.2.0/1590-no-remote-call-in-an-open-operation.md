@@ -1,7 +1,8 @@
 ---
-title: "nothing is changed at another party while the operation that asked for it is still open"
+title: "Nothing is changed at another party while the operation that asked for it is still open"
 kind: behaviour-change
 issue: 1590
+pr: 2910
 ---
 
 A call that changes something at another party is now made only with the

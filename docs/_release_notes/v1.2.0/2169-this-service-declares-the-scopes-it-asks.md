@@ -1,7 +1,8 @@
 ---
-title: "this service declares the scopes it asks a partner for"
+title: "This service declares the scopes it asks a partner for"
 kind: behaviour-change
 issue: 2169
+pr: 2176
 ---
 
 Where this service is the relying party and registers itself, it now

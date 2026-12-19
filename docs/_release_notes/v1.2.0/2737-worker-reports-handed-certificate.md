@@ -2,6 +2,7 @@
 title: "Request workers report the TLS certificate algorithm they really present"
 kind: fixed
 issue: 2737
+pr: 2742
 ---
 
 With `tls.certificateAlgorithms` listing ML-DSA first on a runtime that

@@ -2,6 +2,7 @@
 title: "A service administrator's protected console writes work in a trust realm"
 kind: fixed
 issue: 2491
+pr: 2565
 ---
 Earlier 1.2.0 development builds refused every write the console protects
 with a transaction identifier (regenerating a client secret, granting a

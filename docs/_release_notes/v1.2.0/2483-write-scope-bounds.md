@@ -1,7 +1,8 @@
 ---
-title: "the values held for putting a refused request back are freed and bounded"
+title: "The values held for putting a refused request back are freed and bounded"
 kind: fixed
 issue: 2483
+pr: 2495
 ---
 
 The values kept so that a refused request could be put back (#2454) were
