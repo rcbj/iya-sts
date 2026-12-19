@@ -234,9 +234,19 @@ function section(lines, s) {
   if (registry.on(s.surface).some(function (row) {
     return row.weak;
   })) {
-    lines.push('A weak algorithm (SHA-1, RIPEMD-160) is refused in product ' +
-               'mode, and accepted in development only where its own ' +
-               'setting allows it, whatever the list says.');
+    // #3037: a weak row that is not SHA-1 (RIPEMD-160, SHA-224, SHA3-224,
+    // XML only today) is the accept list's to admit in product.
+    const listed = registry.on(s.surface).some(function (row) {
+      return row.weak && !row.sha1;
+    });
+    lines.push(listed
+      ? 'A weak algorithm is refused in product mode. SHA-1 is accepted in ' +
+        'development only where its own setting allows it, whatever the ' +
+        'list says. RIPEMD-160, SHA-224 and SHA3-224 are accepted in ' +
+        'development, and in product only where the accept list names them.'
+      : 'A weak algorithm (SHA-1) is refused in product mode, and accepted ' +
+        'in development only where its own setting allows it, whatever the ' +
+        'list says.');
     lines.push('');
   }
   if (cose) {

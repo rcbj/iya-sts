@@ -65,9 +65,14 @@ const PINS = {
   // Moved on 2026-12-12 (#2696), deliberately: ML-DSA-65-ES384 and
   // ML-DSA-87-ES384 at their provisional XML identifiers.
   // It was '682b1645360a11078960c86e44f21c74'.
-  xmlSignatureMethods: 'c0767e2ebc2b441ba2a494f39596a878',
+  // Moved on 2026-12-19 (#3037), deliberately: the five SHA-224 and SHA3-224
+  // SignatureMethods are `weak`, nothing else (flipping the flag back gives
+  // the old pin). It was 'c0767e2ebc2b441ba2a494f39596a878'.
+  xmlSignatureMethods: 'f87f43a59c978462a1293e831ea84a0e',
   xmlSignaturesRefused: '1c5e033a2191d97f2fe56b562d204e29',
-  xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
+  // Moved on 2026-12-19 (#3037), deliberately: the SHA-224 and SHA3-224
+  // DigestMethods are `weak`. It was 'accf42b61b00d4c0bac63ec97446db15'.
+  xmlDigestMethods: '2da796b0f1341c2eaf3bcb8a727685e1',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
   httpSignatureAlgorithms: 'cffcb869d804ddb12b418af683cfd61b',
   // Moved on 2026-12-11 (#2636), deliberately: RFC 10082's composites,
@@ -268,7 +273,9 @@ module.exports = {
       t.check(row.pqc === null || row.pqc === 'pq' || row.pqc === 'composite',
         'a row\'s post-quantum class is a signature\'s', row.id);
       if (row.hash) {
-        t.check(row.weak === (row.hash === 'sha1' || row.hash === 'ripemd160'),
+        // SHA-224 and SHA3-224 joined SHA-1 and RIPEMD-160 with #3037.
+        t.check(row.weak === (['sha1', 'ripemd160', 'sha224', 'sha3-224']
+          .indexOf(row.hash) >= 0),
           'a row is weak exactly when its hash is', row.id);
         t.check(row.sha1 === (row.hash === 'sha1'),
           'a row is sha1 exactly when its hash is', row.id);
