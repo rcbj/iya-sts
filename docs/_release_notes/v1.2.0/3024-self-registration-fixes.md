@@ -2,6 +2,7 @@
 title: "Self-registration: two corrections"
 kind: fixed
 issue: 3024
+pr: 3039
 ---
 
 * On a database store, the first registration a request worker finished
