@@ -3431,6 +3431,14 @@
     "en": "fc2116e31d3ead37",
     "text": "frågar vilka dynamiskt valbara roller som ska användas för inloggningen och startar sedan den hållna sessionen med valet"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "FRÅGAS IGEN NÄR VILLKOREN ÄNDRAS (#1395). Med selfService.reacceptance påslaget (av som standard) HÅLLS en inloggning på inloggningsskärmen av en person vars registrerade godkännande anger en äldre version av villkoren eller integritetsmeddelandet än den som krävs nu kvar efter rollsteget och före varje aktivitet efter inloggning, och den här sidan anger varje ny version med en länk till den. Godkänn (/authn-api/mfa/{id}/terms) registrerar de visade versionerna och startar sessionen; Avböj registrerar ingenting, startar ingen session och går tillbaka till inloggningsskärmen. En person utan registrerat godkännande tillfrågas inte, och en ingång som inte kan rita den här sidan (federation, en plånbok, SPNEGO, ett certifikat) avvisas inte: personen tillfrågas vid nästa inloggning på skärmen. Kräver ett ?mfa=-id som den kvarhållna inloggningen skapat, så att följa den utan ett svarar 400."
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "ber en person att godkänna nya villkor eller ett nytt integritetsmeddelande och upprättar sedan inloggningssessionen den höll kvar"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "DEN ANDRA ANDRA FAKTORN (2026-09-10). Ett lösenordssteg som lyckades för någon som har en autentiseringsapp registrerad landar här, och den här slutpunkten ber om de sex siffror som deras app visar. Vid framgång registrerar sessionen amr [\"pwd\",\"otp\"] — RFC 8176:s värde, vars registerpost namnger RFC 4226 och RFC 6238 — och acr \"mfa\", vilket är det enda fall där den här tjänsten ärligt kan säga två faktorer. **KODEN KONTROLLERAS PÅ RIKTIGT I BÅDA LÄGENA**, till skillnad från lösenordet framför den: en verifierare av engångslösenord som godtog vilka sex siffror som helst vore inte tillåtande, den vore trasig, och det är SPNEGO-argumentet läst en andra gång. Hastighetsbegränsad per identitet OCH per adress, eftersom sex siffror är en miljon värden och detta är det minsta sökutrymmet i tjänsten. GET ÄR LÄNKEN *använd en kod i stället* från säkerhetsnyckelskärmen och skapar ingenting — den ritar sidan för ett steg som redan finns, och vägrar ett för någon som inte har någon registrering. **DEN REGISTRERAR INGEN**, vilket är hela skillnaden mot /authn/webauthn bredvid: att registrera innebär att få se en delad hemlighet, så det sker på /portal/mfa eller medan en aktiveringslänk förbrukas, och aldrig på en inloggningsskärm. En sida på inloggningsytan sedan #572: koden går till /authn-api/mfa/{id}/totp."
@@ -3658,6 +3666,10 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
     "en": "26fc9f7a66659a20",
     "text": "UTANFÖR SPECIFIKATION (#1072). Rollstegets val, prövat mot stegets erbjudande och varje rolls behörighetspolicy; den hållna sessionen startar med det."
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "INTE SPECIFICERAT (#1395). Villkorsstegets svar: godkänt registreras de versioner steget visade under personens registreringslås (en version som höjts under tiden ritar steget igen) och den kvarhållna sessionen startar; avböjt registreras ingenting och ingen session startar."
   },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",

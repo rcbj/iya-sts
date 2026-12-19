@@ -10097,6 +10097,26 @@ const ENDPOINTS: EndpointEntry[] = [
           'each asked of its policy again at every issuance. Needs an ?mfa= ' +
           'id minted by the held sign-in, so following it bare answers 400.'
   },
+  { path: '/authn/terms', group: 'Authentication',
+    name: 'New terms step',
+    specs: ['oidc'],
+    effect: 'asks a person to accept new terms or a new privacy notice, ' +
+            'then establishes the sign-on session it held',
+    what: 'ASKED AGAIN WHEN THE TERMS CHANGE (#1395). With ' +
+          'selfService.reacceptance on (off by default), a sign-in at the ' +
+          'sign-in screen by a person whose recorded acceptance names an ' +
+          'older terms or privacy-notice version than the one required now ' +
+          'is HELD after the role step and before any post-login activity, ' +
+          'and this page names each new version with a link to it. Accept ' +
+          '(/authn-api/mfa/{id}/terms) records the versions shown and starts ' +
+          'the session; Decline records nothing, starts no session and ' +
+          'returns to the sign-in screen. A person with no recorded ' +
+          'acceptance is not asked, and a door that cannot draw this page ' +
+          '(federation, a wallet, SPNEGO, a certificate) is not refused: ' +
+          'the person is asked at their next sign-in at the screen. Needs ' +
+          'an ?mfa= id minted by the held sign-in, so following it bare ' +
+          'answers 400.'
+  },
   { path: '/authn/totp', group: 'Authentication',
     name: 'One-time code second-factor step',
     specs: ['rfc6238', 'rfc4226', 'oidc'],
@@ -10386,6 +10406,13 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#1072). The role step\'s choice, held to the step\'s ' +
           'own offer and each role\'s eligibility policy now; the held ' +
           'session starts with it.' },
+  { path: '/authn-api/mfa/:id/terms', group: 'Authentication',
+    name: 'Accept or decline new terms after signing in', specs: [],
+    what: 'NON-SPEC (#1395). The terms step\'s answer: accepted, the ' +
+          'versions the step showed are recorded under the person\'s ' +
+          'registration lock (a version raised meanwhile draws the step ' +
+          'again) and the held session starts; declined, nothing is ' +
+          'recorded and no session starts.' },
   { path: '/authn-api/mfa/:id/email/send', group: 'Authentication',
     name: 'Mail a sign-in code or link', specs: [],
     what: 'NON-SPEC (#573). To the verified address only; a resend ' +

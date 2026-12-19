@@ -35320,7 +35320,43 @@ const CODES = [
       'name that folds to an existing person\'s could not be ruled out. ' +
       'The link is not spent.',
     spec: 'HTTP 503 "The directory is being indexed. Try again in a few ' +
-      'minutes."' }
+      'minutes."' },
+  { code: 'STS-SREG-0042',
+    summary: 'A sign-in at the sign-in screen was held, before its session ' +
+      'started, because selfService.reacceptance is on and the person\'s ' +
+      'recorded acceptance names an older terms or privacy-notice version ' +
+      'than the one required now. Not a failure: the terms step is drawn ' +
+      'in place of the refusal.',
+    spec: 'the terms step, /authn/terms' },
+  { code: 'STS-SREG-0043',
+    summary: 'A person declined the new terms or privacy notice at the ' +
+      'terms step. Nothing was recorded and no session was started; the ' +
+      'pending sign-in was put back on the sign-in screen with the reason.',
+    spec: 'HTTP 400, next "refused", the sign-in screen says why' },
+  { code: 'STS-SREG-0044',
+    summary: 'An acceptance at the terms step named a version that is no ' +
+      'longer the one required: the setting was changed while the page was ' +
+      'open. Nothing was written; the step is drawn again with the version ' +
+      'required now.',
+    spec: 'HTTP 400 "The terms changed while this page was open."' },
+  { code: 'STS-SREG-0045',
+    summary: 'An acceptance at the terms step could not be recorded: the ' +
+      'person\'s registration lock was held by another act or could not be ' +
+      'asked, or the directory did not store the consent lines. The step ' +
+      'stays, to answer again.',
+    spec: 'HTTP 409 "Your acceptance could not be recorded."' },
+  { code: 'STS-SREG-0046',
+    summary: 'A person with new terms to accept signed in through a door ' +
+      'that cannot draw the terms step (federation, a wallet, SPNEGO, a ' +
+      'certificate). The session started; they are asked at their next ' +
+      'sign-in at the sign-in screen.',
+    spec: 'log only' },
+  { code: 'STS-SREG-0047',
+    summary: 'A marketing-consent change on /account-api/self-service ' +
+      '(an opt-in or a withdrawal) could not take the person\'s ' +
+      'registration lock: another act on the account held it, or the ' +
+      'claim store could not be asked. Nothing was written.',
+    spec: 'HTTP 409 "Another change to this account is being made."' }
   // ===== END ===============================================================
 ];
 
