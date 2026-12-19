@@ -2,6 +2,7 @@
 title: "PKI: each authority's issued and revoked lists can be searched and paged again"
 kind: fixed
 issue: 3025
+pr: 3033
 ---
 
 On Protocols → PKI, the search box and the page links of each authority's
