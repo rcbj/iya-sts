@@ -2,6 +2,7 @@
 title: "A WS-Federation token is encrypted to a relying party that registered a certificate"
 kind: added
 issue: 2981
+pr: 2986
 ---
 
 The WS-Federation identity provider encrypts the token to a relying party
