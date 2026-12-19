@@ -1450,8 +1450,11 @@ var config = {
     accessRequestDisplay: false,       // Display hints on access requests
     accessRequestForm: false,          // Hosted form for access requests
     accessRequestCatalogs: false,      // Catalogs for access requests
+    accessRequestCatalogItemFields: false, // Catalog item details on access requests
     accessRequestActor: false,         // Acting parties on access requests
+    accessRequestActorRouting: false,  // Route access requests by actor
     accessRequestBulk: false,          // Bulk access requests
+    accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
     accessRequestMaxBulkItems: 16,     // Items in one bulk access request
     callbackAttempts: 5,               // Access request callback attempts
     callbackBackoffS: 60,              // Access request callback backoff (seconds)

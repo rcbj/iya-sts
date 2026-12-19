@@ -9847,6 +9847,14 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog 設定檔（#1204）：advice 列出 urn:sts:xacml:advice:access-request:entitlement 值的已記錄可申請拒絕帶有 request_catalogs_url，其 Catalogs Document 與 Catalog Endpoint 只回應該拒絕所回應的呼叫端，提交必須在 requested_access.entitlement 中選擇其中一項權限，核准會將其作為可信事實帶給政策。關閉時忽略 advice 的權限，兩個端點回應 403。"
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "存取申請中的目錄項目詳情"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "AuthZEN Access Request Catalog 設定檔第 8 節的 Catalog Item 成員（#2022）：權限的 risk_level 與 owner，取自 advice 的 entitlement-risk 與 entitlement-owner（value|text），以及 granted: true——當主體已持有同一呼叫端為同一元組申請的該權限的有效核准時。僅供 PEP 參考，從不是決定。需要 authzen.accessRequestCatalogs。關閉時，一個項目只有其值與標籤。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "存取申請中的代理方"
@@ -9855,6 +9863,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation 設定檔（#1204）：存取申請的 client.actor 鏈依據呼叫端自己的憑證驗證（即呼叫端本身這一環，或其自身存取權杖的 act 鏈），否則拒絕；client.source 會被記錄。兩者都顯示給核准人並寫入稽核日誌，均不作為政策事實。關閉時兩者都被接受但從不讀取。"
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "依代理方路由存取申請"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "依代理方路由核准（#2022，AuthZEN Actor Delegation 設定檔第 3 節）：當可申請拒絕的 advice 指明 approver-actor-owners 時，申請中經驗證的 client.actor 鏈所指明的本領域每個應用程式或服務帳戶的擁有者也是核准人：被列出、收到郵件，並依存取控制政策具備資格。需要 authzen.accessRequestActor。關閉時，該 advice 不路由給任何人。"
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "批次存取申請"
@@ -9862,6 +9878,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests 設定檔（#1204）：帶 items 的提交（每一項都帶自己的拒絕）會像單一提交一樣逐項檢查，並回應一個 Task Handle，其狀態彙總各項（各項結局不同時為 partial），每一項都帶有自己的結果。每一項單獨核准、單獨重新評估。關閉時 items 照舊被拒絕。"
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "批次存取申請的回呼"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "批次存取申請上的回呼（#2022，AuthZEN Callback Notifications 設定檔搭配 Bulk Access Requests 設定檔）：與單一申請的回呼一樣限於呼叫端註冊的 URL，在沒有待處理項時傳送一次，回報彙總狀態（approved、denied、expired、cancelled、failed，或各項結局不同時為 partial），並附帶該批的 Task Handle 及其 items。像任何回呼一樣重試。需要 authzen.accessRequestBulk。關閉時，批次申請上的回呼被拒絕。"
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",

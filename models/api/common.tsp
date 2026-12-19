@@ -945,7 +945,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithDescriptionAgent {@js(#{`description`:"The agent's SPIFFE ID.",`pattern`:"\\S",`x-handler-refuses`:#["pattern"]}) `agent`: string}
 
-@hoisted model WithRolesGroupsOwners {`roles`?: (string)[]; `groups`?: (string)[]; `owners`?: boolean}
+@hoisted model WithRolesGroupsOwners {`roles`?: (string)[]; `groups`?: (string)[]; `owners`?: boolean; @js(#{`description`:"The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`)."}) `actorOwners`?: boolean}
 
 @hoisted model WithRequiresOwnerMaxOwnersDn {`requiresOwner`?: boolean; `maxOwners`?: numeric; `dn`?: string}
 

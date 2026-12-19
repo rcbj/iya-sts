@@ -9847,6 +9847,14 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog प्रोफ़ाइल (#1204): दर्ज अनुरोध-योग्य अस्वीकृति, जिसका advice urn:sts:xacml:advice:access-request:entitlement मान सूचीबद्ध करता है, request_catalogs_url रखती है, उसका Catalogs Document और Catalog Endpoint उसी कॉलर को उत्तर देते हैं जिसे अस्वीकृति दी गई थी, सबमिशन को requested_access.entitlement में किसी एक अधिकार को चुनना होता है, और अनुमोदन उसे विश्वसनीय तथ्य के रूप में नीति तक ले जाता है। बंद होने पर advice के अधिकार अनदेखे होते हैं और दोनों endpoint 403 देते हैं।"
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "एक्सेस अनुरोधों में कैटलॉग item का विवरण"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "AuthZEN Access Request Catalog प्रोफ़ाइल, खंड 8 (#2022) के Catalog Item सदस्य: किसी अधिकार का risk_level और owner, advice के entitlement-risk और entitlement-owner (value|text) से, और granted: true जहाँ subject के पास पहले से उसका एक सक्रिय अनुमोदन है जो उसी कॉलर ने उसी tuple के लिए माँगा था। PEP के लिए केवल जानकारी, कभी निर्णय नहीं। authzen.accessRequestCatalogs आवश्यक है। बंद होने पर item केवल उसका मान और लेबल होता है।"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "एक्सेस अनुरोधों में कार्य करने वाले पक्ष"
@@ -9855,6 +9863,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation प्रोफ़ाइल (#1204): एक्सेस अनुरोध की client.actor श्रृंखला कॉलर के अपने क्रेडेंशियल के विरुद्ध जाँची जाती है (एक कड़ी जो स्वयं कॉलर है, या उसके अपने एक्सेस टोकन की act श्रृंखला) और अन्यथा अस्वीकार की जाती है, और client.source दर्ज किया जाता है। दोनों अनुमोदकों को और ऑडिट लॉग में दिखाए जाते हैं, और कोई भी नीति का तथ्य नहीं है। बंद होने पर दोनों स्वीकार किए जाते हैं और कभी पढ़े नहीं जाते।"
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "एक्सेस अनुरोधों को कार्य करने वाले पक्ष के अनुसार रूट करें"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "किसी actor के अनुसार अनुमोदन की रूटिंग (#2022, AuthZEN Actor Delegation प्रोफ़ाइल, खंड 3): जहाँ किसी अनुरोध-योग्य अस्वीकृति का advice approver-actor-owners का नाम लेता है, वहाँ इस क्षेत्र के हर उस एप्लिकेशन या सेवा खाते के स्वामी, जिसका नाम अनुरोध की सत्यापित client.actor श्रृंखला लेती है, भी अनुमोदक होते हैं: सूचीबद्ध, मेल द्वारा सूचित और एक्सेस-नियंत्रण नीति के अंतर्गत पात्र। authzen.accessRequestActor आवश्यक है। बंद होने पर वह advice किसी को रूट नहीं होता।"
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "थोक एक्सेस अनुरोध"
@@ -9862,6 +9878,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests प्रोफ़ाइल (#1204): items वाला सबमिशन, जिसमें हर item अपनी अस्वीकृति रखता है, एक-एक item करके वैसे ही जाँचा जाता है जैसे एकल सबमिशन, और एक Task Handle देता है जिसकी स्थिति उसके items को जोड़ती है (अलग-अलग परिणाम होने पर partial) और जिसका हर item अपना परिणाम रखता है। हर item अलग से स्वीकृत और फिर से मूल्यांकित होता है। बंद होने पर items पहले की तरह अस्वीकार होता है।"
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "बल्क एक्सेस अनुरोधों पर callbacks"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "बल्क एक्सेस अनुरोध पर callback (#2022, AuthZEN Callback Notifications प्रोफ़ाइल के साथ Bulk Access Requests प्रोफ़ाइल): एकल अनुरोध के callback की तरह कॉलर के पंजीकृत URL तक सीमित, और कोई item लंबित न रहने पर एक बार भेजा जाता है, संयुक्त स्थिति के लिए (approved, denied, expired, cancelled, failed, या partial जब items अलग-अलग परिणामों पर समाप्त हुए), बंडल के Task Handle और उसके items के साथ। किसी भी callback की तरह पुनः आज़माया जाता है। authzen.accessRequestBulk आवश्यक है। बंद होने पर बल्क अनुरोध पर callback अस्वीकार होता है।"
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",

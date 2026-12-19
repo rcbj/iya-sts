@@ -9847,6 +9847,14 @@
     "en": "5809e31e9afa317e",
     "text": "Das AuthZEN Access Request Catalog Profile (#1204): Eine aufgezeichnete anforderbare Ablehnung, deren Advice Werte urn:sts:xacml:advice:access-request:entitlement aufführt, trägt request_catalogs_url, ihr Catalogs Document und ihr Catalog Endpoint antworten dem Aufrufer, dem die Ablehnung geantwortet wurde, eine Einreichung muss eine der Berechtigungen in requested_access.entitlement wählen, und die Genehmigung bringt sie als vertrauenswürdige Tatsache zur Richtlinie. Aus: Die Berechtigungen des Advice werden ignoriert und die beiden Endpunkte antworten 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Details der Katalogelemente bei Zugriffsanfragen"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Die Catalog-Item-Member des AuthZEN Access Request Catalog Profile, Abschnitt 8 (#2022): risk_level und owner einer Berechtigung, aus entitlement-risk und entitlement-owner des Advice (value|text), und granted: true, wo das Subjekt bereits eine gültige Genehmigung davon hält, die derselbe Aufrufer für dasselbe Tupel angefragt hat. Informativ für den PEP, nie eine Entscheidung. Erfordert authzen.accessRequestCatalogs. Aus: Ein Element ist nur sein Wert und sein Label."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Handelnde Parteien bei Zugriffsanfragen"
@@ -9855,6 +9863,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "Das AuthZEN Actor Delegation Profile (#1204): Die client.actor-Kette einer Zugriffsanfrage wird gegen den eigenen Berechtigungsnachweis des Aufrufers geprüft (ein Glied, das der Aufrufer selbst ist, oder die act-Kette seines eigenen Zugriffstokens) und sonst abgelehnt, und client.source wird aufgezeichnet. Beide werden den Genehmigern und dem Audit-Log gezeigt, und keines ist eine Richtlinientatsache. Aus: Beide werden angenommen und nie gelesen."
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Zugriffsanfragen nach handelnder Partei weiterleiten"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "Weiterleitung der Genehmigung nach einem Akteur (#2022, das AuthZEN Actor Delegation Profile, Abschnitt 3): Wo der Advice einer anforderbaren Ablehnung approver-actor-owners nennt, sind die Besitzer jeder Anwendung und jedes Dienstkontos dieses Realms, die die geprüfte client.actor-Kette der Anfrage nennt, ebenfalls Genehmiger: aufgelistet, per Mail benachrichtigt und nach der Zugriffskontrollrichtlinie berechtigt. Erfordert authzen.accessRequestActor. Aus: Dieser Advice wird an niemanden weitergeleitet."
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "Sammel-Zugriffsanfragen"
@@ -9862,6 +9878,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "Das AuthZEN Bulk Access Requests Profile (#1204): Eine Einreichung mit items, jedes mit seiner eigenen Ablehnung, wird Element für Element wie eine einzelne geprüft und beantwortet ein Task Handle, dessen Status seine Elemente zusammenfasst (partial, wenn sie verschieden geendet haben) und dessen Elemente jeweils ihr eigenes Ergebnis tragen. Jedes Element wird für sich genehmigt und neu bewertet. Aus: items wird wie bisher abgelehnt."
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Callbacks bei Sammel-Zugriffsanfragen"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Ein Callback bei einer Sammel-Zugriffsanfrage (#2022, das AuthZEN Callback Notifications Profile zusammen mit dem Bulk Access Requests Profile): an die registrierten URLs des Aufrufers gebunden wie der einer einzelnen Anfrage und einmal gesendet, sobald kein Element mehr wartet, für den zusammengefassten Status (approved, denied, expired, cancelled, failed oder partial, wenn die Elemente verschieden geendet haben), mit dem Task Handle des Bündels und seinen items. Wird wiederholt wie jeder Callback. Erfordert authzen.accessRequestBulk. Aus: Ein Callback bei einer Sammelanfrage wird abgelehnt."
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
