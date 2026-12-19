@@ -6499,12 +6499,12 @@ nothing** now.
 | `mirror` | `.github/scripts/mirror-images.sh missing` — the one job with `packages: write`, for the PRIVATE mirror | 30 |
 | `build` | `./run-tests.sh --build-only` (every image, the SAML peers' profile on), then `.github/scripts/stack-images.sh save` → the artifact `stack-images`, one day | 50 |
 | `unit` | the tests image, `run-report.js --no-protocol --unit-concurrency=4`, no stack | 90 |
-| `mode` (matrix) | `./run-tests.sh --no-build --modes=<mode> --protocol=only`, all six modes of `STS_ALL_MODES` (memory / single-node / mariadb / cluster / cells / fuzz), one runner each, fail-fast off; the matrix hands each its bound (6000 / 11400 / 13200 / 16200 / 12000 / 18000 s), from run 43622250478's measurements (memory 69 min, single-node 133, both within minutes of the first bounds) or the laptop's times ×1.5 plus about 40%; `cluster`'s from runs 43642810770 (150 min) and 43735265596 (cut off at 220, about 228 needed) | 150 / 240 / 250 / 300 / 230 / 330 |
+| `mode` (matrix) | `./run-tests.sh --no-build --modes=<mode> --protocol=only`, all six modes of `STS_ALL_MODES` (memory / single-node / mariadb / cluster / cells / fuzz), one runner each (fuzz four, one per lane, since #3022), fail-fast off; the matrix hands each its bound (7800 / 11400 / 13200 / 16200 / 12000 / 12600 s per fuzz lane), from run 43622250478's measurements (memory 69 min, single-node 133, both within minutes of the first bounds) or the laptop's times ×1.5 plus about 40%; `cluster`'s from runs 43642810770 (150 min) and 43735265596 (cut off at 220, about 228 needed) | 180 / 240 / 250 / 300 / 230 / 240 per fuzz lane |
 | `openid-conformance`, `-oidcc` | the plans, by lane, `--no-build` | 355 |
 | `openapi-breaking` | pull requests: `tests/tools/oasdiff-gate.sh`, logged in (it was a 401 on every PR) | 75 |
 | `rust` | every push and pull request: `cargo fmt --check`, `cargo check --workspace --locked` (without dev-dependencies, so #2000's kind of miss fails the PR, 2026-11-23) and `cargo test --workspace --locked` in the mirrored `rust:1.97-bookworm` (#1830): the PEP's tests, the engine's OASIS conformance and the model tests ran in no CI job before | 45 |
 | `dependency-windows` | the advisory windows of both lockfiles, the root's and `sdk/`'s (#2159), each finding naming its lockfile | 10 |
-| `coverage` | `./run-coverage.sh --no-build`, on the nightly schedule and by hand only | 210 |
+| `coverage (unit)`, `coverage (protocol)`, `coverage` | `./run-coverage.sh --no-build --no-protocol --unit-concurrency=4` and `--protocol=only`, each half on a runner of its own, each uploading its raw V8 data (`coverage-raw-<half>`, one day); then `--render-only` renders both into `coverage-report` and fails when a half failed (#3022). On the nightly schedule and by hand only | 150 / 180 / 45 |
 
 * **Triggers**: a push to develop or main, a pull request into either, by
   hand, nightly. A schedule runs the default branch's copy of the file, so
@@ -6536,6 +6536,21 @@ nothing** now.
   (this file, *A UNIT JOB DOES NOT INHERIT THE STACK'S DEPLOYMENT
   VARIABLES*). A file that flakes only at concurrency 4 goes on
   `UNIT_ALONE` with the reason.
+* **THE FUZZ MODE AND THE COVERAGE RUN ARE SPLIT ACROSS RUNNERS (#3022,
+  2026-12-19)**, because each had outgrown one. Fuzz took 270 minutes on
+  2026-11-20 and ran into its 300-minute bound on every full run from
+  2026-11-27 (run 50451653742: the fuzz-21 admin-api cell alone 11,609 s,
+  overlapped with the other two realms', and the service cell after them
+  never finished). Coverage, one job of 210 minutes, took 133-208 a night
+  and was cancelled at the limit on seven of the twenty nights from
+  2026-11-29, with no report. Fuzz is four `mode` rows, one per lane
+  (`STS_SCHEMATHESIS_LANES`, `schemathesis_kit.js`'s `selectedLanes()`:
+  `fuzz-base`, `fuzz-9700`, `fuzz-21`, and `pep,service`), each its own
+  stack; `tests/schemathesis_realm_lanes.js` holds that the rows plan every
+  cell exactly once. A bare `./run-tests.sh --modes=fuzz` is still every
+  lane on one stack. Coverage is the two halves `run-report.js` already
+  separates, and a render job over both halves' raw data
+  (`./run-coverage.sh --render-only`).
 * **`tests/Dockerfile`'s `go install` of lego and scepclient retries** five
   times with `GOPROXY=https://proxy.golang.org,direct`; two of ten sampled
   builds had died on a proxy or sumdb stream error.

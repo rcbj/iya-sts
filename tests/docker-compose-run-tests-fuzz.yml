@@ -46,6 +46,11 @@ services:
       # MEASURE_CHECKS): `conforming` counts conforming bodies refused 400.
       # Forwarded the same way; the default must stay empty.
       - STS_SCHEMATHESIS_MEASURE=${STS_SCHEMATHESIS_MEASURE:-}
+      # The lanes this runner takes (#3022, schemathesis_kit.js's
+      # selectedLanes()): fuzz-base, fuzz-9700, fuzz-21, pep, service. CI
+      # gives each realm a runner and the last two one more. Forwarded the
+      # same way; the default must stay empty, which is every lane.
+      - STS_SCHEMATHESIS_LANES=${STS_SCHEMATHESIS_LANES:-}
 
   # THE PROCESS-LEVEL DPoP FALLBACK (#1299). The kit re-asserts each realm's
   # DPoP replay headroom and short window before every cell (schemathesis_kit.js
