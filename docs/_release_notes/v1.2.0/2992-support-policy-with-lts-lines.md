@@ -2,6 +2,7 @@
 title: "The support policy is published, and 1.2.x is the first LTS line"
 kind: added
 issue: 2992
+pr: 2994
 ---
 The [support policy](support-policy.md) says which release lines receive
 fixes, of what kind and until when. A line is Active, Security only or at
