@@ -2151,7 +2151,7 @@ async function run(t) {
           'yet known is refused six times with a sentence to try again, ' +
           'none counted against the link, which works once it is known',
           say(got.r78));
-  t.check(got.mark3024 && got.mark3024.status === 201 &&
+  t.check(got.mark3024 && got.mark3024.status === HttpStatus.CREATED &&
           got.mark3024.primed >= 1, '#3024. step 2 reads the fold ' +
           'backfill\'s done mark before it judges a miss, so a process ' +
           'that had not yet seen the mark does not refuse 503',
