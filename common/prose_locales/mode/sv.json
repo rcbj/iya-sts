@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "En upprepad tokenparameter avvisas, en partners utloggningstoken måste ha typen logout+jwt om inte federation.allowUntypedLogoutToken är på, vidarebefordrade adresser kräver global.trustedProxies, och texten i ett internt fel stannar i loggen."
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "En SAML-, WS-Federation- eller federationsbegäran anger varje parameter en gång"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "En parameter som upprepas i frågesträngen eller i brödtexten, eller anges i båda, slås samman: brödtexten vinner över frågan, och det sista av ett upprepat formulärfält räknas."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "Den avvisas med HTTP 400 (STS-CORE-0173), på protokollets felsida, eller som invalid_request vid slutpunkten för back-channel-utloggning."
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "Loggar och databas innehåller inga välkända hemligheter"

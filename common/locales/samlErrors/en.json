@@ -48,6 +48,7 @@
   "refusal.STS-SAML-0120": "You chose not to sign in to this application, so nothing was sent to it.",
   "refusal.STS-RISK-0017": "This sign-in needs a second factor or a security key, and this page cannot ask for one.",
   "refusal.STS-CORE-0121": "This part of the service is being removed, so it no longer issues anything.",
+  "refusal.STS-CORE-0173": "This request gave the same parameter more than once — in its address, in its form, or in both — and each parameter may be given only once.",
   "background.saml2": "This is a page rather than a SAML Response because the request never got as far as naming somewhere this service may send one. Once an assertion consumer service is known, a failure is delivered there as a Response carrying a status code, as saml-core-2.0-os section 3.2.2 requires.",
   "background.saml11": "This is a page rather than a SAML Response because the SAML 1.1 browser profiles have no request message: the browser arrived here unsolicited, so there is nothing to answer and no InResponseTo to name. A failure sent to the relying party would be a document it never asked for.",
   "background.paos": "It is refused rather than quietly answered over HTTP POST, because a service provider that asked for PAOS and received a form post would conclude that PAOS worked.",

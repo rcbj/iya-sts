@@ -110,5 +110,6 @@
   "refusal.STS-RISK-0016": "Authentication failed.",
   "refusal.STS-RISK-0017": "Authentication failed: this sign-in needs an extra step this address cannot ask for.",
   "refusal.STS-RISK-0018": "Authentication failed: this sign-in needs an extra step, and the account has no way to take it.",
-  "refusal.STS-ATTR-0012": "Information this sign-in needs could not be read, so it was refused."
+  "refusal.STS-ATTR-0012": "Information this sign-in needs could not be read, so it was refused.",
+  "refusal.STS-CORE-0173": "This request gave the same parameter more than once — in its address, in its form, or in both — and each parameter may be given only once."
 }

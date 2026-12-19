@@ -48,6 +48,7 @@
   "refusal.STS-SAML-0120": "Pinili mong hindi mag-sign in sa application na ito, kaya walang naipadala rito.",
   "refusal.STS-RISK-0017": "Kailangan ng pag-sign in na ito ng second factor o security key, at hindi ito mahihingi ng pahinang ito.",
   "refusal.STS-CORE-0121": "Inaalis na ang bahaging ito ng serbisyo, kaya wala na itong inilalabas.",
+  "refusal.STS-CORE-0173": "Ibinigay ng kahilingang ito ang parehong parameter nang higit sa isang beses — sa address nito, sa form nito, o sa pareho — at ang bawat parameter ay maaaring ibigay nang isang beses lamang.",
   "background.saml2": "Pahina ito sa halip na isang SAML Response dahil hindi umabot ang request sa pagtukoy ng lugar na mapapadalhan ng serbisyong ito ng sagot. Kapag kilala na ang isang assertion consumer service, ihahatid doon ang pagkabigo bilang isang Response na may status code, gaya ng hinihingi ng saml-core-2.0-os section 3.2.2.",
   "background.saml11": "Pahina ito sa halip na isang SAML Response dahil walang request message ang mga browser profile ng SAML 1.1: dumating dito ang browser nang walang humihiling, kaya walang sasagutin at walang InResponseTo na matutukoy. Ang pagkabigong ipapadala sa relying party ay isang dokumentong hindi nito kailanman hiningi.",
   "background.paos": "Tinatanggihan ito sa halip na tahimik na sagutin sa HTTP POST, dahil ang isang service provider na humingi ng PAOS at nakatanggap ng form post ay magpapasyang gumana ang PAOS.",

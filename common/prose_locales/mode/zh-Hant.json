@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "重複的權杖參數會被拒絕，合作夥伴的登出權杖必須為 logout+jwt 類型（除非開啟 federation.allowUntypedLogoutToken），轉送位址需要 global.trustedProxies，內部錯誤文字只保留在日誌中。"
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "SAML、WS-Federation 或聯合請求的每個參數只提供一次"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "在查詢字串或本文中重複、或在兩者中都提供的參數會被合併：本文優先於查詢，重複表單欄位以最後一個為準。"
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "它會以 HTTP 400 (STS-CORE-0173) 被拒絕，顯示在協定的錯誤頁面上，或在反向通道登出端點以 invalid_request 傳回。"
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "日誌和資料庫中沒有眾所周知的密鑰"

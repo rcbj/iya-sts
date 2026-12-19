@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "Tinatanggihan ang paulit-ulit na token parameter, dapat logout+jwt ang type ng Logout Token ng partner maliban kung naka-on ang federation.allowUntypedLogoutToken, kailangan ng global.trustedProxies ang mga forwarded address, at nananatili sa log ang text ng internal error."
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "Ang isang kahilingang SAML, WS-Federation o federation ay nagbibigay ng bawat parameter nang isang beses"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "Ang isang parameter na inulit sa query string o sa body, o ibinigay sa pareho, ay pinagsasama: nananaig ang body sa query, at ang huli sa isang inulit na field ng form ang binibilang."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "Ito ay tinatanggihan nang may HTTP 400 (STS-CORE-0173), sa pahina ng error ng protocol, o bilang invalid_request sa back-channel logout endpoint."
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "Walang kilalang lihim sa mga log at database"

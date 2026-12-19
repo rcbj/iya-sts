@@ -227,6 +227,9 @@ import PageLocale = require('./../common/page_locale');
 // `common/error_page.ts`'s. A library: it requires `audit`, `realms`,
 // `helpers` and the page's language, none of which requires this module.
 import ErrorPage = require('./../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('./../common/protocol_repeats');
 // THE FEDERATION PAGES' SHELL (#580): the landing page, and what the login
 // and linking endpoints say, drawn in the browser.
 import FederationPages = require('./federation_pages');
@@ -8606,6 +8609,10 @@ class FederationSp {
         Sentence.say('refusals.federation.what.notFoundByWebFinger'),
         Sentence.say('refusals.federation.notFoundByWebFinger'));
     }
+    if (this.refusedRepeat(req, res, record)) {
+      log.debug("Leaving the WebFinger endpoint. A repeated parameter.");
+      return undefined;
+    }
     const params: any = this.paramsOf(req);
     const typed = String(params.resource || '').trim().slice(0, 512);
     if (!typed) {
@@ -8926,18 +8933,42 @@ class FederationSp {
     return handle;
   }
 
+  // The query and the body, the body winning on a collision
+  // (`common/protocol_repeats.ts`'s merge). In product a parameter given twice
+  // never gets this far: `refusedRepeat()` answers it first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering FederationSp.paramsOf(). method=" + req.method);
-    const out = {};
-    Object.keys(req.query || {}).forEach((k) => { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach((k) => { out[k] = body[k]; });
-    }
+    const out = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving FederationSp.paramsOf(). " + Object.keys(out).length +
               ' parameter(s).');
     return out;
+  }
+
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041). A partner's
+  // answer — a SAMLResponse, a wresult, an authorization response (RFC 6749
+  // section 3.1: "MUST NOT be included more than once") — and a sign-in the
+  // partner starts carry one value of each parameter, so product refuses a
+  // repeat as every other malformed answer here is refused: on the
+  // relationship, on the error page. Development keeps the merge. True when it
+  // answered.
+  private refusedRepeat(req, res, record): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering FederationSp.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving FederationSp.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.refuse(res, record, HttpStatus.BAD_REQUEST,
+                'A parameter was given more than once',
+                'The request gives "' + name + '" more than once, in the ' +
+                'query string, in the body, or in both. The protocol defines ' +
+                'one value of each parameter.');
+    log.debug("Leaving FederationSp.refusedRepeat(). Refused.");
+    return true;
   }
 
   // Whether this bare GET is a fragment-encoded response arriving (#930): an
@@ -9063,6 +9094,11 @@ class FederationSp {
         Sentence.say('refusals.federation.what.mayNotStart'),
         Sentence.say('refusals.federation.initiateLoginOff',
                      { id: String(id) }));
+    }
+    if (this.refusedRepeat(req, res, record)) {
+      log.debug("Leaving the login initiation endpoint. A repeated " +
+                "parameter.");
+      return undefined;
     }
     const params: any = this.paramsOf(req);
     const iss = String(params.iss || '');
@@ -11600,6 +11636,12 @@ class FederationSp {
           : 'It is disabled. A response arriving for a disabled relationship ' +
             'is refused without being looked at — which is what disabling is ' +
             'for.');
+    }
+    // A repeat is refused before anything reads a parameter; a JARM answer
+    // re-entering with its claims (`opened`) was counted when it arrived.
+    if (!opened && this.refusedRepeat(req, res, record)) {
+      log.debug("Leaving FederationSp.consume(). A repeated parameter.");
+      return undefined;
     }
     // A FRAGMENT-ENCODED RESPONSE (#930) reaches this server as a GET with
     // nothing on it: the browser keeps the fragment. A relationship that

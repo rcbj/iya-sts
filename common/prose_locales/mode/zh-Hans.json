@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "重复的令牌参数被拒绝，合作方的注销令牌必须为 logout+jwt 类型（除非开启 federation.allowUntypedLogoutToken），转发地址需要 global.trustedProxies，内部错误文本只保留在日志中。"
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "SAML、WS-Federation 或联合请求的每个参数只提供一次"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "在查询字符串或正文中重复、或在两者中都提供的参数会被合并：正文优先于查询，重复表单字段以最后一个为准。"
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "它会以 HTTP 400 (STS-CORE-0173) 被拒绝，显示在协议的错误页面上，或在反向通道注销端点以 invalid_request 返回。"
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "日志和数据库中没有众所周知的密钥"

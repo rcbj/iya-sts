@@ -480,6 +480,13 @@ session cookie) needs Admin Read to read and Admin Write to write.
   authorization request with no `code_challenge` is refused `invalid_request`.
 * **A repeated parameter is refused** at the authorization and token endpoints
   (RFC 6749 section 3.2), rather than the last value being taken.
+* **A repeated SAML, WS-Federation or federation parameter is refused** —
+  repeated in the query string, repeated in a form body, or given in both —
+  with HTTP 400 (`STS-CORE-0173`) on the protocol's error page, and
+  `invalid_request` at the back-channel logout endpoint. Development merges
+  them, the body winning. See [SAML 2.0](saml2-sso.md),
+  [SAML 1.1](saml11.md), [WS-Federation](ws-federation.md) and
+  [Federation](federation.md).
 * **A public client is asked consent every time.** Nothing proves which program
   holds a public client's `client_id`, so an earlier answer does not cover it.
   This service's own applications are not asked. See

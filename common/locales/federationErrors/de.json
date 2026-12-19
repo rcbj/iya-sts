@@ -110,5 +110,6 @@
   "refusal.STS-RISK-0016": "Die Authentifizierung ist fehlgeschlagen.",
   "refusal.STS-RISK-0017": "Die Authentifizierung ist fehlgeschlagen: Diese Anmeldung braucht einen zusätzlichen Schritt, den diese Adresse nicht anfordern kann.",
   "refusal.STS-RISK-0018": "Die Authentifizierung ist fehlgeschlagen: Diese Anmeldung braucht einen zusätzlichen Schritt, und das Konto hat keine Möglichkeit, ihn zu tun.",
-  "refusal.STS-ATTR-0012": "Angaben, die diese Anmeldung braucht, konnten nicht gelesen werden, daher wurde sie abgelehnt."
+  "refusal.STS-ATTR-0012": "Angaben, die diese Anmeldung braucht, konnten nicht gelesen werden, daher wurde sie abgelehnt.",
+  "refusal.STS-CORE-0173": "Diese Anforderung hat denselben Parameter mehr als einmal angegeben – in ihrer Adresse, in ihrem Formular oder in beiden –, und jeder Parameter darf nur einmal angegeben werden."
 }
