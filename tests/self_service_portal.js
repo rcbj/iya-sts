@@ -48,6 +48,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const HttpStatus = require('../common/http_status');
 const log = require('bunyan').createLogger({ name: 'self_service_portal',
   level: process.env.LOG_LEVEL || 'info' });
 
@@ -243,7 +244,7 @@ module.exports = {
     new portal.PortalRegistration(off.deps)
       .selfServiceView(fakeCtx(offSaid), {}, caller);
     const offView = offSaid[0] && offSaid[0].body;
-    t.check(offSaid.length === 1 && offSaid[0].status === 200 &&
+    t.check(offSaid.length === 1 && offSaid[0].status === HttpStatus.OK &&
             offView.ok === true && offView.enabled === false &&
             offView.profile.offered === false &&
             offView.mechanisms.offered === false &&
@@ -336,7 +337,7 @@ module.exports = {
     const bSaid = [];
     new portal.PortalRegistration(broken.deps)
       .selfServiceView(fakeCtx(bSaid), {}, caller);
-    t.check(bSaid[0].status === 200 &&
+    t.check(bSaid[0].status === HttpStatus.OK &&
             bSaid[0].body.mechanisms.offered === true &&
             bSaid[0].body.mechanisms.readable === false &&
             bSaid[0].body.sessions.readable === true,
@@ -358,7 +359,7 @@ module.exports = {
       log.debug('Caught in run(): ' + ((e && e.message) || e));
       record = null;
     }
-    t.check(dSaid[0].status === 200 && file &&
+    t.check(dSaid[0].status === HttpStatus.OK && file &&
             file.name === 'account-export.json' &&
             file.mime === 'application/json' && record &&
             record.username === 'erin' &&
@@ -377,7 +378,8 @@ module.exports = {
     const dOffSaid = [];
     new portal.PortalRegistration(dOff.deps)
       .exportDownload(fakeCtx(dOffSaid), {}, caller);
-    t.check(dOffSaid.length === 1 && dOffSaid[0].status === 403 &&
+    t.check(dOffSaid.length === 1 &&
+            dOffSaid[0].status === HttpStatus.FORBIDDEN &&
             dOffSaid[0].code === 'STS-SREG-0001' &&
             dOff.reads.directory === 0,
             '4. refused with the master switch off',
@@ -388,7 +390,7 @@ module.exports = {
     const delSaid = [];
     new portal.PortalRegistration(del.deps)
       .requestDeletion(fakeCtx(delSaid), {}, caller, { confirm: true });
-    t.check(delSaid[0] && delSaid[0].status === 200 &&
+    t.check(delSaid[0] && delSaid[0].status === HttpStatus.OK &&
             delSaid[0].body.signedOut === true,
             '5. a deletion request answers signedOut',
             JSON.stringify(delSaid));
