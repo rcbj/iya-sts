@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "Les certificats auxquels doit aboutir la chaîne de signature d’un BLOB FIDO MDS3 (#62 P5), sous forme de lot PEM. Vide — la valeur par défaut — utilise la racine que documente FIDO, GlobalSign Root CA - R3, trouvée dans le propre magasin de racines de node : rien de spécifique à FIDO n’est livré avec ce service. Ne le définissez que pour épingler une autre racine, ou pour un BLOB de test."
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "Accepter les métadonnées FIDO signées en RSA-2048"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "Soumet la signature du BLOB FIDO MDS3, et la clé de son certificat de signature, au seuil RSA de 2048 bits de la RFC 7518 plutôt qu'à `keys.peerRsaMinBits` (#3005). FIDO signe le BLOB avec une clé RSA-2048, et aucun déploiement ne choisit cette taille : activé — par défaut — le vrai BLOB se charge en mode produit, dont le seuil pour un pair est 3072. Désactivé, il est soumis à `keys.peerRsaMinBits`, et le BLOB actuel de FIDO est alors refusé. Une clé de moins de 2048 bits est refusée dans les deux cas, et toutes les autres vérifications de la chaîne sont faites comme avant."
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "Adresse du BLOB de métadonnées FIDO"

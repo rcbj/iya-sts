@@ -19092,15 +19092,24 @@ async function verifyFidoMdsBlob(token, opts) {
     // asks the same checks of this signer as of any other (#1360).
     const path = await require('./certificate_trust')
       .path('fido-mds', ders[0], ders.slice(1), anchors,
-            { now: options.now, siteAsksRevocation: true });
+            { now: options.now, siteAsksRevocation: true,
+              // FIDO's signer certificate carries its RSA-2048 key (#3005).
+              rfcRsaFloor: config.value('risk.mdsAcceptRsa2048') !== false });
     if (!path.ok) {
       failure = 'the BLOB\'s signing chain does not verify: ' + path.reason;
     } else {
       pathChain = path.chain || null;
       try {
+        // FIDO'S KEY, NOT A PARTNER'S (#3005): held to RFC 7518's 2048
+        // rather than keys.peerRsaMinBits while risk.mdsAcceptRsa2048 is
+        // on, because FIDO signs every BLOB with RSA-2048 and nobody
+        // deploying this service chooses otherwise.
         verified = stsCrypto.verifyCompactJws(text,
                                               certificateFromDer(ders[0]).pem,
-                                              { algorithms: MDS_ALGORITHMS });
+                                              { algorithms: MDS_ALGORITHMS,
+                                                rfcRsaFloor: config.value(
+                                                  'risk.mdsAcceptRsa2048') !==
+                                                  false });
       } catch (e) {
         log.debug("Caught in verifyFidoMdsBlob(): " +
                   ((e && e.message) || e));

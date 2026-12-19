@@ -5320,7 +5320,7 @@ function peerRsaFloorBits() {
 
 // ---------------------------------------------------------------------------
 // `rfcRsaFloor: true` (#2479): AN RSA KEY HELD TO 2048, NOT TO THE PEER
-// FLOOR. keys.peerRsaMinBits is about a key a PARTNER chose. Three kinds of
+// FLOOR. keys.peerRsaMinBits is about a key a PARTNER chose. These kinds of
 // key are not that, and each caller that passes the option is one of them:
 //
 //   * THIS SERVICE'S OWN KEYS — `helpers.verifyOwnJws()`,
@@ -5334,6 +5334,9 @@ function peerRsaFloorBits() {
 //   * A WEBAUTHN KEY — `verifyCoseSignature()` passes the RFC floor itself,
 //     and the 'webauthn-attestation' purpose of `certificate_trust.ts` sets
 //     it for the attestation chain.
+//   * FIDO'S MDS3 BLOB SIGNER (#3005) — `pki.verifyFidoMdsBlob()`, while
+//     `risk.mdsAcceptRsa2048` is on (the default): FIDO signs with RSA-2048
+//     for everybody, and no deployment can ask for more.
 //
 // The option is never read from a request, and under 2048 is still refused
 // (RFC 7518 section 3.3, RFC 8230 section 5). PR #2465 carried the same
