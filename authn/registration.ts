@@ -392,7 +392,13 @@ class Registration {
    */
   discovery(req: Json, res: Json): void {
     log.debug("Entering Registration.discovery().");
-    void req;
+    // A NAME OR A HEADER NOBODY DECLARES IS REFUSED (#3024), as at every
+    // other `/authn-api` operation (#1483): the model's declaration.
+    if (this.deps.authnApi.shapeRefusedFor(req, res, 'GET',
+        '/authn-api/register/discovery', 'getAuthnRegisterDiscovery')) {
+      log.debug("Leaving Registration.discovery(). Shape.");
+      return;
+    }
     res.status(HttpStatus.OK).json(this.discoveryDocument());
     log.debug("Leaving Registration.discovery().");
   }
@@ -407,6 +413,11 @@ class Registration {
    */
   status(req: Json, res: Json): void {
     log.debug("Entering Registration.status().");
+    if (this.deps.authnApi.shapeRefusedFor(req, res, 'GET',
+        '/authn-api/register/status', 'getAuthnRegisterStatus')) {
+      log.debug("Leaving Registration.status(). Shape.");
+      return;
+    }
     const found = this.arrival(req);
     const name = found && found.session ?
       String(found.session.registrationUsername || '') : '';
@@ -2080,6 +2091,7 @@ class Registration {
       }
       const status = RegistrationPolicy.initialStatus(ready.switches, true,
         RegistrationPolicy.accountStatus());
+      await this.foldMarkSeen();
       if (!this.collisions(res, shaped.username, shaped.mail, '',
           'registerNative', 'json')) {
         log.debug("Leaving Registration.createNative(). Collision.");
@@ -2243,6 +2255,7 @@ class Registration {
         log.debug("Leaving Registration.createSocial(). Claim.");
         return;
       }
+      await this.foldMarkSeen();
       if (!this.collisions(res, username, mail, String(link.value), op,
           how)) {
         log.debug("Leaving Registration.createSocial(). Collision.");
@@ -3967,6 +3980,37 @@ class Registration {
     log.debug("Entering Registration.mailModule().");
     log.debug("Leaving Registration.mailModule().");
     return require('../common/mail');
+  }
+
+  /**
+   * THE FOLD MARK, ASKED BEFORE IT IS JUDGED (#3024). `personFoldTaken()`
+   * answers a miss as "not known" until this process has SEEN the fold key
+   * backfill's done mark, and a process only learns the mark from a read it
+   * starts without waiting (`fold_index_backfill.primeAsync()`). A request
+   * worker whose store was not open when the job was installed had never
+   * read it, so the first step 2 it served was refused STS-SREG-0041 on a
+   * store whose keys had long been complete — every native registration on
+   * a fresh postgres deployment, once per worker. So the read is awaited
+   * here, before the collisions: one query until the mark is seen, none
+   * after. It never rejects; a store that cannot be asked leaves the answer
+   * as it was, and the refusal stands.
+   *
+   * @returns a promise of nothing
+   */
+  private async foldMarkSeen(): Promise<void> {
+    log.debug("Entering Registration.foldMarkSeen().");
+    let backfill: Json = null;
+    try {
+      backfill = require('../persistence/fold_index_backfill');
+    } catch (e) {
+      log.debug("Caught in Registration.foldMarkSeen(): " +
+        ((e && e.message) || e));
+      backfill = null;
+    }
+    if (backfill && typeof backfill.primeAsync === 'function') {
+      await backfill.primeAsync();
+    }
+    log.debug("Leaving Registration.foldMarkSeen().");
   }
 
   /**
