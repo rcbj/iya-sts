@@ -1,7 +1,8 @@
 ---
-title: "the service rotates its own database password"
+title: "The service rotates its own database password"
 kind: added
 issue: 2412
+pr: 2417
 ---
 
 The service now rotates the password of its own database login (ASVS 5.0.0

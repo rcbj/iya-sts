@@ -2,6 +2,7 @@
 title: Conditional access
 kind: added
 issue: 1396
+pr: 2752
 ---
 
 A realm can require more than a role before it issues a session or a

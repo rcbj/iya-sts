@@ -1,7 +1,8 @@
 ---
-title: "one failed request no longer fails others at the same moment"
+title: "One failed request no longer fails others at the same moment"
 kind: fixed
 issue: 1590
+pr: 2777
 ---
 
 Requests that were being answered at the same moment could depend on each

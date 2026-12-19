@@ -60,10 +60,16 @@
 #                            `once`: make NAME on SHA, or keep it when it is
 #                            there already, refusing when it names another
 #                            commit; `move`: make it or force it to SHA
+#   in-run SHA PRS_JSON      print the merge commits PRS_JSON (`gh pr list
+#                            --json mergeCommit`) names that are SHA or its
+#                            ancestors, one a line, as GitHub's compare API
+#                            answers (argued above cmd_in_run)
 #   changelog TAG RELEASE SHA
 #                            print GitHub's generated notes for TAG at SHA,
 #                            since the release before vRELEASE, rewritten by
-#                            tests/tools/release-changelog.js
+#                            tests/tools/release-changelog.js with the files
+#                            of each pull request they name, under the
+#                            heading "What's changed in RELEASE"
 #
 # The registries, the image names and the reasons behind each step are
 # argued in the workflows, beside the jobs that call this.
@@ -665,6 +671,39 @@ cmd_git_tag() {
   fi
 }
 
+# WHICH MERGED PULL REQUESTS A RELEASE RUN ALREADY HOLDS, asked of GitHub
+# rather than of the checkout. *Check the release is still this run's*
+# asked `git merge-base --is-ancestor` in a clone fetched with
+# --shallow-since a day before the run's commit, and the 1.1.1 run of
+# 2026-12-18 (50255188162) was refused for #2802 and #2812, whose merge
+# commits ARE its ancestors: `gh pr list --search merged:>=DAY` counts
+# whole days and the shallow cut is to the second (#2802 merged 52 minutes
+# before it), and a shallow fetch also leaves out commits newer than its
+# date that sit beyond an older one (#2812). A commit the clone does not
+# hold made `merge-base` fail, and the loop read the failure as "not this
+# run's". The compare API answers from the whole history: `ahead` (SHA is
+# ahead of OID, so OID is its ancestor) or `identical` is in the run;
+# `behind` and `diverged` are not; any other answer or a failed call
+# FAILS, because "cannot tell" must never read as either.
+cmd_in_run() {
+  local sha="$1" prs="$2" oid status
+  [ -n "${sha}" ] && [ -f "${prs}" ] || die "usage: in-run SHA PRS_JSON"
+  local oids
+  oids="$(jq -r '.[].mergeCommit.oid // empty' "${prs}")" ||
+    die "${prs} is not a pull request list."
+  while read -r oid; do
+    [ -n "${oid}" ] || continue
+    status="$(gh api \
+      "repos/${GITHUB_REPOSITORY}/compare/${oid}...${sha}" \
+      --jq .status)" || die "${oid} could not be compared with ${sha}."
+    case "${status}" in
+      ahead|identical) echo "${oid}" ;;
+      behind|diverged) : ;;
+      *) die "${oid} compared with ${sha} answered '${status}'." ;;
+    esac
+  done <<<"${oids}"
+}
+
 cmd_changelog() {
   local tag="$1" release="$2" sha="$3" previous
   local -a gen
@@ -679,9 +718,22 @@ cmd_changelog() {
   if [ -n "${previous}" ]; then
     gen+=(-f previous_tag_name="${previous}")
   fi
-  gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
-    "${gen[@]}" --jq .body |
-    node tests/tools/release-changelog.js --repo "${GITHUB_REPOSITORY}"
+  local body prs n
+  body="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+    "${gen[@]}" --jq .body)" || die "${tag}: no generated notes."
+  # The files of every pull request the notes name, so the change log can
+  # fold the documentation and the pipeline into a line each and drop a
+  # batch (release-changelog.js rules 4 and 5). A pull request that cannot
+  # be read FAILS the step: folding on a guess could hide a change.
+  prs="$(mktemp)" || die "no temporary file."
+  for n in $(grep -oE "github\.com/${GITHUB_REPOSITORY}/pull/[0-9]+" \
+               <<<"${body}" | grep -oE '[0-9]+$' | sort -un); do
+    gh pr view "${n}" --repo "${GITHUB_REPOSITORY}" \
+      --json number,headRefName,files || die "#${n} could not be read."
+  done | jq -s . > "${prs}" || die "the pull requests could not be read."
+  node tests/tools/release-changelog.js --repo "${GITHUB_REPOSITORY}" \
+    --prs "${prs}" --heading "What's changed in ${release}" <<<"${body}"
+  rm -f "${prs}"
 }
 
 command="${1:-}"
@@ -698,6 +750,7 @@ case "${command}" in
   point-latest)     cmd_point_latest "$@" ;;
   tag-commit)       cmd_tag_commit "$@" ;;
   git-tag)          cmd_git_tag "$@" ;;
+  in-run)           cmd_in_run "$@" ;;
   changelog)        cmd_changelog "$@" ;;
-  *) die "usage: publish-images.sh load|docker-hub-login|push|push-candidate|artifacthub|image-version|check-held|floats|point-latest|tag-commit|git-tag|changelog" ;;
+  *) die "usage: publish-images.sh load|docker-hub-login|push|push-candidate|artifacthub|image-version|check-held|floats|point-latest|tag-commit|git-tag|in-run|changelog" ;;
 esac

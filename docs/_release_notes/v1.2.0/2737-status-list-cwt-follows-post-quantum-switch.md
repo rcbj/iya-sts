@@ -2,6 +2,7 @@
 title: "A post-quantum status list is refused while post-quantum signing is off"
 kind: behaviour-change
 issue: 2737
+pr: 2742
 ---
 
 With `keys.postQuantumSigning` off, a fetched Token Status List in CWT form

@@ -1,7 +1,8 @@
 ---
-title: "one person's failed request no longer fails another person's"
+title: "One person's failed request no longer fails another person's"
 kind: fixed
 issue: 1590
+pr: 2797
 ---
 
 Requests of different people still depended on each other where they wrote a

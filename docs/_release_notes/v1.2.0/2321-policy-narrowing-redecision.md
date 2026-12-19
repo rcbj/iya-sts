@@ -2,6 +2,7 @@
 title: "A policy or an attribute that narrows what is granted re-decides the live tokens"
 kind: behaviour-change
 issue: 2321
+pr: 2387
 ---
 In product mode (`oauth2.revokeOnAuthorizationChange`, `auto`), a change to a
 policy that decides issuance, or to an attribute of a person that such a

@@ -2,6 +2,7 @@
 title: "SAML 2.0 Single Logout and the attribute query match the NameID's Format"
 kind: behaviour-change
 issue: 2744
+pr: 2747
 ---
 
 A LogoutRequest or an AttributeQuery from a service provider now has to name

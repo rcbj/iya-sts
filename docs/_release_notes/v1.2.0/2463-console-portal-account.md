@@ -2,6 +2,7 @@
 title: "The console's portal link keeps the signed-in account"
 kind: fixed
 issue: 2463
+pr: 2464
 ---
 
 The account menu's link to the user portal now names the person that

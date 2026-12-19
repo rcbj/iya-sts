@@ -2,6 +2,7 @@
 title: "Overview's attribute edits are off by default and never reach what access decisions rest on"
 kind: behaviour-change
 issue: 2484
+pr: 2492
 ---
 
 The two Overview switches at Server configuration → Portal pages, **Update

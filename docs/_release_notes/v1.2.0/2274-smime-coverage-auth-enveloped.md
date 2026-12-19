@@ -2,6 +2,7 @@
 title: "The S/MIME coverage note names AuthEnvelopedData"
 kind: fixed
 issue: 2274
+pr: 2314
 ---
 
 The specification table's note for S/MIME 4.0 (RFC 8551) now says

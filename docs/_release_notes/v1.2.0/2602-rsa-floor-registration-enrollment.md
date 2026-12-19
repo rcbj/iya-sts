@@ -2,6 +2,7 @@
 title: "A stored or enrolled certificate under the realm's RSA floor is refused"
 kind: behaviour-change
 issue: 2602
+pr: 2604
 ---
 
 Following #2595, the doors that register or enroll a certificate are held to

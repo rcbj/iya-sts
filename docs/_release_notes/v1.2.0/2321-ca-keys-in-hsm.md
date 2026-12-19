@@ -2,6 +2,7 @@
 title: "The certificate authority keys are made in the HSM when one is configured"
 kind: security
 issue: 2321
+pr: 2351
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 When a hardware security module is configured (`keys.signingKeyToken`

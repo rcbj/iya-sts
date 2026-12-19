@@ -1,7 +1,8 @@
 ---
-title: "the outbound host list names internal addresses"
+title: "The outbound host list names internal addresses"
 kind: behaviour-change
 issue: 2587
+pr: 2593
 ---
 
 `security.outboundAllowedHosts` now names every destination this service may

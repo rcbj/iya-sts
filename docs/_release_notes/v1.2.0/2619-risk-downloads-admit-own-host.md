@@ -1,7 +1,8 @@
 ---
-title: "each risk download's URL admits its own host, for that download only"
+title: "Each risk download's URL admits its own host, for that download only"
 kind: security
 issue: 2619
+pr: 2625
 backport: "none — the fault was in earlier 1.2.0 builds only"
 ---
 

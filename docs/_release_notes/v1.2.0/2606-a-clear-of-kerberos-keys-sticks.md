@@ -2,6 +2,7 @@
 title: "Clearing a person's Kerberos keys now sticks"
 kind: fixed
 issue: 2606
+pr: 2609
 ---
 * **A clear of a person's Kerberos keys is no longer undone by a key
   derivation already running.** Setting or verifying a password derives the

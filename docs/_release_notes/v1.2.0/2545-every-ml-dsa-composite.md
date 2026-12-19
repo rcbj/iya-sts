@@ -1,7 +1,8 @@
 ---
-title: "every composite ML-DSA algorithm, for JOSE and X.509"
+title: "Every composite ML-DSA algorithm, for JOSE and X.509"
 kind: changed
 issue: 2545
+pr: 2549
 ---
 
 **JOSE composites follow draft-ietf-jose-pq-composite-sigs-07**, and the

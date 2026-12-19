@@ -1,7 +1,8 @@
 ---
-title: "a service account that names a destination rotates"
+title: "A service account that names a destination rotates"
 kind: behaviour-change
 issue: 2556
+pr: 2557
 ---
 
 The hourly `service-accounts.rotate` job rotates every service account that

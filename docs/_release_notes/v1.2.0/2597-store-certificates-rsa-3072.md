@@ -1,7 +1,8 @@
 ---
-title: "the bundled database and secret store certificates are RSA-3072"
+title: "The bundled database and secret store certificates are RSA-3072"
 kind: fixed
 issue: 2597
+pr: 2608
 ---
 
 `postgres/generate-tls.sh` and `openbao/generate-tls.js` now make RSA-3072

@@ -1,7 +1,8 @@
 ---
-title: "composite keys in a hardware security module"
+title: "Composite keys in a hardware security module"
 kind: added
 issue: 2637
+pr: 2644
 ---
 
 With `keys.pkcs11CompositeKeys` on (off by default, settable per realm), a

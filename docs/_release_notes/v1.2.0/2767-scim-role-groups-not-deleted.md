@@ -2,6 +2,7 @@
 title: "SCIM never deletes a role group at a service provider"
 kind: fixed
 issue: 2767
+pr: 2770
 ---
 The outbound SCIM client **no longer deletes a group that confers one of this
 service's own roles** at a service provider. A group pushed before those groups

@@ -2,6 +2,7 @@
 title: "No message-signing or TLS client certificate is issued under the realm's RSA floor"
 kind: fixed
 issue: 2595
+pr: 2600
 ---
 
 A product realm issued an RSA-2048 message-signing certificate, and the

@@ -2,6 +2,7 @@
 title: "The sign-in and consent screens ask before an outside link"
 kind: security
 issue: 2321
+pr: 2367
 backport: "none — the feature is new in 1.2.0"
 ---
 On the sign-in screen, its steps and the consent screen, a client's privacy

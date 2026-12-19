@@ -1,7 +1,8 @@
 ---
-title: "the compose file's remote PEP verifies the service, and the debugger follows the mode"
+title: "The compose file's remote PEP verifies the service, and the debugger follows the mode"
 kind: behaviour-change
 issue: 2403
+pr: 2409
 ---
 `docker-compose.yml`'s remote PEP no longer turns off verification of this
 service's certificate (rcbj's decision, 2026-12-01): `PEP_TLS_INSECURE` is

@@ -2,6 +2,7 @@
 title: "Delegation and impersonation, token by token, in six videos"
 kind: added
 issue: 2738
+pr: 2740
 ---
 
 A new page, [Delegation and impersonation, token by token](delegation-videos.md),
