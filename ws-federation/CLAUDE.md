@@ -206,7 +206,10 @@ federation metadata's `use="signing"` KeyDescriptors carry it (from
 realm's XML DECRYPTION key, but this family decrypts nothing with
 `STS.xml`: the WS-Federation metadata publishes no `use="encryption"`
 KeyDescriptor, and a partner's encrypted token is decrypted with the
-relationship's own key (`federation/CLAUDE.md`, #168). WS-Trust's `/sts/cert`
+relationship's own key (`federation/CLAUDE.md`, #168). What this family
+ENCRYPTS, it encrypts to the relying party's certificate, never to a key of
+its own (*THE TOKEN IS ENCRYPTED TO A RELYING PARTY THAT REGISTERED A
+CERTIFICATE*, below). WS-Trust's `/sts/cert`
 serves the pinned certificate while it signs. `common/CLAUDE.md` has the
 model.
 
@@ -373,6 +376,75 @@ returns to the realm's front door rather than to the link, because the
 refusal exists so that the address is not used. A new refusal owes a
 sentence in every base catalog. `tests/wsfed_wauth_step_up.js` d3–d4.
 
+## THE TOKEN IS ENCRYPTED TO A RELYING PARTY THAT REGISTERED A CERTIFICATE (#2981, 2026-12-19)
+
+**Until #2981 every token went in clear**, on the argument that a passive
+request carries no recipient certificate. That was true of the REQUEST and
+beside the point: the identity provider decides whom it issues to from the
+relying party's registration, not from the request, and SAML 2.0's identity
+provider has encrypted to a registered certificate since #37. The direction
+behind the ticket was spec compliance, supported where the specification
+allows — and nothing in WS-Federation 1.2 forbids it: section 13 puts the
+RSTR in `wresult`, WS-Trust 1.3 section 4.4 leaves what
+`RequestedSecurityToken` holds to the token, and WSS SOAP Message Security
+1.1 section 9 is how an XML token is sealed. So, in `wsfed.ts`
+(`tokenRecipientFor()`, `encryptToken()`):
+
+* **WHOSE KEY: `samlEncryptionCertificate` on the application entry the
+  `wtrealm` names, and nothing else.** The attribute already existed, is on
+  every entry whatever its protocols (no `families`), is drawn on every
+  family's console form, is normalised and held to the paranoid registration
+  check at create and update, and is written by SAML 2.0 metadata
+  consumption — an application registered both ways gets one certificate for
+  both. **There is no fallback** to a registered signing certificate or an
+  observed one, as SAML 2.0's identity provider has: a relying party that
+  has not said "encrypt to this" gets a plaintext token, which is what every
+  relying party got before. A certificate is never inferred from a signing
+  one, because a WS-Federation relying party signs nothing this service
+  sees.
+* **WHEN: whenever that certificate is present, in both modes.** No setting
+  turns it on: registering the certificate is the opt-in, and
+  `saml2.encryptAssertion` (SAML 2.0's switch) is not read.
+* **WHAT IS SEALED: the signed assertion.** Signed first, then encrypted —
+  the signature is inside, over the assertion, where a relying party
+  verifies it after decrypting. A SAML 2.0 token becomes
+  `<saml:EncryptedAssertion>` (SAML core section 2.3.4); a SAML 1.1 token,
+  which has no such element, is a bare `<xenc:EncryptedData>` as the child
+  of `RequestedSecurityToken`, which is what AD FS and this service's own
+  relying party (`federation_sp.ts`, `openToken()`) open. The RSTR's
+  `TokenType` still names the token inside. `models/ws/wstrust.tsp` carries
+  both children of `RequestedSecurityToken`.
+* **THE ALGORITHMS ARE FIXED: AES-256-GCM over XML Encryption 1.1's RSA-OAEP
+  (SHA-256, MGF1-SHA-256)** for an RSA key, ECDH-ES with kw-aes256 for an EC
+  one, ML-KEM encapsulation for an ML-KEM one — `common/crypto.js`
+  `encryptElement()` chooses by the key. **No AES-CBC and no RSA 1.5 can be
+  configured**: the `saml2.*` cipher settings allow both, which is why they
+  are not borrowed, and the `rsa-oaep-mgf1p` default would not open at a
+  relying party held to `rsa-oaep` (this service's own is). A per-application
+  override is a follow-up only if a relying party that cannot do GCM turns
+  up.
+* **WHAT FAILS, AND WHERE.** Resolved before `applications.seen()` and
+  before anything is built:
+  * a certificate refused by `certificate_trust.pinnedSync(
+    'encryption-recipient')` — paranoid PKI mode, a certificate that may not
+    encipher — **refuses in both modes** (500, `STS-WSFED-0033`), as SAML
+    2.0's does: an administrator's own policy said no;
+  * a certificate whose key `encryptElement()` cannot reach (Ed25519, say),
+    or an encryption that throws, **refuses in product** (500,
+    `STS-WSFED-0034`) and in development sends the token in clear and logs
+    the same code. Product never downgrades: the relying party asked for an
+    encrypted token, and a plaintext one through the person's browser is
+    exactly what it asked not to be sent.
+  The refusal is `wsfedError()`'s page, since section 13 has no error
+  response; nothing is posted to the relying party.
+
+**What is not here**: WS-Federation relying-party METADATA consumption — a
+`fed:ApplicationServiceType` role's `use="encryption"` KeyDescriptor —
+which would fill the attribute the way SAML 2.0 metadata does. Today an
+administrator sets it on the entry (console, `/admin-api`'s applications
+`samlEncryptionCertificate`, or a SAML metadata upload).
+`tests/wsfed_token_encryption.js` holds the rest.
+
 ## What no test covers yet
 
 `tests/saml_family_hardcoded.js` pins the 2026-09-12 changes above, and
@@ -407,7 +479,13 @@ cross-node coverage of the rest** — the same rules over the wire, in a
 throwaway realm in the run's mode, with relying parties and a person with a
 real password made through `/admin-api`, the realm setting set and reset
 there, and the relying party read back from `GET /logout`'s JSON inventory;
-the suite runs it in `memory`, `single-node` and `cluster`. Nothing else here is
+the suite runs it in `memory`, `single-node` and `cluster`.
+`tests/wsfed_token_encryption.js` (#2981) holds token encryption end to
+end against this service's own WS-Federation relying party in two trust
+realms, one in product: both token types encrypted and signed in, plaintext
+with no certificate (refused by the product relying party), ECDH-ES to an
+EC key, an unusable certificate in clear in development and refused in
+product, and the paranoid refusal. Nothing else here is
 tested but by `tests/protocol/sts_saml11.js`, which posts a sign-in response to
 the test peer's relying party (the mock relying party that made the rest look
 covered was deleted, #592). What a test would add is the other negatives:

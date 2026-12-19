@@ -3098,6 +3098,8 @@ Raised from: ws-federation/.
 | `STS-WSFED-0030` | A wsignin1.0 named an EAP phishing-resistant class URI as wauth (phr, or only phrh) and the session still had not earned that class after the one trip to the sign-in screen. A page, because this profile has no status to carry. Two class URIs in one wauth stay the unknown-method refusal (#737). | HTTP 400 error page |
 | `STS-WSFED-0031` | A WS-Federation sign-in was refused because the person declined, on the consent screen, to sign in to the relying party (ASVS 5.0.0 7.6.2). | — |
 | `STS-WSFED-0032` | A WS-Federation sign-in response (the RSTR posted in wresult) or the metadata role this service built does not match its model in models/ws/ (#1579): its root, an attribute, a fixed value, or a child element or its order. It is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap to close. | none (recorded only; the document is unchanged) |
+| `STS-WSFED-0033` | A WS-Federation sign-in was refused because the relying party's samlEncryptionCertificate is refused as an encryption recipient by the realm's certificate checks (paranoid PKI mode: expired, not allowed to encipher, revoked), in either mode. Nothing was issued; the token is never sent in clear instead (#2981). | HTTP 500 error page (the profile defines no error response) |
+| `STS-WSFED-0034` | The token of a WS-Federation sign-in could not be encrypted to the relying party's samlEncryptionCertificate: it cannot be read, its key has no XML Encryption key transport here (RSA, EC and ML-KEM do), or the encryption failed. Product refuses the sign-in; development sends the signed token in clear and logs this every time (#2981). | HTTP 500 error page in product; none in development |
 
 ## STS-FED
 
