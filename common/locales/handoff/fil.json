@@ -36,6 +36,7 @@
   "saml2.idpLogout.spHeader": "Service provider",
   "saml2.idpLogout.send": "magpadala ng LogoutRequest",
   "saml2.idpLogout.nowhere": "walang mapagpapadalhan",
+  "saml2.idpLogout.notSigned": "hindi ma-sign ang LogoutRequest nito, kaya walang iniaalok",
   "saml2.idpLogout.linksNote": "Mga LINK ang mga ito sa halip na awtomatikong pagpapadala sa lahat, at sinadya iyon. Ang <code>wsignoutcleanup1.0</code> ng WS-Federation ay isang idempotent na GET na gumagana bilang isang one-pixel na larawan; ang SAML LogoutRequest ay isang nilagdaang mensahe na SINASAGOT ng service provider, at kung ipapadala ang mga iyon sa mga nakatagong frame, magkakaroon ng page na nagsasabing naka-logout na sa buong federation kahit hindi nito iyon makikita.",
   "saml2.idpLogout.none": "Hindi nag-sign in ang session na ito sa anumang service provider gamit ang profile na ito, kaya walang kailangang i-log out.",
   "saml11.signingIn.title": "Nagsa-sign in — SAML 1.1",

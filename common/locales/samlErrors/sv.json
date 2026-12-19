@@ -3,6 +3,7 @@
   "title.signOut": "Den här utloggningsbegäran kunde inte slutföras",
   "title.busy": "Tjänsten är upptagen",
   "refusal.general": "Programmets SAML-begäran kunde inte besvaras.",
+  "refusal.signingFailed": "Den här tjänsten kunde inte signera sitt svar, så ingenting skickades till programmet.",
   "refusal.STS-SAML-0001": "Den här inloggningsbegäran har gått ut: den hölls kvar medan du var på inloggningssidan, och den hölls för länge.",
   "refusal.STS-SAML-0002": "SAMLRequest som skickades till den här sidan är inte en AuthnRequest som tjänsten kan läsa.",
   "refusal.STS-SAML-0003": "AuthnRequest anger inte vilken tjänsteleverantör som skickade den (den har ingen Issuer).",
@@ -53,5 +54,6 @@
   "background.paos": "Den avvisas i stället för att tyst besvaras via HTTP POST, eftersom en tjänsteleverantör som bad om PAOS och fick ett formulärinlägg skulle dra slutsatsen att PAOS fungerade.",
   "background.authnFailed": "SAML 2.0-profilen besvarar detta med en Response med AuthnFailed, som levereras till tjänsteleverantören. SAML 1.1 kan inte det: det finns ingen begäran att besvara.",
   "background.noAuthnContext": "SAML 1.1 har ingen RequestedAuthnContext. Den icke-standardiserade parametern authnContextClassRef angav en nätfiskeresistent klass, och den här inloggningen uppnådde den inte. SAML 2.0-profilen besvarar samma sak med NoAuthnContext.",
-  "background.policy": "De roller ett program kräver finns på dess programpost. SAML 2.0-profilen besvarar detta med en Response med RequestDenied, som levereras till tjänsteleverantören; SAML 1.1 kan inte det, eftersom det inte finns någon begäran att besvara."
+  "background.policy": "De roller ett program kräver finns på dess programpost. SAML 2.0-profilen besvarar detta med en Response med RequestDenied, som levereras till tjänsteleverantören; SAML 1.1 kan inte det, eftersom det inte finns någon begäran att besvara.",
+  "background.signingFailed": "Det här är en sida i stället för ett SAML-meddelande eftersom svaret som tjänsten inte kunde signera är det som profilen kräver ska vara signerat. Att skicka det osignerat skulle ge programmet något det inte borde lita på, så ingenting skickades; en administratör kan se orsaken i loggen."
 }

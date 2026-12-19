@@ -32,6 +32,8 @@
   "refusal.STS-WSFED-0031": "Ha elegido no iniciar sesión en esta aplicación, así que no se le ha enviado nada.",
   "refusal.STS-WSFED-0033": "La parte de confianza <code>{realm}</code> registró un certificado de cifrado al que este servicio no cifra, así que no se le envió nada en lugar de un token que cualquiera podría leer.",
   "refusal.STS-WSFED-0034": "El token para la parte de confianza <code>{realm}</code> no se pudo cifrar con el certificado que registró, así que no se le envió nada en lugar de un token que cualquiera podría leer.",
+  "refusal.STS-SAML-0023": "El token para la parte de confianza <code>{realm}</code> no se pudo firmar, así que no se le envió nada en lugar de un token en el que no debería confiar.",
+  "refusal.STS-SAML-0024": "El token para la parte de confianza <code>{realm}</code> no se pudo firmar, así que no se le envió nada en lugar de un token en el que no debería confiar.",
   "accepts.heading": "Lo que acepta",
   "accepts.note": "Rechaza a propósito en lugar de responder con un inicio de sesión con contraseña: <code>wauth</code> es la forma en que una parte de confianza exige un método, e ignorarlo haría parecer que la exigencia se cumplió.",
   "forward.heading": "Dos formas de continuar",
