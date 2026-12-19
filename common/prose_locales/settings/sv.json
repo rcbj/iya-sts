@@ -10848,8 +10848,16 @@
     "text": "Avvisa lösenord som är kända från dataintrång"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "I produktläge kontrolleras ett lösenord som sätts mot Have I Been Pwned:s Pwned Passwords med k-anonymitet (#62 P6, NIST SP 800-63B avsnitt 3.1.1.2): de första fem tecknen i dess SHA-1 går till risk.breachApiUrl, och ett som har förekommit i ett intrång avvisas. Själva lösenordet lämnar aldrig den här tjänsten. Ett API som inte kan nås gör att lösenordet sätts utan kontroll i stället för att avvisas. Kontrolleras även vid inloggning (risk.breachCheckAtSignIn). Utvecklingsläge kontrollerar inget lösenord."
+    "en": "8a3d4d385f3409ba",
+    "text": "I produktläge kontrolleras ett lösenord som sätts mot Have I Been Pwned:s Pwned Passwords med k-anonymitet (#62 P6, NIST SP 800-63B avsnitt 3.1.1.2): de första fem tecknen i dess SHA-1 går till risk.breachApiUrl, och ett som har förekommit i ett intrång avvisas. Själva lösenordet lämnar aldrig den här tjänsten. Ett lösenord på den medföljande listan över de tiotusen vanligaste lösenorden avvisas utan att någon tillfrågas, så kontrollen fungerar även utan utgående åtkomst. Ett API som inte kan nås gör att lösenordet sätts utan kontroll i stället för att avvisas, om inte risk.breachCheckFailClosed är på. Kontrolleras även vid inloggning (risk.breachCheckAtSignIn). Utvecklingsläge kontrollerar inget lösenord."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Avvisa ett lösenord som intrångstjänsten inte kunde kontrollera"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Av, standardvärdet i alla lägen: ett lösenord som sätts medan risk.breachApiUrl inte svarar sätts utan kontroll (STS-AUTHN-0224) när det har klarat den medföljande listan över vanliga lösenord, så att ett avbrott aldrig hindrar någon från att byta lösenord. På avvisas det med en mening som ber om ett nytt försök (STS-AUTHN-0646), och ingen kan sätta ett lösenord medan tjänsten inte kan nås. Endast med risk.breachCheck på, i produktläge."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",

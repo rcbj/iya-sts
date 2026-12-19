@@ -8373,7 +8373,8 @@ const CODES = [
     spec: 'HTTP 400 (API)' },
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
-      'data breach: Pwned Passwords lists it (#62 P6, product mode).',
+      'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
+      'it is on the bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -8383,7 +8384,8 @@ const CODES = [
   { code: 'STS-AUTHN-0224',
     summary: 'The Pwned Passwords range API did not answer (off, ' +
       'unreachable, refused by the outbound rules, or too slow); a password ' +
-      'was set unscreened. risk.breachApiUrl admits its own host for this ' +
+      'was set unscreened, or refused when risk.breachCheckFailClosed is on ' +
+      '(STS-AUTHN-0646). risk.breachApiUrl admits its own host for this ' +
       'request whatever security.outboundAllowedHosts names (#2619); in ' +
       'product a private address that host resolves to is still refused ' +
       'until the list admits it.',
@@ -9998,6 +10000,18 @@ const CODES = [
       '(five minutes), or names nothing Continue may follow. Only this ' +
       'service mints one, for the address the notice showed (#2982).',
     spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0646',
+    summary: 'A password being set was refused because the Pwned Passwords ' +
+      'range API did not answer (STS-AUTHN-0224 says why) and ' +
+      'risk.breachCheckFailClosed is on (#3040). The person is asked to try ' +
+      'again; the password itself was not found wanting.',
+    spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
+  { code: 'STS-AUTHN-0647',
+    summary: 'The bundled list of common passwords ' +
+      '(common/common_passwords.txt) could not be read, so this process ' +
+      'checks only the Pwned Passwords range API until it restarts (#3040). ' +
+      'The image is incomplete.',
+    spec: '' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',

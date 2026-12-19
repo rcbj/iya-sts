@@ -20951,10 +20951,28 @@ const SETTINGS = [
                  'P6, NIST SP 800-63B section 3.1.1.2): the first five ' +
                  'characters of its SHA-1 go to risk.breachApiUrl, and one ' +
                  'that has appeared in a breach is refused. The password ' +
-                 'itself never leaves this service. An unreachable API sets ' +
-                 'the password unscreened rather than refusing it. Also ' +
-                 'asked at sign-in (risk.breachCheckAtSignIn). Development ' +
-                 'mode checks no password.' },
+                 'itself never leaves this service. A password on the ' +
+                 'bundled list of the ten thousand most common passwords ' +
+                 'is refused without asking, so screening still works ' +
+                 'with no outbound access. An unreachable API sets the ' +
+                 'password unscreened rather than refusing it, unless ' +
+                 'risk.breachCheckFailClosed is on. Also asked at sign-in ' +
+                 '(risk.breachCheckAtSignIn). Development mode checks no ' +
+                 'password.' },
+
+  { key: 'risk.breachCheckFailClosed', group: 'Risk',
+    label: 'Refuse a password the breach service could not check',
+    env: 'STS_RISK_BREACH_CHECK_FAIL_CLOSED', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Off, the default in every mode, a password being set ' +
+                 'while risk.breachApiUrl does not answer is set ' +
+                 'unscreened (STS-AUTHN-0224) once it has passed the ' +
+                 'bundled list of common passwords, so an outage never ' +
+                 'stops anybody changing a password. On, it is refused ' +
+                 'with a sentence asking to try again (STS-AUTHN-0646), ' +
+                 'and nobody can set a password while the service is ' +
+                 'unreachable. Only with risk.breachCheck on, in product ' +
+                 'mode.' },
 
   { key: 'risk.breachCheckAtSignIn', group: 'Risk',
     label: 'Ask a breached password to be changed at sign-in',
