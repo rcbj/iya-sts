@@ -10992,8 +10992,8 @@
     "text": "Las listas coinciden con direcciones privadas y reservadas"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "Activado, una lista de Tor, de reputación o de denegados del operador coincide con una dirección de loopback, privada (RFC 1918, RFC 6598, unique-local), link-local o reservada exactamente como dice la lista — y el nivel 1 de FireHOL enumera los bogons, entre ellos 10.0.0.0/8, 172.16.0.0/12 y 192.168.0.0/16. Desactivado deja de lado esas coincidencias, y la evaluación registra qué listas se dejaron de lado. Desactívelo cuando el servicio se pruebe en una sola máquina, o cuando todas las personas lleguen a través de un mismo puente, NAT o proxy cuya dirección sea privada: allí un bogon enumerado es una señal sobre todos a la vez. La lista de permitidos del operador no se ve afectada."
+    "en": "8414fb42a9b8f065",
+    "text": "Activado, la lista de Tor y la lista de denegación del operador coinciden con una dirección de bucle invertido, privada (RFC 1918, RFC 6598, local única), de enlace local o reservada exactamente como dice la lista. Desactivado, esas coincidencias se dejan de lado, y la evaluación registra qué listas se dejaron de lado. Desactívelo cuando el servicio se pruebe en una sola máquina, o cuando todas las personas lleguen a través de un mismo puente, NAT o proxy cuya dirección sea privada: allí una dirección en una lista es una señal sobre todos a la vez. La lista de reputación nunca coincide con una dirección así, diga lo que diga este ajuste (#3003): el nivel 1 de FireHOL incluye los bogons, entre ellos 10.0.0.0/8, 172.16.0.0/12 y 192.168.0.0/16. La lista de permitidos del operador no se ve afectada."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

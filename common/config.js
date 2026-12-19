@@ -21156,17 +21156,19 @@ const SETTINGS = [
     label: 'Lists match private and reserved addresses',
     env: 'STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE', type: 'bool', dflt: true,
     runtime: true,
-    description: 'On, a Tor, reputation or operator deny list matches a ' +
+    description: 'On, the Tor list and the operator deny list match a ' +
                  'loopback, private (RFC 1918, RFC 6598, unique-local), ' +
                  'link-local or reserved address exactly as the list ' +
-                 'says — and FireHOL\'s level 1 lists the bogons, ' +
-                 '10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 among them. ' +
-                 'Off sets those matches aside, and the assessment records ' +
-                 'which lists were set aside. Turn it off when the service ' +
-                 'is tested on one machine, or when every person arrives ' +
-                 'through one bridge, NAT or proxy whose address is private: ' +
-                 'there one listed bogon is a signal on everybody at once. ' +
-                 'The operator allow list is not affected.' },
+                 'says. Off sets those matches aside, and the assessment ' +
+                 'records which lists were set aside. Turn it off when the ' +
+                 'service is tested on one machine, or when every person ' +
+                 'arrives through one bridge, NAT or proxy whose address is ' +
+                 'private: there one listed address is a signal on ' +
+                 'everybody at once. The reputation list never matches such ' +
+                 'an address whatever this says (#3003): FireHOL\'s level 1 ' +
+                 'lists the bogons, 10.0.0.0/8, 172.16.0.0/12 and ' +
+                 '192.168.0.0/16 among them. The operator allow list is not ' +
+                 'affected.' },
 
   { key: 'risk.accountFailureThreshold', group: 'Risk',
     label: 'Refused passwords for one person that are a signal',
