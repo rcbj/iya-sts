@@ -2,6 +2,7 @@
 title: "A person can be asked to accept new terms, and can agree to marketing later"
 kind: added
 issue: 1395
+pr: 2969
 ---
 
 **New terms at sign-in.** With the new setting `selfService.reacceptance`
