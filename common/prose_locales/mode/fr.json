@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "Un paramètre de jeton répété est refusé, le jeton de déconnexion d’un partenaire doit être de type logout+jwt sauf si federation.allowUntypedLogoutToken est activé, les adresses transmises exigent global.trustedProxies, et le texte d’une erreur interne reste dans le journal."
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "Une requête SAML, WS-Federation ou de fédération fournit chaque paramètre une seule fois"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "Un paramètre répété dans la chaîne de requête ou dans le corps, ou fourni dans les deux, est fusionné : le corps l'emporte sur la requête, et la dernière occurrence d'un champ de formulaire répété compte."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "Il est refusé avec HTTP 400 (STS-CORE-0173), sur la page d'erreur du protocole, ou comme invalid_request au point de terminaison de déconnexion back-channel."
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "Les journaux et la base ne contiennent aucun secret connu"

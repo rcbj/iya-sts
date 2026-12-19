@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "يُرفض معامل الرمز المكرَّر، ويجب أن يكون نوع Logout Token الخاص بالشريك logout+jwt ما لم يكن federation.allowUntypedLogoutToken مفعّلًا، وتحتاج العناوين المُحالة إلى global.trustedProxies، ويبقى نص الخطأ الداخلي في السجل."
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "يقدّم طلب SAML أو WS-Federation أو الاتحاد كل معامل مرة واحدة"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "يُدمج المعامل المكرر في سلسلة الاستعلام أو في المتن، أو المقدَّم في كليهما: يغلب المتن على الاستعلام، ويُحتسب آخر حقل نموذج مكرر."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "يُرفض مع HTTP 400 (STS-CORE-0173)، على صفحة خطأ البروتوكول، أو بوصفه invalid_request عند نقطة نهاية تسجيل الخروج عبر القناة الخلفية."
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "لا تحمل السجلات وقاعدة البيانات أسرارًا معروفة"

@@ -635,6 +635,18 @@
     "en": "85fca28b66faee87",
     "text": "दोहराया गया टोकन पैरामीटर अस्वीकार होता है, भागीदार का Logout Token logout+jwt प्रकार का होना चाहिए जब तक federation.allowUntypedLogoutToken चालू न हो, अग्रेषित पतों को global.trustedProxies चाहिए, और आंतरिक त्रुटि का पाठ लॉग में रहता है।"
   },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "एक SAML, WS-Federation या फ़ेडरेशन अनुरोध प्रत्येक पैरामीटर एक बार देता है"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "क्वेरी स्ट्रिंग या बॉडी में दोहराया गया, या दोनों में दिया गया पैरामीटर मिला दिया जाता है: बॉडी क्वेरी पर हावी होती है, और दोहराए गए फ़ॉर्म फ़ील्ड का अंतिम मान गिना जाता है।"
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "इसे HTTP 400 (STS-CORE-0173) के साथ अस्वीकार किया जाता है, प्रोटोकॉल के त्रुटि पृष्ठ पर, या बैक-चैनल लॉगआउट एंडपॉइंट पर invalid_request के रूप में।"
+  },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
     "text": "लॉग और डेटाबेस में कोई सुप्रसिद्ध रहस्य नहीं होते"

@@ -49,6 +49,7 @@
   "refusal.STS-SAML-0120": "Du valde att inte logga in i det här programmet, så ingenting skickades till det.",
   "refusal.STS-RISK-0017": "Den här inloggningen kräver en andra faktor eller en säkerhetsnyckel, och den här sidan kan inte be om någon.",
   "refusal.STS-CORE-0121": "Den här delen av tjänsten håller på att tas bort, så den utfärdar inte längre något.",
+  "refusal.STS-CORE-0173": "Den här begäran angav samma parameter mer än en gång – i adressen, i formuläret eller i båda – och varje parameter får anges endast en gång.",
   "background.saml2": "Det här är en sida i stället för en SAML Response eftersom begäran aldrig kom så långt att den angav någonstans som tjänsten får skicka ett svar till. När en assertion consumer service är känd levereras ett fel dit som en Response med en statuskod, som saml-core-2.0-os avsnitt 3.2.2 kräver.",
   "background.saml11": "Det här är en sida i stället för en SAML Response eftersom webbläsarprofilerna i SAML 1.1 saknar begäransmeddelande: webbläsaren kom hit oombedd, så det finns inget att besvara och inget InResponseTo att ange. Ett fel som skickades till den förlitande parten vore ett dokument den aldrig bett om.",
   "background.paos": "Den avvisas i stället för att tyst besvaras via HTTP POST, eftersom en tjänsteleverantör som bad om PAOS och fick ett formulärinlägg skulle dra slutsatsen att PAOS fungerade.",

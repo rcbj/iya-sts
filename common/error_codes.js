@@ -1403,7 +1403,8 @@ const CODES = [
     spec: 'HTTP 429 and Retry-After, in the error shape of the JSON API the ' +
       'path belongs to (common/surface_refusals.ts); text/plain elsewhere' },
   { code: 'STS-CORE-0173',
-    summary: 'A SAML or WS-Federation request gave a parameter more than once.',
+    summary: 'A SAML, WS-Federation or federation request gave a parameter ' +
+      'more than once (product).',
     spec: 'HTTP 400' },
   { code: 'STS-CORE-0174',
     summary: 'An XML document was refused because it carries a DOCTYPE or ' +

@@ -186,6 +186,9 @@ import PageLocale = require('../common/page_locale');
 // `realms`, `helpers` and the page's language, none of which requires this
 // module, so it closes no cycle and moves no route.
 import ErrorPage = require('../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('../common/protocol_repeats');
 // THE MODEL (#1579): every namespace, token type, `wa` action, `wauth` value
 // and claim type below, the parameters' uses, and the order the sign-in
 // response and the metadata role are written in are `models/ws/*.tsp`'s —
@@ -479,17 +482,14 @@ class WsFederation {
   // --- reading the request ---------------------------------------------------
   // 13.2.1 allows the sign-in request as a GET with a query string or as a form
   // POST. Both are read here, with the body winning over the query on a
-  // collision: a POST that also carried query parameters is the caller having
-  // said the same thing twice, and the body is the half they meant.
+  // collision (`common/protocol_repeats.ts`'s merge) — in development. In
+  // product a parameter given twice, in one place or across both, never gets
+  // this far: `refusedRepeat()` answers it first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering WsFederation.paramsOf(). method=" + req.method);
-    const out: Record<string, any> = {};
-    Object.keys(req.query || {}).forEach((k) => { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach((k) => { out[k] = body[k]; });
-    }
+    const out: Record<string, any> = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving WsFederation.paramsOf(). wa=" + (out.wa || '(none)') +
               ", " +
               Object.keys(out).length + " parameter(s).");
@@ -1860,6 +1860,10 @@ class WsFederation {
     const { beginAuthentication, errorCodes, log, notePresented,
             sessionOf } = this.deps;
     log.debug("Entering WsFederation.initiate().");
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving WsFederation.initiate(). A repeated parameter.");
+      return undefined;
+    }
     const query = req.query || {};
     const segment = req.params && req.params.rp !== undefined
       ? String(req.params.rp) : '';
@@ -2758,11 +2762,38 @@ class WsFederation {
                                                      "request(s) on the page.");
   }
 
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041): 13.2 defines
+  // one value of each, so product refuses a repeat on the error page every
+  // malformed request here gets — nothing goes to the relying party.
+  // Development keeps the merge. True when it answered.
+  private refusedRepeat(req, res): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering WsFederation.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving WsFederation.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.wsfedError(res, HttpStatus.BAD_REQUEST,
+                    'A parameter was given more than once',
+                    'The request gives "' + name + '" more than once, in the ' +
+                    'query string, in the body, or in both. WS-Federation ' +
+                    'defines one value of each parameter.');
+    log.debug("Leaving WsFederation.refusedRepeat(). Refused.");
+    return true;
+  }
+
   // --- the passive requestor endpoint ---------------------------------------
   private passiveRequestor(req, res) {
     const { baseUrlOf, errorCodes, log } = this.deps;
     log.debug("Entering the WS-Federation passive requestor endpoint. method=" +
               req.method);
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving the WS-Federation passive requestor endpoint. A " +
+                "repeated parameter.");
+      return undefined;
+    }
     const params = this.paramsOf(req);
     const wa = String(params.wa || '');
 

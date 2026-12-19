@@ -661,6 +661,18 @@ function refusesRepeatedTokenParameters() {
   return isProduct();
 }
 
+// Is a SAML, WS-Federation or federation parameter given more than once — in
+// the query, in the body, or in both — refused (#3041, ASVS 5.0.0 15.3.7)?
+// Development merges them, the body winning; `common/protocol_repeats.ts`.
+/**
+ * @returns true when a repeated protocol parameter is refused
+ */
+function refusesRepeatedProtocolParameters() {
+  log.debug("Entering refusesRepeatedProtocolParameters().");
+  log.debug("Leaving refusesRepeatedProtocolParameters().");
+  return isProduct();
+}
+
 /**
  * @returns true when forwarded addresses need a list of trusted proxies
  */
@@ -3959,6 +3971,16 @@ const REQUIREMENTS = [
              'addresses need global.trustedProxies, and an internal ' +
              'error\'s text stays in the log.',
     where: 'common/mode.js' },
+  { id: 'repeated-protocol-parameters',
+    what: 'A SAML, WS-Federation or federation request gives each parameter ' +
+          'once',
+    development: 'A parameter repeated in the query string or the body, or ' +
+                 'given in both, is merged: the body wins over the query, ' +
+                 'and the last of a repeated form field counts.',
+    product: 'It is refused with HTTP 400 (STS-CORE-0173), on the ' +
+             'protocol\'s error page, or as invalid_request at the ' +
+             'back-channel logout endpoint.',
+    where: 'common/protocol_repeats.ts' },
   { id: 'no-known-secrets',
     what: 'Logs and the database hold no well-known secrets',
     development: 'At debug level the log carries whole requests and ' +
@@ -5860,6 +5882,7 @@ module.exports = {
   hidesFailureDetail: hidesFailureDetail,
   requiresTrustedProxyRanges: requiresTrustedProxyRanges,
   refusesRepeatedTokenParameters: refusesRepeatedTokenParameters,
+  refusesRepeatedProtocolParameters: refusesRepeatedProtocolParameters,
   requiresEvidenceToClearFactor: requiresEvidenceToClearFactor,
   defaultRsaBits: defaultRsaBits,
   expiredAssertionGraceS: expiredAssertionGraceS,
