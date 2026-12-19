@@ -1415,7 +1415,9 @@ async function proxyAuditRows() {
       // nowhere else (STS_PROXY_PROTOCOL=v2), so a direct connection to
       // STS_TEST_NODE_URLS is reset — the GitHub cluster run of #1857 and
       // the first local one both gave up on "fetch failed". That node is
-      // read through the balancer instead, which the first base is.
+      // read through the balancer instead, which the first base is. (Since
+      // #3019 the URLs are the balancer's per-node ports, so this is a
+      // node that is down, not one dialled around the balancer.)
       log.debug("Caught in proxyAuditRows(): " + one + ": " +
                 ((e && e.message) || e));
       continue;

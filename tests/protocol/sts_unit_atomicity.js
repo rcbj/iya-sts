@@ -467,6 +467,11 @@ async function removeRealm() {
 test().finally(removeRealm).then(function () {
   log.info("Test completed successfully.");
 }).catch(function (e) {
-  log.error("sts_unit_atomicity FAILED: " + ((e && e.stack) || e));
+  // fetch() says only "fetch failed"; what failed is its `cause` (a
+  // reset, a refused connection, a certificate), which #3019 needed.
+  const cause = e && e.cause;
+  log.error("sts_unit_atomicity FAILED: " + ((e && e.stack) || e) +
+            (cause ? " (cause: " + (cause.code || "") + " " +
+                     (cause.message || cause) + ")" : ""));
   process.exit(1);
 });
