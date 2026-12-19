@@ -513,6 +513,7 @@ settings (attempts, backoff, concurrency, sweep interval) are on the
 
 ## Related
 
+* [SCIM servers and SCIM clients, in one video](scim-video.md): a client and a service provider set up on the console, end to end.
 * [SCIM](scim.md): the behaviour, the mapping, every setting, and the outbound client in a service deployed as cells.
 * [Configuring LDAP](configure-ldap.md) and [LDAP](ldap.md): the directory SCIM writes into.
 * [Configuring OAuth 2.0 grants](configure-oauth2-grants.md): the client a SCIM token comes from.
