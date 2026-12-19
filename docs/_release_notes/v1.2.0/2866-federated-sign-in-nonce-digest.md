@@ -2,6 +2,7 @@
 title: A federated sign-in keeps only a digest of its nonce
 kind: security
 issue: 2866
+pr: 2876
 backport: "1.1.x"
 ---
 While a federated OpenID Connect or DiscourseConnect sign-in was in flight,

@@ -1,7 +1,8 @@
 ---
-title: "an application that lists an SPN is that Kerberos service"
+title: "An application that lists an SPN is that Kerberos service"
 kind: changed
 issue: 2668
+pr: 2675
 ---
 One application entry is the whole application across protocols. An
 application that lists an SPN on `krb5ServicePrincipalName` is now that

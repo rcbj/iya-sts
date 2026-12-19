@@ -2,6 +2,7 @@
 title: "The documentation sidebar's first section is several sections"
 kind: changed
 issue: 2303
+pr: 2304
 ---
 
 The first section of the documentation sidebar had grown to forty links.

@@ -2,6 +2,7 @@
 title: "The local database counts as an audit export target"
 kind: changed
 issue: 2572
+pr: 2575
 ---
 The audit log this service keeps in its own database counts as an audit
 export target, and the new setting `auditExport.localDatabase`

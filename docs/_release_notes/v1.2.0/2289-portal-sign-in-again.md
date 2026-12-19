@@ -2,6 +2,7 @@
 title: "The portal asks you to sign in again instead of failing"
 kind: fixed
 issue: 2289
+pr: 2298
 ---
 On the user portal, some changes need a recent sign-in: enrolling or
 reporting a security key or smart card, issuing or revoking an SSH

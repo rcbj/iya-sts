@@ -2,6 +2,7 @@
 title: "Pending approvals list a held act whose body omits an optional choice"
 kind: fixed
 issue: 2737
+pr: 2739
 ---
 
 With `admin.dualControl` on, an act the Management API accepted without a

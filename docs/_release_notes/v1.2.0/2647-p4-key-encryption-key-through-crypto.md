@@ -1,7 +1,8 @@
 ---
-title: "the key-encryption key's key services reached through the crypto module"
+title: "The key-encryption key's key services reached through the crypto module"
 kind: changed
 issue: 2647
+pr: 2648
 ---
 
 Every operation a key management service or a hardware security module

@@ -2,6 +2,7 @@
 title: Counters and monitor lists kept correctly when several nodes write them
 kind: fixed
 issue: 2903
+pr: 2929
 ---
 
 On a cluster, several counters and console lists were read, changed and

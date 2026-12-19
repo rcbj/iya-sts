@@ -2,6 +2,7 @@
 title: A federation partner's rotated or deleted Shared Signals stream stays so on every node
 kind: security
 issue: 1590
+pr: 2879
 backport: "1.1.x"
 ---
 

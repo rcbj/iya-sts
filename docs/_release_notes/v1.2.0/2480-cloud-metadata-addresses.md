@@ -1,7 +1,8 @@
 ---
-title: "every cloud metadata address is refused in product, in every spelling"
+title: "Every cloud metadata address is refused in product, in every spelling"
 kind: security
 issue: 2480
+pr: 2485
 backport: "1.1.x"
 ---
 

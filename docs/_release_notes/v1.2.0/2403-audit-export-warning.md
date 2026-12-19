@@ -1,7 +1,8 @@
 ---
-title: "a product realm that sends its audit log nowhere is reported"
+title: "A product realm that sends its audit log nowhere is reported"
 kind: added
 issue: 2403
+pr: 2409
 ---
 In product mode a realm whose audit export is off, or has no enabled
 destination, is now reported as not meeting *A copy of the audit log is sent

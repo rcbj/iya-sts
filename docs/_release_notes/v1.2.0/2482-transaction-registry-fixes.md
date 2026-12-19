@@ -2,6 +2,7 @@
 title: "Transaction registry: upgraded stores, a cap per realm, and calls that never finish"
 kind: fixed
 issue: 2482
+pr: 2489
 ---
 
 Five defects in the transaction registry (#2447) are fixed.

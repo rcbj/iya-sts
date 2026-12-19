@@ -1,7 +1,8 @@
 ---
-title: "a settings section holding an algorithm list saves again when the list is empty"
+title: "A settings section holding an algorithm list saves again when the list is empty"
 kind: fixed
 issue: 2576
+pr: 2577
 ---
 
 The algorithm pickers introduced in 1.2.0 refused a list with nothing

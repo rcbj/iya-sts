@@ -1,7 +1,8 @@
 ---
-title: "post-quantum WS-Trust and SAML: ML-DSA and ML-KEM end to end"
+title: "Post-quantum WS-Trust and SAML: ML-DSA and ML-KEM end to end"
 kind: added
 issue: 2601
+pr: 2607
 ---
 
 WS-Trust and SAML 2.0 can now be post-quantum on every leg, with the

@@ -2,6 +2,7 @@
 title: "Sensitive operations redeem a transaction identifier, and the sign-in pages can use one"
 kind: security
 issue: 2491
+pr: 2500
 backport: "none — the feature is new in 1.2.0"
 ---
 

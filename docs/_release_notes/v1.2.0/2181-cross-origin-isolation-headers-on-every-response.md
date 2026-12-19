@@ -1,7 +1,8 @@
 ---
-title: "cross-origin isolation headers on every response"
+title: "Cross-origin isolation headers on every response"
 kind: added
 issue: 2181
+pr: 2182
 ---
 
 Every response now carries `Cross-Origin-Resource-Policy` (`same-site`;

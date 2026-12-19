@@ -1,7 +1,8 @@
 ---
-title: "global.mtlsBaseUrl can no longer be changed from inside a trust realm"
+title: "Global.mtlsBaseUrl can no longer be changed from inside a trust realm"
 kind: fixed
 issue: 2539
+pr: 2540
 ---
 
 `global.mtlsBaseUrl` is the service's setting, never one realm's. A

@@ -1,8 +1,8 @@
 ---
-title: "a post-quantum migration plan and browser requirements"
-heading: "New documentation: a post-quantum migration plan and browser requirements"
+title: "A new page: a post-quantum migration plan and browser requirements"
 kind: added
 issue: 2206
+pr: 2209
 ---
 
 [Post-quantum migration plan](post-quantum-migration.md) sets out, surface by

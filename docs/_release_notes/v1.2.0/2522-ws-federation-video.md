@@ -2,6 +2,7 @@
 title: "WS-Federation with idptools.com: the passive requestor profile, in one video"
 kind: added
 issue: 2522
+pr: 2526
 ---
 
 A new page, [WS-Federation with idptools.com](ws-federation-video.md), carries a

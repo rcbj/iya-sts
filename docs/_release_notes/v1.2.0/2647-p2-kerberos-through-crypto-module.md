@@ -2,6 +2,7 @@
 title: "Kerberos cryptography through the crypto module"
 kind: changed
 issue: 2647
+pr: 2649
 ---
 
 Every Kerberos cryptographic operation (encryption and decryption under

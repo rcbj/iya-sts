@@ -12,7 +12,8 @@ this root is the Jekyll machinery the versions share and nothing else:
 `_config.yml`, `_layouts/`, `_includes/`, `_data/`, `assets/main.scss`,
 `assets/search.js` (the header's search box, *Search* below),
 `assets/docs-chrome.js` and `assets/fonts/` (the reading layout, #2312),
-`logo.png` (the header draws it on every page, and both Dockerfiles'
+`release-notes/` (every release's own notes page, *Release notes*
+below), `logo.png` (the header draws it on every page, and both Dockerfiles'
 `io.artifacthub.package.logo-url` name `docs/logo.png` on main), this file,
 `search.md` (the results page) and `index.md`, the landing page that lists
 the versions.
@@ -27,8 +28,8 @@ the versions.
   2026-12-17: "Refer to it as 1.1.x, 1.2.x"). The 1.2 pages are
   `v1.2.x/` and the 1.1 pages `v1.1.x/`; they were `v1.2.0/` and
   `v1.1.0/` until that day. A line's patch releases (1.1.1, 1.1.2) share
-  its folder: they add a `## 1.1.1` section to its `release-notes.md` and
-  change nothing else. Where text names the documentation set (a label, a
+  its folder and change nothing in it: each adds its own page under
+  `release-notes/`. Where text names the documentation set (a label, a
   heading, the switcher, the landing page) it says `1.2.x`; where it
   names a release (`## 1.2.0`, "since 1.1.0", an upgrade) it keeps the
   number. `v1.0.0/` keeps its name: 1.0 has no line of its own.
@@ -38,12 +39,8 @@ the versions.
   with two exceptions. Its overview (`index.md`) and its sidebar
   (`_data/navigation/v1-1-x.yml`) follow the latest's order and sections
   for the pages 1.1.x has (rcbj, 2026-12-17: the same layout as 1.2.x);
-  `tests/docs_layout.js` holds both. And its `release-notes.md` carries
-  each patch release's section, copied word for word from the `1.1.x`
-  branch's `docs/v1.1.0/release-notes.md` (that branch keeps the old
-  folder name; the site is not built from it). A patch not yet published
-  carries the Prerelease paragraph under its heading; delete it when the
-  tag is published.
+  `tests/docs_layout.js` holds both. Its patch releases' notes are not in
+  it: each has its page under `release-notes/` (*Release notes*, below).
 * **EVERY GENERATOR AND EVERY TEST TOUCHES THE LATEST FOLDER ONLY**
   (rcbj, 2026-11-17: deliberately simple, to be made cleverer later).
   `common/error_codes.js --docs`, `tests/tools/regenerate-openapi-pages.sh`,
@@ -124,26 +121,43 @@ hash is updated to the new English, since the wording did not change.
 `REUSE.toml` keeps the MIT annotation of each frozen debugger chapter as
 well as the latest one.
 **The release notes are folded in at the same time** (*Release notes*,
-below): before the `git mv`, replace the loop in the shipping release's
-`release-notes.md` with the text it renders — every note under its heading,
-in the page's order (the kinds, then the issue number), each body as
-written — and delete that release's `_release_notes/<folder>/`, so a frozen
-page is static text like every other. Then give the new latest folder's page
-a `## <next>` section holding the loop with its folder name changed, add
-`_release_notes/<next folder>/`, and move `tests/release_notes.js`'s two
-paths to it. A built site of the shipping release, before and after the
+below): `prepare-release.sh main` replaces the loop in the shipping
+release's page, `release-notes/v1.2.0.md`, with the text it renders (every
+note under its heading, in the page's order: the kinds, then the issue
+number; each body as written, its links pointed at `../v1.2.x/`) and
+deletes `_release_notes/v1.2.0/`, so the page is static text like every
+other. Then make the next release's page, `release-notes/v1.3.0.md`, from
+`notes.skeleton()`'s front matter with a `## 1.3.0` section holding the
+loop with its folder names changed, add `_release_notes/v1.3.0/`, and move
+`tests/release_notes.js`'s paths to it. A built site of the shipping release, before and after the
 fold, must render the same entries.
 
 ## Release notes: one file per change (#2218, rcbj 2026-11-25)
 
+**EVERY RELEASE HAS A PAGE OF ITS OWN, IN ONE PLACE FOR EVERY LINE** (rcbj,
+2026-12-18: "it should be its own release notes page (in common place)").
+`release-notes/vM.N.O.md` holds one release's notes as its one `## M.N.O`
+section, under the front matter `title`, `release` and `release_order`
+(M, N and O at a thousand each, what the lists sort by; a test holds it to
+`release-prepare-notes.js` `skeleton()`, which makes a new page).
+`release-notes/index.md` lists them by line, newest first, and marks a
+prerelease; a page outside every version folder draws them in its
+sidebar; and each version's sidebar item *Release notes* is `root: true`,
+an item `_includes/sidebar.html` does not prefix with the folder.
+A line's old `release-notes.md` (`v1.2.x/`, `v1.1.x/`, `v1.0.0/`, frozen
+or not) is a page that sends the reader to `release-notes/`, and to the
+line's release page when the address carries a `#` section, so no link a
+search engine or a frozen page holds is lost. A link in a release's page
+names a line's page as `../v1.1.x/ldap.md`.
+
 **A change to the release being written adds a FILE of its own and never
-edits `v1.2.x/release-notes.md`.** Almost every pull request that dropped
+edits `release-notes/v1.2.0.md`.** Almost every pull request that dropped
 out of the develop merge queue on 2026-11-24/25 dropped on a conflict in
 that page, because every change appended at the same spot. The file is
 `_release_notes/v1.2.0/<issue>-<slug>.md` (the slug a few lowercase words
 of the title, hyphenated). That folder keeps the RELEASE's number, not the
 line's: it holds the notes of release 1.2.0, which the `## 1.2.0` section
-of `v1.2.x/release-notes.md` gathers, and it goes when that release is
+of `release-notes/v1.2.0.md` gathers, and it goes when that release is
 folded in.
 
 ```markdown
@@ -151,19 +165,29 @@ folded in.
 title: "LDAP messages have a maximum size before bind"
 kind: security
 issue: 2220
+pr: 2236
 ---
 The paragraph or paragraphs you would have written under 1.2.0, in
 markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
 ```
 
-* **`kind`** is one of `added`, `changed`, `behaviour-change`, `fixed`,
-  `security`, and gives the heading its label: `New:`, `Changed:`,
-  `Behaviour change:`, `Fixed:`, `Security:`, then the title. The title
-  therefore carries no label of its own. An optional **`heading`** replaces
-  the whole drawn heading; the migrated entries use it where the old one
-  had another label or none (`New documentation: …`, `HSTS can be
-  preloaded`), so their anchors did not move. A new note should not need
-  it.
+* **`kind`** is one of `security`, `behaviour-change`, `added`,
+  `changed`, `fixed`, `dependency` (a library bump), and decides the GROUP
+  the note is drawn in (rcbj, 2026-12-18): `### Security`, `### Behaviour
+  changes`, `### New features`, `### Changes`, `### Fixes`,
+  `### Dependencies`, in that order, a group drawn only when it has notes.
+  Each note is a `####` heading: its **`title`**, a sentence that starts
+  with a capital (a package and its version keep their case,
+  `protobufjs 7.6.6`) and carries no label, since the group says it.
+  `heading` is gone with the labels it existed to keep.
+* **`pr`** is the pull request that adds the note, and the heading ends
+  with it, linked: the pull request's number only, never the issue
+  (rcbj, 2026-12-18). The author adds it once the pull request has its
+  number. A note without one is drawn without a link, so it is optional to
+  `tests/release_notes.js`, which holds that a `pr` given is a number;
+  every note had one when the field arrived (backfilled from the develop
+  merge that added each file; a note migrated by #2222 names the first
+  pull request that carried its issue).
 * **A `security` note carries `backport`** (rcbj, 2026-12-16): the
   maintenance branches that need the fix too (`"1.1.x"`), each owing a pull
   request there, or `"none — "` and why none does. It is decided when the
@@ -171,13 +195,17 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   develop's history (`v1.2.x/branching.md`, *Security fixes and older
   releases*).
 * **The body has no `#`, `##` or `###` heading** (it would break the page's
-  outline); `####` is fine. Two notes for one issue take two slugs.
+  outline); `####` is fine, and is drawn as `#####` under the note's own
+  `####`. Two notes for one issue take two slugs.
 * **The page gathers them at build**: `_config.yml` declares the
   `release_notes` collection with `output: false`, and the `## 1.2.0`
   section of the page is a Liquid loop over the notes under
-  `_release_notes/v1.2.0/`, drawn by kind (behaviour changes first, then
-  security, new, changed, fixed) and by issue number within a kind. Two
-  notes of one issue come in no fixed order. The body arrives already
+  `_release_notes/v1.2.0/`, drawn by group (above) and by issue number
+  within a group. Two notes of one issue come in no fixed order. The
+  page's "On this page" list shows `h2` and `h3` only, so it lists the
+  release and its groups, not the notes, which is what rcbj asked for.
+  `release-prepare-notes.js` `fold` draws the same text when the release
+  is prepared (`grouped()`). The body arrives already
   converted to HTML, which is why `jekyll-relative-links` (a generator that
   runs on the page's own source) never sees its links, and the loop turns
   `.md"` and `.md#` into `.html` itself.
@@ -190,6 +218,29 @@ markdown. A link is relative to `docs/v1.2.x/` (`[LDAP](ldap.md#limits)`).
   (`ghcr.io/actions/jekyll-build-pages`, `bundle exec jekyll build` with
   `BUNDLE_GEMFILE=/Gemfile`, since its entrypoint needs a GitHub token for
   the metadata plugin), removed afterwards.
+
+**A maintenance release's `## M.N.O` section takes the same shape**
+(rcbj, 2026-12-18; 1.1.1 was the first): `### Security`, `### Fixes`,
+`### Dependencies` (and any other of the six groups, in their order, when
+a patch changes something that is neither), each entry a `####` sentence
+with no label, ending with its pull request. **`prepare-release.sh` reads
+and writes that form** (`release-prepare-notes.js` `gather`): a port's
+note is in the section already when an entry ends with its pull request
+or has its heading without the label, and a note it adds goes into its
+group as a `####` entry with its pull request — `### Security:` and
+`### Fixed:` in a port's `## M.N.x release note` say which group, a title
+`<package> <version>` is Dependencies, a develop note a port carried goes
+by its `kind`, and a note nothing places is refused by name, so the person
+preparing it writes it into the section by hand.
+
+**The change log on a GitHub release is `## What's changed in M.N.O`**,
+GitHub's generated list rewritten by `tests/tools/release-changelog.js`
+(its header has the rules): each product change one line, its pull
+request first and no author; the documentation-only and the CI /
+release-tooling / test-only pull requests one line each, decided by their
+files; the merger's batches dropped; *Full Changelog* still lists
+everything. The workflow appends it to the release notes when it publishes
+(`.github/workflows/build-container.yml`, *Publish the GitHub release*).
 
 **The split with `CLAUDE.md` is by AUDIENCE, and it is the thing to get right
 when adding a page.** A `CLAUDE.md` answers "why is this code the way it is" for
@@ -211,8 +262,8 @@ reader should look for.
 **Every page is plain markdown with a YAML front matter block** carrying `title`
 and `nav_order`. Jekyll's `minima` theme renders it. The search index is the
 one file a script writes, and it writes it into the built site rather than
-into this directory (*Search*, below). The release-notes page is the one
-page that is ASSEMBLED, by Jekyll itself and not by a script here
+into this directory (*Search*, below). The page of the release being
+written, `release-notes/v1.2.0.md`, is the one page that is ASSEMBLED, by Jekyll itself and not by a script here
 (*Release notes*, above).
 
 **ONE PAGE IS GENERATED, AND IT IS THE EXCEPTION THAT PARAGRAPH NOW NAMES.**

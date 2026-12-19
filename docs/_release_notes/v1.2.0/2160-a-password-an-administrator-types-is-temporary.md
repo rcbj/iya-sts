@@ -1,7 +1,8 @@
 ---
-title: "a password an administrator types is temporary"
+title: "A password an administrator types is temporary"
 kind: behaviour-change
 issue: 2160
+pr: 2194
 ---
 
 In product mode, a password an administrator types for somebody must now

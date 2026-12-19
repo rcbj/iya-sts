@@ -33,6 +33,11 @@
 // config, so a full re-run's different image under the same version is
 // refused.
 //
+// AND WHICH PULL REQUESTS A WAITING RUN ALREADY HOLDS (2026-12-18): the
+// 1.1.1 run was refused as stale for two of its own ancestors, because a
+// shallow clone answered the question. `publish-images.sh in-run` asks
+// GitHub's compare API and fails when it cannot tell.
+//
 // AND THE OPERATOR'S OVERRIDE (rcbj, 2026-12-17): `publish-images.sh
 // point-latest SOURCE`, which point-latest.yml runs behind the `release`
 // approval, points `latest` at an existing tag outside a published release.
@@ -563,6 +568,92 @@ function pointSections(t) {
   log.debug("Leaving pointSections().");
 }
 
+/**
+ * Runs `publish-images.sh in-run SHA PRS_JSON` with `gh` replaced by a stub
+ * that answers the compare API from ANSWERS (`oid status`; a status of
+ * `fail` exits 1, as `gh` does when the call fails). Returns
+ * { status, stdout, stderr, calls }.
+ */
+function inRun(sha, oids, answers) {
+  log.debug("Entering inRun().");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'in-run-stub-'));
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'gh'), [
+    '#!/bin/bash',
+    'echo "gh $*" >> "${STUB_DIR}/calls"',
+    'oid="${2#repos/rcbj/iya-sts/compare/}"; oid="${oid%%...*}"',
+    'a="$(awk -v o="${oid}" \'$1 == o { print $2 }\' ' +
+      '"${STUB_DIR}/answers")"',
+    '[ "${a}" = fail ] && { echo "HTTP 502" >&2; exit 1; }',
+    'printf \'%s\\n\' "${a}"'
+  ].join('\n') + '\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'answers'), Object.keys(answers)
+    .map(function (o) {
+      return o + ' ' + answers[o];
+    }).join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'calls'), '');
+  const prs = path.join(dir, 'merged.json');
+  fs.writeFileSync(prs, JSON.stringify(oids.map(function (o, i) {
+    return { number: 100 + i, mergeCommit: o ? { oid: o } : null };
+  })));
+  const r = cp.spawnSync('bash', [SCRIPT, 'in-run', sha, prs], {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      PATH: bin + ':' + process.env.PATH,
+      STUB_DIR: dir,
+      GITHUB_REPOSITORY: 'rcbj/iya-sts'
+    })
+  });
+  const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8');
+  fs.rmSync(dir, { recursive: true, force: true });
+  log.debug("Leaving inRun().");
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr,
+    calls: calls };
+}
+
+/**
+ * WHICH MERGED PULL REQUESTS A RUN HOLDS is GitHub's answer, never a
+ * shallow clone's (the 1.1.1 run of 2026-12-18, refused for #2802 and
+ * #2812, its own ancestors). Red before: the step asked `git merge-base`
+ * in a shallow clone, which failed on a commit it did not hold, and the
+ * failure read as "not this run's".
+ */
+function inRunSections(t) {
+  log.debug("Entering inRunSections().");
+  t.log.info('=== publish-images.sh in-run: the run\'s own pull ' +
+             'requests, asked of GitHub ===');
+  const SHA = 'eecd5ded29ff02a8787ebfc5daef24f12f1f40cd';
+  const OLD = '35c10cd2ef678e49ee148adcd3a3eb0e3565d474';
+  const SAME = SHA;
+  const LATER = '1111111111111111111111111111111111111111';
+  const SIDE = '2222222222222222222222222222222222222222';
+  const r = inRun(SHA, [OLD, SAME, LATER, SIDE, null],
+    { [OLD]: 'ahead', [SAME]: 'identical', [LATER]: 'behind',
+      [SIDE]: 'diverged' });
+  t.check(r.status === 0 && r.stdout === OLD + '\n' + SAME + '\n',
+          'in-run: an ancestor (ahead) and the run\'s commit (identical) ' +
+          'are the run\'s; a later or a side commit is not, and a pull ' +
+          'request with no merge commit is skipped',
+          'status ' + r.status + ': ' + JSON.stringify(r.stdout) +
+          r.stderr);
+  t.check(/compare\/35c10cd2ef678e49ee148adcd3a3eb0e3565d474\.\.\.eecd5d/
+            .test(r.calls),
+          'in-run asks the compare API OID...SHA (SHA ahead of OID: OID ' +
+          'is its ancestor)', r.calls.trim());
+  const failed = inRun(SHA, [OLD], { [OLD]: 'fail' });
+  t.check(failed.status !== 0 && failed.stdout === '',
+          'in-run: a compare call that fails FAILS the step rather than ' +
+          'reading as "not this run\'s"',
+          'status ' + failed.status + ': ' + failed.stderr.trim());
+  const odd = inRun(SHA, [OLD], { [OLD]: '' });
+  t.check(odd.status !== 0,
+          'in-run: an answer that is no known status fails too',
+          'status ' + odd.status + ': ' + odd.stderr.trim());
+  log.debug("Leaving inRunSections().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   t.log.info('=== the rule ===');
@@ -794,6 +885,7 @@ function run(t) {
           '--point below `latest` prints latest=false and exits 1',
           JSON.stringify(pointLow.stdout));
   stubSections(t);
+  inRunSections(t);
   log.debug("Leaving run().");
 }
 
