@@ -131,6 +131,7 @@
     - { title: Sign-in appearance, url: /sign-in-appearance.html }
     - { title: Signing out, url: /signing-out.html }
     - { title: Risk scoring, url: /risk-scoring.html }
+    - { title: "Video: risk scoring", url: /risk-scoring-video.html }
     - { title: Devices, url: /devices.html }
     - { title: Self-registration, url: /self-registration.html }
     - { title: Hardware tokens, url: /hardware-tokens.html }
