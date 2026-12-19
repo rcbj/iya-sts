@@ -227,23 +227,25 @@ async function run(t) {
     answering = true;
 
     // --- H. failing closed (#3040) -------------------------------------------
-    // A screener of its own, so its log can be read; installed in place of
-    // the module's and replaced by a fresh default one afterwards.
+    // A screener of its own, so its log can be read. It is not installed
+    // (the composition root's instance stays): the verdicts it leaves are
+    // the module's one per-process map, which the installed instance's
+    // `verdictOf()` — what `preparePassword()` reads — answers from.
     const warned = [];
     const quiet = function () {
       return undefined;
     };
-    breached.installInstance(new breached.BreachedPasswords(Object.assign(
+    const screener = new breached.BreachedPasswords(Object.assign(
       breached.BreachedPasswords.defaultDeps(), {
         log: { debug: quiet, info: quiet,
                warn: function (line) {
                  warned.push(String(line));
-               } } })));
+               } } }));
     try {
       breached.forget();
       answering = false;
       config.setOverride('risk.breachCheckFailClosed', 'true');
-      const closedScreen = await breached.screen('Unlisted-Outage-Phrase-41');
+      const closedScreen = await screener.screen('Unlisted-Outage-Phrase-41');
       const closed = credentials.setPassword('bp-carol',
                                              'Unlisted-Outage-Phrase-41');
       t.check(!closedScreen.checked && closedScreen.unanswered &&
@@ -255,7 +257,7 @@ async function run(t) {
               JSON.stringify(closed));
       config.clearOverride('risk.breachCheckFailClosed');
       warned.length = 0;
-      const openScreen = await breached.screen('Unlisted-Outage-Phrase-42');
+      const openScreen = await screener.screen('Unlisted-Outage-Phrase-42');
       const opened = credentials.setPassword('bp-carol',
                                              'Unlisted-Outage-Phrase-42');
       t.check(config.value('risk.breachCheckFailClosed') === false &&
@@ -270,8 +272,6 @@ async function run(t) {
     } finally {
       answering = true;
       config.clearOverride('risk.breachCheckFailClosed');
-      breached.installInstance(new breached.BreachedPasswords(
-        breached.BreachedPasswords.defaultDeps()));
     }
   } finally {
     late = false;
