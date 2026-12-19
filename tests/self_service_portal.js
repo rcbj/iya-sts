@@ -41,7 +41,9 @@
 //      STS-SREG-0047 and writes nothing;
 //  11. every answer is the translator's: no fixed English sentence is
 //      left in a refusal or a message, and each `say` key is in every
-//      base catalog.
+//      base catalog — the editor library's refusals too (rcbj,
+//      2026-12-19): the rule it names is the sentence's key, its English
+//      stays on the audit row, and every format it checks has one.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -177,7 +179,7 @@ function stubs(state) {
       };
     },
     editor: function () {
-      return {};
+      return state.editor || {};
     },
     federation: function () {
       return {};
@@ -563,6 +565,50 @@ module.exports = {
           }
         });
     });
+    const reasons = portal.PortalRegistration.EDITOR_REASONS;
+    const editorSource = fs.readFileSync(path.join(__dirname, '..', 'ldap',
+      'person_editor.ts'), 'utf8');
+    const hints = /const FORMAT_HINTS[^{]*\{([^}]*)\}/.exec(editorSource);
+    const formats = ((hints && hints[1]) || '').match(/^\s*([a-z]+):/gm) ||
+      [];
+    t.check(formats.length >= 8 && formats.every(function (one) {
+      return reasons.indexOf('format.' + one.trim().replace(':', '')) >= 0;
+    }), '11. every format the editor checks has its sentence',
+            JSON.stringify(formats));
+    fs.readdirSync(dir).forEach(function (file) {
+      const catalog = JSON.parse(fs.readFileSync(path.join(dir, file),
+                                                 'utf8'));
+      reasons.forEach(function (key) {
+        if (!catalog['say.editor.' + key]) {
+          missing.push(file + ':editor.' + key);
+        }
+      });
+    });
+    const refusing = function (reason) {
+      return stubs({ switches: ALL_ON, editor: {
+        checkCreateValues: function () {
+          return { error: 'The value for sn is not English here.',
+                   reason: reason };
+        } } });
+    };
+    const named = refusing({ key: 'format.date', params: { name: 'sn' } });
+    const namedSaid = [];
+    await new portal.PortalRegistration(named.deps).updateProfile(
+      fakeCtx(namedSaid), {}, {}, caller, { attributes: { sn: ['x'] } });
+    const odd = refusing({ key: 'notARule', params: {} });
+    const oddSaid = [];
+    await new portal.PortalRegistration(odd.deps).updateProfile(
+      fakeCtx(oddSaid), {}, {}, caller, { attributes: { sn: ['x'] } });
+    t.check(namedSaid[0] && namedSaid[0].status === 400 &&
+            namedSaid[0].message ===
+              'portalSelfService.say.editor.format.date' &&
+            named.audits.some(function (row) {
+              return JSON.stringify(row).indexOf('not English here') >= 0;
+            }) &&
+            oddSaid[0] && oddSaid[0].message === 'portalSelfService.say.field',
+            '11. the editor\'s refusal is said by its rule, its English kept ' +
+            'for the audit row; a rule with no sentence is say.field',
+            JSON.stringify([namedSaid, oddSaid]));
     t.check(english.length === 0 && keys.length >= 20 &&
             missing.length === 0,
             '11. no fixed English sentence is answered, and every say key ' +

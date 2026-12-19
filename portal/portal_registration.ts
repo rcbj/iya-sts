@@ -41,8 +41,9 @@
 // IN THE PERSON'S LANGUAGE (#1395, rcbj 2026-12-19): every answer's
 // sentence is `portalSelfService.say.*` through the portal's translator,
 // as the other portal operations answer (`say()`); an audit row's note
-// stays English. The one sentence not ours is an attribute value's
-// refusal, which is the editor library's own.
+// stays English. An attribute value's refusal too (rcbj, 2026-12-19): the
+// editor library names the rule it applied, and the sentence is
+// `say.editor.<rule>`.
 //
 // MARKETING BOTH WAYS (rcbj, 2026-12-19): an opt-in beside the withdrawal
 // (`acceptMarketing()`), each a versioned line appended under the person's
@@ -521,15 +522,23 @@ class PortalRegistration {
         // A check that throws refuses the whole change, as a bad value.
         log.debug("Caught in PortalRegistration.updateProfile(): " +
           ((e && e.message) || e));
-        checked = { error: 'The field "' + name + '" could not be checked.' };
+        checked = { error: 'The field "' + name + '" could not be checked.',
+                    reason: { key: 'unchecked', params: { name: name } } };
       }
       if (!checked || checked.error !== undefined) {
-        // The editor's own sentence where it gave one (its library's
-        // wording, as the portal's other forms show it); ours otherwise.
-        const sentence = checked && checked.error
-          ? String(checked.error) : this.say(ctx, caller, 'field');
+        // THE EDITOR'S REFUSAL IN THE PERSON'S LANGUAGE (rcbj, 2026-12-19):
+        // the library names the rule it applied (`reason`), and the
+        // sentence is `portalSelfService.say.editor.<key>`. Its English
+        // stays on the audit row, as every note here is English; a refusal
+        // with no reason is ours, `say.field`.
+        const reason = checked && checked.reason;
+        const sentence = reason &&
+            PortalRegistration.EDITOR_REASONS.indexOf(reason.key) >= 0
+          ? this.say(ctx, caller, 'editor.' + reason.key, reason.params)
+          : this.say(ctx, caller, 'field');
         this.note('registration.refuse', 'STS-SREG-0005', 'refused', who,
-          sentence, { attribute: name });
+          checked && checked.error ? String(checked.error) : sentence,
+          { attribute: name });
         ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', sentence);
         log.debug("Leaving PortalRegistration.updateProfile(). Value.");
         return;
@@ -1021,6 +1030,14 @@ class PortalRegistration {
    * @param params - its parameters
    * @returns the sentence
    */
+  // The rules the editor library names (`ldap/person_editor.ts`'s
+  // `checkCreateValues()`), each a `say.editor.<rule>` sentence in every
+  // base catalog; another is answered `say.field`.
+  static readonly EDITOR_REASONS: string[] = ['several', 'tooLong',
+    'control', 'unchecked', 'policy', 'format.country', 'format.date',
+    'format.language', 'format.uri', 'format.dn', 'format.integer',
+    'format.boolean', 'format.email'];
+
   private say(ctx: AccountContext, caller: AccountCaller, key: string,
               params?: Json): string {
     const { log } = this.deps;

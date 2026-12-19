@@ -196,8 +196,8 @@ Every button calls the `/account-api/self-service` operation that a
 custom application would call, so the rules are the same: each one asks
 for a recent sign-in, and a refusal is drawn as the operation answered it.
 Every operation answers in the person's language, as the other portal
-operations do; the one sentence that stays as it is comes from the
-attribute checks when a profile value is refused.
+operations do, including the sentence that says why a profile value was
+refused.
 
 **Marketing, both ways.** The opt-in (`POST
 /account-api/self-service/marketing/accept`) and the withdrawal (`POST

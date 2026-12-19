@@ -27,4 +27,4 @@ person's choice adds nothing.
 
 **In the person's language.** The answers of the `/account-api/self-service`
 operations are now worded in the person's language, like the rest of the
-portal's.
+portal's, including the reason a profile value was refused.

@@ -2823,12 +2823,19 @@ every refusal is the operation's.
   `0` as yes.
 * **Every answer is in the person's language (rcbj, 2026-12-19)**:
   `say()` reads `portalSelfService.say.*` through `ctx.translatorFor()`,
-  as the other providers do. Audit notes stay English, and an attribute
-  value's refusal is the editor library's sentence, as on the other
-  portal forms.
+  as the other providers do. Audit notes stay English. **An attribute
+  value's refusal too** (rcbj's answer on #2969): `ldap/person_editor.ts`'s
+  `checkCreateValues()` answers its English `error` AND a `reason` — the
+  rule it applied (`several`, `tooLong`, `control`, `policy`,
+  `format.<format>`) and its parameters — and the answer is
+  `say.editor.<rule>`; the English goes on the audit row. A rule not in
+  `EDITOR_REASONS` is answered `say.field`, so a new format in the editor
+  owes a sentence in every base catalog (the test reads `FORMAT_HINTS`).
+  The editor's English is unchanged for its other callers.
 
-`tests/self_service_portal.js` holds all of it, and
-`tests/terms_reacceptance.js` the marketing lock and the languages.
+`tests/self_service_portal.js` holds all of it, the marketing lock and
+the languages included; `tests/terms_reacceptance.js` holds the terms
+step.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 
