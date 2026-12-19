@@ -1,7 +1,8 @@
 ---
-title: "an application's Shared Signals stream is about the people signed in to it"
+title: "An application's Shared Signals stream is about the people signed in to it"
 kind: behaviour-change
 issue: 2234
+pr: 2242
 ---
 
 A stream an application owns (created with its client credentials, its GNAP

@@ -1,7 +1,8 @@
 ---
-title: "a credential configuration must be authorized by the access token"
+title: "A credential configuration must be authorized by the access token"
 kind: security
 issue: 2583
+pr: 2589
 backport: "1.1.x"
 ---
 

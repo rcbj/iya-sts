@@ -2,6 +2,7 @@
 title: "Post-quantum support, stated on one page and on every protocol's page"
 kind: added
 issue: 2684
+pr: 2688
 ---
 Two new pages say plainly what the service already does.
 [Post-quantum cryptography support](post-quantum.md) goes through every use

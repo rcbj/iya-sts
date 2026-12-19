@@ -1,7 +1,8 @@
 ---
-title: "a blocked event loop names its thread and what it was running"
+title: "A blocked event loop names its thread and what it was running"
 kind: added
 issue: 2614
+pr: 2623
 ---
 
 The warning that a process's event loop was blocked (`STS-STORE-0068`) now

@@ -2,6 +2,7 @@
 title: "Product mode can ask for a phishing-resistant hardware factor"
 kind: security
 issue: 2547
+pr: 2552
 backport: "none — the feature is new in 1.2.0"
 ---
 With `authn.allowOptionalAttestedHardware` off, a browser sign-in in

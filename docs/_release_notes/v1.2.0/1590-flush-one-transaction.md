@@ -1,7 +1,8 @@
 ---
-title: "realm, settings and directory changes are written to the database in one transaction"
+title: "Realm, settings and directory changes are written to the database in one transaction"
 kind: fixed
 issue: 1590
+pr: 2904
 ---
 
 When one operation changed a realm, a setting and directory entries, the

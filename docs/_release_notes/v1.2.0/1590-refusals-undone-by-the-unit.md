@@ -2,6 +2,7 @@
 title: "An operation refused after it wrote is rolled back whole"
 kind: changed
 issue: 1590
+pr: 2933
 ---
 
 Five operations can refuse after they have already written something:

@@ -2,6 +2,7 @@
 title: "The remote PEP acts only on a nudge its PDP signed"
 kind: security
 issue: 2397
+pr: 2398
 backport: "1.1.x"
 ---
 

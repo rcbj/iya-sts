@@ -2,6 +2,7 @@
 title: "Whether a management API caller is a program is decided in the realm that issued its token"
 kind: security
 issue: 2767
+pr: 2768
 backport: "none — the service-account lookup came with #2247, in 1.2.0"
 ---
 

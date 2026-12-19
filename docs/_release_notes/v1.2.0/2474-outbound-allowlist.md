@@ -1,7 +1,8 @@
 ---
-title: "an unlisted public IP or domain name is not dialled"
+title: "An unlisted public IP or domain name is not dialled"
 kind: behaviour-change
 issue: 2474
+pr: 2476
 ---
 
 A public IP address or a domain name is dialled only when

@@ -2,6 +2,7 @@
 title: "A new client is held to the response modes its response types need"
 kind: behaviour-change
 issue: 2247
+pr: 2340
 ---
 
 A client registered through RFC 7591 or OpenID Federation, one of this

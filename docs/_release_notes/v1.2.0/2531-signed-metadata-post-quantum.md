@@ -2,6 +2,7 @@
 title: "Signed metadata can be ML-DSA, and keys.pqcOnly applies to it"
 kind: fixed
 issue: 2531
+pr: 2532
 ---
 
 `oauth2.signedMetadataAlgorithm` now offers ML-DSA-44, ML-DSA-65 and

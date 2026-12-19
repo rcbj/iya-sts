@@ -2,6 +2,7 @@
 title: "ASVS 5.0.0 Level 3: methods refused, outbound limits, archive symlinks"
 kind: behaviour-change
 issue: 2321
+pr: 2322
 ---
 
 A request for a method a matched route does not serve is answered

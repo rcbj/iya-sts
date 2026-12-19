@@ -2,6 +2,7 @@
 title: "A person's Kerberos keys are derived with 600,000 PBKDF2 iterations in product"
 kind: security
 issue: 2404
+pr: 2408
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 A person's Kerberos keys for the RFC 8009 enctypes

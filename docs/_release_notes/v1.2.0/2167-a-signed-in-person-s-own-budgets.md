@@ -1,7 +1,8 @@
 ---
-title: "a signed-in person's own budgets on the account and report APIs"
+title: "A signed-in person's own budgets on the account and report APIs"
 kind: behaviour-change
 issue: 2167
+pr: 2175
 ---
 
 In product mode a signed-in caller now has a budget of its own, counted by

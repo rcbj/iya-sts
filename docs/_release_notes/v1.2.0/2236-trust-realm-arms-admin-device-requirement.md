@@ -2,6 +2,7 @@
 title: "A trust realm's own administrators are treated as administrators"
 kind: fixed
 issue: 2236
+pr: 2239
 ---
 
 Three checks that treat console administrators differently looked the

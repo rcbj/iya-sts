@@ -2,6 +2,7 @@
 title: "GNAP's finish and the authorization error page ask before leaving too"
 kind: security
 issue: 2518
+pr: 2551
 backport: "none — the feature is new in 1.2.0"
 ---
 In product mode, GNAP's finish redirect to the client now stops on the

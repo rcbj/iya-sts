@@ -121,15 +121,26 @@ function quotedTargets(problems, cache) {
 function navigationTargets(problems, cache) {
   log.debug("Entering navigationTargets().");
   const nav = fs.readFileSync(NAVIGATION, 'utf8');
-  const re = /url:\s*"?([^"}\s]+)"?/g;
   let found;
-  while ((found = re.exec(nav)) !== null) {
-    const url = found[1];
+  nav.split('\n').forEach(function (line) {
+    const item = /url:\s*"?([^"},\s]+)"?/.exec(line);
+    if (!item) {
+      return;
+    }
+    const url = item[1];
+    // An item marked `root: true` names a page outside every version
+    // (the release notes, /release-notes/), which the sidebar does not
+    // prefix with the version's folder (_includes/sidebar.html).
+    if (/\broot:\s*true\b/.test(line)) {
+      checkTarget('../' + url.replace(/^\//, '').replace(/\/$/, '/index.html'),
+                  'sidebar ' + url, problems, cache);
+      return;
+    }
     if (url === '/' || url.indexOf('/api/') === 0) {
-      continue;
+      return;
     }
     checkTarget(url.replace(/^\//, ''), 'sidebar ' + url, problems, cache);
-  }
+  });
   const overview = fs.readFileSync(path.join(DOCS, 'authorization.md'),
                                    'utf8');
   const link = /\]\(([a-z0-9.-]+\.md(?:#[a-z0-9_-]+)?)\)/g;

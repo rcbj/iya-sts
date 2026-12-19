@@ -1,7 +1,8 @@
 ---
-title: "every outbound call asks the outbound host list"
+title: "Every outbound call asks the outbound host list"
 kind: behaviour-change
 issue: 2481
+pr: 2515
 ---
 
 `security.outboundAllowedHosts` now governs every outbound call this service

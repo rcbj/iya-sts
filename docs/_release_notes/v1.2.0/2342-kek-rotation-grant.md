@@ -2,6 +2,7 @@
 title: "The deployments let the service rotate its key-encryption key"
 kind: changed
 issue: 2342
+pr: 2347
 ---
 The AWS, GCP and Azure Terraform in this repository, and the Docker Compose
 stack's OpenBao policy, now let the service rotate its key-encryption key as

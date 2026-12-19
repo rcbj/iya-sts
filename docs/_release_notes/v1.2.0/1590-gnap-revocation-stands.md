@@ -1,7 +1,8 @@
 ---
-title: "a revoked GNAP grant stays revoked while its client is using it"
+title: "A revoked GNAP grant stays revoked while its client is using it"
 kind: security
 issue: 1590
+pr: 2790
 backport: "1.1.x"
 ---
 

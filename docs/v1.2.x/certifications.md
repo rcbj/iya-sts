@@ -62,4 +62,4 @@ certification registries linked above.
 
 - [Conformance suites](conformance.md): the suites this service is tested
   against on every run, the OpenID Foundation's among them.
-- [Release notes](release-notes.md)
+- [Release notes](../release-notes/index.md)

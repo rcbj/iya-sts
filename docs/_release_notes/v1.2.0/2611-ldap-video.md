@@ -2,6 +2,7 @@
 title: "The embedded LDAP directory over LDAPS, in one video"
 kind: added
 issue: 2611
+pr: 2612
 ---
 
 A new page, [LDAP over LDAPS, in one video](ldap-video.md), drives the

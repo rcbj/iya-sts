@@ -1,7 +1,8 @@
 ---
-title: "an option to accept `authorization_details` only in a pushed request"
+title: "An option to accept `authorization_details` only in a pushed request"
 kind: added
 issue: 2185
+pr: 2186
 ---
 
 `oauth2.authorizationDetailsRequirePar`, **off by default**. On, the

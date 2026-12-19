@@ -2,6 +2,7 @@
 title: A named authorization server keeps every change made to it on several nodes
 kind: fixed
 issue: 1590
+pr: 2844
 ---
 Where several nodes share one database, two administrators changing one named
 authorization server at the same moment could both be told it was changed and

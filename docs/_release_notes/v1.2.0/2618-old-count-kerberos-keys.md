@@ -1,7 +1,8 @@
 ---
-title: "in product, old-count Kerberos keys are refused after a grace, and trust keys are generated"
+title: "In product, old-count Kerberos keys are refused after a grace, and trust keys are generated"
 kind: behaviour-change
 issue: 2618
+pr: 2624
 ---
 
 In product mode, a person's Kerberos key for the AES-SHA2 enctypes (19, 20)

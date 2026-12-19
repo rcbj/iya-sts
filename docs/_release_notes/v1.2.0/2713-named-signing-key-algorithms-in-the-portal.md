@@ -2,6 +2,7 @@
 title: "The portal names each signing-key algorithm it offers"
 kind: changed
 issue: 2713
+pr: 2718
 ---
 The key-algorithm choice on the portal's signing-key cards showed raw
 identifiers such as `ml-dsa-65`. Each choice is now the algorithm's name and

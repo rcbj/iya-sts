@@ -2,6 +2,7 @@
 title: "The Cryptography page's X.509 row names the current key defaults"
 kind: fixed
 issue: 2759
+pr: 2763
 ---
 
 The X.509 row of *Standards* on the console's Cryptography page said a

@@ -1,7 +1,8 @@
 ---
-title: "composite ML-DSA signatures in CMS (RFC 10082)"
+title: "Composite ML-DSA signatures in CMS (RFC 10082)"
 kind: added
 issue: 2636
+pr: 2643
 ---
 A CMS SignedData may now be signed and verified with a hybrid of ML-DSA
 and ECDSA P-384, under RFC 10082: `ML-DSA-87-ES384` and `ML-DSA-65-ES384`,

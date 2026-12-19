@@ -1,7 +1,8 @@
 ---
-title: "product mode can require an audit export destination"
+title: "Product mode can require an audit export destination"
 kind: behaviour-change
 issue: 2510
+pr: 2514
 ---
 With `auditExport.localDatabase` off, the service in product mode does
 not start while any product realm has audit export off or no enabled

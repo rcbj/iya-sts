@@ -2,6 +2,7 @@
 title: "Images carry a tag for each release line, and older lines are released from their own branch"
 kind: added
 issue: 2806
+pr: 2858
 ---
 Each release line now has its own image tag, `M.N`
 (`ghcr.io/rcbj/iya-sts:1.2`, `docker.io/iyasec/iya-sts:1.2`, and the same for

@@ -2,6 +2,7 @@
 title: "A composite passkey-evidence timestamp is chained from its own signer"
 kind: security
 issue: 2737
+pr: 2739
 backport: "none — the feature is new in 1.2.0"
 ---
 
