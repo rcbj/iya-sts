@@ -528,6 +528,38 @@ function notesSections(t) {
   t.check(!old.ok && /not one of its groups/.test(String(old.problem)),
     'a section in the form before 2026-12-18 is refused, not mixed',
     String(old.problem));
+  // Metadata (rcbj, 2026-12-19): a `### Metadata:` note, such as #2859's
+  // release-line image tags, goes into a group of its own, after
+  // Dependencies; a section with none draws no such group.
+  t.check(placed.ok && !/^### Metadata/m.test(placed.text),
+    'a section with no metadata note draws no Metadata group',
+    placed.text);
+  const meta = gatherInto(grouped, [
+    { number: 61, title: 'P', url: U + '61', body: '## 1.1.x release note' +
+      '\n\n### Metadata: release-line image tags\n\nM.' },
+    { number: 62, title: 'P', url: U + '62', body: '## 1.1.x release note' +
+      '\n\n### protobufjs 7.7.0\n\nB.' }]);
+  t.equal(meta.text.split('\n').filter(function (l) {
+    return /^#{2,4} /.test(l);
+  }).join(' | '), '## 1.1.1 | ### Security | ' +
+    '#### The debug log keeps no credential ([#15](' + U + '15)) | ' +
+    '### Fixes | #### A remembered browser is recognised again ([#13](' +
+    U + '13)) | ### Dependencies | #### protobufjs 7.7.0 ([#62](' + U +
+    '62)) | ### Metadata | #### Release-line image tags ([#61](' + U +
+    '61)) | ## 1.1.0',
+  'a `### Metadata:` note goes into a Metadata group, after Security, ' +
+  'Fixes and Dependencies, without its label', meta.problem);
+  t.check(meta.ok && meta.added === 2 && /\n\nM\.\n\n## 1\.1\.0/
+    .test(meta.text), 'with its body', meta.problem);
+  const metaAgain = gatherInto(meta.text, [
+    { number: 61, title: 'P', url: U + '61', body: '## 1.1.x release note' +
+      '\n\n### Metadata: release-line image tags\n\nM.' }]);
+  t.check(metaAgain.ok && metaAgain.added === 0 &&
+    metaAgain.text === meta.text,
+    'and a metadata note in the section already adds nothing',
+    metaAgain.report + '\n' + metaAgain.problem);
+  t.equal(notes.groupOfHeading('### metadata: x'), 'Metadata',
+    'the label is read in any case');
 
   t.check(!notes.section('## 1.2.0\n\n{%- for x %}\n## 1.1.0', '1.2.0').ok &&
           !notes.section('## 1.2.0\n\n## 1.1.0', '1.2.0').ok &&
@@ -559,6 +591,19 @@ function notesSections(t) {
           /## 1\.1\.0\n\nold\n$/.test(folded.text),
   'the fold leaves no Liquid or comment, and the next section as it was',
   folded.ok ? folded.text : folded.problem);
+  t.check(hs.indexOf('### Metadata') < 0,
+    'the fold draws no Metadata group when no note is metadata');
+  write(dir, 'v1.2.0/3-m.md', fragment(3, 'metadata', 'Image tags', '',
+    'M.'));
+  const foldedMeta = notes.fold('# R\n\n## 1.2.0\n\n' + LOOP +
+    '\n\n## 1.1.0\n\nold\n', '1.2.0', dir);
+  t.equal((foldedMeta.ok ? foldedMeta.text.split('\n') : []).filter(
+    function (l) {
+      return /^### /.test(l);
+    }).join(' | '), '### Security | ### New features | ### Fixes | ' +
+    '### Dependencies | ### Metadata',
+  'a metadata note is folded into a Metadata group, after Dependencies ' +
+  '(rcbj, 2026-12-19)');
   fs.rmSync(dir, { recursive: true, force: true });
   // The line's page (#2897): docs/vM.N.x/ when the tree has it, the
   // docs/vM.N.0/ a maintenance branch cut before the rename keeps otherwise.

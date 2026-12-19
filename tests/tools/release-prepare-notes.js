@@ -139,14 +139,17 @@ var log = {
 // The kinds in the order the loop draws them, and each group's heading
 // (rcbj, 2026-12-18: Security, Behaviour changes, New features, Changes,
 // Fixes, Dependencies; docs/CLAUDE.md, *Release notes*;
-// tests/release_notes.js holds both).
+// tests/release_notes.js holds both). Metadata (rcbj, 2026-12-19) is last:
+// a change to what describes the release, such as an image's tags, is the
+// least urgent thing in the section for an operator.
 const KINDS = {
   security: 'Security',
   'behaviour-change': 'Behaviour changes',
   added: 'New features',
   changed: 'Changes',
   fixed: 'Fixes',
-  dependency: 'Dependencies'
+  dependency: 'Dependencies',
+  metadata: 'Metadata'
 };
 
 // Where a note's pull request is (its `pr`).
@@ -577,9 +580,11 @@ function headingsOf(text) {
 // groups in this order, each entry a `####` heading ending with its pull
 // request, `([#N](…/pull/N))`, and no "Security:" or "Fixed:" label (the
 // group says it). gather() reads a section in that form and adds to it in
-// that form; docs/CLAUDE.md, *Release notes*, is the format.
+// that form; docs/CLAUDE.md, *Release notes*, is the format. Metadata
+// (rcbj, 2026-12-19) goes after Dependencies, because what describes the
+// release (an image's tags, say) is the least urgent for an operator.
 const SECTION_GROUPS = ['Security', 'Behaviour changes', 'New features',
-  'Changes', 'Fixes', 'Dependencies'];
+  'Changes', 'Fixes', 'Dependencies', 'Metadata'];
 
 // The group of a develop note's `kind`.
 const KIND_GROUP = {
@@ -588,13 +593,23 @@ const KIND_GROUP = {
   added: 'New features',
   changed: 'Changes',
   fixed: 'Fixes',
-  dependency: 'Dependencies'
+  dependency: 'Dependencies',
+  metadata: 'Metadata'
 };
 
 // The pull request a heading ends with, and the label a port's heading may
-// still begin with (the form before 2026-12-18).
+// still begin with (the form before 2026-12-18; `Metadata:` since
+// 2026-12-19).
 const HEADING_PR = /\s*\(\[#([1-9][0-9]*)\]\([^)]*\/pull\/([1-9][0-9]*)\)\)\s*$/;
-const HEADING_LABEL = /^(security|fixed)\s*:\s*/i;
+const HEADING_LABEL = /^(security|fixed|metadata)\s*:\s*/i;
+
+// The group each label says.
+/** @type {Record<string, string>} */
+const LABEL_GROUP = {
+  security: 'Security',
+  fixed: 'Fixes',
+  metadata: 'Metadata'
+};
 
 // Where a pull request is, when its JSON carries no `url`.
 const SECTION_PULL_URL = 'https://github.com/rcbj/iya-sts/pull/';
@@ -649,7 +664,7 @@ function groupOfHeading(heading) {
   const label = HEADING_LABEL.exec(text);
   let group = null;
   if (label) {
-    group = label[1].toLowerCase() === 'security' ? 'Security' : 'Fixes';
+    group = LABEL_GROUP[label[1].toLowerCase()];
   } else if (PACKAGE_VERSION.test(text)) {
     group = 'Dependencies';
   }
@@ -699,8 +714,9 @@ function noteEntries(note, pr, url) {
       log.debug('Leaving noteEntries(). Text outside an entry.');
       return { entries: [], problem: 'its note has text that is under no ' +
         '`###` heading, so no entry and no group can be made of it: give ' +
-        'it a `### Security: …`, `### Fixed: …` or `### <package> ' +
-        '<version>` heading, or write it into the section by hand' };
+        'it a `### Security: …`, `### Fixed: …`, `### Metadata: …` or ' +
+        '`### <package> <version>` heading, or write it into the section ' +
+        'by hand' };
     }
     k++;
   }
@@ -716,8 +732,9 @@ function noteEntries(note, pr, url) {
     if (!group) {
       log.debug('Leaving noteEntries(). No group.');
       return { entries: [], problem: 'nothing says which group `' + head +
-        '` belongs in: begin it `### Security:` or `### Fixed:` (or title ' +
-        'it `<package> <version>`), or write it into the section by hand' };
+        '` belongs in: begin it `### Security:`, `### Fixed:` or ' +
+        '`### Metadata:` (or title it `<package> <version>`), or write it ' +
+        'into the section by hand' };
     }
     const title = head.replace(/^#+\s*/, '').replace(HEADING_PR, '')
       .replace(HEADING_LABEL, '');
