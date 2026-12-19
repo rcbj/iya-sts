@@ -2,6 +2,7 @@
 title: "Superseded certificate authority keys are destroyed in the HSM after a grace period"
 kind: added
 issue: 2354
+pr: 2950
 ---
 A certificate authority key made in an HSM used to stay in the token for ever
 once its CA stopped using it, so a token with a small object store, such as a
