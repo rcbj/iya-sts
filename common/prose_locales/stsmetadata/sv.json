@@ -2735,6 +2735,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "GET /admin/wsfed som JSON: den enda wsfed.*-inställningen, hur wauth besvaras (en step-up där sessionen inte kan uppfylla den) och att wreqptr aldrig följs. Skrivskyddad."
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC. En åtgärd, upload-metadata (#2993): en förlitande parts WS-Federation 1.2-metadata, inklistrad eller uppladdad och aldrig hämtad, läses in på dess applikation. Krypteringsnyckeln i rollen fed:ApplicationServiceType blir samlEncryptionCertificate, och dess PassiveRequestorEndpoint svarsadressen där posten saknar en. Speglar POST /admin/wsfed."
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "skriver till LDAP-katalogen — applikationsposten, i en enda sparning"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "GET /admin/tls som JSON: tls.*-inställningarna, som alla kräver omstart eftersom certifikatet skapas och socketarna binds innan något lyssnar. Om HUVUDporten är HTTPS avgörs av global.https, på /admin-api/config med processens egna inställningar. Skrivskyddad."

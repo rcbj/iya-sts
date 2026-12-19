@@ -127,13 +127,49 @@ AES-256-GCM, and RSA-OAEP (SHA-256) or ECDH-ES for the key
 **Console:** on the application's page, paste the certificate (PEM, or base64
 DER) into `samlEncryptionCertificate` and save. An application that is also a
 SAML 2.0 service provider gets it from the `use="encryption"` key in its SAML
-metadata, when you upload or fetch that.
+metadata, when you upload or fetch that. A WS-Federation relying party's own
+metadata sets it too (below).
 
 **API:**
 ```bash
 api applications/set '{"application":"urn:wsi:example:plain",
   "attribute":"samlEncryptionCertificate","value":"<PEM or base64 DER>"}'
 ```
+
+### From the relying party's metadata
+
+A relying party that publishes WS-Federation 1.2 metadata (AD FS does, and
+so does this service's own relying party) can be configured from it. The
+document is an `EntityDescriptor` holding one `RoleDescriptor` of
+`xsi:type="fed:ApplicationServiceType"`. Consuming it writes two things onto
+the application:
+
+- the `<md:KeyDescriptor use="encryption">` certificate, or a key with no
+  `use`, as `samlEncryptionCertificate`. A `use="signing"` key is never used.
+- the `fed:PassiveRequestorEndpoint` as `wsfedReplyUrl`, but only when the
+  application has no reply URL yet. A reply URL you registered is kept.
+
+The document's `entityID` must be the application's wtrealm. The service
+refuses the document, and changes nothing, when the entityID is another one,
+when its `validUntil` has passed, or when its encryption key is one a token
+cannot be encrypted to. If the application or the realm has a metadata trust
+anchor (`samlSpMetadataSigningCertificate`, `saml2.metadataTrustAnchors`),
+the document must be signed by it. Paste or upload the document; the service
+never fetches it from a URL.
+
+**Console:** on the application's page, open the WS-Federation tab, paste
+the document or choose the file under *Its metadata*, and press *Consume it*.
+
+**API:**
+```bash
+api wsfed/upload-metadata '{"rp":"urn:wsi:example:plain",
+  "document":"<md:EntityDescriptor …>"}'
+```
+
+The answer says which key was written (`certificateUse`), what happened to
+the reply URL (`replyUrlState`: `added`, `present` or `kept`), how the
+signature was checked (`signature`) and what was not used (`skipped`). Each
+refusal is `STS-WSFED-0035` to `STS-WSFED-0042` in the audit log.
 
 To stop encrypting, remove the value. A certificate the service cannot use
 refuses the sign-in in product mode (`STS-WSFED-0034`) rather than sending
@@ -144,7 +180,8 @@ both modes (`STS-WSFED-0033`).
 **This service as the relying party:** a
 [WS-Federation federation relationship](configure-federation.md) publishes its
 encryption certificate in its metadata at `/federation/metadata/{id}`.
-Register that certificate here and the relationship decrypts the token. In
+Consume that document here, as above, and the relationship decrypts the
+token. In
 product mode it refuses a token that was not encrypted (`STS-FED-0140`).
 
 ## Sign in: wsignin1.0

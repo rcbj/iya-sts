@@ -118,8 +118,12 @@ session's authentication time.
 
 **The token is encrypted to a relying party that registered an encryption
 certificate** ([#2981](https://github.com/rcbj/iya-sts/issues/2981)): the
-application entry's `samlEncryptionCertificate`, and only that. The assertion
-is signed first and then encrypted, so the signature is inside:
+application entry's `samlEncryptionCertificate`, and only that. It is set by
+hand, or by consuming the relying party's own WS-Federation metadata
+([#2993](https://github.com/rcbj/iya-sts/issues/2993),
+[Configure WS-Federation](configure-ws-federation.md#from-the-relying-partys-metadata)).
+The assertion is signed first and then encrypted, so the signature is
+inside:
 
 - a **SAML 2.0** token is sent as `<saml:EncryptedAssertion>` (SAML core
   section 2.3.4);

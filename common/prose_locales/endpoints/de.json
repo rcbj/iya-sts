@@ -1635,6 +1635,10 @@
     "en": "87ba4432c64fb34a",
     "text": "WS-Federation-Einstellungen"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "WS-Federation-Aktionen für Relying Parties"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "Einstellungen für TLS / gegenseitiges TLS"
