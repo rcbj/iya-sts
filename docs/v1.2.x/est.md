@@ -359,7 +359,9 @@ name the entry owns — a name it does not own **refuses the request**. Key usag
 extended key usage and basic constraints come from the profile, whatever the
 request asked for. The lifetime is `est.certificateLifetimeDays`.
 
-## Not implemented
+## What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#est).
 
 * **Full CMC** (RFC 7030 section 4.3) answers `501`.
 * **tls-unique channel binding** (section 3.5): TLS 1.3 has no tls-unique, so a

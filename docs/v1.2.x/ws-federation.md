@@ -298,7 +298,9 @@ or its slug, as on `/admin/saml2` — is the same document, for a relying party
 that is configured per application. A segment naming no registered relying
 party is a 404 (`STS-WSFED-0019`) in both modes.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#ws-federation).
 
 `wresultptr` (the response is always by value), the attribute and pseudonym
 services (`wattr1.0`, `wpseudo1.0`, which answer 501 explaining what they would

@@ -38,7 +38,7 @@ service, and what the service checks before it believes it.
 * **A certificate that does not verify still completes the handshake**, and
   every door that reads a certificate as a person refuses it. Refusing at the
   handshake would refuse every caller without a certificate on a port that
-  carries every protocol ([TLS → Not implemented](tls.md#not-implemented)).
+  carries every protocol ([TLS → What is not built yet](tls.md#what-is-not-built-yet-and-why)).
 * **The client truststore starts empty** of outside roots: add the CAs your
   cards chain to ([Trust a CA for client certificates](configure-tls.md#trust-a-ca-for-client-certificates)),
   or assign the `tls-client` use case a named truststore

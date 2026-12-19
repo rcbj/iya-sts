@@ -2390,6 +2390,14 @@ way, because the browser refuses the ceremony before the service sees it.
   ([Conformance suites](conformance.md)).
 
 
+## What is not built yet, and why
+
+The limits above, and the WebAuthn and CTAP features this service does not
+build (extensions beyond the ones listed, Related Origin Requests, the
+`topOrigin` check, the trusted-facets list), are recorded with why each is
+missing and whether it is coming on [What is not built
+yet](spec-compliance-roadmap.md#sign-in-factors).
+
 ## Post-quantum support
 
 **Yes: ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964, COSE -48, -49, -50),

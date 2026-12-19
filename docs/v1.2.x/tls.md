@@ -778,7 +778,9 @@ ECH, terminate TLS in front of the service:
 * **Other listeners are unaffected.** LDAPS 636, the KDC's TCP and UDP 88 and
   the debugger listener keep their own TLS, without ECH.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#tls).
 
 * **Refusing an unverified client certificate at the handshake.** Refusing
   there is a property of a socket, and the main port carries every protocol:

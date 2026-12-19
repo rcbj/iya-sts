@@ -784,7 +784,9 @@ recipient by certificate, and this service's ML-KEM XML Encryption (#2601)
 needs an X.509 certificate holding the ML-KEM key, which these key types do
 not have.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#federation).
 
 * Re-checking a federated person with the partner while the session lasts —
   beyond the partner's own sign-out, its `SessionNotOnOrAfter`, and an OpenID

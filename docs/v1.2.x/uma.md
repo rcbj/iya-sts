@@ -313,6 +313,16 @@ for an owner. A ticket and a PCT are stored by digest: a dump of the store
 holds no working handle. A ticket is spent once across the cluster.
 
 
+## What is not built yet, and why
+
+* No UMA profile: `uma_profiles_supported` is empty.
+* SAML as a `claim_token_format`.
+* A step-up to the `acr` a share requires, at the claims interaction.
+* A scope description document is never fetched: a scope is a string.
+
+The record of each item, with why it is missing and whether it is coming, is
+[What is not built yet](spec-compliance-roadmap.md#uma).
+
 ## Post-quantum support
 
 **Through the authorization server.** UMA's tokens are this service's OAuth

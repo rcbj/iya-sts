@@ -286,7 +286,9 @@ Host names are registered by an administrator on Protocols → Cert issuance →
 `POST /admin-api/scep/add-host-name`. This service never proves control of a
 name by dialling it.
 
-## What SCEP here does not do
+## What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#scep).
 
 | It does not | Why |
 |---|---|

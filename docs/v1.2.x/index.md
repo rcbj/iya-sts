@@ -169,6 +169,7 @@ each. The box in the header searches this version.
 **Specifications and reference** —
 [Specifications](specifications.md) ·
 [Departures from the specifications](spec-departures.md) ·
+[What is not built yet, and the roadmap](spec-compliance-roadmap.md) ·
 [Conformance suites](conformance.md) ·
 [Endpoints](endpoints.md) ·
 [Accepted tokens](accepted-tokens.md) ·

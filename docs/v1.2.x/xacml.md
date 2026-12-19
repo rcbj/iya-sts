@@ -490,7 +490,9 @@ refused whatever its bias (`STS-XPEP-0117`).
 | `POST /admin-api/xacml/set-pep-route-authorization` | One route's choice, saved through the whole document's checks |
 | `POST /admin-api/xacml/generate-pep-route-policy` | A simple or public route's policy written again |
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#xacml).
 
 * **`AttributeSelector` and the XPath functions are not evaluated.** A policy
   that uses one is **Indeterminate**, not silently empty. The editor can still

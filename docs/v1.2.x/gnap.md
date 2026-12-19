@@ -1070,6 +1070,18 @@ and at the front of the log line. The code is never sent to a client. See
 [error codes](error-codes.md).
 
 
+## What is not built yet, and why
+
+* **A key proof by a post-quantum key** is refused today, by value or in a
+  certificate. It is being built (#2709).
+* Third-party macaroon caveats and Biscuit blocks, and ZCAP-LD invocation
+  over HTTP: a zcap is presented as a GNAP access token.
+* A resource server that checks a macaroon or zcap token on its own does not
+  see a revocation; introspection is their path.
+
+The record of each item, with why it is missing and whether it is coming, is
+[What is not built yet](spec-compliance-roadmap.md#gnap).
+
 ## Post-quantum support
 
 **Yes.** GNAP's JOSE artifacts (access tokens, key proofs) follow the realm's
