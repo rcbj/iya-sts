@@ -9839,6 +9839,14 @@
     "en": "5809e31e9afa317e",
     "text": "Ang AuthZEN Access Request Catalog Profile (#1204): ang isang naitalang pagtangging maaaring hilingin na ang advice ay naglilista ng mga halagang urn:sts:xacml:advice:access-request:entitlement ay may request_catalogs_url, sumasagot ang Catalogs Document at Catalog Endpoint nito sa tumawag na sinagot ng pagtanggi, kailangang pumili ang isang pagsusumite ng isa sa mga entitlement sa requested_access.entitlement, at dinadala ito ng pag-apruba sa patakaran bilang pinagkakatiwalaang katotohanan. Kapag naka-off, binabalewala ang mga entitlement ng advice at sumasagot ng 403 ang dalawang endpoint."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Mga detalye ng catalog item sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Ang mga Catalog Item member ng AuthZEN Access Request Catalog Profile, seksiyon 8 (#2022): ang risk_level at owner ng isang entitlement, mula sa entitlement-risk at entitlement-owner ng advice (value|text), at granted: true kapag may hawak na ang subject na buhay na pag-apruba nito na hiniling ng parehong tumatawag para sa parehong tuple. Pang-impormasyon para sa PEP, hindi kailanman isang desisyon. Kailangan ang authzen.accessRequestCatalogs. Kapag naka-off, ang item ay ang halaga at label lamang nito."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Mga kumikilos na partido sa mga kahilingan sa access"
@@ -9847,6 +9855,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "Ang AuthZEN Actor Delegation Profile (#1204): sinusuri ang client.actor chain ng isang kahilingan sa access laban sa sariling credential ng tumatawag (isang link na ang tumatawag mismo, o ang act chain ng sarili nitong access token) at tinatanggihan kung hindi, at itinatala ang client.source. Parehong ipinapakita sa mga tagapag-apruba at sa audit log, at wala sa mga ito ang katotohanan ng patakaran. Kapag naka-off, parehong tinatanggap at hindi kailanman binabasa."
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Iruta ang mga kahilingan sa access ayon sa kumikilos na partido"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "Pagruruta ng pag-apruba ayon sa isang actor (#2022, ang AuthZEN Actor Delegation Profile, seksiyon 3): kapag ang advice ng isang pagtangging maaaring hilingin ay nagbabanggit ng approver-actor-owners, ang mga may-ari ng bawat application o service account ng realm na ito na binabanggit ng na-verify na client.actor chain ng kahilingan ay mga tagapag-apruba rin: nakalista, pinapadalhan ng mail at karapat-dapat sa ilalim ng patakaran sa access control. Kailangan ang authzen.accessRequestActor. Kapag naka-off, hindi niruruta ang advice na iyon sa kahit sino."
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "Maramihang kahilingan sa access"
@@ -9854,6 +9870,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "Ang AuthZEN Bulk Access Requests Profile (#1204): ang isang pagsusumite na may items, bawat isa ay may sariling pagtanggi, ay sinusuri isa-isa gaya ng iisang pagsusumite, at sumasagot ng iisang Task Handle na ang katayuan ay pinagsasama ang mga item nito (partial kapag magkakaiba ang kinalabasan) at ang bawat item ay may sariling resulta. Ang bawat item ay inaaprubahan at muling sinusuri nang hiwalay. Kapag naka-off, tinatanggihan ang items gaya ng dati."
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Mga callback sa mga bulk na kahilingan sa access"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Isang callback sa isang bulk na kahilingan sa access (#2022, ang AuthZEN Callback Notifications Profile kasama ang Bulk Access Requests Profile): nililimitahan sa mga nakarehistrong URL ng tumatawag gaya ng sa iisang kahilingan, at ipinapadala nang isang beses kapag wala nang item na nakabinbin, para sa pinagsamang katayuan (approved, denied, expired, cancelled, failed, o partial kapag magkakaiba ang kinalabasan ng mga item), kasama ang Task Handle ng bundle at ang items nito. Sinusubukang muli gaya ng anumang callback. Kailangan ang authzen.accessRequestBulk. Kapag naka-off, tinatanggihan ang callback sa isang bulk na kahilingan."
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",

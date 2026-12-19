@@ -9839,6 +9839,14 @@
     "en": "5809e31e9afa317e",
     "text": "El perfil AuthZEN Access Request Catalog (#1204): una denegación solicitable registrada cuyo advice enumera valores urn:sts:xacml:advice:access-request:entitlement lleva request_catalogs_url, su Catalogs Document y su Catalog Endpoint responden al llamador al que se respondió la denegación, una solicitud debe elegir uno de los derechos en requested_access.entitlement, y la aprobación lo lleva a la política como hecho de confianza. Desactivado, los derechos del advice se ignoran y los dos puntos de conexión responden 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Detalles de los elementos del catálogo en las solicitudes de acceso"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Los miembros Catalog Item del perfil AuthZEN Access Request Catalog, sección 8 (#2022): el risk_level y el owner de un derecho, tomados de entitlement-risk y entitlement-owner del advice (value|text), y granted: true cuando el sujeto ya tiene una aprobación vigente de ese derecho pedida por el mismo llamador para la misma tupla. Informativo para el PEP, nunca una decisión. Requiere authzen.accessRequestCatalogs. Desactivado, un elemento es solo su valor y su etiqueta."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Partes que actúan en las solicitudes de acceso"
@@ -9847,6 +9855,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "El perfil AuthZEN Actor Delegation (#1204): la cadena client.actor de una solicitud de acceso se verifica con la propia credencial del llamador (un eslabón que es el propio llamador, o la cadena act de su propio token de acceso) y se rechaza en otro caso, y client.source se registra. Ambos se muestran a los aprobadores y al registro de auditoría, y ninguno es un hecho de la política. Desactivado, ambos se aceptan y nunca se leen."
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Enrutar las solicitudes de acceso por la parte que actúa"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "El enrutamiento de la aprobación por un actor (#2022, el perfil AuthZEN Actor Delegation, sección 3): cuando el advice de una denegación solicitable nombra approver-actor-owners, los propietarios de cada aplicación o cuenta de servicio de este dominio que nombra la cadena client.actor verificada de la solicitud también son aprobadores: listados, avisados por correo y habilitados según la política de control de acceso. Requiere authzen.accessRequestActor. Desactivado, ese advice no se enruta a nadie."
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "Solicitudes de acceso en bloque"
@@ -9854,6 +9870,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "El perfil AuthZEN Bulk Access Requests (#1204): una solicitud con items, cada uno con su propia denegación, se comprueba elemento a elemento como una solicitud única, y responde un solo Task Handle cuyo estado agrega sus elementos (partial cuando terminaron de forma distinta) y cuyos elementos llevan cada uno su propio resultado. Cada elemento se aprueba y se reevalúa por separado. Desactivado, items se rechaza como antes."
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Callbacks en las solicitudes de acceso en bloque"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Un callback en una solicitud de acceso en bloque (#2022, el perfil AuthZEN Callback Notifications junto con el perfil Bulk Access Requests): limitado a las URL registradas del llamador como el de una solicitud única, y enviado una vez que ningún elemento está pendiente, para el estado agregado (approved, denied, expired, cancelled, failed, o partial cuando los elementos terminaron de forma distinta), con el Task Handle del lote y sus items. Se reintenta como cualquier callback. Requiere authzen.accessRequestBulk. Desactivado, se rechaza un callback en una solicitud en bloque."
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",

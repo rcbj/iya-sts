@@ -1076,13 +1076,69 @@ header argues each. What a maintainer needs quickly:
   `bundle:<digest of arb_ id>`, removed by the sweep at its `until`.
   `bundleBody()` builds the handle from its items when it is read: 3.4's
   aggregate, `partial` included, each item's own `result`, no top-level
-  one. `STATES` leaves `partial` out, so no task, and no callback event,
-  is ever `partial`. A callback on a bulk submission is 0160.
-* Not built: of BULK, a bundle denial and a bulk callback; of ACTOR,
-  routing by an actor; of CATALOG, `scope_params`, `granted`,
-  `risk_level`, `owner` and agent-protocol catalogs.
-  `tests/authzen_access_request.js` holds it in process and
-  `tests/protocol/sts_authzen.js` section 9 over HTTP.
+  one. `STATES` leaves `partial` out, so no task is ever `partial`. A
+  callback on a bulk submission is 0160 unless the next bullet's switch
+  is on.
+* **A BULK REQUEST'S CALLBACK (#2022)**, behind
+  `authzen.accessRequestBulkCallbacks` (off by default). Its spec is
+  `bundleCallback` on the FIRST item's row (`openTask()`), and its
+  deliveries `bundleDeliveries`, a map by AGGREGATE status: the carrying
+  row's own status is not the event, so the single-task slot cannot hold
+  it, and `mergeTasks()` keeps each status's furthest (`deliveryRank()`),
+  `taskRank()` leaving the map out of the identity. Every delivery
+  function takes a `bundle` flag beside the task's own path: `notify()`,
+  `deliver()`, `ensureDelivery()`, `sendCallback()` (the payload is
+  `bundleBody(…, null)`, no display), `settleDelivery()`, `giveUp()`,
+  `callbackDue()`, `horizonS()`. The event is `bundleEvent()`,
+  `aggregateOf()` over the items, `pending` while any is. `finish()`
+  tries the carrier after commit for every item (`notifyBundleOf()`),
+  since any item may be the last. **The FIRST attempt of an event takes
+  a claim** (`authzen.bundle-callback`, bundle id and event,
+  `claimBundleEvent()`): two nodes finishing the last two items at once
+  each see the bundle finished; a store that cannot be asked is 0162 and
+  the job asks again. A later attempt is ordered by the record. The
+  sweep keeps the carrier past its `keepUntil` while its bundle is
+  pending or the delivery is still tried (`bundleHeld()`), the latter
+  bounded from the delivery's `since`, and writes the final 0135 for an
+  open one before the carrier goes. The console's row shows the
+  carrier's own `callbackDelivery` only.
+* **ROUTING BY AN ACTOR (#2022)**, behind
+  `authzen.accessRequestActorRouting` (off by default, needs the ACTOR
+  switch). The advice's `approver-actor-owners=true` is
+  `Terms.actorOwners` (present only when true, so other tokens' terms
+  are unchanged). `actorOwnersOf()` resolves each chain link whose index
+  is in `actor.local` (no issuer, or one of this realm's, recorded by
+  `actorOf()` at verification and left out of `viewOf()`) through
+  `AuthzenAdmin.callerOf()` (identifier, username or DN); an
+  application's or service account's owners are eligible, walked and
+  mailed exactly as `approver-owners`' are. A person has no owners; a
+  link another issuer vouched for names nothing here. `approverWalk()`
+  counts them as NAMED only when it found a routable actor, so advice
+  naming only them on a request with no actor is an administrator's,
+  never "certainly nobody" (0143).
+* **CATALOG ITEM FIELDS (#2022)**, behind
+  `authzen.accessRequestCatalogItemFields` (off by default, needs the
+  CATALOG switch). The advice's `entitlement-risk` and
+  `entitlement-owner` (`value|text`, the first per value kept) are
+  joined onto `Terms.entitlements` as `risk` and `owner` once the advice
+  is read, so they are inside the signed terms and cannot drift between
+  the catalog call and the submission. The Catalog Endpoint adds
+  `risk_level`, `owner`, and `granted: true` from `grantedValues()`: the
+  subject index, never a walk, and only a live approval this caller
+  could present now (same requester, application and tuple, not revoked
+  or expired). Never a decision, here or at the PEP.
+* Not built: of BULK, a bundle denial and the bulk `binding_hash` (the
+  draft says a batch evaluation CAN produce one but gives it no place in
+  the Access Evaluations response, and AuthZEN 1.0's has none, so it
+  waits on rcbj, #2022); of ACTOR, proofs of a chain other than the
+  caller's own credential (the draft names no carrier for a signed
+  assertion); of CATALOG, `scope_params` (one catalog field, nothing to
+  scope by) and agent-protocol catalogs (the draft defines neither
+  transport nor discovery); of CALLBACK, deployment-level subscriptions
+  (left to companion specifications, none of which exists).
+  `tests/authzen_access_request.js` holds it in process (sections N, I
+  and J for #2022) and `tests/protocol/sts_authzen.js` section 9 over
+  HTTP.
 
 ### One decision per request, on every node (#1590, 2026-12-17)
 
@@ -1257,8 +1313,9 @@ missing or not listed, 0153 the catalogs off; 0154–0155 the actor
 malformed `client.actor` or `client.source`; 0156–0160 the bulk request
 (#1204): 0156 a top-level resource or action, 0157 items out of bounds,
 0158 a bundle denial or an item without its own, 0159 items about different
-applications, 0160 a callback; 0161 a decision whose one claim could not be
-asked for (#1590).
+applications, 0160 a callback while bulk callbacks are off; 0161 a
+decision whose one claim could not be asked for (#1590); 0162 a bulk
+callback's first-attempt claim that could not be asked for (#2022).
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

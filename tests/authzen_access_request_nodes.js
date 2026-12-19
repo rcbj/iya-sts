@@ -46,6 +46,10 @@
 //   Q  the signed approval survives whichever copy stands (R9); the
 //      earliest deletion and the earliest revocation stand, either order
 //   R  the PEP's cancellation route hands a throw to next(e)
+//   S  A BULK REQUEST'S CALLBACK (#2022): its two items finished at two
+//      nodes at once, each node notifying: one POST; a node that has not
+//      heard of the delivery notifies later and sends nothing (the
+//      claim); twenty bundles the same
 //
 // A NODE HERE is an instance with task rows of its own; the claims are in a
 // table both share (`cluster_single_use_credentials.js`'s, with postgres's
@@ -820,6 +824,117 @@ async function sectionR(t) {
   log.debug("Leaving sectionR().");
 }
 
+// A bundle of two items at both nodes, the first carrying the callback.
+function bundle(nodes) {
+  log.debug("Entering bundle().");
+  serial += 1;
+  const id = 'arb_nodes_' + serial + '_' + process.pid;
+  const items = [pending(nodes), pending(nodes)];
+  const now = Math.floor(Date.now() / 1000);
+  nodes.forEach(function (n) {
+    n.deps.index.set('bundle:' +
+      require('../common/crypto').credentialDigest(id),
+      { id: id, tasks: items, until: now + HOUR_S, requester: 'azpep' });
+    items.forEach(function (one, i) {
+      const row = n.deps.tasks.get(one);
+      row.bundle = id;
+      row.position = i;
+      if (i === 0) {
+        row.bundleCallback = { bundle: id, url: 'https://pep.test/cb',
+                               events: ['partial', 'approved'],
+                               attempts: 3, backoffS: 60 };
+      }
+    });
+  });
+  log.debug("Leaving bundle().");
+  return { id: id, items: items };
+}
+
+// Every POST either node makes, counted by bundle.
+function counting(nodes, sent) {
+  log.debug("Entering counting().");
+  nodes.forEach(function (n) {
+    n.ar.sendCallback = function (row, isBundle, event) {
+      const key = String((row.bundleCallback || {}).bundle) + '#' + event;
+      sent[key] = (sent[key] || 0) + (isBundle ? 1 : 0);
+      return new Promise(function (ok) {
+        setTimeout(function () {
+          ok({ ok: true, status: 204, kind: '', why: '' });
+        }, 5);
+      });
+    };
+  });
+  log.debug("Leaving counting().");
+}
+
+// The other item finished at each node, as it would arrive there.
+function finishedBoth(nodes, b) {
+  log.debug("Entering finishedBoth().");
+  const now = Math.floor(Date.now() / 1000);
+  nodes.forEach(function (n) {
+    const first = n.deps.tasks.get(b.items[0]);
+    const second = n.deps.tasks.get(b.items[1]);
+    first.status = 'approved';
+    second.status = 'denied';
+    first.finishedAt = now;
+    second.finishedAt = now;
+  });
+  log.debug("Leaving finishedBoth().");
+}
+
+async function sectionS(t) {
+  log.debug("Entering sectionS().");
+  const here = node();
+  const there = node();
+  const sent = {};
+  counting([here, there], sent);
+  const b = bundle([here, there]);
+  const early = await here.ar.notify(copyOf(here, b.items[0]), true);
+  finishedBoth([here, there], b);
+  const both = await Promise.all([
+    here.ar.notify(copyOf(here, b.items[0]), true),
+    there.ar.notify(copyOf(there, b.items[0]), true)]);
+  t.check(early === false && sent[b.id + '#partial'] === 1 &&
+          both.filter(Boolean).length === 1 &&
+          !sent[b.id + '#pending'],
+          'S1. nothing is sent while an item is pending; two nodes ' +
+          'notifying the finished bundle at once POST once',
+          JSON.stringify([early, both, sent]));
+  const later = node();
+  counting([later], sent);
+  const c = bundle([here, later]);
+  finishedBoth([here, later], c);
+  const first = await here.ar.notify(copyOf(here, c.items[0]), true);
+  const second = await later.ar.notify(copyOf(later, c.items[0]), true);
+  const merged = AccessRequests.mergeTasks(copyOf(here, c.items[0]),
+                                           copyOf(later, c.items[0]));
+  t.check(first === true && second === false &&
+          sent[c.id + '#partial'] === 1 &&
+          merged.bundleDeliveries.partial.state === 'delivered',
+          'S2. a node that has not heard of the delivery sends nothing ' +
+          'after it (the claim), and the merge keeps the delivered one',
+          JSON.stringify([first, second, sent[c.id + '#partial'],
+                          merged.bundleDeliveries]));
+  const many = [];
+  for (let i = 0; i < 20; i += 1) {
+    many.push(bundle([here, there]));
+  }
+  many.forEach(function (one) {
+    finishedBoth([here, there], one);
+  });
+  await Promise.all(many.map(function (one) {
+    return Promise.all([
+      here.ar.notify(copyOf(here, one.items[0]), true),
+      there.ar.notify(copyOf(there, one.items[0]), true)]);
+  }));
+  const wrong = many.filter(function (one) {
+    return sent[one.id + '#partial'] !== 1;
+  });
+  t.check(wrong.length === 0, 'S3. twenty bundles, each notified at two ' +
+          'nodes at once: one POST each', JSON.stringify(wrong));
+  log.debug("Leaving sectionS().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const shared = require('./cluster_single_use_credentials').sharedStore();
@@ -847,6 +962,7 @@ async function run(t) {
     await sectionP(t);
     sectionQ(t);
     await sectionR(t);
+    await sectionS(t);
   } finally {
     persistence.clusterStore = clusterStore;
     claims.reset();
@@ -862,6 +978,7 @@ module.exports = {
             'approval, a revocation, a PEP\'s cancellation, a deleted ' +
             'person, a callback of another status, an associative merge, ' +
             'a throw, a rollback, the store\'s wiring, the 503s, and ' +
-            'twenty at once (#1590)',
+            'twenty at once (#1590); a bulk request\'s callback sent ' +
+            'once from two nodes (#2022)',
   run: run
 };

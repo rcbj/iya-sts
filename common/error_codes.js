@@ -29636,8 +29636,8 @@ const CODES = [
       'applications (#1204).',
     spec: 'none — 400 problem+json' },
   { code: 'STS-AUTHZEN-0160',
-    summary: 'A bulk access request carried a callback, which this service ' +
-      'does not take on a bulk request (#1204).',
+    summary: 'A bulk access request carried a callback while ' +
+      'authzen.accessRequestBulkCallbacks is off (#1204, #2022).',
     spec: 'none — 400 problem+json' },
   { code: 'STS-AUTHZEN-0161',
     summary: 'An access request was not decided or cancelled: the claim ' +
@@ -29646,6 +29646,14 @@ const CODES = [
     spec: 'HTTP 503 { ok: false, errors } on /admin-api and ' +
       '/account-api; 503 problem+json on a PEP\'s cancellation, a ' +
       'bundle\'s included; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0162',
+    summary: 'The first attempt of a bulk access request\'s callback for ' +
+      'one aggregate status could not be claimed, because the claim store ' +
+      'could not be asked, so nothing was sent then (#2022). The ' +
+      'access-requests job asks again; a claim another node holds is that ' +
+      'node\'s delivery and is not this code.',
+    spec: 'logged; the callback is not sent now and is tried again by the ' +
+      'authzen.access-requests job' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +

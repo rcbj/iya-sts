@@ -400,7 +400,11 @@ model CatalogResponse {
   total?: int32;
 }
 
-/** One Catalog Item (section 8): the value and its label, nothing else. */
+/**
+ * One Catalog Item (section 8): the value and its label, and, while
+ * `authzen.accessRequestCatalogItemFields` is on (#2022), the well-known
+ * members the advice gives or the store answers.
+ */
 @members(#{ id: "catalog-item", cite: "AuthZEN Access Request Catalog Profile section 8", members: "closed" })
 model CatalogItem {
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
@@ -408,6 +412,18 @@ model CatalogItem {
 
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
   label?: string;
+
+  /** The advice's `entitlement-risk` for this value. */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
+  risk_level?: string;
+
+  /** The advice's `entitlement-owner` for this value. */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
+  owner?: string;
+
+  /** True when the subject already holds a live approval of this value. */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 8" })
+  granted?: boolean;
 }
 
 /** What a registered callback is sent, once. */

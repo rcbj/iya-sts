@@ -742,6 +742,7 @@ Scope: `account:manage`.
 | `granted[].approval.id` | string |  |  |
 | `granted[].approval.revoked` | boolean |  |  |
 | `granted[].approvers` | object |  |  |
+| `granted[].approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `granted[].approvers.groups` | list |  |  |
 | `granted[].approvers.groups[]` | string |  |  |
 | `granted[].approvers.owners` | boolean |  |  |
@@ -795,6 +796,7 @@ Scope: `account:manage`.
 | `rows[].approval.id` | string |  |  |
 | `rows[].approval.revoked` | boolean |  |  |
 | `rows[].approvers` | object |  |  |
+| `rows[].approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `rows[].approvers.groups` | list |  |  |
 | `rows[].approvers.groups[]` | string |  |  |
 | `rows[].approvers.owners` | boolean |  |  |
@@ -948,6 +950,7 @@ Scope: `account:manage`.
 | `view.granted[].approval.id` | string |  |  |
 | `view.granted[].approval.revoked` | boolean |  |  |
 | `view.granted[].approvers` | object |  |  |
+| `view.granted[].approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `view.granted[].approvers.groups` | list |  |  |
 | `view.granted[].approvers.groups[]` | string |  |  |
 | `view.granted[].approvers.owners` | boolean |  |  |
@@ -1001,6 +1004,7 @@ Scope: `account:manage`.
 | `view.rows[].approval.id` | string |  |  |
 | `view.rows[].approval.revoked` | boolean |  |  |
 | `view.rows[].approvers` | object |  |  |
+| `view.rows[].approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `view.rows[].approvers.groups` | list |  |  |
 | `view.rows[].approvers.groups[]` | string |  |  |
 | `view.rows[].approvers.owners` | boolean |  |  |

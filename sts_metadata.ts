@@ -708,8 +708,10 @@ const SPECS: Spec[] = [
               'by a short JWT this realm signs, under the outbound policy. ' +
               'A network error, a timeout or an HTTP 5xx is retried up to ' +
               'the attempt bound; an HTTP 4xx or a URL the outbound policy ' +
-              'refuses is not. Missing: the partial event (BULK) and ' +
-              'deployment-level event subscriptions.' },
+              'refuses is not. A bulk request\'s callback, sent once for ' +
+              'the bundle\'s aggregate status with the partial event and ' +
+              'its items, while authzen.accessRequestBulkCallbacks is on. ' +
+              'Missing: deployment-level event subscriptions.' },
   { id: 'authzen-arap-catalog',
     name: 'AuthZEN Access Request Catalog Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -722,9 +724,11 @@ const SPECS: Spec[] = [
               'Catalog Endpoint with q, cursor and limit, answered only to ' +
               'the caller the denial was answered to; the value validated ' +
               'at submission and reaching the policy as a trusted fact of ' +
-              'the approval. Missing: scope_params (one catalog has nothing ' +
-              'to scope by), granted, risk_level and owner, and the agent ' +
-              'protocol catalogs.' },
+              'the approval; risk_level and owner from the advice and ' +
+              'granted from a live approval of the subject\'s, while ' +
+              'authzen.accessRequestCatalogItemFields is on. Missing: ' +
+              'scope_params (one catalog has nothing to scope by) and the ' +
+              'agent protocol catalogs.' },
   { id: 'authzen-arap-actor',
     name: 'AuthZEN Actor Delegation Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -736,9 +740,11 @@ const SPECS: Spec[] = [
               'chain of its own access token, link for link) and refused ' +
               'otherwise, while authzen.accessRequestActor is on; ' +
               'client.source recorded as audit metadata; both shown to ' +
-              'the approvers and never a policy fact. Missing: approval ' +
-              'routing by an actor in the chain, and signed assertions or ' +
-              'deployment policies as proof of a chain.' },
+              'the approvers and never a policy fact; approval routed to ' +
+              'the owners of the applications and service accounts the ' +
+              'chain names, where the advice asks, while ' +
+              'authzen.accessRequestActorRouting is on. Missing: signed ' +
+              'assertions or deployment policies as proof of a chain.' },
   { id: 'authzen-arap-bulk',
     name: 'AuthZEN Bulk Access Requests Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -753,8 +759,9 @@ const SPECS: Spec[] = [
               'every item finished; each item approved and re-evaluated ' +
               'on its own; Idempotency-Key over the whole body. Missing: ' +
               'a bundle denial and the bulk binding_hash (this service ' +
-              'issues per-item denials only), per-item callbacks and the ' +
-              'partial event.' },
+              'issues per-item denials only). A callback on a bulk ' +
+              'request with the partial event, while ' +
+              'authzen.accessRequestBulkCallbacks is on.' },
   { id: 'xacmljson', name: 'JSON Profile of XACML 3.0 v1.1',
     where: 'OASIS',
     url: 'https://docs.oasis-open.org/xacml/xacml-json-http/v1.1/os/' +

@@ -9839,6 +9839,14 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog 配置文件（#1204）：advice 列出 urn:sts:xacml:advice:access-request:entitlement 值的已记录可申请拒绝携带 request_catalogs_url，其 Catalogs Document 和 Catalog Endpoint 只答复该拒绝所答复的调用方，提交必须在 requested_access.entitlement 中选择其中一项权限，批准会将其作为可信事实带给策略。关闭时忽略 advice 的权限，两个端点返回 403。"
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "访问申请中的目录项详情"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "AuthZEN Access Request Catalog 配置文件第 8 节的 Catalog Item 成员（#2022）：权限的 risk_level 和 owner，取自 advice 的 entitlement-risk 和 entitlement-owner（value|text），以及 granted: true——当主体已持有同一调用方为同一元组申请的该权限的有效批准时。仅供 PEP 参考，从不是决定。需要 authzen.accessRequestCatalogs。关闭时，一个项只有其值和标签。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "访问申请中的代理方"
@@ -9847,6 +9855,14 @@
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation 配置文件（#1204）：访问申请的 client.actor 链依据调用方自己的凭据校验（即调用方本身这一环，或其自身访问令牌的 act 链），否则拒绝；client.source 会被记录。两者都展示给审批人并写入审计日志，均不作为策略事实。关闭时两者都被接受但从不读取。"
   },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "按代理方路由访问申请"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "按代理方路由审批（#2022，AuthZEN Actor Delegation 配置文件第 3 节）：当可申请拒绝的 advice 指明 approver-actor-owners 时，申请中经校验的 client.actor 链所指明的本领域每个应用程序或服务账户的所有者也是审批人：被列出、收到邮件，并按访问控制策略具备资格。需要 authzen.accessRequestActor。关闭时，该 advice 不路由给任何人。"
+  },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
     "text": "批量访问申请"
@@ -9854,6 +9870,14 @@
   "authzen.accessRequestBulk|description": {
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests 配置文件（#1204）：带 items 的提交（每一项都带自己的拒绝）会像单个提交一样逐项检查，并返回一个 Task Handle，其状态汇总各项（各项结局不同时为 partial），每一项都带有自己的结果。每一项单独审批、单独重新评估。关闭时 items 照旧被拒绝。"
+  },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "批量访问申请的回调"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "批量访问申请上的回调（#2022，AuthZEN Callback Notifications 配置文件配合 Bulk Access Requests 配置文件）：与单个申请的回调一样限于调用方注册的 URL，在没有待处理项时发送一次，报告汇总状态（approved、denied、expired、cancelled、failed，或各项结局不同时为 partial），并附带该批的 Task Handle 及其 items。像任何回调一样重试。需要 authzen.accessRequestBulk。关闭时，批量申请上的回调被拒绝。"
   },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",

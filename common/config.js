@@ -19292,6 +19292,19 @@ const SETTINGS = [
                  'approval carries it to the policy as a trusted fact. ' +
                  'Off, the advice\'s entitlements are ignored and the two ' +
                  'endpoints answer 403.' },
+  { key: 'authzen.accessRequestCatalogItemFields', group: 'AuthZEN',
+    label: 'Catalog item details on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_CATALOG_ITEM_FIELDS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'The Catalog Item members of the AuthZEN Access Request ' +
+                 'Catalog Profile section 8 (#2022): an entitlement\'s ' +
+                 'risk_level and owner, from the advice\'s ' +
+                 'entitlement-risk and entitlement-owner (value|text), and ' +
+                 'granted: true where the subject already holds a live ' +
+                 'approval of it asked by the same caller for the same ' +
+                 'tuple. Informational for the PEP, never a decision. ' +
+                 'Needs authzen.accessRequestCatalogs. Off, an item is its ' +
+                 'value and label only.' },
   { key: 'authzen.accessRequestActor', group: 'AuthZEN',
     label: 'Acting parties on access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR', type: 'bool', dflt: false,
@@ -19304,6 +19317,19 @@ const SETTINGS = [
                  'are shown to the approvers and the audit log, and ' +
                  'neither is a policy fact. Off, both are accepted and ' +
                  'never read.' },
+  { key: 'authzen.accessRequestActorRouting', group: 'AuthZEN',
+    label: 'Route access requests by actor',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ROUTING', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'Approval routing by an actor (#2022, the AuthZEN Actor ' +
+                 'Delegation Profile section 3): where a requestable ' +
+                 'denial\'s advice names approver-actor-owners, the owners ' +
+                 'of each application or service account of this realm ' +
+                 'that the request\'s verified client.actor chain names ' +
+                 'are approvers too: listed, mailed and eligible under the ' +
+                 'access-control policy. Needs ' +
+                 'authzen.accessRequestActor. Off, that advice routes to ' +
+                 'nobody.' },
   { key: 'authzen.accessRequestBulk', group: 'AuthZEN',
     label: 'Bulk access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK', type: 'bool', dflt: false,
@@ -19315,6 +19341,20 @@ const SETTINGS = [
                  'when they finished differently) and whose items each ' +
                  'carry their own result. Each item is approved and ' +
                  're-evaluated on its own. Off, items is refused as before.' },
+  { key: 'authzen.accessRequestBulkCallbacks', group: 'AuthZEN',
+    label: 'Callbacks on bulk access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK_CALLBACKS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'A callback on a bulk access request (#2022, the AuthZEN ' +
+                 'Callback Notifications Profile with the Bulk Access ' +
+                 'Requests Profile): held to the caller\'s registered URLs ' +
+                 'as a single request\'s is, and sent once no item is ' +
+                 'pending, for the aggregate status (approved, denied, ' +
+                 'expired, cancelled, failed, or partial when the items ' +
+                 'finished differently), with the bundle\'s Task Handle ' +
+                 'and its items. Tried again as any callback is. Needs ' +
+                 'authzen.accessRequestBulk. Off, a callback on a bulk ' +
+                 'request is refused.' },
   { key: 'authzen.accessRequestMaxBulkItems', group: 'AuthZEN',
     label: 'Items in one bulk access request',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_MAX_BULK_ITEMS', type: 'int',
