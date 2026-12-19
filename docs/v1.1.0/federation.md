@@ -129,6 +129,10 @@ What is checked on the way in, in every mode:
   (`fedJwks`, or `fedJwksUri`), with `alg: none` refused by name and the
   algorithm family taken from the key, so HS256 cannot be verified with a
   public key;
+* a plain OAuth 2.0 partner's JWT access token by RFC 9068 section 4 as well,
+  in every mode: its header `typ` is `at+jwt` (`STS-FED-0272`) and its `aud`
+  contains `fedAccessTokenAudience` (`STS-FED-0273`), because the
+  relationship is that token's resource server;
 * the **issuer** against `fedPeer`, which is required — a relationship with no
   peer is missing a field and not usable, and a WS-Federation assertion
   carrying no issuer is refused;
@@ -949,6 +953,7 @@ These are attributes of the relationship entry, set on `/admin/federation` or
 | `fedSsoUrl` | SP | where the browser is sent |
 | `fedTokenUrl`, `fedUserinfoUrl` | SP | the two URLs this service dials for an OAuth-shaped partner |
 | `fedJwksUri`, `fedJwks` | SP | the partner's keys, fetched or pasted (pasted is read first and never refreshed) |
+| `fedAccessTokenAudience` | SP (OAuth 2.0) | the `aud` a JWT access token must contain (RFC 9068 section 4); required with `fedJwks` / `fedJwksUri`, and sent as RFC 8707's `resource` when it is an absolute URI |
 | `fedSigningCertificate` | SP | the partner's signing certificate, base64 DER — what every SAML and WS-Federation assertion is verified against |
 | `fedClientId`, `fedClientSecret` | SP | this service's client credentials at the partner |
 | `fedScope`, `fedResponseType` | SP | the scope asked for (`openid profile email` by default for OIDC); `code` (default), `id_token`, `id_token token`, `code id_token`, `code token` or `code id_token token` |
@@ -989,8 +994,8 @@ for the three SAML-shaped protocols; `fedClientId` for OIDC, with
 `fedTokenUrl` for a response type with a code and `fedJwks` / `fedJwksUri` for
 one with an ID Token from the authorization endpoint (neither, nor `fedSsoUrl`,
 with `fedDiscovery`); `fedTokenUrl` and `fedClientId` for OAuth 2.0,
-with `fedUserinfoUrl` (or `fedJwks` / `fedJwksUri`, when the access token is a
-JWT); for `ssf`, `fedPeer` and a way to reach the partner's stream (a bearer,
+with `fedUserinfoUrl` (or `fedJwks` / `fedJwksUri` and
+`fedAccessTokenAudience`, when the access token is a JWT); for `ssf`, `fedPeer` and a way to reach the partner's stream (a bearer,
 or a token endpoint and client). An OIDC relationship with `fedTrustAnchor`
 needs only `fedPeer`, and the code flow ([OpenID Federation](oidfed.md)).
 Where plaintext would be refused, the relationship also needs its encryption

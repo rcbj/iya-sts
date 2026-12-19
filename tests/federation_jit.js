@@ -27,6 +27,11 @@
 //     `federationLastSeen` is old and whose only path is that relationship,
 //     and leaves a password, a missing timestamp and a second link alone;
 //   * a cap that is not a count is `STS-FED-0163`.
+//   * plain OAuth 2.0's JWT access token is held to RFC 9068 section 4
+//     (#2980): a header typ other than at+jwt is `STS-FED-0272`, an aud
+//     without the relationship's `fedAccessTokenAudience` is `STS-FED-0273`,
+//     an absolute-URI audience is sent as RFC 8707's `resource` and a name
+//     is not, and keys without an audience are not ready.
 //
 // A development child. Product stores `fedAutocreateUsers` FALSE; this
 // file asserts the development default and then drives the switch itself.
@@ -446,13 +451,24 @@ function childMain() {
     jwk.kid = 'jit-oauth';
     jwk.alg = 'RS256';
     jwk.use = 'sig';
+    // THE TOKEN'S SHAPE (#2980): RFC 9068's header type and an audience
+    // naming the relationship by default; 7c-7f change one at a time.
+    const AUDIENCE = 'https://jit.example/api';
+    let tokenShape = { typ: 'at+jwt', aud: AUDIENCE };
+    let authorizeResource = null;
+    let tokenResource = null;
     function accessToken(sub) {
-      const header = Buffer.from(JSON.stringify({
-        alg: 'RS256', kid: 'jit-oauth' })).toString('base64url');
+      const head = { alg: 'RS256', kid: 'jit-oauth' };
+      if (tokenShape.typ !== undefined) {
+        head.typ = tokenShape.typ;
+      }
+      const header = Buffer.from(JSON.stringify(head)).toString('base64url');
       const now = Math.floor(Date.now() / 1000);
-      const body = Buffer.from(JSON.stringify({
-        iss: ISSOA, sub: sub, iat: now, exp: now + 300
-      })).toString('base64url');
+      const claims = { iss: ISSOA, sub: sub, iat: now, exp: now + 300 };
+      if (tokenShape.aud !== undefined) {
+        claims.aud = tokenShape.aud;
+      }
+      const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
       const data = header + '.' + body;
       const sig = nodeCrypto.sign('sha256', Buffer.from(data),
                                    keys.privateKey).toString('base64url');
@@ -461,6 +477,7 @@ function childMain() {
     const mock = http.createServer(function (req, res) {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (url.pathname === '/authorize') {
+        authorizeResource = url.searchParams.get('resource');
         const back = url.searchParams.get('redirect_uri') + '?code=jit-code' +
           '&state=' + encodeURIComponent(url.searchParams.get('state') || '');
         res.writeHead(302, { Location: back });
@@ -471,6 +488,7 @@ function childMain() {
         let dumped = '';
         req.on('data', function (c) { dumped += c; });
         req.on('end', function () {
+          tokenResource = new URLSearchParams(dumped).get('resource');
           res.writeHead(200, { 'content-type': 'application/json' });
           res.end(JSON.stringify({
             access_token: accessToken(oauthSubject), token_type: 'Bearer',
@@ -489,6 +507,7 @@ function childMain() {
       fedTokenUrl: 'http://127.0.0.1:' + mockPort + '/token',
       fedClientId: 'jit-oauth-client',
       fedJwks: JSON.stringify({ keys: [jwk] }),
+      fedAccessTokenAudience: AUDIENCE,
       fedLocalEntityId: ENTITY
     });
     async function oauthSignIn(subject) {
@@ -506,7 +525,8 @@ function childMain() {
       }
       const name = uid(OAUTH, subject);
       return { r: r, name: name, entry: person(name),
-               marked: saw(from, 'STS-FED-0090') };
+               marked: saw(from, 'STS-FED-0090'),
+               codes: marks.slice(from) };
     }
     const oauthIn = await oauthSignIn('oauth-first');
     note(oauth.made.ok && oauth.enabled.ok && oauthIn.r.status === 200 &&
@@ -520,6 +540,79 @@ function childMain() {
          /not been provisioned/.test(oauthOff.r.text) && !oauthOff.entry,
          '7b. OAuth 2.0 with the switch off refuses STS-FED-0090',
          snippet(oauthOff.r));
+
+    // RFC 9068 SECTION 4 (#2980). 'oauth-first' is linked by 7a, so a sign-in
+    // as that person succeeds unless the token itself is refused.
+    note(oauthIn.r.status === 200 && authorizeResource === AUDIENCE &&
+         tokenResource === AUDIENCE,
+         '7c. an absolute-URI fedAccessTokenAudience is sent as RFC 8707 ' +
+         'resource in the authorization and the token request',
+         authorizeResource + ' ' + tokenResource);
+    const typCases = [
+      { typ: 'JWT', what: 'typ JWT' },
+      { typ: undefined, what: 'no typ' },
+      { typ: 'application/at+jwt+x', what: 'typ application/at+jwt+x' }
+    ];
+    for (let i = 0; i < typCases.length; i += 1) {
+      tokenShape = { typ: typCases[i].typ, aud: AUDIENCE };
+      const wrong = await oauthSignIn('oauth-first');
+      note(wrong.r.status === 401 &&
+           wrong.codes.indexOf('STS-FED-0272') >= 0,
+           '7d. a JWT access token with ' + typCases[i].what + ' is ' +
+           'refused (STS-FED-0272, RFC 9068 section 4 step 1)',
+           snippet(wrong.r) + ' ' + wrong.codes.join(','));
+    }
+    tokenShape = { typ: 'Application/AT+JWT', aud: AUDIENCE };
+    const mediaType = await oauthSignIn('oauth-first');
+    note(mediaType.r.status === 200,
+         '7e. typ application/at+jwt, in any case, is accepted (RFC 7515 ' +
+         'section 4.1.9)', snippet(mediaType.r));
+    const audCases = [
+      { aud: 'https://partner.example/another-api', what: 'another API' },
+      { aud: undefined, what: 'no aud' },
+      { aud: [AUDIENCE + '/', 'https://partner.example/another-api'],
+        what: 'a near miss and another API' }
+    ];
+    for (let i = 0; i < audCases.length; i += 1) {
+      tokenShape = { typ: 'at+jwt', aud: audCases[i].aud };
+      const wrong = await oauthSignIn('oauth-first');
+      note(wrong.r.status === 401 &&
+           wrong.codes.indexOf('STS-FED-0273') >= 0,
+           '7f. a JWT access token for ' + audCases[i].what + ' is refused ' +
+           '(STS-FED-0273, RFC 9068 section 4 step 4)',
+           snippet(wrong.r) + ' ' + wrong.codes.join(','));
+    }
+    tokenShape = { typ: 'at+jwt',
+                   aud: ['https://partner.example/another-api', AUDIENCE] };
+    const among = await oauthSignIn('oauth-first');
+    note(among.r.status === 200,
+         '7g. an aud array containing the audience is accepted',
+         snippet(among.r));
+    // A NAME RATHER THAN A URI: checked, and not sent, since RFC 8707 takes
+    // only an absolute URI.
+    federation.update(OAUTH, { field: 'fedAccessTokenAudience',
+                               value: 'jit-api' });
+    tokenShape = { typ: 'at+jwt', aud: 'jit-api' };
+    authorizeResource = 'unset';
+    tokenResource = 'unset';
+    const named = await oauthSignIn('oauth-first');
+    note(named.r.status === 200 && authorizeResource === null &&
+         tokenResource === null,
+         '7h. an audience that is not an absolute URI is held to and not ' +
+         'sent as resource', snippet(named.r) + ' ' + authorizeResource +
+         ' ' + tokenResource);
+    // KEYS WITHOUT AN AUDIENCE ARE NOT READY: the token would be read as a
+    // JWT with nothing to hold its aud to.
+    federation.update(OAUTH, { field: 'fedAccessTokenAudience', value: '' });
+    const readiness = federation.readinessOf(federation.get(OAUTH));
+    note(!readiness.ready && readiness.missing.some(function (one) {
+      return /^fedAccessTokenAudience/.test(one);
+    }), '7i. fedJwks without fedAccessTokenAudience is not ready',
+    JSON.stringify(readiness.missing));
+    authorizeResource = 'unset';
+    const unready = await oauthSignIn('oauth-first');
+    note(unready.r.status !== 200 && authorizeResource === 'unset',
+         '7j. and its sign-in does not start', snippet(unready.r));
 
     const junk = federation.update(SAML2, {
       field: 'fedProvisionCap', value: 'nope' });

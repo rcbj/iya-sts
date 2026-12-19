@@ -227,6 +227,10 @@
     "en": "e5d612d3437f7654",
     "text": "伙伴的公钥，以 JWKS 文档形式原样保存。在 fedJwksUri 之前读取且从不刷新，因此带有此项的关系完全不会为获取密钥发出出站请求。"
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "仅限纯 OAUTH 2.0，且在设置了 fedJwks 或 fedJwksUri 时必填（#2980）。此关系期望 JWT 访问令牌的 aud 声明中包含的、代表其自身的标识符：RFC 9068 第 4 节使依赖方成为该令牌的资源服务器，而资源服务器必须拒绝 aud 不包含其自身标识符的令牌（STS-FED-0273），以及头部 typ 不是 at+jwt 的令牌（STS-FED-0272）。没有它，合作方为其任何其他 API 签发的令牌都会在此让某人登录，因此读取 JWT 访问令牌的关系在设置它之前不处于就绪状态。绝对 URI 还会作为 RFC 8707 的 resource 参数在授权请求和令牌请求中发送，这是向合作方请求该受众的标准方式；任何其他值（合作方按 API 名称或按 scope 寻址令牌）只做检查而不发送，因为 RFC 8707 只接受绝对 URI。通过 fedUserinfoUrl 读取的不透明访问令牌不受影响。"
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "仅限 OpenID Connect。本领域某个信任锚（/admin/oidfed）的实体标识符。设置后，fedPeer 所指明的 OP 将通过其信任链解析到该信任锚，其端点和密钥即为该链所担保的 openid_provider 元数据，本服务会以自己的实体标识符自动向其注册，并用自己的 ES256 密钥签署其请求和令牌端点身份验证——因此不会读取 fedSsoUrl、fedTokenUrl、fedJwks、fedJwksUri、fedClientId 和 fedClientSecret。留空则关系一如既往地手动配置。"

@@ -1637,6 +1637,23 @@ function readinessOf(record) {
       missing.push('fedUserinfoUrl (or fedJwks / fedJwksUri, if the access ' +
                    'token is a JWT)');
     }
+    // KEYS SAY THE ACCESS TOKEN IS READ AS A JWT, AND RFC 9068 SECTION 4 STEP
+    // 4 THEN NEEDS AN AUDIENCE (#2980). The relationship is that token's
+    // resource server, and a resource server that knows no identifier for
+    // itself cannot refuse a token the partner minted for another API — so
+    // the keys without the audience are a configuration that half-works, and
+    // are named here like any other missing field rather than refused at
+    // every sign-in. There is no default to derive: section 3's default
+    // audience is the authorization server's to choose, and fedClientId names
+    // the client, not a resource.
+    if (record.fedProtocol === 'oauth2' &&
+        (String(record.fedJwks || '').trim() ||
+         String(record.fedJwksUri || '').trim()) &&
+        !String(record.fedAccessTokenAudience || '').trim()) {
+      missing.push('fedAccessTokenAudience (the aud a JWT access token ' +
+                   'must carry, RFC 9068 section 4; fedJwks / fedJwksUri ' +
+                   'say the access token is read as a JWT)');
+    }
   }
   // RFC 8705's tls_client_auth (#931) authenticates with the client
   // certificate only a FAPI 1.0 Advanced relationship holds; named anywhere
