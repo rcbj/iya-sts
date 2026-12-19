@@ -59,18 +59,26 @@ class WebAuthnLogin {
 
   /**
    * The opening of a box's label: `chk`, and `off` beside it where the box
-   * is disabled, which the card draws greyed (#608).
+   * is disabled, which the card draws greyed (#608). THE BOXES SHARE ONE ROW
+   * (rcbj, 2026-12-19): each label is a few words and its whole sentence —
+   * what the box does, and any demand that ticked or greyed it — is the
+   * label's `title`, so the card fits on one screen. A sentence that is a
+   * WARNING rather than a description stays drawn under the row
+   * (`keyNotes()`), because a tooltip is not something everybody sees.
    *
    * @param disabled - whether the box in it is disabled
+   * @param title - the box's whole sentence, as plain text
    * @returns the label's opening tag
    */
-  static chk(disabled: boolean): string {
-    return '<label class="chk' + (disabled ? ' off' : '') + '">';
+  static chk(disabled: boolean, title: string): string {
+    return '<label class="chk' + (disabled ? ' off' : '') + '" title="' +
+      WebAuthnLogin.esc(title) + '">';
   }
 
   /**
    * The two passkey boxes, the policy's sentences and the demands' notes —
-   * `loginPage()`'s rules, each a fact of the view.
+   * `loginPage()`'s rules, each a fact of the view. Each box is drawn with
+   * its short label; the sentences are its title (`chk()`).
    *
    * @param v - the view
    * @param t - the translator
@@ -80,57 +88,98 @@ class WebAuthnLogin {
     const keys = v.keys || {};
     const d = v.demands || {};
     const chk = WebAuthnLogin.chk;
-    let out = keys.enabled ? '' : chk(true) + '<input type="checkbox" ' +
-      'disabled> ' + t.html('authn.login.passkeysOff') + '</label>';
+    let out = keys.enabled ? '' : chk(true, t.text('authn.login.passkeysOff')) +
+      '<input type="checkbox" disabled> ' +
+      t.html('authn.login.passkeysOffShort') + '</label>';
     if (keys.enabled && keys.mfaAllowed) {
       // A box CHECKED by a demand is disabled too, but it is in force rather
       // than unavailable, so it is not greyed.
-      out += chk(!!d.passwordless) + '<input type="checkbox" ' +
+      const title = t.text('authn.login.keySecond') +
+        (d.passwordless ? t.text('authn.login.keySecondNotAvailable') : '') +
+        (d.key ? (d.mfa ? t.text('authn.login.keySecondRequiredSecond')
+                        : t.text('authn.login.keySecondRequired')) : '');
+      out += chk(!!d.passwordless, title) + '<input type="checkbox" ' +
         'id="use_webauthn" name="use_webauthn" value="1"' +
         (d.mfa || d.key ? ' checked disabled' : '') +
         (d.passwordless ? ' disabled' : '') + '> ' +
-        t.html('authn.login.keySecond') +
-        (d.passwordless ? t.html('authn.login.keySecondNotAvailable') : '') +
-        (d.key ? (d.mfa ? t.html('authn.login.keySecondRequiredSecond')
-                        : t.html('authn.login.keySecondRequired')) : '') +
-        '</label>' +
+        t.html('authn.login.keySecondShort') + '</label>' +
         (d.mfa || d.key
           ? '<input type="hidden" name="use_webauthn" value="1">' : '');
     } else if (keys.enabled) {
-      out += chk(true) + '<input type="checkbox" disabled> ' +
-        t.html('authn.login.keySecondOff') + '</label>';
+      out += chk(true, t.text('authn.login.keySecondOff')) +
+        '<input type="checkbox" disabled> ' +
+        t.html('authn.login.keySecondShort') + '</label>';
     }
     if (keys.enabled && keys.primaryAllowed && !v.locked) {
-      out += chk(!!d.mfa) + '<input type="checkbox" id="webauthn_only" ' +
-        'name="webauthn_only" value="1"' + (d.mfa ? ' disabled' : '') +
-        (d.passwordless ? ' checked disabled' : '') + '> ' +
-        t.html('authn.login.keyOnly') +
-        (d.key && !d.mfa ? t.html('authn.login.keyOnlyAccepted') : '') +
-        (d.mfa ? t.html('authn.login.keyOnlyNotAvailable') : '') +
+      const title = t.text('authn.login.keyOnly') +
+        (d.key && !d.mfa ? t.text('authn.login.keyOnlyAccepted') : '') +
+        (d.mfa ? t.text('authn.login.keyOnlyNotAvailable') : '') +
         (d.passwordless
-          ? (d.via ? t.html('authn.login.keyOnlyRequiredRelationship',
+          ? (d.via ? t.text('authn.login.keyOnlyRequiredRelationship',
                             { name: d.via })
-                   : t.html('authn.login.keyOnlyRequiredApplication'))
-          : '') + '</label>' +
-        // ONE FIXED LINE FOR EVERYBODY (ASVS 5.0.0 6.3.8), where a name that
-        // holds no passkey was told so once it was typed: in product that
-        // name now meets a ceremony that finds nothing, so the way on is
-        // said here, before anything is typed. Not where the password is
-        // not offered, nor in development, which enrols one on first use.
-        (v.verifiesCredentials && v.password && !d.passwordless
-          ? '<p class="sub" id="no-passkey-note">' +
-            t.html('authn.login.noPasskeyUsePassword') + '</p>'
-          : '') +
+                   : t.text('authn.login.keyOnlyRequiredApplication'))
+          : '');
+      out += chk(!!d.mfa, title) + '<input type="checkbox" ' +
+        'id="webauthn_only" name="webauthn_only" value="1"' +
+        (d.mfa ? ' disabled' : '') +
+        (d.passwordless ? ' checked disabled' : '') + '> ' +
+        t.html('authn.login.keyOnlyShort') + '</label>' +
         (d.passwordless
           ? '<input type="hidden" name="webauthn_only" value="1">' : '');
     } else if (keys.enabled) {
-      out += chk(true) + '<input type="checkbox" disabled> ' +
-        t.html('authn.login.keyOnlyOff') +
-        (d.passwordless
-          ? ' ' + t.html('authn.login.keyOnlyCannotComplete',
-                         { name: d.via || '' }) : '') + '</label>';
+      out += chk(true, t.text('authn.login.keyOnlyOff')) +
+        '<input type="checkbox" disabled> ' +
+        t.html('authn.login.keyOnlyShort') + '</label>';
     }
     return out;
+  }
+
+  /**
+   * The passkey sentences that are warnings rather than descriptions of a
+   * box, drawn in full under the row of boxes: a tooltip is not seen on a
+   * touch screen, and these change what the person should do.
+   *
+   * @param v - the view
+   * @param t - the translator
+   * @returns the markup, or ''
+   */
+  static keyNotes(v: Json, t: Json): string {
+    const keys = v.keys || {};
+    const d = v.demands || {};
+    if (!keys.enabled) {
+      return '';
+    }
+    if (keys.primaryAllowed && !v.locked) {
+      // ONE FIXED LINE FOR EVERYBODY (ASVS 5.0.0 6.3.8), where a name that
+      // holds no passkey was told so once it was typed: in product that
+      // name now meets a ceremony that finds nothing, so the way on is
+      // said here, before anything is typed. Not where the password is
+      // not offered, nor in development, which enrols one on first use.
+      return v.verifiesCredentials && v.password && !d.passwordless
+        ? '<p class="sub" id="no-passkey-note">' +
+          t.html('authn.login.noPasskeyUsePassword') + '</p>'
+        : '';
+    }
+    return d.passwordless
+      ? '<p class="sub" id="key-only-cannot-complete">' +
+        t.html('authn.login.keyOnlyCannotComplete', { name: d.via || '' }) +
+        '</p>'
+      : '';
+  }
+
+  /**
+   * Every box of the screen on one row, then the notes that must stay
+   * visible.
+   *
+   * @param v - the view
+   * @param t - the translator
+   * @returns the markup
+   */
+  static boxes(v: Json, t: Json): string {
+    const inner = WebAuthnLogin.keyBoxes(v, t) +
+      WebAuthnLogin.rememberBox(v, t) + WebAuthnLogin.roleBox(v, t);
+    return (inner ? '<div class="chkrow">' + inner + '</div>' : '') +
+      WebAuthnLogin.keyNotes(v, t);
   }
 
   /**
@@ -142,10 +191,11 @@ class WebAuthnLogin {
    */
   static rememberBox(v: Json, t: Json): string {
     return v.remember
-      ? '<label class="chk"><input type="checkbox" id="remember_browser" ' +
+      ? WebAuthnLogin.chk(false, t.text('authn.login.remember') + ' ' +
+                                 t.text('authn.login.rememberNote')) +
+        '<input type="checkbox" id="remember_browser" ' +
         'name="remember_browser" value="1"> ' +
-        t.html('authn.login.remember') + ' <span class="sub">' +
-        t.html('authn.login.rememberNote') + '</span></label>'
+        t.html('authn.login.rememberShort') + '</label>'
       : '';
   }
 
@@ -160,10 +210,11 @@ class WebAuthnLogin {
    */
   static roleBox(v: Json, t: Json): string {
     return v.chooseRoles
-      ? '<label class="chk"><input type="checkbox" id="choose_roles" ' +
+      ? WebAuthnLogin.chk(false, t.text('authn.login.chooseRoles') + ' — ' +
+                                 t.text('authn.login.chooseRolesNote')) +
+        '<input type="checkbox" id="choose_roles" ' +
         'name="choose_roles" value="1"> ' +
-        t.html('authn.login.chooseRoles') + ' <span class="sub">' +
-        t.html('authn.login.chooseRolesNote') + '</span></label>'
+        t.html('authn.login.chooseRolesShort') + '</label>'
       : '';
   }
 
@@ -203,9 +254,7 @@ class WebAuthnLogin {
         (v.fingerprint
           ? '<input type="hidden" name="device_fp" id="device-fp" value="">'
           : '') +
-        WebAuthnLogin.keyBoxes(v, t) +
-        WebAuthnLogin.rememberBox(v, t) +
-        WebAuthnLogin.roleBox(v, t) +
+        WebAuthnLogin.boxes(v, t) +
         '<div class="row"><button type="submit" id="wa-passkey-go" ' +
         'name="action" value="passkey">' + t.html('authn.login.passkey') +
         '</button><button type="submit" id="kc-cancel" name="action" ' +
@@ -242,9 +291,7 @@ class WebAuthnLogin {
           '</label><input type="password" id="password" name="password" ' +
           'autocomplete="current-password">'
         : '') +
-      WebAuthnLogin.keyBoxes(v, t) +
-      WebAuthnLogin.rememberBox(v, t) +
-      WebAuthnLogin.roleBox(v, t) +
+      WebAuthnLogin.boxes(v, t) +
       '<div class="row"><button type="submit" id="kc-login" name="action" ' +
       'value="login">' + t.html('authn.login.signIn') + '</button>' +
       (v.anonymous
@@ -438,6 +485,17 @@ class WebAuthnLogin {
   }
 
   /**
+   * One note of the folded foot, drawn whole (the fold around them is the
+   * one arrow).
+   *
+   * @param html - the note as HTML
+   * @returns the markup
+   */
+  static metaNote(html: string): string {
+    return '<p class="note">' + html + '</p>';
+  }
+
+  /**
    * The protocol's own rows: parameter names and values, drawn as they are.
    *
    * @param details - `[{ label, value, note }]`
@@ -538,18 +596,26 @@ class WebAuthnLogin {
       (v.forgot ? '<p class="meta"><a href="' + esc(v.forgot) + '">' +
                   t.html('authn.login.forgot') + '</a></p>' : '') +
       WebAuthnLogin.doors(v, t) +
-      // The explanations fold (`kit.note()`); the facts under them — the
-      // protocol and its parameters — stay as lines.
-      '<div class="meta">' +
+      // THE FOOT IS ONE FOLD, CLOSED (rcbj, 2026-12-19, #3000): what this
+      // service checks, the protocol and the request's parameters are for
+      // somebody diagnosing a sign-in, not for the person signing in, and
+      // drawn open they made the card taller than a screen. Inside it each
+      // note is drawn whole — one arrow opens everything, rather than a
+      // fold of folds (`kit.note()` is the screen's other explanations').
+      '<details class="meta fold" id="authn-meta"><summary>' +
+      t.html('authn.login.metaSummary') + '</summary><div class="foldbody">' +
       (v.verifiesCredentials
-        ? kit.note(t.html('authn.login.metaChecked')) +
-          kit.note(t.html('authn.login.metaPasswordlessChecked'))
-        : kit.note(t.html('authn.login.metaUnchecked')) +
-          kit.note(t.html('authn.login.metaPasswordlessUnchecked'))) +
+        ? WebAuthnLogin.metaNote(t.html('authn.login.metaChecked')) +
+          WebAuthnLogin.metaNote(
+            t.html('authn.login.metaPasswordlessChecked'))
+        : WebAuthnLogin.metaNote(t.html('authn.login.metaUnchecked')) +
+          WebAuthnLogin.metaNote(
+            t.html('authn.login.metaPasswordlessUnchecked'))) +
       '<div>' + t.html('authn.login.signingInFor',
                        { protocol: String(v.protocol) }) + '</div>' +
-      (v.passkey ? kit.note(t.html('authn.login.metaPasskey')) : '') +
-      WebAuthnLogin.details(v.details) + '</div>';
+      (v.passkey
+        ? WebAuthnLogin.metaNote(t.html('authn.login.metaPasskey')) : '') +
+      WebAuthnLogin.details(v.details) + '</div></details>';
   }
 
   /**

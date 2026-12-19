@@ -379,6 +379,20 @@ class WebCardCss {
     // "not available" reads as unavailable before it is read at all.
     'label.chk.off{color:#9a9aa3;cursor:not-allowed}label.chk.off code{colo' +
     'r:inherit}' +
+    // THE SIGN-IN SCREEN'S BOXES ON ONE ROW (rcbj, 2026-12-19): a few
+    // words each, their sentences in the labels' titles
+    // (authn/web_authn_login.ts), wrapping onto a second line only where
+    // the card is too narrow. More specific than the narrow screen's
+    // `label.chk`, whose hanging indent is for a sentence, not a word.
+    '.chkrow{display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 0 0}' +
+    '.chkrow label.chk{display:inline-flex;align-items:center;gap:5px;' +
+    'margin:0;padding-left:0;text-indent:0;font-weight:400;' +
+    'white-space:nowrap;cursor:help}.chkrow label.chk input{margin:0}' +
+    '.chkrow label.chk.off{cursor:not-allowed}' +
+    // The sign-in screen's foot, folded (#3000): its sentences wrap between
+    // words, and only a URL with no break in it is cut, as the narrow
+    // screen's `.meta` already does — `break-all` cut "identity" in two.
+    '#authn-meta{word-break:normal;overflow-wrap:anywhere}' +
     WebCardCss.CHOOSER_CSS + WebCardCss.STEP_CSS + WebCardCss.FOLD_CSS +
     // The steps' rules BEFORE the wide card's, which win where both speak.
     WebCardCss.WIDE_CSS + WebCardCss.CONSENT_CSS +
