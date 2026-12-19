@@ -199,7 +199,8 @@ add`, which a realm's SPIFFE listeners on an address of their own need). There
 is no `curl`, `wget` or `jq` in it: a health check is `node -e`, as the compose
 file's is. To add a package to an image of your own, build `FROM` this one
 and install it there. A cloud SDK is a build argument instead
-(`STS_CLOUD_SDKS`).
+(`STS_CLOUD_SDKS`), and is installed at the version `sdk/package-lock.json`
+pins.
 
 **The image's JavaScript carries no comments.** The build takes them out of
 every `.js` it ships, compiled from TypeScript or not, because Node keeps the
