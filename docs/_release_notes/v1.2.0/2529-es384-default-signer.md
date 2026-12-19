@@ -2,6 +2,7 @@
 title: "ES384 is the default classical signing algorithm"
 kind: changed
 issue: 2529
+pr: 2530
 ---
 
 A new install signs with ES384 (ECDSA P-384, the classical signature NSA's

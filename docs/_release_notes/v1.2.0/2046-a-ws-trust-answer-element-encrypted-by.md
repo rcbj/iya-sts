@@ -1,7 +1,8 @@
 ---
-title: "a WS-Trust answer element encrypted by a custom expression"
+title: "A WS-Trust answer element encrypted by a custom expression"
 kind: fixed
 issue: 2046
+pr: 2048
 ---
 
 A response encryption expression naming an element below the top of the

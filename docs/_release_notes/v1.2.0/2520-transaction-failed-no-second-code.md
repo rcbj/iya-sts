@@ -2,6 +2,7 @@
 title: "A failed transaction no longer records the operation's error code a second time"
 kind: fixed
 issue: 2520
+pr: 2521
 ---
 
 When an operation redeemed an `Iya-Transaction-ID` and failed, the audit log

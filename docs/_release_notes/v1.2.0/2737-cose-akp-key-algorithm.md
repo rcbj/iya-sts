@@ -2,6 +2,7 @@
 title: "A COSE signature verifies only under an AKP key for its algorithm"
 kind: fixed
 issue: 2737
+pr: 2739
 ---
 
 An AKP JSON Web Key names the one algorithm it is for (RFC 9964 section 3).

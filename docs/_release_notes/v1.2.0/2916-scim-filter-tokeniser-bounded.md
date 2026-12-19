@@ -2,6 +2,7 @@
 title: "A crafted SCIM filter can no longer hold a request in the filter parser"
 kind: security
 issue: 2916
+pr: 2917
 backport: "1.1.x"
 ---
 **A crafted SCIM filter, path or id could make the SCIM library's filter

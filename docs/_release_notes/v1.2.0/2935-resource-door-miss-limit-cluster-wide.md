@@ -2,6 +2,7 @@
 title: Unknown opaque access tokens at every door count against one limit across the cluster
 kind: changed
 issue: 2935
+pr: 2936
 ---
 
 On a cluster, an unknown opaque access token presented to an API or other

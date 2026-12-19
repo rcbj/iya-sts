@@ -2,6 +2,7 @@
 title: "A post-quantum mdoc issued and presented end to end in the test suite"
 kind: added
 issue: 2716
+pr: 2720
 ---
 A new protocol test, `sts_oid4vp_mdoc_pq.js`, drives a post-quantum mdoc
 through both protocols over the wire. Its wallet, `mdoc_wallet_kit.js`, holds

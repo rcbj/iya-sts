@@ -1,7 +1,8 @@
 ---
-title: "revocation addresses are vetted like every other outbound request"
+title: "Revocation addresses are vetted like every other outbound request"
 kind: behaviour-change
 issue: 2403
+pr: 2409
 ---
 In product mode the CRL distribution points, OCSP responders and LDAP
 directories a presented certificate names are now resolved once, checked,

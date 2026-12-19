@@ -1,7 +1,8 @@
 ---
-title: "more administrator acts need a recent sign-in"
+title: "More administrator acts need a recent sign-in"
 kind: behaviour-change
 issue: 2161
+pr: 2173
 ---
 
 Until now, only changing a person's credentials through the console or

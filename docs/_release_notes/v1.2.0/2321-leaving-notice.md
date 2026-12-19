@@ -2,6 +2,7 @@
 title: "A link that leaves this service asks first"
 kind: security
 issue: 2321
+pr: 2327
 backport: "none — the feature is new in 1.2.0"
 ---
 On the portal, the front page, the reports application and the console, a

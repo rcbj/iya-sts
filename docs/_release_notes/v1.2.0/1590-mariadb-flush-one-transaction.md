@@ -1,7 +1,8 @@
 ---
-title: "realm, settings and directory changes are written to MariaDB in one transaction"
+title: "Realm, settings and directory changes are written to MariaDB in one transaction"
 kind: fixed
 issue: 1590
+pr: 2912
 ---
 
 On MariaDB, as on PostgreSQL, the realm, setting and directory changes of

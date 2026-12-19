@@ -2,6 +2,7 @@
 title: "A certificate sign-in on the direct mutual-TLS name completes"
 kind: fixed
 issue: 2553
+pr: 2554
 ---
 The cross-host certificate sign-in that earlier 1.2.0 development builds
 added refused every attempt: the proof from the sign-in screen, the

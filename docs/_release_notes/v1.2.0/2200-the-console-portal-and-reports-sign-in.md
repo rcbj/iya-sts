@@ -1,7 +1,8 @@
 ---
-title: "the console, portal and reports sign in with read scopes"
+title: "The console, portal and reports sign in with read scopes"
 kind: behaviour-change
 issue: 2200
+pr: 2201
 ---
 
 The admin console, the user portal and the reports application used to ask

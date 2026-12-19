@@ -1,7 +1,8 @@
 ---
-title: "find one session's audit rows"
+title: "Find one session's audit rows"
 kind: added
 issue: 1332
+pr: 2429
 ---
 
 Every audit row recorded while a browser holds a sign-on session now names

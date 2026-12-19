@@ -1,7 +1,8 @@
 ---
-title: "no audit row younger than thirty days can be removed"
+title: "No audit row younger than thirty days can be removed"
 kind: security
 issue: 2403
+pr: 2409
 backport: "none — the feature is new in 1.2.0"
 ---
 The two database functions audit rows leave `sts_audit` through,

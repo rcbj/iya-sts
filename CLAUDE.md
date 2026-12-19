@@ -827,9 +827,11 @@ release flag, the patch-per-build of `main` and how to bump a release are in
 
 **A change's release note is one new file,
 `docs/_release_notes/v1.2.0/<issue>-<slug>.md` (front matter `title`,
-`kind`, `issue`), and nobody edits `docs/v1.2.x/release-notes.md` for
-1.2.0**: the page gathers the files when the site is built.
-`docs/CLAUDE.md`, *Release notes*, has the format and the fold at release.
+`kind`, `issue`), and nobody edits `docs/release-notes/v1.2.0.md` for
+1.2.0**: the page gathers the files when the site is built. **Every
+release has a page of its own there**, `docs/release-notes/vM.N.O.md`,
+for every line (rcbj, 2026-12-18). `docs/CLAUDE.md`, *Release notes*,
+has the format and the fold at release.
 
 ## Maintenance branches: `M.N.x` (rcbj, 2026-12-16)
 

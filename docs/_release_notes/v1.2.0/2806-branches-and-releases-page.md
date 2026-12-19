@@ -1,8 +1,8 @@
 ---
-title: "how branches work with several active releases"
+title: "A new page: how branches work with several active releases"
 kind: added
-heading: "New documentation: how branches work with several active releases"
 issue: 2806
+pr: 2808
 ---
 
 [Branches and releases](branching.md), under *For contributors*, says what

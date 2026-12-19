@@ -2,6 +2,7 @@
 title: A held act whose request worker died is ended within the abandon delay
 kind: fixed
 issue: 2825
+pr: 2932
 ---
 
 When an approved two-person act was running in a request worker that died

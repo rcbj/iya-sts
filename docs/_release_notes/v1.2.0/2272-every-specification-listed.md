@@ -1,7 +1,8 @@
 ---
-title: "every specification listed, on one page"
+title: "Every specification listed, on one page"
 kind: added
 issue: 2272
+pr: 2273
 ---
 
 A new page, [Specifications](specifications.md), names every specification

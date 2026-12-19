@@ -1,7 +1,8 @@
 ---
-title: "a failed operation's certificate authority change and new realm are undone"
+title: "A failed operation's certificate authority change and new realm are undone"
 kind: behaviour-change
 issue: 1590
+pr: 2753
 ---
 
 When an operation that changed a certificate authority fails and is rolled

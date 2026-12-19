@@ -1,8 +1,8 @@
 ---
 title: "Content Security Policy violations are reported"
-heading: "Content Security Policy violations are reported"
 kind: added
 issue: 2164
+pr: 2191
 ---
 
 Every page's Content Security Policy now names a report endpoint

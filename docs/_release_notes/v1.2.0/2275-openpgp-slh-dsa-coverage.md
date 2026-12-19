@@ -2,6 +2,7 @@
 title: "The OpenPGP coverage notes name SLH-DSA"
 kind: fixed
 issue: 2275
+pr: 2315
 ---
 
 The specification table's notes for OpenPGP (RFC 9580) and

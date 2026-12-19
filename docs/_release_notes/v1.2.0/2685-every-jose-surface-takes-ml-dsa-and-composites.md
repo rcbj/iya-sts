@@ -2,6 +2,7 @@
 title: "Every JOSE surface takes ML-DSA and the seven JOSE composites"
 kind: behaviour-change
 issue: 2685
+pr: 2691
 ---
 Wherever the service verifies a JWS, it now accepts all three ML-DSA sets
 (RFC 9964) and all seven composite algorithms of

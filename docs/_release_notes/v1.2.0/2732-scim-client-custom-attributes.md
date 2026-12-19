@@ -1,7 +1,8 @@
 ---
-title: "the outbound SCIM client sends the realm's custom attributes"
+title: "The outbound SCIM client sends the realm's custom attributes"
 kind: added
 issue: 2732
+pr: 2734
 ---
 The outbound SCIM client now sends a realm's custom attributes in the
 `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:CustomAttributes`

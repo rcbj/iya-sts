@@ -2,6 +2,7 @@
 title: "A deleted device or SPIFFE entry leaves its groups"
 kind: fixed
 issue: 2767
+pr: 2770
 backport: "1.1.x"
 ---
 Deleting a registered device, a SPIFFE registration entry or an attested SPIFFE

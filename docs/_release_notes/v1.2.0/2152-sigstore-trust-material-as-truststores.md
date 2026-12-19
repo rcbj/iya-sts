@@ -2,6 +2,7 @@
 title: "Sigstore trust material as truststores"
 kind: added
 issue: 2152
+pr: 2210
 ---
 
 The SPIFFE Docker workload attestor's cosign public keys, pinned Sigstore

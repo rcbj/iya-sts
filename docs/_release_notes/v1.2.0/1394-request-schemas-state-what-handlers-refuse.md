@@ -1,7 +1,8 @@
 ---
-title: "the management API's request schemas state what its handlers refuse"
+title: "The management API's request schemas state what its handlers refuse"
 kind: fixed
 issue: 1394
+pr: 2697
 ---
 
 The OpenAPI documents described request bodies more loosely than the service

@@ -1,7 +1,8 @@
 ---
-title: "a paused or deleted Shared Signals stream stays so, and a failed change leaves it as it was"
+title: "A paused or deleted Shared Signals stream stays so, and a failed change leaves it as it was"
 kind: fixed
 issue: 1590
+pr: 2797
 ---
 
 A request to pause, disable or reconfigure a Shared Signals stream that then

@@ -2,6 +2,7 @@
 title: "A program can create a transaction identifier"
 kind: fixed
 issue: 2761
+pr: 2764
 ---
 
 A script that calls `/admin-api` with a client-credentials token can now

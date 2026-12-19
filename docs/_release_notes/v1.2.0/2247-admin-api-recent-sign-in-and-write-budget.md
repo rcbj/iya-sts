@@ -2,6 +2,7 @@
 title: "More administrator changes need a recent sign-in, and administrators have a write budget"
 kind: security
 issue: 2247
+pr: 2250
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 

@@ -2,6 +2,7 @@
 title: "The WS-Trust post-quantum video says where each step happens and what each certificate is for"
 kind: changed
 issue: 2728
+pr: 2730
 ---
 
 The video on [WS-Trust, post-quantum on every leg, in one
