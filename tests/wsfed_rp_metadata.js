@@ -16,11 +16,11 @@
 //   A. what is WRITTEN: the use="encryption" key and never a use="signing"
 //      one, an unqualified key when there is no encryption one, the passive
 //      endpoint only where the entry has no reply address (and the second
-//      of two consumptions finds the first's), the
-//      fed:RelyingPartyServiceType spelling and an aggregate;
+//      of two consumptions finds the first's), and an aggregate;
 //   B. what is REFUSED, each with its code and the entry unchanged: no
 //      such application, one not declared for WS-Federation, another
-//      entityID, an expired document, no relying party role, a role whose
+//      entityID, an expired document, no relying party role, a role of
+//      the fed:RelyingPartyServiceType no specification defines, a role whose
 //      xsi:type prefix is not WS-Federation's, one that does not name
 //      WS-Federation in protocolSupportEnumeration, an explicit encryption
 //      key the token cannot be encrypted to (an unqualified one is passed
@@ -214,12 +214,6 @@ async function run(t) {
           'and adds none: the question is asked of the record it saves',
           JSON.stringify([first.replyUrlState, second.replyUrlState,
                           repliesOf(a5)]));
-  const a6 = make('a6');
-  const r6 = upload(a6, rpDocument(a6, { type: 'RelyingPartyServiceType',
-                                         keys: [['encryption', ENC]] }));
-  t.check(r6.ok && certOf(a6) === ENC,
-          'A6. the non-spec fed:RelyingPartyServiceType is read the same way',
-          JSON.stringify(r6).slice(0, 300));
   const a7 = make('a7');
   const r7 = upload(a7, rpDocument(a7, { aggregate: true,
                                          keys: [['encryption', ENC]] }));
@@ -246,6 +240,11 @@ async function run(t) {
               'B4. an expired document', b);
   refusedWith(upload(b, rpDocument(b, { noRole: true })), 'STS-WSFED-0037',
               'B5. no relying party role', b);
+  // WS-Federation 1.2 defines no fed:RelyingPartyServiceType (#2993): a
+  // role of that xsi:type is not counted, so the document has none.
+  refusedWith(upload(b, rpDocument(b, Object.assign({
+    type: 'RelyingPartyServiceType' }, opts))), 'STS-WSFED-0037',
+              'B5b. a role of the undefined fed:RelyingPartyServiceType', b);
   refusedWith(upload(b, rpDocument(b, Object.assign({
     fedNs: 'urn:not:wsfed' }, opts))), 'STS-WSFED-0037',
               'B6. an xsi:type whose fed: prefix is bound elsewhere', b);

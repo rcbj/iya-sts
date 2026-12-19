@@ -75,10 +75,13 @@
 // A document that offers neither is consumed and says so: nothing was
 // written, which is the truth rather than a refusal.
 //
-// `fed:RelyingPartyServiceType` IS ACCEPTED BESIDE `fed:ApplicationServiceType`
-// BECAUSE rcbj's TICKET NAMES IT, and it is NON-SPEC: WS-Federation 1.2
-// section 3.1.2 defines four role types (3.1.2.2-3.1.2.5) and the relying
-// party's is ApplicationServiceType. Read the same way, it costs nothing.
+// ONLY `fed:ApplicationServiceType` IS A RELYING PARTY'S ROLE. WS-Federation
+// 1.2 section 3.1.2 defines four role types (3.1.2.2-3.1.2.5) and the
+// relying party's is that one. The ticket also named a
+// `fed:RelyingPartyServiceType`; no specification defines it, and it was
+// dropped before merge (#2993) for spec compliance. A RoleDescriptor of any
+// other xsi:type is not counted, so a document holding only such a role has
+// no relying party role and is refused STS-WSFED-0037.
 //
 // IT IS A LIBRARY (rule 3): it registers no route. It requires
 // `saml/sp_metadata.ts` (a library), `common/` libraries and the WS model,
@@ -100,9 +103,8 @@ import WsModel = require('../ws-trust/ws_model');
 
 const NS_FED = WsModel.term('wsfed.namespace', 'federation');
 const NS_XSI = WsModel.term('wsfed.namespace', 'schemaInstance');
-// The relying party's role (section 3.1.2.5), and the non-spec spelling the
-// header explains.
-const ROLE_TYPES = ['ApplicationServiceType', 'RelyingPartyServiceType'];
+// The relying party's role (section 3.1.2.5), the only one counted.
+const ROLE_TYPES = ['ApplicationServiceType'];
 
 // What parse() answers. It answers rather than throws.
 interface ParsedRpMetadata {

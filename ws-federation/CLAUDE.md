@@ -459,9 +459,10 @@ short:
 * **Read**: the one `md:RoleDescriptor` whose `xsi:type` resolves (by its
   prefix's binding, not its spelling) to `fed:ApplicationServiceType`
   (section 3.1.2.5) and whose `protocolSupportEnumeration` names the
-  federation namespace. **`fed:RelyingPartyServiceType` is read the same
-  way because the ticket names it, and it is NON-SPEC**: section 3.1.2
-  defines no such type. An `EntitiesDescriptor` is read for this
+  federation namespace. **No other role type is counted**: the ticket
+  also named a `fed:RelyingPartyServiceType`, which section 3.1.2 does not
+  define, and it was dropped before merge for spec compliance; a document
+  whose only role is of another type is refused STS-WSFED-0037. An `EntitiesDescriptor` is read for this
   application's one entity, as SAML's is.
 * **Written, in one save** (`applications.consumeWsFedMetadataFields()`):
   the `use="encryption"` key, else an unqualified one (SAML metadata

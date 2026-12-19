@@ -140,7 +140,7 @@ Scope: `admin:read`.
 
 **Consume a WS-Federation relying party's metadata document**
 
-Reads the relying party's WS-Federation 1.2 metadata (section 3.1): the one `<md:RoleDescriptor>` of `xsi:type` `fed:ApplicationServiceType` (section 3.1.2.5; the non-spec `fed:RelyingPartyServiceType` is read the same way) whose `protocolSupportEnumeration` names the WS-Federation namespace. It WRITES two things onto the application, in one save:
+Reads the relying party's WS-Federation 1.2 metadata (section 3.1): the one `<md:RoleDescriptor>` of `xsi:type` `fed:ApplicationServiceType` (section 3.1.2.5; no other role type is counted) whose `protocolSupportEnumeration` names the WS-Federation namespace. It WRITES two things onto the application, in one save:
 
 * its ENCRYPTION certificate — a `<md:KeyDescriptor use="encryption">`, else one with no `use` (SAML metadata section 2.4.1.1), never a `use="signing"` one — as `samlEncryptionCertificate`, which every token issued to this wtrealm is then encrypted to (RSA-OAEP, ECDH-ES or ML-KEM, AES-256-GCM);
 * its `fed:PassiveRequestorEndpoint` (section 3.1.13) as `wsfedReplyUrl`, ONLY where the entry has none: a registered reply address is never displaced.
