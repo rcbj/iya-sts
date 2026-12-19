@@ -5519,7 +5519,8 @@ const SETTINGS = [
                  'and metadata, RFC 7522 assertions, partner assertions and ' +
                  'WS-Security. **Empty, the default, accepts everything it ' +
                  'otherwise verifies**, except that product mode refuses a ' +
-                 'weak method (RIPEMD-160) unless this list names it. ' +
+                 'weak method (RIPEMD-160, SHA-224, SHA3-224) unless this ' +
+                 'list names it. ' +
                  '`saml.allowSha1Signatures` still decides SHA-1, and a ' +
                  'listed SHA-1 method is refused while it is off.' },
   { key: 'saml.acceptedDigestAlgorithms', group: 'Signing algorithms',
@@ -5530,7 +5531,8 @@ const SETTINGS = [
     ordered: true,
     description: 'The XML DigestMethods this realm accepts. **Empty, the ' +
                  'default, accepts every one it computes**, except that ' +
-                 'product mode refuses RIPEMD-160 unless this list names it. ' +
+                 'product mode refuses a weak digest (RIPEMD-160, SHA-224, ' +
+                 'SHA3-224) unless this list names it. ' +
                  '`saml.allowSha1Signatures` still decides SHA-1.' },
   { key: 'vc.cryptosuites', group: 'Signing algorithms',
     label: 'Data Integrity suites signed with',

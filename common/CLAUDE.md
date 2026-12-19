@@ -399,7 +399,7 @@ will want to undo:
   resolution, federation, RFC 7522, WS-Trust, WS-Federation, SAML 1.1, GNAP.
   With it on, SHA-1 verifies and the verdict still says `weak`. RIPEMD-160 is
   `weak` too, and since #2584 product refuses it (`STS-KEYS-0275`) unless an
-  accept list names it — 3de. A consequence worth knowing: setting
+  accept list names it — 3de; SHA-224 and SHA3-224 since #3037. A consequence worth knowing: setting
   `saml.signatureAlgorithm` to `rsa-sha1` makes this service's own verifiers
   refuse what it signs unless the setting is on as well.
 
@@ -11040,6 +11040,34 @@ nothing there. Every other surface was audited: no `jose`, `httpsig`, `cose`,
 one is refused in product without more code; `acceptX509Cause()` reads OIDs
 and does not ask it, so `tests/weak_xml_algorithms.js` fails if a weak row that
 is not SHA-1 gains an `x509` or `oid` spelling.
+
+**SHA-224 AND SHA3-224 TOOK THE SAME RULE (#3037, ASVS 5.0.0 11.4.3,
+11.6.1).** Their 112 bits of collision resistance are under the 256-bit hash
+ASVS asks of a signature, yet their five XML SignatureMethods (RSA PKCS#1,
+RSASSA-PSS over both, ECDSA over both) and two DigestMethods were `weak: false`,
+so product accepted them and SAML metadata advertised them. They are `weak`
+now and nothing else changed: the rule above refuses them in product, an
+accept list admits them, development accepts them as before. Two consequences
+worth knowing. **`xmlAlgorithmSupport()` never publishes a weak row, in either
+mode and whatever a list names**, so they left the SAML algorithm-support
+metadata (and `/crypto/metadata`'s `xml.signing`, which filters the same
+flag) in development too, where they still verify; a list is an escape for
+a partner that already signs with one, not an invitation to others. **No other
+surface was touched, because none has a row over either hash**: JOSE and COSE
+register no SHA-224 algorithm, and the registry has no `x509`, `oid` or `cms`
+spelling for one, so `acceptX509Cause()` and the CMS paths are unchanged. What
+does meet SHA-224 elsewhere is outside the registry: a certificate's
+`sha224WithRSAEncryption` or `ecdsa-with-SHA224` is one pkijs has no
+algorithm for, so `x509.js`'s `verifyChain()` (and every pkijs CRL and OCSP
+check) reports it unverified; an OpenPGP signature over SHA2-224 is not
+believed (`tests/openpgp_pqc.js` 10g2); TLS offers no SHA-224 scheme for a
+handshake signature (`tls.signatureAlgorithms`); and PKINIT refuses a SHA-224
+`paChecksum2`. **The one path not settled is a TLS client certificate's chain
+as OpenSSL judges it at the handshake** (`socket.authorized`): OpenSSL, not
+the registry, checks those signatures, and its default security level admits
+112 bits, so a SHA-224 link under an anchor this service trusts was not shown
+refused by #3037. GNAP's interaction hash may still name `sha3-224` (RFC 9635
+section 4.2.3, a hash over values the client holds, not a signature).
 
 **What is published reads the same answers**, through `helpers.narrowSigningAlgs()`
 and `narrowAcceptedLists()`. With nothing configured they leave a document alone,

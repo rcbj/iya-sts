@@ -405,7 +405,9 @@ function spoilsOnPurpose() {
 // SignatureMethod or DigestMethod in it is accepted in development and
 // refused in product (STS-KEYS-0275), unless the operator names it in
 // `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms`
-// (`signature_policy.ts`'s `refusesWeak()`).
+// (`signature_policy.ts`'s `refusesWeak()`). SHA-224 and SHA3-224 joined it
+// with #3037 (2026-12-19, ASVS 5.0.0 11.4.3): their 112 bits of collision
+// resistance are under the 256-bit hash a signature is owed.
 //
 // AND THREE MORE SINCE #202 (2026-09-24), which no setting governs: a JWS
 // verified with an RSA key under 2048 bits or an HMAC key shorter than its
@@ -436,7 +438,8 @@ function spoilsOnPurpose() {
  * Tells whether a broken algorithm may be used where a setting asks: SHA-1
  * signatures, RSA PKCS#1 v1.5 key transport, MD5 in HTTP Digest, rc4-hmac, and
  * undersized JOSE keys and weak XML ECDSA curves; and whether a weak signature
- * row no list names (RIPEMD-160) is accepted (#2584).
+ * row no list names (RIPEMD-160, SHA-224, SHA3-224) is accepted (#2584,
+ * #3037).
  *
  * @returns true in development mode
  */
@@ -3725,8 +3728,9 @@ const REQUIREMENTS = [
                  'certificate authority sign with SHA-1, and an XML element ' +
                  'encrypted to this service with rsa-1_5 is unwrapped, and ' +
                  'scim.digestMd5 on offers and accepts MD5 in SCIM\'s HTTP ' +
-                 'Digest. Every one is off unless set. A RIPEMD-160 XML ' +
-                 'signature or DigestMethod is accepted and recorded as weak.',
+                 'Digest. Every one is off unless set. A RIPEMD-160, ' +
+                 'SHA-224 or SHA3-224 XML signature or DigestMethod is ' +
+                 'accepted and recorded as weak.',
     product: 'Each weak value is IGNORED where it is read (logged once, ' +
              'STS-CORE-0106) and refused on write (STS-CORE-0103, and ' +
              'STS-REG-0193 on an application): XML is signed with the ' +
@@ -3740,8 +3744,8 @@ const REQUIREMENTS = [
              'Encryption 1.1 section 6.1.2. scim.digestMd5 is moot, product ' +
              'offering no Digest at all (STS-SCIM-0056). The stronger ' +
              'values of every setting stay available. JOSE RSA1_5 is ' +
-             'refused in both modes. A RIPEMD-160 XML signature or ' +
-             'DigestMethod is refused (STS-KEYS-0275) unless ' +
+             'refused in both modes. A RIPEMD-160, SHA-224 or SHA3-224 XML ' +
+             'signature or DigestMethod is refused (STS-KEYS-0275) unless ' +
              'saml.acceptedSignatureAlgorithms or ' +
              'saml.acceptedDigestAlgorithms names it, and accepted then with ' +
              'a warning logged once (STS-KEYS-0276).',
