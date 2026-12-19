@@ -15,7 +15,7 @@
 // not be the one who started the run, and the secrets kept in it — and the
 // repository's tag rulesets. This test runs on a branch anybody with write
 // access can edit, in the same change as the workflow it judges, and it
-// trusts scripts by name (the private mirror's, apt-images.sh,
+// trusts scripts by name (the private mirror's, dependency-images.sh,
 // maven-deps.sh) and the commands in SAFE by their arguments, so a
 // determined change can get past it. What it is for is the honest mistake:
 // a publish added to the wrong job, a candidate that grows a `latest`, a
@@ -182,12 +182,20 @@ const ALLOWED = {
     publish: ['image push ${repo}:${image}'],
     scripts: []
   },
-  'apt-images.yml/publish': {
-    why: 'the PRIVATE apt stage images under ghcr.io/rcbj/iya-sts/mirror',
+  // #2862 renamed apt-images.yml and apt-images.sh: one job now builds the
+  // PRIVATE apt, npm and fetch stage images, and the script takes the kind
+  // first, from the step's own `for kind in apt npm fetch`, so the gate
+  // reads its first argument as `${kind}` (list, ref and publish follow
+  // it). Every push the script makes is to ${IMAGE_MIRROR}/<kind>/<name>,
+  // the private mirror. runner-host.sh is this repository's own fixed
+  // script, read from the commit checked out; `free-disk` removes the
+  // runner's unused toolchains and images and pushes nothing.
+  'dependency-images.yml/publish': {
+    why: 'the PRIVATE apt, npm and fetch stage images under ' +
+      'ghcr.io/rcbj/iya-sts/mirror',
     publish: [],
     scripts: ['.github/scripts/runner-host.sh free-disk',
-      'tests/tools/apt-images.sh list', 'tests/tools/apt-images.sh ref',
-      'tests/tools/apt-images.sh publish']
+      'tests/tools/dependency-images.sh ${kind}']
   },
   'maven-deps.yml/publish': {
     why: 'the PRIVATE maven deps image under ghcr.io/rcbj/iya-sts/mirror',
@@ -245,8 +253,9 @@ const PUBLISH_ACTIONS = new Set(['softprops/action-gh-release',
 // and why. None is on the release path; each publishes only the PRIVATE
 // mirror, and an entry nothing uses is reported.
 const CHECKOUT_ELSEWHERE = {
-  'apt-images.yml/publish': 'builds the PRIVATE apt stage images of ' +
-    'develop and main on a schedule (its matrix ref)',
+  'dependency-images.yml/publish': 'builds the PRIVATE apt, npm and ' +
+    'fetch stage images of develop and main on a schedule (its matrix ' +
+    'ref; apt-images.yml until #2862)',
   'tests.yml/mirror': 'refreshes the PRIVATE base-image mirror from ' +
     'develop on a schedule'
 };

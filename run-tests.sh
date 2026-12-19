@@ -2072,6 +2072,10 @@ then
   # The Maven drivers' deps image (#2264): offline when ghcr.io has it for
   # this tree's poms, online with backoff when not. tests/tools/compose.sh.
   mavenDepsEnv
+  # And every apt and npm stage's image (2026-12-09, #2854): no apt mirror
+  # or npm registry is asked when ghcr.io has the stage's result for this
+  # tree, in-line when not.
+  dependencyImagesEnv
   if ! docker_compose "${COMPOSE_FILE_ARGS[@]}" build;
   then
     echo "" >&2

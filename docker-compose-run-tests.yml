@@ -130,6 +130,27 @@ version: '2.4'
 # (tests/tools/compose.sh, mavenDepsEnv()) only after seeing the image; with
 # the arg at its default the context is never resolved, so `absent` below is
 # a tag nothing pulls.
+#
+# THE `apt-*` CONTEXTS ARE THE SAME ARRANGEMENT FOR EVERY apt INSTALL
+# (2026-12-09): the result of each `-apt` stage .github/apt-images.txt lists,
+# published as ${IMAGE_MIRROR}/apt/<name>:<hash> by
+# .github/workflows/dependency-images.yml. A build takes one only when its
+# STS_APT_<NAME> arg names it, which the launchers do (tests/tools/compose.sh,
+# dependencyImagesEnv()) only after seeing the image; the default arg is the
+# stage itself, which installs in-line, and `absent` is again a tag nothing
+# pulls.
+#
+# THE `npm-*` CONTEXTS ARE THE SAME AGAIN, FOR EVERY npm INSTALL (#2854,
+# 2026-12-17): each `-npm` stage .github/npm-images.txt lists, published as
+# ${IMAGE_MIRROR}/npm/<name>:<hash>, taken when its STS_NPM_<NAME> arg names
+# it. `sts-sdk` is built for the STS_CLOUD_SDKS below, and the service's
+# Dockerfile stops a build whose list is another.
+#
+# AND THE `fetch-*` CONTEXTS FOR EVERY OTHER DOWNLOAD (#2854, phase 2): each
+# `-fetch` stage .github/fetch-images.txt lists (a tarball and its build, a
+# Go or cargo build, node, Chrome, the pip venvs), published as
+# ${IMAGE_MIRROR}/fetch/<name>:<hash>, taken when its STS_FETCH_<NAME> arg
+# names it.
 # ---------------------------------------------------------------------------
 x-mirror-contexts: &mirror-contexts
   ubuntu: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/ubuntu:latest
@@ -145,6 +166,42 @@ x-mirror-contexts: &mirror-contexts
   "rockylinux/rockylinux:9": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/rockylinux/rockylinux:9
   "quay.io/keycloak/keycloak:26.6.4": docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/keycloak/keycloak:26.6.4
   maven-deps: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/maven-deps:${STS_MAVEN_DEPS_TAG:-absent}
+  apt-sts-typescript: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/sts-typescript:${STS_APT_STS_TYPESCRIPT_TAG:-absent}
+  apt-sts-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/sts-runtime:${STS_APT_STS_RUNTIME_TAG:-absent}
+  apt-tests-oid4vc-wallet: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-oid4vc-wallet:${STS_APT_TESTS_OID4VC_WALLET_TAG:-absent}
+  apt-tests-enroll-c: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-enroll-c:${STS_APT_TESTS_ENROLL_C_TAG:-absent}
+  apt-tests-samba-krb5: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-samba-krb5:${STS_APT_TESTS_SAMBA_KRB5_TAG:-absent}
+  apt-tests-heimdal: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-heimdal:${STS_APT_TESTS_HEIMDAL_TAG:-absent}
+  apt-tests-runner: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/tests-runner:${STS_APT_TESTS_RUNNER_TAG:-absent}
+  apt-xacml-pep-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/xacml-pep-runtime:${STS_APT_XACML_PEP_RUNTIME_TAG:-absent}
+  apt-companion-build: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/companion-build:${STS_APT_COMPANION_BUILD_TAG:-absent}
+  apt-companion-runtime: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/companion-runtime:${STS_APT_COMPANION_RUNTIME_TAG:-absent}
+  apt-saml-pysaml2: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/saml-pysaml2:${STS_APT_SAML_PYSAML2_TAG:-absent}
+  apt-saml-simplesamlphp: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/saml-simplesamlphp:${STS_APT_SAML_SIMPLESAMLPHP_TAG:-absent}
+  apt-icap-clamav: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/icap-clamav:${STS_APT_ICAP_CLAMAV_TAG:-absent}
+  apt-corpora-fetch: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/corpora-fetch:${STS_APT_CORPORA_FETCH_TAG:-absent}
+  apt-schema-validation-stores: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/apt/schema-validation-stores:${STS_APT_SCHEMA_VALIDATION_STORES_TAG:-absent}
+  npm-sts: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/sts:${STS_NPM_STS_TAG:-absent}
+  npm-sts-sdk: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/sts-sdk:${STS_NPM_STS_SDK_TAG:-absent}
+  npm-tests-runner: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/tests-runner:${STS_NPM_TESTS_RUNNER_TAG:-absent}
+  npm-tests-vc-suites: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/tests-vc-suites:${STS_NPM_TESTS_VC_SUITES_TAG:-absent}
+  npm-tests-peer: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/tests-peer:${STS_NPM_TESTS_PEER_TAG:-absent}
+  npm-companion-build: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/companion-build:${STS_NPM_COMPANION_BUILD_TAG:-absent}
+  npm-schema-validation-sdks: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/npm/schema-validation-sdks:${STS_NPM_SCHEMA_VALIDATION_SDKS_TAG:-absent}
+  fetch-tests-enroll-go: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-enroll-go:${STS_FETCH_TESTS_ENROLL_GO_TAG:-absent}
+  fetch-tests-eudi-wallet: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-eudi-wallet:${STS_FETCH_TESTS_EUDI_WALLET_TAG:-absent}
+  fetch-tests-oid4vc-wallet: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-oid4vc-wallet:${STS_FETCH_TESTS_OID4VC_WALLET_TAG:-absent}
+  fetch-tests-enroll-c: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-enroll-c:${STS_FETCH_TESTS_ENROLL_C_TAG:-absent}
+  fetch-tests-scim2-test-suite: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-scim2-test-suite:${STS_FETCH_TESTS_SCIM2_TEST_SUITE_TAG:-absent}
+  fetch-tests-samba-krb5: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-samba-krb5:${STS_FETCH_TESTS_SAMBA_KRB5_TAG:-absent}
+  fetch-tests-heimdal: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-heimdal:${STS_FETCH_TESTS_HEIMDAL_TAG:-absent}
+  fetch-tests-node: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-node:${STS_FETCH_TESTS_NODE_TAG:-absent}
+  fetch-tests-chrome: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-chrome:${STS_FETCH_TESTS_CHROME_TAG:-absent}
+  fetch-tests-python: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/tests-python:${STS_FETCH_TESTS_PYTHON_TAG:-absent}
+  fetch-xacml-pep-cargo: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/xacml-pep-cargo:${STS_FETCH_XACML_PEP_CARGO_TAG:-absent}
+  fetch-saml-shibboleth: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/saml-shibboleth:${STS_FETCH_SAML_SHIBBOLETH_TAG:-absent}
+  fetch-saml-simplesamlphp: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/saml-simplesamlphp:${STS_FETCH_SAML_SIMPLESAMLPHP_TAG:-absent}
+  fetch-saml-pysaml2: docker-image://${IMAGE_MIRROR:-ghcr.io/rcbj/iya-sts/mirror}/fetch/saml-pysaml2:${STS_FETCH_SAML_PYSAML2_TAG:-absent}
 
 # Every service that BUILDS the sts tag passes these. The last build of the
 # tag wins, so one of them omitting STS_CLOUD_SDKS would ship an image the
@@ -157,6 +214,13 @@ x-mirror-contexts: &mirror-contexts
 x-sts-image-args: &sts-image-args
   GIT_COMMIT: "${GIT_COMMIT:-}"
   STS_CLOUD_SDKS: "mysql2"
+  # The root Dockerfile's two apt stages: in-line unless the launcher saw
+  # their images (x-mirror-contexts, `apt-*`).
+  STS_APT_STS_TYPESCRIPT: ${STS_APT_STS_TYPESCRIPT:-typescript-apt}
+  STS_APT_STS_RUNTIME: ${STS_APT_STS_RUNTIME:-runtime-apt}
+  # And its two npm stages, the same way (`npm-*`).
+  STS_NPM_STS: ${STS_NPM_STS:-modules-npm}
+  STS_NPM_STS_SDK: ${STS_NPM_STS_SDK:-sdk-npm}
 
 services:
   # ---------------------------------------------------------------------------
@@ -979,6 +1043,10 @@ services:
       # numbers for two artifacts and is the honest default.
       args:
         GIT_COMMIT: "${GIT_COMMIT:-}"
+        # Its apt stage and its crates, each in-line unless the launcher
+        # saw its image.
+        STS_APT_XACML_PEP_RUNTIME: ${STS_APT_XACML_PEP_RUNTIME:-runtime-apt}
+        STS_FETCH_XACML_PEP_CARGO: ${STS_FETCH_XACML_PEP_CARGO:-cargo-fetch}
     depends_on:
       sts:
         condition: service_healthy
@@ -1403,6 +1471,9 @@ services:
       context: tests/saml-peers/shibboleth
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its dnf stage, in-line unless the launcher saw the image.
+      args:
+        STS_FETCH_SAML_SHIBBOLETH: ${STS_FETCH_SAML_SHIBBOLETH:-peer-fetch}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-shib
@@ -1420,6 +1491,11 @@ services:
       context: tests/saml-peers/simplesamlphp
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its apt stage and its tarball, in-line unless the launcher saw the
+      # image.
+      args:
+        STS_APT_SAML_SIMPLESAMLPHP: ${STS_APT_SAML_SIMPLESAMLPHP:-peer-apt}
+        STS_FETCH_SAML_SIMPLESAMLPHP: ${STS_FETCH_SAML_SIMPLESAMLPHP:-peer-fetch}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-ssp
@@ -1437,6 +1513,11 @@ services:
       context: tests/saml-peers/pysaml2
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its apt stage and its pip install, in-line unless the launcher saw
+      # the image.
+      args:
+        STS_APT_SAML_PYSAML2: ${STS_APT_SAML_PYSAML2:-peer-apt}
+        STS_FETCH_SAML_PYSAML2: ${STS_FETCH_SAML_PYSAML2:-peer-fetch}
     profiles: ["saml-peers"]
     environment:
       - SAML_PEER_HOST=saml-pysaml2
@@ -1503,6 +1584,9 @@ services:
       context: tests/peer
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its npm stage, in-line unless the launcher saw the image (`npm-*`).
+      args:
+        STS_NPM_TESTS_PEER: ${STS_NPM_TESTS_PEER:-peer-npm}
     environment:
       - TEST_PEER_PORT=9600
       - TEST_PEER_PUBLIC_HOST=test-peer
@@ -1549,6 +1633,12 @@ services:
       context: ./companion
       # Every FROM from the ghcr.io mirror (x-mirror-contexts, above).
       additional_contexts: *mirror-contexts
+      # Its two apt stages, in-line unless the launcher saw the image.
+      args:
+        STS_APT_COMPANION_BUILD: ${STS_APT_COMPANION_BUILD:-build-apt}
+        STS_APT_COMPANION_RUNTIME: ${STS_APT_COMPANION_RUNTIME:-runtime-apt}
+        # And its npm stage, built on the first (`npm-*`).
+        STS_NPM_COMPANION_BUILD: ${STS_NPM_COMPANION_BUILD:-build-npm}
     environment:
       - COMPANION_PORT=9700
       - COMPANION_PUBLIC_URL=http://companion:9700
@@ -1594,6 +1684,26 @@ services:
       # `maven-deps` only when the launcher saw the image for this tree.
       args:
         STS_MAVEN_DEPS: ${STS_MAVEN_DEPS:-maven-deps-none}
+        # Its five apt stages, in-line unless the launcher saw their images.
+        STS_APT_TESTS_OID4VC_WALLET: ${STS_APT_TESTS_OID4VC_WALLET:-oid4vc-wallet-apt}
+        STS_APT_TESTS_ENROLL_C: ${STS_APT_TESTS_ENROLL_C:-enroll-c-apt}
+        STS_APT_TESTS_SAMBA_KRB5: ${STS_APT_TESTS_SAMBA_KRB5:-samba-krb5-apt}
+        STS_APT_TESTS_HEIMDAL: ${STS_APT_TESTS_HEIMDAL:-heimdal-apt}
+        STS_APT_TESTS_RUNNER: ${STS_APT_TESTS_RUNNER:-runner-apt}
+        # Its two npm stages, the same way (`npm-*`).
+        STS_NPM_TESTS_RUNNER: ${STS_NPM_TESTS_RUNNER:-runner-npm}
+        STS_NPM_TESTS_VC_SUITES: ${STS_NPM_TESTS_VC_SUITES:-vc-suites-npm}
+        # Its ten fetch stages, the same way (`fetch-*`).
+        STS_FETCH_TESTS_ENROLL_GO: ${STS_FETCH_TESTS_ENROLL_GO:-enroll-go-fetch}
+        STS_FETCH_TESTS_EUDI_WALLET: ${STS_FETCH_TESTS_EUDI_WALLET:-eudi-wallet-fetch}
+        STS_FETCH_TESTS_OID4VC_WALLET: ${STS_FETCH_TESTS_OID4VC_WALLET:-oid4vc-wallet-fetch}
+        STS_FETCH_TESTS_ENROLL_C: ${STS_FETCH_TESTS_ENROLL_C:-enroll-c-fetch}
+        STS_FETCH_TESTS_SCIM2_TEST_SUITE: ${STS_FETCH_TESTS_SCIM2_TEST_SUITE:-scim2-test-suite-fetch}
+        STS_FETCH_TESTS_SAMBA_KRB5: ${STS_FETCH_TESTS_SAMBA_KRB5:-samba-krb5-fetch}
+        STS_FETCH_TESTS_HEIMDAL: ${STS_FETCH_TESTS_HEIMDAL:-heimdal-fetch}
+        STS_FETCH_TESTS_NODE: ${STS_FETCH_TESTS_NODE:-node-fetch}
+        STS_FETCH_TESTS_CHROME: ${STS_FETCH_TESTS_CHROME:-chrome-fetch}
+        STS_FETCH_TESTS_PYTHON: ${STS_FETCH_TESTS_PYTHON:-python-fetch}
     environment:
       # Where the service is. The image defaults this to the same value; both
       # exist so that a hand-run `docker run` on this network needs no

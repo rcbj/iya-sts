@@ -23,17 +23,76 @@
 # and serves every certificate the realm's `pep-tls` CA can issue.
 # ===========================================================================
 
+# ---------------------------------------------------------------------------
+# THE apt STAGE, IN-LINE OR FROM THE ghcr.io MIRROR (2026-12-09): the
+# default is the `-apt` stage below, so a plain build installs in-line; a
+# test-stack launcher that has seen its published result passes the named
+# context instead and the build talks to no apt mirror (tests/tools/
+# dependency-images.sh, .github/apt-images.txt; tests/CLAUDE.md, *THE apt
+# STAGES*).
+#
+# AND THE CRATES THE SAME WAY (#2854; tests/CLAUDE.md, *THE fetch
+# STAGES*). `cargo-fetch` fetches every crate rust/Cargo.lock names
+# (`cargo fetch --locked`, every target platform, build and dev
+# dependencies included); `build` takes its registry and compiles with
+# crates.io out of reach (`--offline`, CARGO_NET_OFFLINE). The registry is
+# a CACHE of the crates the lock file pins, each checked against the lock
+# file's checksum, so the binary is the one an in-line build makes. The
+# fetch stage copies only the manifests and the lock file, with an empty
+# source file per member for cargo to read the workspace by, so its tag
+# moves when a dependency does and at no edit of the code. `build` stays
+# FROM the mirror's Rust image, not FROM the fetch image, so the compiler is
+# the one the base refresh brings.
+#
+# ONLY THE DOWNLOAD IS RETRIED: the loop in `cargo-fetch` fetches, four
+# attempts a minute apart, and the build runs once after it, `--offline`,
+# so a compile error costs one build.
+# ---------------------------------------------------------------------------
+ARG STS_APT_XACML_PEP_RUNTIME=runtime-apt
+ARG STS_FETCH_XACML_PEP_CARGO=cargo-fetch
+
+FROM rust:1.97-bookworm AS cargo-fetch
+WORKDIR /usr/src/fetch
+COPY rust/Cargo.toml rust/Cargo.lock ./
+COPY rust/crates/sts-core/Cargo.toml crates/sts-core/
+COPY rust/crates/sts-xacml/Cargo.toml crates/sts-xacml/
+COPY rust/crates/sts-model-pep/Cargo.toml crates/sts-model-pep/
+COPY rust/bins/xacml-pep/Cargo.toml bins/xacml-pep/
+RUN set -e; \
+    for m in crates/sts-core crates/sts-xacml crates/sts-model-pep \
+      bins/xacml-pep; do \
+      mkdir -p "$m/src"; \
+      touch "$m/src/lib.rs"; \
+    done; \
+    for i in 1 2 3 4; do \
+      cargo fetch --locked && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done
+FROM ${STS_FETCH_XACML_PEP_CARGO} AS cargo
+
 FROM rust:1.97-bookworm AS build
+COPY --from=cargo /usr/local/cargo/registry /usr/local/cargo/registry
+ENV CARGO_NET_OFFLINE=true
 WORKDIR /usr/src/rust
 COPY rust/ ./
-RUN cargo build --release --locked -p xacml-pep
+RUN cargo build --release --locked --offline -p xacml-pep
 
-FROM debian:bookworm-slim
 # The only package: the system anchors, for a PDP whose certificate a public
 # CA issued. PEP_TLS_CA (or PEP_TLS_INSECURE) is what the suite uses.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
+# Retried: five tries per file inside apt, four whole attempts outside it.
+FROM debian:bookworm-slim AS runtime-apt
+RUN for i in 1 2 3 4; do \
+      apt-get -o Acquire::Retries=5 update \
+      && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+           ca-certificates \
+      && break; \
+      if [ "$i" = 4 ]; then exit 1; fi; \
+      sleep 60; \
+    done \
  && rm -rf /var/lib/apt/lists/*
+
+FROM ${STS_APT_XACML_PEP_RUNTIME}
 WORKDIR /usr/src/pep
 COPY --from=build /usr/src/rust/target/release/xacml-pep /usr/local/bin/xacml-pep
 

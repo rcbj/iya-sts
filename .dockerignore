@@ -62,6 +62,13 @@ node-ldapjs/.github
 # AND, SINCE #2806's SECOND REVIEW, EVERY WORKFLOW: tests/release_gate.js
 # reads each file in .github/workflows, not only the release path's.
 !.github/workflows/*.yml
+# AND THE apt, npm AND fetch STAGES' MANIFESTS AND THEIR WORKFLOW
+# (2026-12-09, #2854): tests/apt_images.js, tests/npm_images.js and
+# tests/fetch_images.js hold every Dockerfile, compose and the workflow's
+# paths to the manifests.
+!.github/apt-images.txt
+!.github/npm-images.txt
+!.github/fetch-images.txt
 # ./run-jsdoc.sh's output, never read by an image.
 apidocs
 CLAUDE.md

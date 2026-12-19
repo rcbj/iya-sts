@@ -28,12 +28,18 @@ tar -xzf "${WORK}/oasdiff.tar.gz" -C "${WORK}" oasdiff
 # come from the deps image when that tree's own tests/tools/maven-deps.sh
 # finds it (#2264; on 1.1.x since 2026-12-17, when Maven Central answered
 # GitHub's runners 429 and both builds failed in the Java stages). A base
-# older than the script has none, and resolves online.
+# older than the script has none, and resolves online. Each tree's apt, npm
+# and fetch stages come from their images on ghcr.io the same way, when
+# that tree's own tests/tools/dependency-images.sh finds them (#2854); a
+# base older than that script has none, and installs in-line.
 documents_of() {
   local tree="$1" out="$2" tag="$3"
   mkdir -p "${out}"
   # shellcheck disable=SC2046
   (cd "${tree}" && docker build -q $(tests/tools/mirror-contexts.sh) \
+    $(if [ -x tests/tools/dependency-images.sh ]; then
+        tests/tools/dependency-images.sh all build-flags tests/Dockerfile;
+      fi) \
     $(if [ -x tests/tools/maven-deps.sh ]; then
         tests/tools/maven-deps.sh build-flags; fi) \
     -f tests/Dockerfile -t "${tag}" . > /dev/null)

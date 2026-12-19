@@ -526,14 +526,20 @@ jobs:
       # The two tools below are the test suite's own, run on the runner rather
       # than in the image (the service image has no tests directory). They
       # need one package the service's install would otherwise provide —
-      # bunyan, pinned to the version package-lock.json resolves — and a full
-      # `npm ci` here would build the whole service a second time for it.
-      # NODE_PATH is how node finds it from tests/, which has no node_modules
-      # of its own on a fresh checkout.
-      - name: Install the smoke-test tools' one dependency
+      # bunyan — and a full `npm ci` here would build the whole service a
+      # second time for it. It is COPIED OUT OF THE CONTAINER started above
+      # (#2854): the image holds the version package-lock.json resolves, put
+      # there by the build's own `npm ci`, so the runner asks the npm
+      # registry nothing (this was an `npm install bunyan@1.8.15`, the one
+      # npm download of the job). bunyan requires nothing it does not
+      # wrap in a try. NODE_PATH is how node finds it from tests/, which has
+      # no node_modules of its own on a fresh checkout.
+      - name: Take the smoke-test tools' one dependency from the image
         run: |
-          npm install --prefix "$RUNNER_TEMP/smoke" --no-audit --no-fund \
-            bunyan@1.8.15
+          mkdir -p "$RUNNER_TEMP/smoke/node_modules"
+          docker cp sts-ci:/usr/src/sts/node_modules/bunyan \
+            "$RUNNER_TEMP/smoke/node_modules/bunyan"
+          test -f "$RUNNER_TEMP/smoke/node_modules/bunyan/package.json"
           echo "NODE_PATH=$RUNNER_TEMP/smoke/node_modules" >> "$GITHUB_ENV"
 
       # The ONE place a run mints /admin-api's token is

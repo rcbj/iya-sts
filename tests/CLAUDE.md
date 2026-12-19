@@ -1619,6 +1619,9 @@ Three rules that are not optional here:
 | `devices_android_recheck.js` | **The Android attestation recheck reads its holders** (#615): over 3,000 people with 6 Android holders in the in-memory directory, the old walk asks `persons()` once and reads 3,006 keys; the holder path asks `persons()` never, reads no person one at a time and gets one holder query of 6 rows; the backfill reads only the key holders and writes exactly the 6 markers; the recheck untrusts exactly what the walk and the same lookup say and the marker goes with them; a scheduled run after a complete one reads nothing and says why, and a registration (through `addKey()` too), a run asked for and a new list each read again; `DirectoryWindow.holdersAsync()` asks `withAttribute` through `queryAsync()` and never `byKeys`. NAMED to sort after `attestation_revocation.js` and `device_enrolment.js`: the list it activates stays active for every later file. |
 | `image_mirror_coverage.js` | **EVERY IMAGE THE TEST STACK PULLS OR BUILDS FROM IS ON THE ghcr.io MIRROR** (2026-09-27). Checks: every `image:` in the test compose file and the cluster overlay is the mirror, with a path `.github/image-mirror.txt` lists, or is one of this repository's own images under `IMAGE_REGISTRY`; every `x-mirror-contexts` entry points at a listed path; every `build:` carries the contexts; every external `FROM` in a Dockerfile compose builds has a context, apart from the corpora image, which is already on ghcr.io; the corpora Dockerfile's `FROM`s are listed; `build-container.yml` redirects every `FROM` of the service Dockerfile; and `.github/scripts/stack-images.sh` saves exactly the images `run-tests.sh` names (it was `push-stack-images.sh` pushing them until 2026-11-14). Five mutants, all caught: a build without the contexts, a `FROM` moved to an unlisted tag, an `image:` straight from Docker Hub, `build-container.yml` missing a context, and a built image not pushed |
 | `maven_deps_image.js` | **THE MAVEN DRIVERS' DEPS IMAGE AND EVERY FILE THAT HAS TO AGREE ABOUT IT** (#2264, on 1.1.x 2026-12-17; *The Maven drivers' dependencies*, under the image mirror below). The tag `tests/tools/maven-deps.sh hash` prints is the sha256 of its `inputs`, recomputed here (the layout number, the Maven image of the two Java stages, `maven-resolve.sh`'s plugin version, each driver's pom.xml and jars.sha256, and develop's two WSS4J lines as the script holds them), and is develop's published image's; every pom pins the plugin; each build.sh resolves through `maven-resolve.sh`, calls `mvn` nowhere and downloads nothing; each stage mounts the selected stage at `/maven-deps`; `STS_MAVEN_DEPS` defaults to an EMPTY stage; compose and every launcher (with `oasdiff-gate.sh`) agree; nothing here builds or publishes an image; and in a copy of the tree a changed pom moves the tag and two Maven images make the script refuse |
+| `apt_images.js` | **THE apt STAGES' IMAGES AND EVERY FILE THAT HAS TO AGREE ABOUT THEM** (#2854; *THE apt STAGES, THE npm STAGES AND THE fetch STAGES*, below). Every stage `.github/apt-images.txt` lists is in its Dockerfile once, is `<x>-apt` FROM a mirrored base, is its ARG's default and is selected by a FROM; each retries and copies only what its row names; no apt install in ANY Dockerfile of the tree is outside a listed stage (the schema-validation image's offline install and the cloud deployment images aside, each with its reason, a stale exemption failing); compose carries every context and arg; the script's tags are recomputed with the base digest fixed, and in a copy of the tree a changed package moves a tag and a comment does not; the launchers ask the script; the workflow publishes on a push to develop, main or M.N.x and by hand, never on a pull request |
+| `npm_images.js` | **THE npm STAGES' IMAGES** (#2854): `apt_images.js`'s checks for `.github/npm-images.txt`; a lockfile moves a tag and a source edit does not; `sts-sdk`'s list is compose's; every lockfile's install scripts are the argued list |
+| `fetch_images.js` | **THE fetch STAGES' IMAGES, AND NO DOWNLOAD OUTSIDE A DEPENDENCY STAGE** (#2854): `apt_images.js`'s checks for `.github/fetch-images.txt`; every download is retried and pinned by itself (`sha256sum -c` of the file it wrote, `--require-hashes`, `--locked`, the Go checksum database), every build after it runs once, offline; no download in any Dockerfile of the tree is outside a listed stage (the exemptions named with their reasons); the Shibboleth repository keeps its signature checks; the publish job refuses an unreviewed ref |
 | `copyright_notices.js` | **EVERY SOURCE FILE THIS REPOSITORY OWNS CARRIES ITS SPDX LINES** (2026-09-27). Walks the tree (the tests image has no `.git`) and fails on: a source file of a comment-carrying type this repository owns without the SPDX copyright line naming Iya CyberSecurity Solutions, LLC and the SPDX licence line naming BUSL-1.1 in its first eight lines; a header on a file that may not be edited here (the non-`local` `tests/protocol/` jobs from `MANIFEST.js`, `spiffe/protos/`, `xacml/conformance/`, `admin-ui/natural_earth/`); a licence `REUSE.toml` names with no text in `LICENSES/`; and a third-party path in `REUSE.toml` that matches no file. A compiled `x.js` beside an `x.ts` is skipped. `reuse lint` is the whole-repository check, run by hand. Since #1280 `common/crypto_impl/` and the eight Kerberos codec modules are owned and must carry the header. Three mutants (a header removed, one added to a protocol copy, a path and a licence renamed in `REUSE.toml`), all caught |
 | `random_values.js` | **Random values from node's generator, drawn uniformly** (#65): `common/crypto.js` section 13's `randomString()` over GNAP's 31-character alphabet against a chi-square bound, **with the old `byte % 31` computed beside it as the control** — a distribution test that cannot fail the code it replaced asserts nothing; the refusals (under 128 bits, a repeated character); `genId()`'s shape; the service's source read, comments and strings blanked, for `Math.random(`, forge's generator, `pseudoRandomBytes`, forge's envelope and key encryption, a random byte taken modulo anything or scaled by 256, an integer read from a buffer taken modulo anything, a require of a second random-value package, and an RSA encrypt or decrypt handed a forge scheme name; **the tests' own files (the parent's copies excepted) for `Math.random(`**, because CodeQL follows a test's value into the service and reported sixteen alerts on `ldap/ldap_server.js` that way; the detector against twenty-five shapes, found and ignored; **node's `randomBytes` watched while forge draws, signs and encrypts** (the second pass: `forge.random` had left the call sites and not the library); `rsa-oaep-mgf1p` and `rsa-1_5` wrapped through `publicEncrypt()` and unwrapped by forge, an independent RSA; the password generator's distribution with its excluded characters never drawn; and no second random-value package in `package.json`. No allow list. |
 
@@ -5274,6 +5277,96 @@ develop's `tests/CLAUDE.md` is the full argument; what differs here:
 * **The licence texts are in the tree** (`tests/tools/*-driver/licenses/`,
   `REUSE.toml`), still held to their sha256: nothing in the two stages
   needs the network when the image is mounted.
+
+## THE apt STAGES, THE npm STAGES AND THE fetch STAGES: EVERY DOWNLOAD AN IMAGE ON THE MIRROR (#2854, on 1.1.x for 1.1.2)
+
+CI's image builds kept dying whenever an outside service did: an Ubuntu or
+Debian mirror mid-sync (`Packages.gz File has unexpected size … Mirror sync
+in progress?`), the npm registry timing out, download.samba.org refusing
+connections for hours, Maven Central answering 429 (the Maven section
+above). rcbj, 2026-12-17: no build downloads anything from outside; it takes
+its apt, npm and fetched dependencies from prebuilt, pinned images. On
+develop that is #2854's four phases (apt 2026-12-09; #2862, #2898, #2905,
+#2896); this line took the same mechanism in one change, and develop's
+tests/CLAUDE.md is the fuller account. What follows is what holds HERE.
+
+* **Every fetch a Dockerfile of the tree makes is in a stage of its own
+  called `<x>-<kind>`**, kind `apt` (`.github/apt-images.txt`, fifteen
+  rows), `npm` (`.github/npm-images.txt`, seven) or `fetch` (every other
+  download: tarballs held to a sha256 and built, the Go proxy, crates.io,
+  PyPI, dnf, node's release tarball, Chrome for Testing;
+  `.github/fetch-images.txt`, fourteen). The stage that needs the result is
+  `FROM ${STS_<KIND>_<NAME>}` (or copies out of a one-line selector stage
+  that is), an ARG declared before the first FROM whose DEFAULT IS THE
+  STAGE ITSELF, so a plain `docker build`, every release build and a
+  machine without a ghcr.io login fetch in-line exactly as before, retried
+  (four attempts a minute apart, `Acquire::Retries=5` inside apt).
+* **ONE SCRIPT COMPUTES EVERY TAG**: `tests/tools/dependency-images.sh KIND`
+  (`list`, `inputs`, `hash`, `ref`, `present`, `build-flags`,
+  `action-inputs`, `compose-env`, `build`, `publish`; `all` for the three
+  that a launcher asks). The tag is a sha256 over the stage's comment-free
+  text, the stages, files, directories and build arguments its row names,
+  the tag of any other row's image it is built on, the platform, and its
+  base image's DIGEST on the mirror. So THE TAGS ARE THE CONTENT, NOT THE
+  BRANCH: a stage this line shares byte for byte with develop's has
+  develop's tag and takes develop's published image (most of the tests
+  image's do), and one that differs has a tag of its own under THE SAME
+  PACKAGE. No package is this line's alone.
+* **How a build takes them**: `run-tests.sh` and `run-coverage.sh` through
+  `dependencyImagesEnv()` in `tests/tools/compose.sh`, `docker-npm-test.sh`,
+  `tests/tools/oasdiff-gate.sh`, `tests/schema-validation/run.sh` and
+  `tests/tools/build-corpora-image.sh` through `build-flags`, each passing
+  an image only after the script has SEEN it (local store, then the
+  registry); compose carries every `<kind>-<name>` context at its
+  `_TAG` variable (`absent`, a tag nothing pulls, by default). **When an
+  image is absent the build is slower, never broken.**
+* **Publishing** is `.github/workflows/dependency-images.yml`: on a push to
+  develop, main or an M.N.x branch touching an input, for that branch, and
+  by hand; never on a pull request, and only from those refs (its first
+  step refuses any other). The schedule and the run after Mirror Images
+  use the DEFAULT branch's copy, which since #2968 publishes for develop,
+  main and every M.N.x branch that carries the script, derived and never
+  named, so a base refresh republishes this line's images too. It pushes
+  only an ABSENT tag; nothing is overwritten.
+* **WHAT IS DIFFERENT FROM DEVELOP, AND WHY**:
+  * the service Dockerfile's `modules-npm` installs THREE trees, not two:
+    the `typescript` stage's two (`--ignore-scripts`, and the tests' tree)
+    at `/usr/src/ts`, and the tree the image ships at `/usr/src/sts` with
+    its install scripts on, as this line's `dependencies` stage always ran
+    it (develop turned them off in #2220). The final stage's
+    `node_modules`, `/opt/sts-sdk` and both SBOMs were compared file by
+    file with this line's previous build, in-line and from locally built
+    stage images;
+  * `sdk-npm` installs from `sdk/package-lock.json` (#2141, on this line
+    since #2965), so `sts-sdk`'s tag is over `sdk/` and
+    `arg:STS_CLOUD_SDKS=mysql2`, as on develop; there is no pkcs11js
+    workspace and no compiler step. The `dependencies` stage stops a build
+    that takes the image while asking for another SDK list;
+  * the ICAP adapter's packages are pinned (#2220, on this line since
+    #2966), and the pins are ARGs of `icap-apt`, so a moved pin is a new
+    tag; nothing in CI takes `apt/icap-clamav` (`icap-clamav/CLAUDE.md`);
+  * the PEP's `cargo-fetch` fetches the crates only (this line has no
+    cargo-cyclonedx and no `cargo audit`), and there is no `audit-fetch`
+    and no `xacml-pep-audit` row;
+  * there is no client lab, no pkcs11js or SoftHSM2, no Biscuit samples
+    and no WSS4J stage, so none of their rows;
+  * **`build-container.yml` and `dependency-windows.yml` take no
+    dependency image at all**: every build-container run on an M.N.x
+    branch is a maintenance build that may publish, and develop's rule is
+    that a run that can publish compiles from what it fetched itself
+    (develop's `release_gate.js` rule 7); this line's daily scan builds the
+    service in-line, as develop's does. The one change there is the smoke
+    step, which copies bunyan out of the container it started instead of
+    `npm install`ing it on the runner.
+* **The guards**: `apt_images.js`, `npm_images.js` and `fetch_images.js`
+  (develop's, less the rows above), `image_mirror_coverage.js` (the
+  contexts are exempt from its check 2), and `release_gate.js`, which
+  allows the publish job's scripts and its checkout of the matrix ref.
+* **A new fetch** goes in a stage of its kind: a row in the manifest naming
+  everything the stage copies, its ARG before the first FROM, the
+  selector, the retry loop, its context and arg in
+  `docker-compose-run-tests.yml`, and its inputs in the workflow's `paths`.
+  The three tests fail on any one missing.
 
 ## THE RELEASE APPROVAL GATE, AND WHAT NEVER WAITS FOR IT (#2806, 2026-12-17)
 
