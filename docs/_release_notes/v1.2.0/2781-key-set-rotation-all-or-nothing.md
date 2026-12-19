@@ -2,6 +2,7 @@
 title: "A refused key rotation leaves a realm's keys as they were"
 kind: fixed
 issue: 2781
+pr: 2952
 ---
 
 A signing-key rotation moved a trust realm's keys in several steps: the
