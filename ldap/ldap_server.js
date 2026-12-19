@@ -18445,6 +18445,37 @@ if (typeof krb5PersonKeys.setDirectory === 'function') {
     // #2503: the store decides a compare this process made (the keys'
     // "is it still the password I derived from"). Checked where it is used.
     guardWrite: guardDirectoryWrite,
+    // WHO HOLDS A NAME (#2705): the people an NT-ENTERPRISE Kerberos name
+    // could be, by `userPrincipalName` or `mail` —
+    // `certificateBindingHolders()`, the lookup a certificate's UPN and
+    // address are matched by, so the KDC and the certificate sign-in agree
+    // on who a name is. A UPN is not asked until the index backfill has
+    // given every entry its `upn:` key (`common/certificate_binding.ts`'s
+    // reason: a duplicate an old entry hides would make a name look
+    // unique), and null says so.
+    peopleNamed: function (kind, value) {
+      log.debug('Entering peopleNamed(). ' + kind);
+      if (kind !== 'upn' && kind !== 'mail') {
+        log.debug('Leaving peopleNamed(). Not a kind asked here.');
+        return [];
+      }
+      if (kind === 'upn' &&
+          require('../persistence/granting_index_backfill')
+            .keysComplete() !== true) {
+        log.info('ldap: a userPrincipalName is not asked until the ' +
+                 'directory index backfill has finished.');
+        log.debug('Leaving peopleNamed(). The UPN index is not complete.');
+        return null;
+      }
+      const out = certificateBindingHolders(kind, value)
+        .filter(function (holder) {
+          return holder.kind === 'person';
+        }).map(function (holder) {
+          return String(holder.id);
+        });
+      log.debug('Leaving peopleNamed(). ' + out.length);
+      return out;
+    },
     personKeyInfos: function () {
       log.debug('Entering personKeyInfos().');
       const out = [];

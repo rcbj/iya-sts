@@ -522,7 +522,8 @@ policy. rcbj's decisions on #186, each load-bearing:
   the nonce, and the user by name, by a certificate this realm issued
   (`common/tls_client_certificates.js`'s `identityOf()`, the `/tls/sign-in`
   gate), or both agreeing. The reply carries it back under the same key
-  (usage 27 when asked).
+  (usage 27 when asked), naming the canonical user where the request named
+  an NT-ENTERPRISE one (#2705, *NT-ENTERPRISE NAMES*, below).
   NOT done: the `encrypted-pa-data` copy [MS-SFU] asks for under a
   "not-newer" (RC4/DES) session key — RC4 is development-only here — and
   KERB_S4U_OPTIONS_check_logonhours, which has no logon hours to check.
@@ -3298,6 +3299,57 @@ nothing was added to the closure. But it loads `krb5_kdc.js`,
 * `tests/random_username.js` (vendored here, not `local`) parses
   `/krb5/principals`; it must read `GET /admin-api/kerberos/principals`
   (`accountPolicy`, `database`).
+
+## NT-ENTERPRISE NAMES: A UPN IS A PERSON, AND THE REPLY NAMES THEM (#2705, 2026-12-19)
+
+**An enterprise name (RFC 6806 section 5) is one component, `user@suffix`,
+and the KDC resolves it to the person it names before anything reads it as
+a username**: in the AS-REQ (`answerAsReq()`, right after the anonymous
+branch), in PA-FOR-USER and PA-S4U-X509-USER (`resolveS4u()`, after the
+checksum, which covers the name AS SENT), and for a cell's routing
+(`krb5_home.ts`'s `personName()`). MIT's `kvno -U` parses its argument with
+`KRB5_PRINCIPAL_PARSE_ENTERPRISE`, so `kvno -U bob@REALM` arrives as the
+component `bob@REALM` (and `kvno -U bob` as `bob`, type 10). Until #2705,
+development created an account of that name, which no policy let anyone
+impersonate, so the S4U2Proxy after it failed on non-forwardable evidence.
+
+* **ONE RESOLVER, `krb5_principals.js`'s `resolveEnterpriseName()`**, whose
+  header has the order: userPrincipalName (ignoring case), the implicit UPN
+  (`<username>@` this Kerberos realm or the trust realm's DNS domain, a
+  person there), mail, a suffix a trust routes (`routeHost()`) as a
+  referral, and this realm's own suffix as the user part. A step naming two
+  people REFUSES (`STS-KRB-0274`, KDC_ERR_PRINCIPAL_NOT_UNIQUE) rather than
+  falling through; nobody is `STS-KRB-0273`; a directory that threw is
+  `STS-KRB-0275`. The lookups are the key source's `peopleNamed()`, over the
+  directory hook `ldap/ldap_server.js` gives `krb5_person_keys.ts`, which
+  asks `certificateBindingHolders()` — the answer a certificate's UPN and
+  address get at sign-in. A UPN is not asked until the index backfill has
+  given every entry its `upn:` key (`common/certificate_binding.ts`'s
+  reason).
+* **THE CANONICAL NAME IS WHAT IS ANSWERED.** The AS exchange goes on as the
+  resolved person, over a COPY of the request that carries `REQUEST_BYTES`
+  and `raw`, so FAST's and PKINIT's checksums are over what was sent. MIT
+  accepts a changed cname for an enterprise request whether or not it set
+  `canonicalize` (`verify_as_reply()`'s `canon_req`). In S4U2Self the
+  ticket names the person, and the reply's PA-S4U-X509-USER is RE-ENCODED
+  with the canonical cname and realm (`Krb5Delegation.withUser()`; the
+  nonce, certificate and options are the request's bytes): MIT's
+  `verify_s4u2self_reply()` takes that name as the user and then requires
+  the ticket's client to be it. MIT's own KDC echoes the request's name and
+  issues the ticket in it; this one answers the person, because its
+  database holds no principal under a UPN.
+* **A ROUTED SUFFIX**: an AS-REQ is answered KDC_ERR_WRONG_REALM with the
+  partner in `crealm` (RFC 6806 section 4, `STS-KRB-0276`), which MIT's
+  `k5_identify_realm()` follows before `kvno -U`. S4U2Self takes the partner
+  as the user's realm, and `crossRealmSelf()` refers it outbound.
+  **NOT DONE**: step 4 (HOME), when the referral TGT comes back carrying the
+  user's PAC, still compares the PAC's name with PA-FOR-USER's. A client
+  that sends the enterprise name again there, rather than the canonical
+  name the partner answered, is not recognised as carrying the user.
+
+`tests/kerberos_enterprise_names.js` covers all of it in process, twelve
+concurrent requests included; `tests/protocol/sts_kerberos_delegation.js`
+5h–5j drive MIT's `kvno -U person@REALM` and `kvno -U <mail>` over TCP.
 
 ## A TICKET AS A WS-TRUST OR TOKEN-EXCHANGE TOKEN (#658, 2026-11-03)
 
