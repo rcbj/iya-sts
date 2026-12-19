@@ -641,6 +641,71 @@ function childMain() {
          'F0x. no page draws a link or a GET form to an XACML tab\'s old ' +
          'path (/admin/xacml/<tab>), which is not a console page',
          Object.keys(deadXacml).join('; '));
+    // NOR TO A SAML TAB AS IF IT WERE A PAGE (#3013). The claims pages'
+    // "Custom SAML attributes" links named /admin/saml-attributes, which is
+    // the Attributes tab of /admin/saml2 and answered "is not a page of
+    // this console". A link or a GET form to /admin/saml-attributes,
+    // /admin/saml11 or /admin/saml-assertions on any drawn page fails here,
+    // and so does one of those paths that is a page after all and so needs
+    // no rewrite: every drawn link to them must reach a page.
+    const samlSubPaths = ['/admin/saml-attributes', '/admin/saml11',
+                          '/admin/saml-assertions'];
+    const deadSaml = {};
+    drawnPages.forEach(function (one) {
+      const html = String(one.html || '');
+      const links = /\bhref="(\/admin\/(?:saml-attributes|saml11|saml-assertions))(?=[?#"])/g;
+      let m = links.exec(html);
+      while (m) {
+        deadSaml[m[1] + ' (on ' + one.path + ')'] = true;
+        m = links.exec(html);
+      }
+      const gets = /<form\b[^>]*>/gi;
+      let g = gets.exec(html);
+      while (g) {
+        const action = /action="(\/admin\/(?:saml-attributes|saml11|saml-assertions))(?=[?#"])/i
+          .exec(g[0]);
+        if (action && !/\bmethod="post"/i.test(g[0])) {
+          deadSaml[action[1] + ' GET form (on ' + one.path + ')'] = true;
+        }
+        g = gets.exec(html);
+      }
+    });
+    const claimsDrawn = drawnPages.filter(function (one) {
+      return one.path === '/admin/claims' &&
+        String(one.html || '').indexOf(
+          'href="/admin/saml2#saml-tab-attributes"') >= 0;
+    }).length > 0;
+    const samlNav = WebPages.samlTabLinks(
+      '<a href="/admin/saml-attributes?user=alice">A</a>' +
+      '<a href="/admin/saml2">S</a>' +
+      '<form method="get" action="/admin/saml-attributes"></form>' +
+      '<form method="post" action="/admin/saml-attributes"></form>', false);
+    note(Object.keys(deadSaml).length === 0 && claimsDrawn &&
+         samlSubPaths.every(function (path) {
+           return !WebPages.pageFor(path);
+         }) &&
+         samlNav.indexOf(
+           'href="/admin/saml2?user=alice#saml-tab-attributes"') >= 0 &&
+         samlNav.indexOf('href="/admin/saml2"') >= 0 &&
+         samlNav.indexOf('method="get" ' +
+           'action="/admin/saml2#saml-tab-attributes"') >= 0 &&
+         samlNav.indexOf('method="post" ' +
+           'action="/admin/saml-attributes"') >= 0 &&
+         WebPages.movedTo('/admin/saml-attributes', '') ===
+           '/admin/saml2#saml-tab-attributes' &&
+         WebPages.movedAddress(WebPages.movedTo('/admin/saml-attributes',
+           '') || '', '?user=alice') ===
+           '/admin/saml2?user=alice#saml-tab-attributes' &&
+         WebPages.movedAddress('/admin/vc/monitor', '?page=2') ===
+           '/admin/vc/monitor?page=2' &&
+         !!WebPages.pageFor('/admin/saml2'),
+         'F0s. no page draws a link or a GET form to a SAML tab\'s old ' +
+         'path (/admin/saml-attributes, /admin/saml11, ' +
+         '/admin/saml-assertions), the claims page\'s link opens the ' +
+         'Attributes tab of /admin/saml2, and a direct visit to ' +
+         '/admin/saml-attributes moves there with its query (#3013)',
+         Object.keys(deadSaml).join('; ') + '; claims link on tab: ' +
+           claimsDrawn + '; ' + samlNav);
     // EVERY POST FORM A CONVERTED PAGE DRAWS IS ONE /admin-api OPERATION
     // (#446). The static console sends a submitted form to the operation
     // that mirrors it (`web_forms.ts`), read off `GET
