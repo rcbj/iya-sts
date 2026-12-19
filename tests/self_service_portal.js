@@ -475,8 +475,8 @@ module.exports = {
     await reg.acceptMarketing(fakeCtx(mkSaid), {}, caller,
                               { version: '2026-01' });
     await reg.acceptMarketing(fakeCtx(mkSaid), {}, caller, {});
-    t.check(mkSaid.length === 2 && mkSaid[0].status === 200 &&
-            mkSaid[1].status === 200 &&
+    t.check(mkSaid.length === 2 && mkSaid[0].status === HttpStatus.OK &&
+            mkSaid[1].status === HttpStatus.OK &&
             mkSaid[0].body.message ===
               'portalSelfService.say.marketingAccepted' &&
             linesOf(mk).join('|') ===
@@ -493,13 +493,13 @@ module.exports = {
       twoReg.acceptMarketing(fakeCtx(twoSaid), {}, caller, {}),
       twoReg.acceptMarketing(fakeCtx(twoSaid), {}, caller, {})]);
     t.check(linesOf(two).length === 1 && twoSaid.every(function (one) {
-      return one.status === 200 || one.status === 409;
+      return one.status === HttpStatus.OK || one.status === HttpStatus.CONFLICT;
     }), '9. two tabs agreeing at once write one line',
             JSON.stringify([twoSaid, linesOf(two)]));
     const wd = [];
     await reg.withdrawMarketing(fakeCtx(wd), {}, caller, {});
     await reg.withdrawMarketing(fakeCtx(wd), {}, caller, {});
-    t.check(wd[0].status === 200 && wd[1].status === 200 &&
+    t.check(wd[0].status === HttpStatus.OK && wd[1].status === HttpStatus.OK &&
             wd[0].body.message ===
               'portalSelfService.say.marketingWithdrawn' &&
             linesOf(mk).join('|') === '20261219120000Z marketing ' +
@@ -512,10 +512,10 @@ module.exports = {
     const offReg = new portal.PortalRegistration(offM.deps);
     await offReg.acceptMarketing(fakeCtx(offMSaid), {}, caller, {});
     await offReg.withdrawMarketing(fakeCtx(offMSaid), {}, caller, {});
-    t.check(offMSaid[0].status === 403 &&
+    t.check(offMSaid[0].status === HttpStatus.FORBIDDEN &&
             offMSaid[0].code === 'STS-SREG-0001' &&
             offMSaid[0].message === 'portalSelfService.say.unavailable' &&
-            offMSaid[1].status === 200,
+            offMSaid[1].status === HttpStatus.OK,
             '9. the opt-in is refused while the realm does not offer ' +
             'marketing consent, and the withdrawal still answers',
             JSON.stringify(offMSaid));
@@ -537,7 +537,8 @@ module.exports = {
       await RegistrationLock.release(held);
     }
     t.check(held.ok === true && bSaid2.length === 1 &&
-            bSaid2[0].status === 409 && bSaid2[0].code === 'STS-SREG-0047' &&
+            bSaid2[0].status === HttpStatus.CONFLICT &&
+            bSaid2[0].code === 'STS-SREG-0047' &&
             linesOf(busy).length === 0,
             '10. a held lock is 409 STS-SREG-0047, and nothing is written',
             JSON.stringify([held.ok, bSaid2, linesOf(busy)]));
@@ -601,7 +602,7 @@ module.exports = {
     const oddSaid = [];
     await new portal.PortalRegistration(odd.deps).updateProfile(
       fakeCtx(oddSaid), {}, {}, caller, { attributes: { sn: ['x'] } });
-    t.check(namedSaid[0] && namedSaid[0].status === 400 &&
+    t.check(namedSaid[0] && namedSaid[0].status === HttpStatus.BAD_REQUEST &&
             namedSaid[0].message ===
               'portalSelfService.say.editor.format.date' &&
             named.audits.some(function (row) {
