@@ -2,6 +2,7 @@
 title: "Clearing the RISC register no longer removes an opt-out another node recorded"
 kind: fixed
 issue: 2841
+pr: 2860
 ---
 
 On several nodes over one store, clearing the RISC account register at one

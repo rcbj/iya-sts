@@ -2,6 +2,7 @@
 title: An ACME account's deactivation and key change hold on every node
 kind: security
 issue: 1590
+pr: 2811
 backport: "1.1.x"
 ---
 In a service of several nodes, an ACME account that is deactivated, by its

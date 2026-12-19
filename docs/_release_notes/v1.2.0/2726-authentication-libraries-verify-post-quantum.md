@@ -2,6 +2,7 @@
 title: "The Iya authentication libraries verify the post-quantum algorithms"
 kind: changed
 issue: 2726
+pr: 2727
 ---
 The documentation no longer says that most client libraries cannot verify
 ML-DSA. Every Iya authentication library verifies the post-quantum

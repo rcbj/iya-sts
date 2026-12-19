@@ -2,6 +2,7 @@
 title: "A second OpenPGP key, and a certificate put back, are kept"
 kind: fixed
 issue: 2787
+pr: 2789
 ---
 
 With a database store in product mode, or on several nodes, two things a

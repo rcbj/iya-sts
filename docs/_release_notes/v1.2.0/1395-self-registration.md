@@ -2,6 +2,7 @@
 title: "Realm self-registration"
 kind: added
 issue: 1395
+pr: 2754
 ---
 
 A realm can let a person create their own account. Every self-service

@@ -2,6 +2,7 @@
 title: A device code, CIBA request or GNAP grant is unchanged by a request that fails
 kind: fixed
 issue: 1590
+pr: 2798
 ---
 When a request about a device authorization, a CIBA request or a GNAP grant was
 answered with a server error, the answer or poll it had made could stay in

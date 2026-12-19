@@ -573,7 +573,7 @@ docker compose up -d --wait
   1.2.0 service starts**: besides the audit table it stores the values that
   keep an upgraded deployment behaving as before
   ([PostgreSQL schema](postgres-schema.md#there-are-no-migrations-only-additions),
-  [Release notes](release-notes.md)).
+  [Release notes](../release-notes/index.md)).
 * **Stopping it.** `docker compose down` keeps everything in the named
   volumes, and the next `up` comes back with the same directory, signing keys
   and sessions. `docker compose down -v` deletes it all.

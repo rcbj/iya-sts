@@ -2,6 +2,7 @@
 title: "Issuing a TLS client or signing certificate no longer fails on a database store"
 kind: fixed
 issue: 2537
+pr: 2538
 ---
 
 On postgres and MariaDB, the first TLS client or message-signing

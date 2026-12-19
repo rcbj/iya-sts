@@ -2,6 +2,7 @@
 title: "Remote PEPs are not sent the risk-response and signal-response policies"
 kind: fixed
 issue: 2662
+pr: 2665
 ---
 
 `GET /xacml/pep/policies` now withholds a realm's override of the policies

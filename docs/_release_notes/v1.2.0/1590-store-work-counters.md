@@ -1,7 +1,8 @@
 ---
-title: "what a write costs the store, counted"
+title: "What a write costs the store, counted"
 kind: added
 issue: 1590
+pr: 2629
 ---
 
 `GET /admin-api/persistence` and `GET /admin/ldap/service` report a new

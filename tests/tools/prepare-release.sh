@@ -25,9 +25,11 @@
 #          line's highest vM.N.P tag (tests/tools/release-number.js's rule
 #          with VERSION's patch at that tag: 1.1.0 tagged -> 1.1.1), unless
 #          VERSION already names an untagged patch above it, which is kept.
-#          The notes are gathered into the `## M.N.O` section of the line's
-#          release-notes.md (docs/vM.N.x/, or docs/vM.N.0/ on a branch cut
-#          before #2897): every pull request merged into
+#          The notes are gathered into the `## M.N.O` section of the
+#          release's own page, docs/release-notes/vM.N.O.md (rcbj,
+#          2026-12-18: a page per release, made when it is not there; a
+#          branch without docs/release-notes/ keeps its line's
+#          release-notes.md): every pull request merged into
 #          M.N.x after the last release tag's commit that has a
 #          `## M.N.x release note` (or `## M.N.O release note`) section in
 #          its body, and every develop note whose `backport` names the line
@@ -398,9 +400,9 @@ fi
 } > "${work}/body.md"
 
 # A MAINTENANCE RELEASE'S NOTES ON THE WEBSITE (#2908). The site is built
-# from develop, and its page of the line (docs/vM.N.x/, or docs/vM.N.0/
-# before #2897: `page`, asked in develop's tree) was a copy made by hand
-# for 1.1.1. So the same section goes to develop too, on its own branch
+# from develop, where the release's own page (`page`, asked in develop's
+# tree: docs/release-notes/vM.N.O.md) is what the site shows. So the same
+# section goes to develop too, on its own branch
 # from develop and its own pull request, under the line's newest section
 # and marked as a prerelease (release-prepare-notes.js `prerelease`, whose
 # PRERELEASE_MARKER is the line). Once v<M.N.O> is a published GitHub

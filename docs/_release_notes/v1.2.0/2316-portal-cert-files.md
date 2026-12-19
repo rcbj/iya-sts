@@ -2,6 +2,7 @@
 title: "The portal's SSH and OpenPGP tabs take a file, offer a download, and open each certificate"
 kind: changed
 issue: 2316
+pr: 2317
 ---
 
 On **Tokens and keys → SSH user certificates**, the public-key box takes a

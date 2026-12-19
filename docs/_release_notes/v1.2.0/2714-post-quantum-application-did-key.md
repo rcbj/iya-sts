@@ -2,6 +2,7 @@
 title: "An application's generated DID key may be post-quantum"
 kind: added
 issue: 2714
+pr: 2721
 ---
 *Generate a key pair* on an application's DID tab, and
 `POST /admin-api/applications/generate-did-key`, now take ML-DSA-44,

@@ -1,7 +1,8 @@
 ---
-title: "a person's write and report budgets are also bounded in a few seconds"
+title: "A person's write and report budgets are also bounded in a few seconds"
 kind: behaviour-change
 issue: 2167
+pr: 2325
 ---
 The per-person budgets of the account API, the management API and the
 Reports API were counted in one fixed window of ten minutes, so a whole

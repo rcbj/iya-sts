@@ -1,8 +1,8 @@
 ---
 title: "Create pages mark what the create requires"
-heading: "Create pages mark what the create requires"
 kind: changed
 issue: 1132
+pr: 1962
 ---
 
 Each Directory object has a create page that marks a field required exactly

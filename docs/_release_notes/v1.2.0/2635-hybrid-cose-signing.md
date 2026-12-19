@@ -1,7 +1,8 @@
 ---
-title: "hybrid post-quantum COSE signatures (ML-DSA-87-ES384, ML-DSA-65-ES384)"
+title: "Hybrid post-quantum COSE signatures (ML-DSA-87-ES384, ML-DSA-65-ES384)"
 kind: added
 issue: 2635
+pr: 2642
 ---
 A realm can now sign a COSE_Sign1 with a hybrid of ML-DSA and ECDSA P-384,
 `ML-DSA-87-ES384` or `ML-DSA-65-ES384`, under

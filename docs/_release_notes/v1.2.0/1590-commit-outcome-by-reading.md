@@ -1,7 +1,8 @@
 ---
-title: "a write whose COMMIT lost its connection is checked before it is reported as failed"
+title: "A write whose COMMIT lost its connection is checked before it is reported as failed"
 kind: fixed
 issue: 1590
+pr: 2906
 ---
 
 If the database connection dropped while a COMMIT was in progress, the

@@ -1,7 +1,8 @@
 ---
-title: "the image's optional SDKs come from a lockfile"
+title: "The image's optional SDKs come from a lockfile"
 kind: changed
 issue: 2141
+pr: 2157
 ---
 
 The Vault client every image carries, and the SDKs the `STS_CLOUD_SDKS` build

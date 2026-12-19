@@ -1,7 +1,8 @@
 ---
-title: "the cryptography pages no longer call key establishment entirely classical"
+title: "The cryptography pages no longer call key establishment entirely classical"
 kind: fixed
 issue: 2662
+pr: 2664
 ---
 `/admin/crypto-metadata` and the description of `GET /admin-api/crypto`
 said the key establishment was entirely classical, which stopped being true

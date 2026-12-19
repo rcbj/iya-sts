@@ -1,7 +1,8 @@
 ---
-title: "a realm's sign-in pages follow a dark colour scheme"
+title: "A realm's sign-in pages follow a dark colour scheme"
 kind: added
 issue: 1324
+pr: 2423
 ---
 
 A realm's sign-in pages, the front door and the user portal follow the

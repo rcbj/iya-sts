@@ -1,7 +1,8 @@
 ---
-title: "pep-policies-changed reaches an embedded PEP when the service runs workers or nodes"
+title: "Pep-policies-changed reaches an embedded PEP when the service runs workers or nodes"
 kind: fixed
 issue: 2028
+pr: 2281
 ---
 
 An embedded PEP's `pep-policies-changed` Shared Signals event was lost
