@@ -386,9 +386,13 @@ const KIND_IDS = KINDS.map(function (one) { return one.kind; });
 //   * `identifierAttribute` — the attribute holding the name this application
 //     answers to in that family. A client_id, an entityID, a wtrealm, an
 //     AppliesTo, an SPN, a SPIFFE ID, a bind DN.
-//   * `redirectAttribute` — where a response goes back to, for the three
-//     families that send one through a browser. Empty everywhere else, because
-//     inventing a redirect URI for LDAP would be inventing a fact.
+//   * `redirectAttribute` — where a response goes back to, for the families
+//     that send one through a browser: OAuth 2.0, OpenID Connect and
+//     OpenID4VCI (`oauthRedirectUri`), SAML 2.0 and SAML 1.1
+//     (`samlAssertionConsumerService`), WS-Federation (`wsfedReplyUrl`) and
+//     GNAP (`gnapFinishUri`). Empty everywhere else, because inventing a
+//     redirect URI for LDAP would be inventing a fact. The console says
+//     what each address is used for under the field (#1649).
 //
 // **SEVERAL FAMILIES MAY NAME ONE ATTRIBUTE, AND THAT IS THE POINT rather than
 // a shortcut.** OAuth 2.0, OpenID Connect and OpenID4VCI all name
