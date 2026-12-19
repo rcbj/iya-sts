@@ -31,8 +31,10 @@ below, and the application attribute forms.
 
 | Page | Console menu | What you do there |
 |---|---|---|
-| `/admin/ssf` | **Protocols → Shared Signals** | Four tabs. **Metadata**: the endpoints. **Shared Signals**: the `ssf.*` settings and every stream, each with its controls. **CAEP** and **RISC**: each vocabulary's settings, its catalogue of event types, and a form to emit one by hand. |
+| `/admin/ssf` | **Protocols → Shared Signals** | Four tabs. **Metadata**: the endpoints. **Shared Signals**: the `ssf.*` settings and a paged table of every stream; each row opens the stream's own page. **CAEP** and **RISC**: each vocabulary's settings, its catalogue of event types, and a form to emit one by hand. |
+| `/admin/ssf/stream?stream=<id>` | **Protocols → Shared Signals**, tab **Shared Signals**, then the stream's row | One stream: its facts, subjects, queue, dead letters and history, and its controls (verify, set the status, transmit, revive, drop its dead letters, delete). |
 | `/admin/applications?application=<id>` | **Directory → Applications**, then the receiver's row | Declare the receiver for **Shared Signals**, set its scopes and its per-receiver attributes, and pause or enable its streams on its **Shared Signals** tab. |
+| `/admin/ssf/overview` | **Monitoring → Shared Signals → Overview** | The counters: streams, enabled, events delivered, deliveries refused, waiting, dead streams and dead letters, then for CAEP and RISC what is tracked, the event types, the events sent and the acts that send one on their own. |
 | `/admin/caep-sessions`, `/admin/risc-accounts` | **Monitoring → Shared Signals → CAEP sessions**, **RISC accounts** | See what has been said about each session and account. Reset one row, or clear the register. |
 | `/admin/signals` | **Monitoring → Shared Signals → Signals received** | See what the console's own receiver was delivered. |
 | `/admin/ssf/dead-letters` | **Monitoring → Shared Signals → Dead letters** | Count and search what could not be delivered. |
@@ -335,8 +337,8 @@ The verification SET echoes `state`, carries a `txn`, and has
 
 **An operator asks** (no `state`, because the receiver did not ask):
 
-**Console:** on **Protocols → Shared Signals**, tab **Shared Signals**, find the
-stream's card and click **Send a verification event**.
+**Console:** on **Protocols → Shared Signals**, tab **Shared Signals**, open the
+stream's row and click **Send a verification event** on its page.
 
 **API:**
 ```bash
@@ -362,7 +364,7 @@ POST /ssf/status
   {"stream_id": "<id>", "status": "paused", "reason": "conformance"}
 ```
 
-**Console:** on the stream's card, pick the status in **Set the status**, type
+**Console:** on the stream's page, pick the status in **Set the status**, type
 a reason if you like (it is shown to the receiver), and click **Set status**.
 **Delete this stream** deletes it; the receiver is sent `stream-updated` with
 status `disabled` first. A receiver's application page has **Pause** and
@@ -616,7 +618,7 @@ stream. Taken from the in-process jobs `tests/ssf_dead_letters.js` and
 **Console:** **Monitoring → Shared Signals → Dead letters** counts every held
 SET by cause, error code, receiver status, event type, time and stream, then
 lists the letters (without their tokens). Narrow the list with the search box,
-a stream, or a cause. Each stream row links to that stream's card on
+a stream, or a cause. Each stream row links to that stream's own page under
 **Protocols → Shared Signals**, where its controls are.
 
 **API:**
@@ -632,7 +634,7 @@ only the letters.
 
 **To act, once the receiver is fixed:**
 
-**Console:** on the stream's card, **Revive this stream** enables a dead
+**Console:** on the stream's page, **Revive this stream** enables a dead
 stream and pushes what it held. **Drop its dead letters** deletes them.
 Nothing else resends a dead letter.
 
@@ -665,7 +667,7 @@ and when it revives) and once per sweep as a summary.
 To test a receiver's handling of one event type, an operator can send a SET on
 one stream without any act behind it.
 
-**Console:** on the stream's card, pick the type in **Transmit an event**,
+**Console:** on the stream's page, pick the type in **Transmit an event**,
 fill in the payload and an optional `sub_id` as JSON, and click **Transmit**.
 
 **API:**
@@ -697,6 +699,7 @@ pinned, because it becomes every SET's `iss`. See
 
 ## Related
 
+* [CAEP and RISC, in one video](caep-risc-video.md): a receiver application configured on the console, end to end.
 * [Shared Signals](shared-signals.md): every setting, and why.
 * [CAEP events](caep-events.md): what fires each CAEP event.
 * [Signals received](signals-received.md): the console and the portal as receivers.

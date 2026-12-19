@@ -263,7 +263,12 @@ const MOVED: Record<string, string> = {
   // The Credential status tab of Protocols → Verifiable Credentials, and
   // the page it had been before the tabs (2026-10-12).
   '/admin/vc#vc-tab-status': '/admin/vc/monitor',
-  '/admin/vc-status': '/admin/vc/monitor'
+  '/admin/vc-status': '/admin/vc/monitor',
+  // The SAML attributes page, a tab of Protocols → SAML since the SAML pages
+  // were combined (#3013). Its links are rewritten where they are drawn
+  // (`samlTabLinks()`); this row is for an address typed, pasted or kept.
+  // A destination may name a tab: `movedAddress()` puts the query before it.
+  '/admin/saml-attributes': '/admin/saml2#saml-tab-attributes'
 };
 
 /**
@@ -1186,6 +1191,39 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return SsfDeadLettersPage.body(ctx || WebKit.context(), view);
     } },
+  // MONITORING → SHARED SIGNALS → OVERVIEW (rcbj, 2026-12-19): the counters
+  // that were on the three tabs of Protocols → Shared Signals, read from the
+  // same three operations that page composes.
+  { path: '/admin/ssf/overview', title: 'Shared Signals overview',
+    operation: '/admin-api/ssf',
+    compose: {
+      caep: '/admin-api/caep',
+      risc: '/admin-api/risc'
+    },
+    composeAlways: ['caep', 'risc'],
+    render: function (view: Json, ctx?: Json): string {
+      return SsfPage.overviewBody(ctx || WebKit.context(), view);
+    } },
+  // ONE STREAM (rcbj, 2026-12-19), reached from a row of the Shared Signals
+  // tab's table: the same operation asked with `stream`, which narrows its
+  // streams to that one exactly. Its forms post to `/admin/ssf`'s acts, and
+  // the console draws this page again with the notice.
+  { path: '/admin/ssf/stream', title: 'Shared Signals stream',
+    operation: '/admin-api/ssf',
+    upTo: { path: '/admin/ssf', fragment: 'ssf-tab-ssf' },
+    drill: {
+      param: 'stream',
+      sample: function (list: Json): string | null {
+        const rows = list.streamDetail || [];
+        return rows[0] ? rows[0].stream_id : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return SsfPage.streamBody(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return SsfPage.streamBody(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/ssf/transmitters', title: 'Signals from partners',
     operation: '/admin-api/ssf/transmitters',
     render: SsfTransmittersPage.render },
@@ -1633,6 +1671,21 @@ class WebPages {
     }
     return Object.prototype.hasOwnProperty.call(MOVED, wanted)
       ? MOVED[wanted] : null;
+  }
+
+  /**
+   * The address to go to for a moved one: the destination `movedTo()`
+   * gave, with the old address's query placed before the destination's
+   * fragment, where a query belongs (#3013).
+   *
+   * @param moved - what `movedTo()` answered
+   * @param search - the old address's query, with its `?`, or ''
+   * @returns the destination's path, query and fragment
+   */
+  static movedAddress(moved: string, search: string): string {
+    const at = moved.indexOf('#');
+    return at < 0 ? moved + (search || '')
+      : moved.slice(0, at) + (search || '') + moved.slice(at);
   }
 
   /**
@@ -2223,9 +2276,15 @@ class WebPages {
    * @param ctx - optional; the rendering context
    * @returns the HTML, or null for a path that is not a page
    */
+  //
+  // THE SAME FOR THE SAML TABS (#3013): `/admin/saml-attributes`,
+  // `/admin/saml11` and `/admin/saml-assertions` are tabs of `/admin/saml2`,
+  // and the claims pages' "Custom SAML attributes" links answered "is not a
+  // page of this console" because only the SAML page moved them.
   static render(path: string, view: Json, ctx?: Json): string | null {
     const html = WebPages.renderPage(path, view, ctx);
-    return html === null ? null : WebPages.xacmlTabLinks(html, false);
+    return html === null ? null
+      : WebPages.samlTabLinks(WebPages.xacmlTabLinks(html, false), false);
   }
 
   /**
@@ -2520,7 +2579,10 @@ class WebPages {
       }
       return page.render(view, context);
     }
-    if (page.path === '/admin/ssf') {
+    // `/admin/ssf/overview` reads the same answer, whose
+    // `protocolEndpoints` are Protocols' to draw: a Monitoring page goes
+    // without them (rcbj, 2026-12-19).
+    if (page.path === '/admin/ssf' || page.path === '/admin/ssf/overview') {
       return page.render(view, context);
     }
     if (page.path === CERT_PAGE) {
@@ -2712,18 +2774,30 @@ class WebPages {
   }
 
   /**
-   * Keeps navigation between the SAML views inside their combined page.
+   * Keeps navigation between the SAML views inside their combined page: the
+   * ONE mapping of the old sub-paths to the tabs of `/admin/saml2`.
    *
-   * @param html - one SAML page's rendered HTML
+   * On `/admin/saml2` itself (`whole`, the default) every link and form
+   * moves onto its tab. On every other page (`whole` false,
+   * `WebPages.render()`, #3013) only the three sub-paths move, and only
+   * where they navigate — a link or a GET form — as `xacmlTabLinks()` does,
+   * so a plain link to the SAML page and a POST form's action are left as
+   * their page wrote them.
+   *
+   * @param html - one page's rendered HTML
+   * @param whole - optional; false for the navigation-only form
    * @returns the HTML with intra-page links
    */
-  static samlTabLinks(html: string): string {
-    const paths = {
-      '/admin/saml2': 'saml-tab-saml2',
+  static samlTabLinks(html: string, whole?: boolean): string {
+    const every = whole !== false;
+    const paths: { [path: string]: string } = {
       '/admin/saml11': 'saml-tab-saml11',
       '/admin/saml-assertions': 'saml-tab-assertions',
       '/admin/saml-attributes': 'saml-tab-attributes'
     };
+    if (every) {
+      paths['/admin/saml2'] = 'saml-tab-saml2';
+    }
     const tabHref = function (path: string, query: string): string {
       const tab = paths[path];
       return path === '/admin/saml2' && query
@@ -2739,8 +2813,9 @@ class WebPages {
     // and the path's own tab is what tells them apart. Putting that tab in
     // front of a fragment this rewrite did not consume is what sent the
     // IdP-Initiated SSO pager to SAML 2.0 (#749).
-    html = html.replace(
-      /href="(\/admin\/saml2|\/admin\/saml11|\/admin\/saml-assertions|\/admin\/saml-attributes)(\?[^"#]*)?(#[^"]*)?"/g,
+    const route = Object.keys(paths).join('|');
+    html = html.replace(new RegExp('href="(' + route +
+      ')(\\?[^"#]*)?(#[^"]*)?"', 'g'),
       function (_match: string, path: string, query: string,
                 fragment: string): string {
         const q = query || '';
@@ -2756,6 +2831,9 @@ class WebPages {
       function (match: string, attrs: string): string {
         const action = /action="([^"]*)"/i.exec(attrs);
         if (!action) {
+          return match;
+        }
+        if (!every && !/\bmethod="get"/i.test(attrs)) {
           return match;
         }
         const target = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(action[1]);

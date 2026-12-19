@@ -21010,6 +21010,25 @@ const SETTINGS = [
                  'shipped with this service. Set it only to pin a different ' +
                  'root, or for a test BLOB.' },
 
+  // FIDO SIGNS THE BLOB WITH RSA-2048 (#3005, rcbj 2026-12-19: "have the
+  // default be to accept the current MDS3 ... digital signature key size.
+  // We have no control over that."). keys.peerRsaMinBits is about a key a
+  // PARTNER chose; FIDO's is chosen by FIDO for every relying party there
+  // is, so held to it product refused the real BLOB.
+  { key: 'risk.mdsAcceptRsa2048', group: 'Risk',
+    label: 'Accept FIDO metadata signed with RSA-2048',
+    env: 'STS_RISK_MDS_ACCEPT_RSA2048', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Holds the FIDO MDS3 BLOB\'s signature, and its signing ' +
+                 'certificate\'s key, to the 2048-bit RSA floor of RFC 7518 ' +
+                 'rather than to `keys.peerRsaMinBits` (#3005). FIDO signs ' +
+                 'the BLOB with an RSA-2048 key, and no deployment chooses ' +
+                 'that size, so on — the default — the real BLOB loads in ' +
+                 'product mode, whose peer floor is 3072. Off holds it to ' +
+                 '`keys.peerRsaMinBits`, and FIDO\'s current BLOB is then ' +
+                 'refused. A key under 2048 bits is refused either way, and ' +
+                 'every other check of the chain is made as before.' },
+
   { key: 'risk.mdsUrl', group: 'Risk',
     label: 'FIDO metadata BLOB address',
     env: 'STS_RISK_MDS_URL', type: 'string', dflt: '', runtime: true,
@@ -21159,17 +21178,19 @@ const SETTINGS = [
     label: 'Lists match private and reserved addresses',
     env: 'STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE', type: 'bool', dflt: true,
     runtime: true,
-    description: 'On, a Tor, reputation or operator deny list matches a ' +
+    description: 'On, the Tor list and the operator deny list match a ' +
                  'loopback, private (RFC 1918, RFC 6598, unique-local), ' +
                  'link-local or reserved address exactly as the list ' +
-                 'says — and FireHOL\'s level 1 lists the bogons, ' +
-                 '10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 among them. ' +
-                 'Off sets those matches aside, and the assessment records ' +
-                 'which lists were set aside. Turn it off when the service ' +
-                 'is tested on one machine, or when every person arrives ' +
-                 'through one bridge, NAT or proxy whose address is private: ' +
-                 'there one listed bogon is a signal on everybody at once. ' +
-                 'The operator allow list is not affected.' },
+                 'says. Off sets those matches aside, and the assessment ' +
+                 'records which lists were set aside. Turn it off when the ' +
+                 'service is tested on one machine, or when every person ' +
+                 'arrives through one bridge, NAT or proxy whose address is ' +
+                 'private: there one listed address is a signal on ' +
+                 'everybody at once. The reputation list never matches such ' +
+                 'an address whatever this says (#3003): FireHOL\'s level 1 ' +
+                 'lists the bogons, 10.0.0.0/8, 172.16.0.0/12 and ' +
+                 '192.168.0.0/16 among them. The operator allow list is not ' +
+                 'affected.' },
 
   { key: 'risk.accountFailureThreshold', group: 'Risk',
     label: 'Refused passwords for one person that are a signal',

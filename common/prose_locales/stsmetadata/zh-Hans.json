@@ -2735,6 +2735,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "以 JSON 形式提供的 GET /admin/wsfed：唯一的 wsfed.* 设置、wauth 如何应答（会话无法满足时进行升级认证），以及 wreqptr 绝不会被解引用。只读。"
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC。一个操作，upload-metadata（#2993）：依赖方的 WS-Federation 1.2 元数据，粘贴或上传而从不获取，被使用到其应用程序上。fed:ApplicationServiceType 角色的加密密钥成为 samlEncryptionCertificate，其 PassiveRequestorEndpoint 在条目没有回复地址时成为回复地址。对应 POST /admin/wsfed。"
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "写入 LDAP 目录——应用程序条目，一次保存"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "以 JSON 形式提供的 GET /admin/tls：tls.* 设置，全部仅在重启时生效，因为证书在任何东西开始监听之前就已签发、套接字也已绑定。主端口是否为 HTTPS 由 global.https 决定，它与进程自身的设置一起位于 /admin-api/config。只读。"

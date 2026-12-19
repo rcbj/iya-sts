@@ -26928,6 +26928,86 @@ op `uploadSaml2Metadata`(@js(#{`description`:"The document must not be blank: `d
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
   
 
+@component model `WsFedMetadataConsumed` {
+    `ok`: boolean;
+    `message`?: string;
+    `errors`?: (string)[];
+    `application`?: string;
+    `how`?: string;
+    `entityId`?: string;
+    `signature`?: "verified" | "signed-not-verified" | "unsigned";
+    `certificateUse`?: "" | "encryption" | "unspecified";
+    `replyUrl`?: string;
+    `replyUrlState`?: "added" | "present" | "kept" | "none";
+    `skipped`?: (string)[]
+  }
+
+@js(#{`required`:#["document"]}) @hoisted model post_admin_api_wsfed_upload_metadata_b_application_json_v0_h2993 {}
+
+@js(#{`required`:#["file"]}) @hoisted model post_admin_api_wsfed_upload_metadata_b_application_json_v1_h2993 {}
+
+@js(#{
+    `type`:"object",
+    `properties`:#{
+      `rp`:#{
+        `type`:"string",
+        `description`:"The relying party's application identifier — its wtrealm, which the document's entityID must be (or one of its `wsfedRealm` values)."
+      },
+      `document`:#{`type`:"string",`description`:"The metadata document, as XML."},
+      `file`:#{
+        `type`:"object",
+        `properties`:#{
+          `name`:#{`type`:"string",`description`:"The uploaded file name."},
+          `text`:#{`type`:"string",`description`:"The uploaded metadata document."}
+        },
+        `required`:#["text"],
+        `additionalProperties`:false,
+        `description`:"An uploaded metadata file, decoded as text by the static console."
+      }
+    },
+    `required`:#["rp"],
+    `examples`:#[
+      #{
+        `rp`:"urn:example:my-app",
+        `document`:"<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"urn:example:my-app\"><md:RoleDescriptor xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:fed=\"http://docs.oasis-open.org/wsfed/federation/200706\" xsi:type=\"fed:ApplicationServiceType\" protocolSupportEnumeration=\"http://docs.oasis-open.org/wsfed/federation/200706\"><fed:ApplicationServiceEndpoint><wsa:EndpointReference xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:Address>https://app.example.com/wsfed</wsa:Address></wsa:EndpointReference></fed:ApplicationServiceEndpoint><fed:PassiveRequestorEndpoint><wsa:EndpointReference xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:Address>https://app.example.com/wsfed</wsa:Address></wsa:EndpointReference></fed:PassiveRequestorEndpoint></md:RoleDescriptor></md:EntityDescriptor>"
+      }
+    ],
+    `additionalProperties`:false
+  }) @hoisted union post_admin_api_wsfed_upload_metadata_b_application_json_h2993 {
+    post_admin_api_wsfed_upload_metadata_b_application_json_v0_h2993,
+    post_admin_api_wsfed_upload_metadata_b_application_json_v1_h2993
+  }
+
+@endpoint("/admin-api/wsfed/upload-metadata",
+  "post",
+  #{
+    `operationId`:"uploadWsFedMetadata",
+    `summary`:"Consume a WS-Federation relying party's metadata document",
+    `description`:"Reads the relying party's WS-Federation 1.2 metadata (section 3.1): the one `<md:RoleDescriptor>` of `xsi:type` `fed:ApplicationServiceType` (section 3.1.2.5; no other role type is counted) whose `protocolSupportEnumeration` names the WS-Federation namespace. It WRITES two things onto the application, in one save:\n\n* its ENCRYPTION certificate — a `<md:KeyDescriptor use=\"encryption\">`, else one with no `use` (SAML metadata section 2.4.1.1), never a `use=\"signing\"` one — as `samlEncryptionCertificate`, which every token issued to this wtrealm is then encrypted to (RSA-OAEP, ECDH-ES or ML-KEM, AES-256-GCM);\n* its `fed:PassiveRequestorEndpoint` (section 3.1.13) as `wsfedReplyUrl`, ONLY where the entry has none: a registered reply address is never displaced.\n\nREFUSED, with nothing changed: an application that does not exist or is not declared for WS-Federation; a document over `saml2.spMetadataMaxBytes`, not well-formed, or with no such role; an entityID that is not this application's wtrealm; a `validUntil` that has passed; an explicit encryption key whose type a token cannot be encrypted to; and — when a trust anchor is configured (`samlSpMetadataSigningCertificate` on the entry or the realm's `saml2.metadataTrustAnchors`) — a document whose signature verifies against none of them, or that is unsigned. With no anchor a signature is recorded `signed-not-verified` and not believed. Nothing is fetched: there is no URL form of this operation.\n\n**Mirrors** `POST /admin/wsfed` on the admin console.",
+    `tags`:#["WS-Federation"],
+    `responses`:#{
+      `200`:#{
+        `description`:"What was consumed: `signature`, `certificateUse`, the passive endpoint and what became of it (`replyUrlState`), and `skipped`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The operation was refused; `errors` says why and nothing changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
+  })
+op `uploadWsFedMetadata`(@js(#{`description`:"The document must not be blank: `document` or `file.text` must hold the metadata XML (`document` is used when both are given and non-blank)."}) `requestBody/content/application~1json/schema`: post_admin_api_wsfed_upload_metadata_b_application_json_h2993,
+  `responses/200/content/application~1json/schema`: `WsFedMetadataConsumed`,
+  `responses/400/content/application~1json/schema`: `WsFedMetadataConsumed`,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+  
+
 @endpoint("/admin-api/saml11",
   "get",
   #{

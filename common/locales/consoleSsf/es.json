@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "la carga útil del evento, en JSON",
   "card.subjectPlaceholder": "sub_id, en JSON — opcional",
   "card.transmit": "Transmitir",
-  "card.delete": "Eliminar este flujo"
+  "card.delete": "Eliminar este flujo",
+  "list.note": "Cada flujo se abre en una página propia, con sus sujetos, su cola, sus mensajes fallidos, su historial y los controles que actúan sobre él.",
+  "list.stream": "Flujo",
+  "list.eventTypes": "Tipos de evento",
+  "list.waiting": "En espera",
+  "list.deadLetters": "Mensajes fallidos",
+  "stream.missing": "No hay ningún flujo <code>{id}</code> en este dominio. Puede que se haya eliminado.",
+  "overview.intro": "Lo que ha hecho el transmisor de Shared Signals de este dominio, contado. Los flujos, sus controles y la configuración están en",
+  "overview.configure": "Protocolos &rarr; Shared Signals"
 }

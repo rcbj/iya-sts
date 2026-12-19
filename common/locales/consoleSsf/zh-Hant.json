@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "事件承載資料，JSON 格式",
   "card.subjectPlaceholder": "sub_id，JSON 格式——選用",
   "card.transmit": "傳送",
-  "card.delete": "刪除此串流"
+  "card.delete": "刪除此串流",
+  "list.note": "每個串流都在自己的頁面上開啟，包含其主體、佇列、無法投遞信件、歷史記錄以及作用於它的控制項。",
+  "list.stream": "串流",
+  "list.eventTypes": "事件類型",
+  "list.waiting": "等待中",
+  "list.deadLetters": "無法投遞信件",
+  "stream.missing": "此領域中沒有串流 <code>{id}</code>。它可能已被刪除。",
+  "overview.intro": "此領域的 Shared Signals 傳送端所做的事情，依數量統計。串流本身、其控制項與設定位於",
+  "overview.configure": "協定 &rarr; Shared Signals"
 }

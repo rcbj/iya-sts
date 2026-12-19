@@ -844,14 +844,16 @@ async function test() {
   SECURE = await facts.isProduct(http.api(""));
   const where = await containers();
   await createTheBinder(where);
-  // ADMIN WRITE FOR THE BINDER, IN PRODUCT ONLY (2026-09-21). A product-mode
-  // directory authorizes a write over its own socket: anonymous none, a person
-  // their own entry's permitted attributes, an administrator anything
-  // (ldap/CLAUDE.md, tests/directory_write_authorization.js). So its first run
-  // bound over LDAPS and then had 5000 of 5000 adds refused as Insufficient
-  // Access Rights. Development authorizes no write, so there it is not asked.
+  // ADMIN WRITE FOR THE BINDER (2026-09-21; in every mode since #2971). A
+  // product-mode directory authorizes a write over its own socket: anonymous
+  // none, a person their own entry's permitted attributes, an administrator
+  // anything (ldap/CLAUDE.md, tests/directory_write_authorization.js). So its
+  // first run bound over LDAPS and then had 5000 of 5000 adds refused as
+  // Insufficient Access Rights. Development authorizes every write but one:
+  // a change to a protected field — the group memberships this job adds by
+  // modify — needs Admin Write there too (#2971, STS-LDAP-0309).
   // Taken back in the `finally` below, so no run leaves an administrator.
-  if (SECURE) {
+  {
     const granted = await http.postJson(http.api("/rbac/grant"),
                                         { username: BIND_USER, role: "write" });
     assert.ok(granted.status === HttpStatus.OK && granted.body &&
@@ -914,7 +916,7 @@ async function test() {
       client.unbind(function () { resolve(true); });
     });
     log.debug("Unbound.");
-    if (SECURE) {
+    {
       const revoked = await http.postJson(http.api("/rbac/revoke"),
                                           { username: BIND_USER,
                                             role: "write" });

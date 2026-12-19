@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "Los certificados en los que debe terminar la cadena de firma de un BLOB FIDO MDS3 (#62 P5), como paquete PEM. Vacío — el predeterminado — usa la raíz que documenta FIDO, GlobalSign Root CA - R3, presente en el propio almacén de raíces de node: con este servicio no se distribuye nada específico de FIDO. Defínalo solo para fijar una raíz distinta, o para un BLOB de prueba."
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "Aceptar los metadatos de FIDO firmados con RSA-2048"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "Somete la firma del BLOB FIDO MDS3, y la clave de su certificado de firma, al mínimo RSA de 2048 bits de la RFC 7518 en lugar de a `keys.peerRsaMinBits` (#3005). FIDO firma el BLOB con una clave RSA-2048, y ningún despliegue elige ese tamaño: activado — el valor predeterminado — el BLOB real se carga en modo producto, cuyo mínimo para un par es 3072. Desactivado, se somete a `keys.peerRsaMinBits`, y el BLOB actual de FIDO se rechaza. Una clave de menos de 2048 bits se rechaza en ambos casos, y todas las demás comprobaciones de la cadena se hacen como antes."
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "Dirección del BLOB de metadatos FIDO"
@@ -10984,8 +10992,8 @@
     "text": "Las listas coinciden con direcciones privadas y reservadas"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "Activado, una lista de Tor, de reputación o de denegados del operador coincide con una dirección de loopback, privada (RFC 1918, RFC 6598, unique-local), link-local o reservada exactamente como dice la lista — y el nivel 1 de FireHOL enumera los bogons, entre ellos 10.0.0.0/8, 172.16.0.0/12 y 192.168.0.0/16. Desactivado deja de lado esas coincidencias, y la evaluación registra qué listas se dejaron de lado. Desactívelo cuando el servicio se pruebe en una sola máquina, o cuando todas las personas lleguen a través de un mismo puente, NAT o proxy cuya dirección sea privada: allí un bogon enumerado es una señal sobre todos a la vez. La lista de permitidos del operador no se ve afectada."
+    "en": "8414fb42a9b8f065",
+    "text": "Activado, la lista de Tor y la lista de denegación del operador coinciden con una dirección de bucle invertido, privada (RFC 1918, RFC 6598, local única), de enlace local o reservada exactamente como dice la lista. Desactivado, esas coincidencias se dejan de lado, y la evaluación registra qué listas se dejaron de lado. Desactívelo cuando el servicio se pruebe en una sola máquina, o cuando todas las personas lleguen a través de un mismo puente, NAT o proxy cuya dirección sea privada: allí una dirección en una lista es una señal sobre todos a la vez. La lista de reputación nunca coincide con una dirección así, diga lo que diga este ajuste (#3003): el nivel 1 de FireHOL incluye los bogons, entre ellos 10.0.0.0/8, 172.16.0.0/12 y 192.168.0.0/16. La lista de permitidos del operador no se ve afectada."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

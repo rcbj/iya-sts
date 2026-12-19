@@ -874,6 +874,10 @@ class ProtocolStack {
                'FederationHttp');
     this.build('saml/sp_metadata', require('../saml/sp_metadata'),
                'SpMetadata');
+    // A WS-Federation relying party's metadata (#2993): a library over the
+    // instance above's verifier, so built after it.
+    this.build('ws-federation/rp_metadata',
+               require('../ws-federation/rp_metadata'), 'WsFedRpMetadata');
     // Whether a service provider's request is signed by it (#37). A library
     // `saml2_sso.ts` requires, built before that module's instance.
     this.build('saml/request_signature', require('../saml/request_signature'),

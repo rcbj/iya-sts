@@ -392,6 +392,10 @@ async function test() {
                            name: "Role member forget " + STAMP }) });
   assert.strictEqual(made.status, HttpStatus.OK, made.raw.slice(0, 300));
   await ok("/users/create", person("rmf-binder"), "a binder");
+  // A rename and a member change are protected fields (#2971), refused to
+  // a bind without Admin Write in every mode: the binder holds it.
+  await ok("/rbac/grant", { username: "rmf-binder", role: "write" },
+           "granted the binder Admin Write");
   await applications();
   await peopleAndGroups();
   await ldapIntegrity();

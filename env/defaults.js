@@ -1604,6 +1604,7 @@ var config = {
     breachCacheSize: 5000,                                 // Range answers each process keeps
     breachTimeoutMs: 3000,                                 // Wait for the range API (milliseconds)
     mdsTrustAnchors: "",                                   // FIDO metadata trust anchors (PEM)
+    mdsAcceptRsa2048: true,                                // Accept FIDO metadata signed with RSA-2048
     mdsUrl: "",                                            // FIDO metadata BLOB address
     mdsRefreshS: 86400,                                    // Download the FIDO metadata every (seconds)
     mdsMaxBytes: 33554432,                                 // Largest FIDO metadata BLOB (bytes)

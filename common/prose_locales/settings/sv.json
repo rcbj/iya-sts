@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "De certifikat som en FIDO MDS3 BLOB:s signeringskedja måste sluta vid (#62 P5), som ett PEM-paket. Tomt — standardvärdet — använder den rot som FIDO dokumenterar, GlobalSign Root CA - R3, som finns i nodes eget rotlager: inget FIDO-specifikt levereras med den här tjänsten. Ställ bara in det för att låsa en annan rot, eller för en test-BLOB."
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "Godta FIDO-metadata signerade med RSA-2048"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "Håller FIDO MDS3-BLOB:ens signatur, och nyckeln i dess signeringscertifikat, till RFC 7518:s golv på 2048 bitar för RSA i stället för `keys.peerRsaMinBits` (#3005). FIDO signerar BLOB:en med en RSA-2048-nyckel, och ingen installation väljer den storleken, så påslaget – standard – laddas den riktiga BLOB:en i produktläge, vars golv för en motparts nyckel är 3072. Avslaget gäller `keys.peerRsaMinBits`, och FIDO:s nuvarande BLOB avvisas då. En nyckel under 2048 bitar avvisas i båda fallen, och kedjans övriga kontroller görs som tidigare."
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "Adress för FIDO-metadata-BLOB"
@@ -10984,8 +10992,8 @@
     "text": "Listor matchar privata och reserverade adresser"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "På: en Tor-, rykte- eller operatörsnekalista matchar en loopback-, privat (RFC 1918, RFC 6598, unique-local), link-local eller reserverad adress precis som listan säger — och FireHOL:s nivå 1 listar bogon-adresserna, bland dem 10.0.0.0/8, 172.16.0.0/12 och 192.168.0.0/16. Av lägger de träffarna åt sidan, och bedömningen registrerar vilka listor som lades åt sidan. Stäng av det när tjänsten testas på en maskin, eller när varje person kommer genom en brygga, NAT eller proxy vars adress är privat: där är en listad bogon en signal för alla på en gång. Operatörens tillåtlista påverkas inte."
+    "en": "8414fb42a9b8f065",
+    "text": "På: Tor-listan och operatörens spärrlista matchar en loopback-, privat (RFC 1918, RFC 6598, unik lokal), länklokal eller reserverad adress precis som listan säger. Av: de träffarna läggs åt sidan, och bedömningen registrerar vilka listor som lades åt sidan. Stäng av den när tjänsten testas på en enda dator, eller när alla kommer via samma brygga, NAT eller proxy med privat adress: där är en listad adress en signal om alla på en gång. Ryktelistan matchar aldrig en sådan adress, vad denna inställning än säger (#3003): FireHOL:s nivå 1 listar bogons, bland dem 10.0.0.0/8, 172.16.0.0/12 och 192.168.0.0/16. Operatörens tillåtelselista påverkas inte."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

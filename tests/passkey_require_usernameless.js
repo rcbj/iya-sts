@@ -214,12 +214,37 @@ function childMain() {
          'Cancel', drawn);
     const boxes = WebAuthnLogin.keyBoxes(Object.assign({}, view,
       { usernameless: false }), t);
-    note(/<label class="chk off"><input type="checkbox" id="use_webauthn"/
+    note(/<label class="chk off"[^>]*><input type="checkbox" id="use_webauthn"/
            .test(boxes) &&
-         /<label class="chk"><input type="checkbox" id="webauthn_only"/
+         /<label class="chk"[^>]*><input type="checkbox" id="webauthn_only"/
            .test(boxes),
          '5b. the unavailable second-step box is greyed; the box a demand ' +
          'checked is not', boxes);
+    // THE BOXES SHARE ONE ROW (2026-12-19): a short label each, and the
+    // whole sentence, with the demand that set the box, as its title.
+    note(/title="authn\.login\.keyOnlyauthn\.login\.keyOnlyRequired[^"]*">/
+           .test(boxes) &&
+         /\[authn\.login\.keyOnlyShort\]<\/label>/.test(boxes) &&
+         /^<div class="chkrow">/.test(WebAuthnLogin.boxes(
+           Object.assign({}, view, { usernameless: false }), t)),
+         '5c. a box is its short label in the row, its sentence the title',
+         boxes);
+    // THE FOOT IS ONE FOLD, DRAWN CLOSED (#3000): the notes and the
+    // request's rows inside it, nothing of them outside.
+    const page = WebAuthnLogin.render(Object.assign({}, view,
+      { usernameless: false, protocol: 'OAuth 2.0 / OIDC',
+        details: [{ label: 'client_id', value: 'pru-client' }] }),
+      { t: t });
+    const fold = (/<details class="meta fold" id="authn-meta">[\s\S]*$/
+      .exec(page) || [''])[0];
+    note(/^<details class="meta fold" id="authn-meta"><summary>\[authn\.login\.metaSummary\]<\/summary>/
+           .test(fold) &&
+         /\[authn\.login\.metaUnchecked\]/.test(fold) &&
+         /pru-client/.test(fold) &&
+         !/pru-client|metaUnchecked/.test(page.slice(0,
+           page.length - fold.length)),
+         '5d. the foot is one closed fold holding the notes and the rows',
+         fold);
   })().catch(function (e) {
     note(false, 'the child ran to the end', e && e.stack);
   }).then(function () {

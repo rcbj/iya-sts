@@ -1072,6 +1072,13 @@ class CertificateTrust {
       options.validityAt = stsCrypto.certificateFacts(der).notBefore;
       verdict.checks.validity = 'exempt-by-spec';
     }
+    // A KEY NOBODY HERE CHOSE (#3005): a site whose signer's key size is
+    // fixed by somebody else says so per call, as `pki.verifyFidoMdsBlob()`
+    // does for FIDO's RSA-2048 signer while risk.mdsAcceptRsa2048 is on. It
+    // is never read from a request; under 2048 is still refused.
+    if (opts.rfcRsaFloor === true) {
+      options.rfcRsaFloor = true;
+    }
     let problems = stsCrypto.certificateFieldProblems(der, options);
     // THIS PROCESS'S OWN SIGNING CERTIFICATE (#2479). keys.peerRsaMinBits is
     // for a partner's key; a certificate whose key this process holds, in any
@@ -2029,7 +2036,8 @@ class CertificateTrust {
    * @param intermediates - DER, any order
    * @param anchors - what the site trusts
    * @param options - `{ realmId, now, skewMs, allowCritical, variant,
-   *   siteAsksRevocation }`
+   *   siteAsksRevocation, rfcRsaFloor }`; `rfcRsaFloor` holds the leaf's
+   *   RSA key to 2048 rather than keys.peerRsaMinBits (#3005)
    * @returns `{ ok, chain }` or `{ ok: false, check, reason, code }`
    */
   static async path(id: string, leaf: Json, intermediates: Json[],

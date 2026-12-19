@@ -304,7 +304,8 @@ const minimumHistory = function (): number {
 //     them, an automated client — is not capped, because none of it is
 //     shared by a network.
 //   * `risk.listsMatchSpecialPurpose` off makes a LIST signal inapplicable
-//     to a loopback, private, link-local or reserved address — below.
+//     to a loopback, private, link-local or reserved address — below. The
+//     reputation list never applies to one, whatever it says (#3003).
 // ---------------------------------------------------------------------------
 const ADDRESS_SIGNALS = ['tor-exit', 'reputation', 'operator-deny',
                          'network-failures', 'network-signups'];
@@ -313,6 +314,22 @@ const ADDRESS_SIGNALS = ['tor-exit', 'reputation', 'operator-deny',
 // and is not set aside for a special-purpose address: an operator vouching
 // for their own private network is saying exactly what they mean.
 const RAISING_LISTS = ['tor-exit', 'reputation', 'operator-deny'];
+
+// THE LIST NEVER COUNTED FOR A SPECIAL-PURPOSE ADDRESS, whatever
+// `risk.listsMatchSpecialPurpose` says (#3003, rcbj 2026-12-19: "The
+// default settings should allow risk scoring data to be loaded and basic
+// functionality to work without changes."). FireHOL's level 1 — the list
+// the catalogue suggests — carries the full bogons, 10/8, 172.16/12 and
+// 192.168/16 among them, so with the setting at its default every sign-in
+// from a corporate LAN, a VPN concentrator or a compose network scored
+// reputation ×5, and a person's FIRST sign-in in a product lab was refused.
+// A bogon on a reputation list is there for spoofed traffic on the public
+// internet; a connection from a private address that reached this service
+// came across the operator's own network, and the list says nothing about
+// the person on it. The Tor list never names such an address, and the
+// operator's deny list says what the operator means, so both keep the
+// setting.
+const NEVER_SPECIAL_PURPOSE_LISTS = ['reputation'];
 import RiskProperties = require('./properties');
 const HOUR_MS = RiskProperties.HOUR_MS;
 
@@ -2017,13 +2034,16 @@ class RiskEngine {
   // THE LISTS THAT COUNT for an address (#226): every match whose category
   // is a signal — except, while `risk.listsMatchSpecialPurpose` is off, a
   // list that RAISES risk matching a loopback, private, link-local or
-  // reserved address. It is ON by default: a list says what it says, and
-  // FireHOL's level 1 carries the bogons on purpose. Off is for a service
-  // tested on one machine, or run behind a bridge or a NAT that every
-  // person arrives through, where a bogon on a list is a signal on
-  // everybody. The set of addresses is the one the outbound rules refuse to
-  // dial (`federation_http.ts`'s `internalAddressProblem()`), so this
-  // service has one opinion of what is internal, not two.
+  // reserved address. It is ON by default: the Tor and deny lists say what
+  // they say. Off is for a service tested on one machine, or run behind a
+  // bridge or a NAT that every person arrives through, where an address on
+  // a list is a signal on everybody. THE REPUTATION LIST IS SET ASIDE FOR
+  // SUCH AN ADDRESS EITHER WAY (#3003, `NEVER_SPECIAL_PURPOSE_LISTS`):
+  // FireHOL's level 1 carries the bogons, and a bogon there is about the
+  // public internet, not the operator's own network. The set of addresses
+  // is the one the outbound rules refuse to dial (`federation_http.ts`'s
+  // `internalAddressProblem()`), so this service has one opinion of what
+  // is internal, not two.
   // -------------------------------------------------------------------------
   private countedLists(found: Json, address: string): Json[] {
     const { log, config, lazy } = this.deps;
@@ -2031,11 +2051,14 @@ class RiskEngine {
     const all = (found.lists || []).filter(function (l: Json): boolean {
       return !!SIGNALS[l.category];
     });
+    const matchesSpecial =
+      config.value('risk.listsMatchSpecialPurpose') !== false;
     const raising = all.filter(function (l: Json): boolean {
-      return RAISING_LISTS.indexOf(l.category) >= 0;
+      return RAISING_LISTS.indexOf(l.category) >= 0 &&
+        (!matchesSpecial ||
+         NEVER_SPECIAL_PURPOSE_LISTS.indexOf(l.category) >= 0);
     });
-    if (!raising.length ||
-        config.value('risk.listsMatchSpecialPurpose') !== false) {
+    if (!raising.length) {
       log.debug("Leaving RiskEngine.countedLists(). " + all.length + ".");
       return all;
     }

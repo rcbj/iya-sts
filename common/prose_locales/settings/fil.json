@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "Ang mga certificate na dapat pagtapusan ng signing chain ng isang FIDO MDS3 BLOB (#62 P5), bilang PEM bundle. Walang laman — ang default — ay ginagamit ang root na idinodokumento ng FIDO, ang GlobalSign Root CA - R3, na nasa sariling root store ng node: walang FIDO-specific na kasama sa serbisyong ito. Itakda lang ito para mag-pin ng ibang root, o para sa test BLOB."
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "Tanggapin ang FIDO metadata na pinirmahan gamit ang RSA-2048"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "Sinusukat ang pirma ng FIDO MDS3 BLOB, at ang key ng sertipiko nitong pampirma, sa 2048-bit na RSA na pinakamababang laki ng RFC 7518 sa halip na sa `keys.peerRsaMinBits` (#3005). Pinipirmahan ng FIDO ang BLOB gamit ang RSA-2048 na key, at walang deployment na pumipili ng laking iyon; kaya kapag naka-on — ang default — naglo-load ang totoong BLOB sa product mode, na ang pinakamababang laki para sa key ng kapartner ay 3072. Kapag naka-off, `keys.peerRsaMinBits` ang ginagamit, at tatanggihan ang kasalukuyang BLOB ng FIDO. Ang key na mas maliit sa 2048 bit ay tinatanggihan sa alinmang kaso, at ang iba pang pagsusuri sa chain ay ginagawa gaya ng dati."
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "Address ng FIDO metadata BLOB"
@@ -10984,8 +10992,8 @@
     "text": "Tumutugma ang mga listahan sa mga private at reserved na address"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "Kapag naka-on, tumutugma ang Tor, reputation o operator deny list sa loopback, private (RFC 1918, RFC 6598, unique-local), link-local o reserved na address eksakto gaya ng sinasabi ng listahan — at inililista ng level 1 ng FireHOL ang mga bogon, kasama ang 10.0.0.0/8, 172.16.0.0/12 at 192.168.0.0/16. Isinasantabi ng Off ang mga tugmang iyon, at nire-record ng assessment kung aling mga listahan ang isinantabi. I-off ito kapag sinusubok ang serbisyo sa iisang makina, o kapag dumarating ang bawat tao sa pamamagitan ng iisang bridge, NAT o proxy na private ang address: doon, ang isang nakalistang bogon ay signal sa lahat nang sabay-sabay. Hindi apektado ang operator allow list."
+    "en": "8414fb42a9b8f065",
+    "text": "Kapag naka-on, ang listahan ng Tor at ang deny list ng operator ay tumutugma sa isang loopback, pribado (RFC 1918, RFC 6598, unique-local), link-local o reserbadong address nang eksakto ayon sa sinasabi ng listahan. Kapag naka-off, isinasantabi ang mga tugmang iyon, at itinatala ng pagtatasa kung aling mga listahan ang isinantabi. I-off ito kapag sinusubok ang serbisyo sa iisang makina, o kapag ang bawat tao ay dumarating sa iisang bridge, NAT o proxy na pribado ang address: doon, ang isang nakalistang address ay senyales sa lahat nang sabay. Hindi kailanman tumutugma ang listahan ng reputasyon sa ganitong address anuman ang sabihin nito (#3003): inililista ng level 1 ng FireHOL ang mga bogon, kabilang ang 10.0.0.0/8, 172.16.0.0/12 at 192.168.0.0/16. Hindi apektado ang allow list ng operator."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

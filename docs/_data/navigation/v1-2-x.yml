@@ -232,6 +232,7 @@
     - { title: CAEP events, url: /caep-events.html }
     - { title: Signals received, url: /signals-received.html }
     - { title: "Configuring Shared Signals", url: /configure-shared-signals.html }
+    - { title: "Video: CAEP and RISC signals", url: /caep-risc-video.html }
 
 - section: Client libraries
   items:

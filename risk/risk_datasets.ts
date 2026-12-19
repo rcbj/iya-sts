@@ -97,7 +97,9 @@ const CATALOGUE: Record<string, Json> = {
     provider: 'firehol',
     what: 'A curated reputation list (FireHOL level 1, say). A score input ' +
           'and never a deny list: these lists are built from many sources of ' +
-          'uneven quality.' },
+          'uneven quality. Never counted for a private, loopback, ' +
+          'link-local or reserved address: FireHOL\'s level 1 lists the ' +
+          'bogons.' },
   'iplist.operator-deny': { kind: 'iplist', title: 'Operator deny list',
     category: 'operator-deny', stale: 'never', perRealm: true,
     formats: ['ip-list'], provider: 'operator',
@@ -1143,7 +1145,10 @@ class RiskDatasets {
       ? { status: 'unchecked (signature overridden)' }
       : await require('../common/revocation_status').verdictFor({
         leaf: verified.chainPems[0], chain: verified.chainPems.slice(1),
-        verified: true }, { external: 'fetch' });
+        // The chain's own CRL and OCSP hosts (#3009): GlobalSign's, which
+        // product's outbound list does not name, so every genuine BLOB was
+        // "of unknown status" under hard-fail until an operator listed them.
+        verified: true }, { external: 'fetch', admitChainHosts: true });
     // Under the override, a chain whose revocation status could not be
     // ESTABLISHED is loaded as an unverifiable signature is — the checkbox
     // says "its signature or signing chain" — and recorded the same way. A

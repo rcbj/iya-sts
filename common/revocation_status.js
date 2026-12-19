@@ -271,6 +271,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const net = require('net');
+const { AsyncLocalStorage } = require('async_hooks');
 const tls = require('tls');
 const { URL } = require('url');
 const asn1js = require('asn1js');
@@ -1423,6 +1424,94 @@ function ldapPolicy() {
          'ldaps';
 }
 
+// ---------------------------------------------------------------------------
+// THE HOSTS A VERIFIED CHAIN NAMES FOR ITS OWN REVOCATION (#3009, rcbj
+// 2026-12-19: "The default settings should allow risk scoring data to be
+// loaded and basic functionality to work without changes.").
+//
+// FIDO signs its MDS3 BLOB under GlobalSign's EV chain, whose CRLs and OCSP
+// responders are at GlobalSign's hosts; product's outbound list names
+// neither, so under hard-fail every genuine BLOB was refused as "of unknown
+// status" until an operator listed them. A caller that passes
+// `admitChainHosts: true` to `verdictFor()` for a chain that VERIFIED to
+// the anchors it was configured with admits, for that verdict alone, the
+// host names the chain's own certificates give as CRL distribution points
+// and OCSP responders. Only `risk_datasets.ts`'s MDS import passes it; it
+// is never read from a request, and the addresses come from certificates
+// that already chained to the FIDO root, not from anybody's input
+// (`federation/CLAUDE.md`, the URLs this service dials).
+//
+// A host NAME only, never an IP literal; everything else `vetHost()` asks
+// still holds — the cloud-metadata refusal, each resolved address judged in
+// product, the pin. The set rides an AsyncLocalStorage, so a concurrent
+// verdict for another chain sees none of it.
+// ---------------------------------------------------------------------------
+const chainAdmission = new AsyncLocalStorage();
+
+/**
+ * The host names a chain's own certificates give for their revocation: each
+ * CRL distribution point's and OCSP responder's http(s) address.
+ *
+ * @param input - `{ leaf, chain }`, as `verdictFor()` takes it
+ * @returns a Set of lower-case host names, IP literals left out
+ */
+function chainRevocationHosts(input) {
+  log.debug("Entering chainRevocationHosts().");
+  const hosts = new Set();
+  const certs = [input && input.leaf].concat((input && input.chain) || []);
+  certs.forEach(function (one) {
+    const read = one ? x509Of(one) : null;
+    if (!read) {
+      return;
+    }
+    let urls = [];
+    try {
+      // BOTH OF A POINT'S LISTS: `readPoint()` sorts an address this
+      // process may not dial into `other` ("<url> (<why>)"), and an
+      // unlisted CRL host is exactly what is being admitted here. Only an
+      // http(s) address is taken; an LDAP one is never admitted this way.
+      const points = distributionPointsOf(read);
+      urls = points.fetchable
+        .concat((points.other || []).map(function (one) {
+          return String(one).split(' (')[0];
+        }))
+        .concat(ocspRespondersOf(read).fetchable)
+        .filter(function (one) {
+          return /^https?:\/\//i.test(String(one));
+        });
+    } catch (e) {
+      // An extension that cannot be read admits nothing; the walk reports it.
+      log.debug("Caught in chainRevocationHosts(): " +
+                ((e && e.message) || e));
+      urls = [];
+    }
+    urls.forEach(function (url) {
+      let host = '';
+      try {
+        host = new URL(String(url)).hostname.toLowerCase()
+          .replace(/\.$/, '');
+      } catch (e) {
+        log.debug("Caught in chainRevocationHosts(): " +
+                  ((e && e.message) || e));
+        host = '';
+      }
+      if (host && net.isIP(host.replace(/^\[|\]$/g, '')) === 0) {
+        hosts.add(host);
+      }
+    });
+  });
+  log.debug("Leaving chainRevocationHosts(). " + hosts.size);
+  return hosts;
+}
+
+// admittedByChain() is asked once per address a verdict dials; no
+// Entering/Leaving pair would add anything the callers' lines do not say.
+function admittedByChain(host) {
+  const admitted = chainAdmission.getStore();
+  const name = String(host || '').toLowerCase().replace(/\.$/, '');
+  return !!admitted && !!name && net.isIP(name) === 0 && admitted.has(name);
+}
+
 // A certificate names these addresses, so they obey the same permit
 // `vetHost()` asks (#1550, #2474). A private address passes an empty list
 // in development. A public IP or a domain name does not, a risk download's
@@ -1453,6 +1542,12 @@ function hostRefusal(text) {
   }
   if (mode.isProduct() && internalHostListed(host)) {
     log.debug("Leaving hostRefusal(). Named for revocation.");
+    return '';
+  }
+  // Named by the verified chain this verdict is for (#3009); the dial is
+  // still vetted, resolved and pinned by `vetRevocationHost()`.
+  if (admittedByChain(host)) {
+    log.debug("Leaving hostRefusal(). Named by the verified chain.");
     return '';
   }
   const permit = require('../federation/federation_http')
@@ -1560,7 +1655,9 @@ function vetRevocationHost(host) {
   return Promise.resolve()
     .then(function () {
       const outbound = require('../federation/federation_http');
-      return listed ? outbound.vetExemptHost(host) : outbound.vetHost(host);
+      return listed ? outbound.vetExemptHost(host)
+        : outbound.vetHost(host, admittedByChain(host)
+          ? { chainNamed: true } : undefined);
     })
     .then(function (vetted) {
       noteRefusedHost(host, vetted);
@@ -5075,7 +5172,9 @@ async function crlInHandVerdict(input) {
  * The one function every door asks. A foreign certificate is looked up at
  * its OCSP responder and CRL only when the chain verified. Never rejects.
  * @param input - `{ leaf, chain, verified }`
- * @param options - optional; `external: 'not-consulted'` fetches nothing
+ * @param options - optional; `external: 'not-consulted'` fetches nothing;
+ *   `admitChainHosts: true` (#3009) lets a VERIFIED chain's own CRL and
+ *   OCSP host names be dialled for this verdict
  * @returns the decided verdict: `status`, `refused`, `policy`, `why`,
  *   `links`, `unknown` and `revoked`, marked with its refusal code when
  *   refused
@@ -5083,6 +5182,18 @@ async function crlInHandVerdict(input) {
 async function verdictFor(input, options) {
   log.debug('Entering verdictFor().');
   const opts = options || {};
+  // A VERIFIED CHAIN'S OWN REVOCATION HOSTS (#3009): admitted for this
+  // verdict alone, and only when the caller says the chain verified.
+  if (opts.admitChainHosts === true && input && input.verified === true &&
+      !chainAdmission.getStore()) {
+    const hosts = chainRevocationHosts(input);
+    log.debug('Leaving verdictFor(). Asked again with ' + hosts.size +
+              ' host(s) the chain names.');
+    return chainAdmission.run(hosts, function () {
+      return verdictFor(input, Object.assign({}, opts,
+                                             { admitChainHosts: false }));
+    });
+  }
   const pol = policy();
   if (pol.effective === 'off') {
     log.debug('Leaving verdictFor(). Off.');
@@ -6148,5 +6259,14 @@ module.exports = {
   // The two fetches, for tests/revocation_fetch_vetting.js (#2403): which
   // addresses they dial is invisible to every verdict built on them.
   fetchBytes: fetchBytes,
-  fetchLdap: fetchLdap
+  fetchLdap: fetchLdap,
+  // The verified chain's own revocation hosts (#3009), for
+  // tests/revocation_fetch_vetting.js 7: what a chain names, and a fetch
+  // run as `verdictFor()`'s `admitChainHosts` runs it.
+  chainRevocationHosts: chainRevocationHosts,
+  withChainHosts: function withChainHosts(hosts, fn) {
+    log.debug("Entering withChainHosts().");
+    log.debug("Leaving withChainHosts().");
+    return chainAdmission.run(new Set([].concat(hosts || [])), fn);
+  }
 };

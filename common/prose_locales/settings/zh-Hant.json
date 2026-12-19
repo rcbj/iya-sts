@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "FIDO MDS3 BLOB 的簽署憑證鏈必須終止於的憑證（#62 P5），以 PEM 套件提供。留空（預設值）使用 FIDO 文件所述的根憑證 GlobalSign Root CA - R3，可在 node 自身的根憑證存放區中找到：此服務不隨附任何 FIDO 專屬內容。只在要固定不同的根憑證或使用測試 BLOB 時設定。"
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "接受以 RSA-2048 簽署的 FIDO 中繼資料"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "對 FIDO MDS3 BLOB 的簽章及其簽署憑證的金鑰，採用 RFC 7518 的 2048 位元 RSA 下限，而非 `keys.peerRsaMinBits`（#3005）。FIDO 以 RSA-2048 金鑰簽署 BLOB，任何部署都無法選擇該長度；因此開啟時（預設）真實的 BLOB 可在產品模式下載入，而產品模式對對方金鑰的下限是 3072。關閉時採用 `keys.peerRsaMinBits`，FIDO 目前的 BLOB 將被拒絕。低於 2048 位元的金鑰在兩種情況下都會被拒絕，憑證鏈的其他檢查照常進行。"
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "FIDO 中繼資料 BLOB 位址"
@@ -10984,8 +10992,8 @@
     "text": "清單比對私人與保留位址"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "開啟時，Tor、信譽或營運者拒絕清單會完全依清單所述比對迴路、私人（RFC 1918、RFC 6598、unique-local）、鏈路本機或保留位址——而 FireHOL 的 level 1 列出了 bogon，其中包括 10.0.0.0/8、172.16.0.0/12 與 192.168.0.0/16。關閉時會將這些比對結果擱置，評估會記錄哪些清單被擱置。當服務在單一機器上測試，或每個人都透過一個位址為私人位址的橋接、NAT 或 Proxy 抵達時，請關閉它：在那種情況下，一個被列出的 bogon 會同時成為所有人的訊號。營運者允許清單不受影響。"
+    "en": "8414fb42a9b8f065",
+    "text": "開啟時，Tor 清單與營運方拒絕清單會完全依照清單內容比對迴路、私有（RFC 1918、RFC 6598、唯一本機）、鏈路本機或保留位址。關閉時，這些比對會被擱置，評估會記錄哪些清單被擱置。在單一機器上測試服務時，或當所有人都經由同一個位址為私有的橋接、NAT 或代理到達時，請關閉此項：此時清單中的一個位址就是對所有人的訊號。無論此項如何設定，信譽清單都不會比對此類位址（#3003）：FireHOL 的 level 1 列出了 bogon，其中包括 10.0.0.0/8、172.16.0.0/12 和 192.168.0.0/16。營運方允許清單不受影響。"
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

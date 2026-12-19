@@ -60,7 +60,9 @@
 //      one alarm per sign-in.
 //   J. `risk.listsMatchSpecialPurpose` OFF sets a list aside for a
 //      loopback address — the one #226 put everybody behind a bridge on —
-//      and the assessment says which lists were set aside.
+//      and the assessment says which lists were set aside; and ON, the
+//      REPUTATION list is set aside for it still (#3003, FireHOL level 1's
+//      bogons) while the Tor and deny lists count.
 //   K. A KNOWN CONTEXT caps the address evidence at MEDIUM (#226): the same
 //      listed address is HIGH for a newcomer and not HIGH for a person who
 //      has signed in from it, with this browser, `risk.minimumHistory` times.
@@ -1133,6 +1135,33 @@ function childMain() {
          JSON.stringify(fayAssessed && { level: fayAssessed.level,
            setAside: fayModel && fayModel.listsSetAside }));
     config.setOverride('risk.listsMatchSpecialPurpose', true);
+    // J2. The reputation list on the loopback address, the setting ON
+    // (its default): set aside, while the Tor and deny lists count (#3003).
+    await riskTerms.accept({ provider: 'firehol', acceptedBy: 'a test',
+                             via: 'upload' });
+    const reputed = await riskDatasets.importVersion({
+      dataset: 'iplist.reputation', format: 'ip-list',
+      content: '127.0.0.0/8\n10.0.0.0/8\n', version: 'rd-rep-1',
+      source: 'upload' });
+    ldap.createUser('rd-gil', { invent: false });
+    const gil = browser(port, CHROME);
+    await follow(gil, await signIn(gil, 'rd-gil'));
+    const gilAssessed = await assessmentOf('rd-gil');
+    const gilModel = gilAssessed && (gilAssessed.signals || [])
+      .filter(function (one) { return one.signal === 'model'; })[0];
+    const gilSignals = ((gilAssessed && gilAssessed.signals) || [])
+      .map(function (one) { return one.signal; });
+    note(reputed && reputed.ok && gilModel &&
+         (gilModel.listsSetAside || []).join(',') === 'reputation' &&
+         gilSignals.indexOf('reputation') < 0 &&
+         gilSignals.indexOf('tor-exit') >= 0 &&
+         gilSignals.indexOf('operator-deny') >= 0,
+         'J2. with risk.listsMatchSpecialPurpose on, the reputation list is ' +
+         'set aside for a loopback address and named so, while the Tor and ' +
+         'deny lists still count',
+         JSON.stringify({ imported: reputed && (reputed.ok || reputed.errors),
+           signals: gilSignals,
+           setAside: gilModel && gilModel.listsSetAside }));
 
     // --- K. a known context caps address evidence at MEDIUM (#226) --------
     config.setOverride('risk.minimumHistory', 2);

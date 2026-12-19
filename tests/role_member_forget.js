@@ -287,11 +287,30 @@ function otherEntries(t) {
   log.debug("Leaving otherEntries().");
 }
 
+// The DN the LDAP operations below are bound as: an operator holding Admin
+// Write, because a group's members and an entry's name are protected fields
+// an LDAP connection changes only as one, in development too (#2971).
+let operatorDn = 'cn=rmf-test';
+
+function makeOperator(t) {
+  log.debug("Entering makeOperator().");
+  const uid = 'rmf-operator-' + RUN;
+  ldap.createUser(uid, { invent: false, origin: 'test',
+    attributes: { cn: uid, givenName: 'Op', sn: uid,
+                  mail: uid + '@example.test' } });
+  const granted = require('../admin-ui/admin_rbac').grant(uid, 'write',
+    { via: 'test', actor: 'test', realm: realms.currentId() });
+  t.check(!!granted && granted.ok !== false,
+          'the LDAP operator holds Admin Write', JSON.stringify(granted));
+  operatorDn = 'uid=' + uid + ',' + ldap.usersDn();
+  log.debug("Leaving makeOperator().");
+}
+
 // One LDAP operation as the socket would hand it to the directory.
 async function ldapOp(operation, fields) {
   log.debug("Entering ldapOp(). " + operation);
   const out = await Promise.resolve(ldap.performOperation(operation,
-    Object.assign({ boundDn: 'cn=rmf-test', channel: 'ldaps' }, fields)));
+    Object.assign({ boundDn: operatorDn, channel: 'ldaps' }, fields)));
   log.debug("Leaving ldapOp().");
   return out || {};
 }
@@ -299,6 +318,7 @@ async function ldapOp(operation, fields) {
 async function overLdap(t) {
   log.debug("Entering overLdap().");
   t.log.info('=== G. over LDAP, a group lists only what is there ===');
+  makeOperator(t);
   const ghost = 'uid=rmf-ghost-' + RUN + ',' + ldap.usersDn();
   const groupDn = ldap.groupDnFor('rmf-ldap-' + RUN);
   const added = await ldapOp('add', { dn: groupDn, attributes: [

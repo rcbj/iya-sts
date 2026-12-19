@@ -15086,6 +15086,120 @@ function replaceSamlMetadataFields(identifier, replacements, options) {
 }
 
 // ---------------------------------------------------------------------------
+// WRITE WHAT A WS-FEDERATION RELYING PARTY'S METADATA SAYS, IN ONE SAVE
+// (#2993). `ws-federation/rp_metadata.ts`'s `consume()` is the one caller,
+// with values it derived from a document an administrator chose, so this is
+// not a door either: no form or operation reaches it with a caller's
+// attribute names. It writes two things and nothing else:
+//
+//   * `certificate` REPLACES `samlEncryptionCertificate` — the relying
+//     party's own statement of the key it decrypts with, as SAML 2.0
+//     metadata consumption replaces it. It is held to the paranoid
+//     registration check (#1360) every other write of the attribute meets,
+//     `createApplication()`'s and `updateApplication()`'s, so the metadata
+//     is not a way round it.
+//   * `replyUrl` is ADDED to `wsfedReplyUrl` ONLY WHERE THE ENTRY HAS NONE
+//     (rcbj on #2993): an address an operator registered is never displaced
+//     by a document, and an entry with one keeps it. The question is asked
+//     of the record loaded for this save, inside the same synchronous turn,
+//     so two consumptions cannot both find the attribute empty and leave
+//     two addresses (concurrency is a default requirement). Written here it
+//     is an explicit registration, so an observed mark on it goes, as
+//     `updateApplication()`'s `add` does.
+// ---------------------------------------------------------------------------
+/**
+ * Writes a WS-Federation relying party's metadata onto its entry, in one save:
+ * the encryption certificate, and the reply address where the entry has none.
+ * Called by `ws-federation/rp_metadata.ts` alone.
+ *
+ * @param identifier - the application's identifier
+ * @param found - `certificate` (base64 DER or PEM) and `replyUrl`, each
+ *   optional
+ * @param options - `actor` and `how`
+ * @returns `ok`, `replyUrl` (`added`, `present`, `kept` or `none`) and
+ *   `certificate` (`written` or `none`), or `ok: false` with `errors`
+ */
+function consumeWsFedMetadataFields(identifier, found, options) {
+  log.debug("Entering consumeWsFedMetadataFields(). identifier=" +
+            identifier);
+  const opts = options || {};
+  const want = found || {};
+  const loaded = load(identifier);
+  if (!loaded.known) {
+    log.debug("Leaving consumeWsFedMetadataFields(). No such application.");
+    return errorCodes.mark({ ok: false, errors: ['There is no application ' +
+                             'called "' + identifier + '" in this ' +
+                             'registry.'] }, 'STS-REG-0021');
+  }
+  const record = loaded.record;
+  const certificate = samlCertificateBase64(want.certificate);
+  if (certificate) {
+    const refused = require('./certificate_trust').registrationProblem(
+      'encryption-recipient', Buffer.from(certificate, 'base64'));
+    if (refused) {
+      log.debug("Leaving consumeWsFedMetadataFields(). Paranoid: " +
+                refused.code);
+      return errorCodes.mark({ ok: false, errors: ['The metadata\'s ' +
+                               'encryption certificate is refused: ' +
+                               refused.why + '. Nothing on the entry was ' +
+                               'changed.'] }, refused.code);
+    }
+  }
+  const attributes = [];
+  let certificateState = 'none';
+  if (certificate) {
+    certificateState = 'written';
+    if (String(record.fields.samlEncryptionCertificate || '') !==
+        certificate) {
+      record.fields.samlEncryptionCertificate = certificate;
+      attributes.push('samlEncryptionCertificate');
+    }
+  }
+  let replyState = 'none';
+  const reply = String(want.replyUrl || '').trim();
+  if (reply) {
+    const have = valuesOf(record.fields.wsfedReplyUrl);
+    if (!have.length) {
+      record.fields.wsfedReplyUrl = [reply];
+      clearObservedMark(record, 'wsfedReplyUrl', reply);
+      attributes.push('wsfedReplyUrl');
+      replyState = 'added';
+    } else {
+      replyState = have.indexOf(reply) >= 0 ? 'present' : 'kept';
+    }
+  }
+  if (!attributes.length) {
+    log.debug("Leaving consumeWsFedMetadataFields(). Nothing changed.");
+    return { ok: true, changed: false, certificate: certificateState,
+             replyUrl: replyState };
+  }
+  record.lastAt = record.lastAt || Date.now();
+  if (!save(record) && store()) {
+    log.debug("Leaving consumeWsFedMetadataFields(). The entry would not " +
+              "take it.");
+    return errorCodes.mark({ ok: false, errors: ['The application entry ' +
+                             'would not take the consumed metadata.'] },
+                           'STS-REG-0162');
+  }
+  audit.audit({
+    action: 'application.update', actor: opts.actor || '',
+    protocol: 'WS-Federation', channel: 'internal',
+    target: String(identifier),
+    summary: 'Application "' + identifier + '": its WS-Federation relying ' +
+             'party metadata was consumed (' + (opts.how || 'unstated') + ')',
+    detail: { identifier: String(identifier), attributes: attributes,
+              mode: 'consume-wsfed-metadata' }
+  });
+  log.info('applications: "' + identifier + '" — WS-Federation relying ' +
+           'party metadata consumed (' + (opts.how || 'unstated') + '): ' +
+           attributes.join(', ') + '.');
+  log.debug("Leaving consumeWsFedMetadataFields().");
+  return { ok: true, changed: true, certificate: certificateState,
+           replyUrl: replyState,
+           application: viewAfterWrite(identifier, record) };
+}
+
+// ---------------------------------------------------------------------------
 // THE OBSERVED SIGNING CERTIFICATE: CONFIRM IT, OR DISCARD IT (2026-09-17,
 // #37). confirmReturnAddress()'s pair for the one thing a SAML request brings
 // with it that could become a trust anchor. Confirming MOVES it onto
@@ -21117,6 +21231,7 @@ module.exports = {
   confirmSigningCertificate: confirmSigningCertificate,
   discardSigningCertificate: discardSigningCertificate,
   replaceSamlMetadataFields: replaceSamlMetadataFields,
+  consumeWsFedMetadataFields: consumeWsFedMetadataFields,
   samlCertificateBase64: samlCertificateBase64,
   samlCertificateProblem: samlCertificateProblem,
   SAML_METADATA_FIELDS: SAML_METADATA_FIELDS,

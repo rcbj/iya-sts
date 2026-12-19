@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "Les certificats auxquels doit aboutir la chaîne de signature d’un BLOB FIDO MDS3 (#62 P5), sous forme de lot PEM. Vide — la valeur par défaut — utilise la racine que documente FIDO, GlobalSign Root CA - R3, trouvée dans le propre magasin de racines de node : rien de spécifique à FIDO n’est livré avec ce service. Ne le définissez que pour épingler une autre racine, ou pour un BLOB de test."
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "Accepter les métadonnées FIDO signées en RSA-2048"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "Soumet la signature du BLOB FIDO MDS3, et la clé de son certificat de signature, au seuil RSA de 2048 bits de la RFC 7518 plutôt qu'à `keys.peerRsaMinBits` (#3005). FIDO signe le BLOB avec une clé RSA-2048, et aucun déploiement ne choisit cette taille : activé — par défaut — le vrai BLOB se charge en mode produit, dont le seuil pour un pair est 3072. Désactivé, il est soumis à `keys.peerRsaMinBits`, et le BLOB actuel de FIDO est alors refusé. Une clé de moins de 2048 bits est refusée dans les deux cas, et toutes les autres vérifications de la chaîne sont faites comme avant."
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "Adresse du BLOB de métadonnées FIDO"
@@ -10984,8 +10992,8 @@
     "text": "Les listes correspondent aux adresses privées et réservées"
   },
   "risk.listsMatchSpecialPurpose|description": {
-    "en": "cf177e7d4b929eb8",
-    "text": "Activé, une liste de refus Tor, de réputation ou d’opérateur correspond à une adresse de bouclage, privée (RFC 1918, RFC 6598, unique-local), de lien local ou réservée exactement comme l’indique la liste — et le niveau 1 de FireHOL liste les bogons, dont 10.0.0.0/8, 172.16.0.0/12 et 192.168.0.0/16. Désactivé met ces correspondances de côté, et l’évaluation enregistre quelles listes ont été mises de côté. Désactivez-le lorsque le service est testé sur une seule machine, ou lorsque chaque personne arrive par un même pont, NAT ou proxy dont l’adresse est privée : un bogon listé y devient un signal sur tout le monde à la fois. La liste d’autorisation de l’opérateur n’est pas affectée."
+    "en": "8414fb42a9b8f065",
+    "text": "Activé, la liste Tor et la liste de refus de l'opérateur s'appliquent à une adresse de bouclage, privée (RFC 1918, RFC 6598, unique-local), link-local ou réservée exactement comme la liste l'indique. Désactivé, ces correspondances sont mises de côté, et l'évaluation enregistre quelles listes l'ont été. Désactivez-le lorsque le service est testé sur une seule machine, ou lorsque chaque personne arrive par un même pont, NAT ou proxy dont l'adresse est privée : là, une adresse listée est un signal sur tout le monde à la fois. La liste de réputation ne correspond jamais à une telle adresse, quoi que dise ce réglage (#3003) : le niveau 1 de FireHOL liste les bogons, dont 10.0.0.0/8, 172.16.0.0/12 et 192.168.0.0/16. La liste d'autorisation de l'opérateur n'est pas concernée."
   },
   "risk.accountFailureThreshold|label": {
     "en": "309fedfe075342bd",

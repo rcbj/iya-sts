@@ -137,17 +137,22 @@ above the person's usual score.
 | `federated-provider-weight` | the operator's | the sign-in came through a relationship the realm weights with a `federation:<id>=<factor>` entry in `risk.signalFactors` (#565). It never makes an unscored sign-in scored by itself |
 | `totp-replay` | ×2 | a one-time code was presented a second time for this person in the last hour. The code is refused, and it is not counted as a refused password. It is not a security event on its own, because somebody who pressed submit twice looks the same |
 
-**Lists and private addresses.** A list matches a loopback, private,
-link-local or reserved address exactly as the list says. FireHOL's level 1
-list includes the bogons: 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16.
+**Lists and private addresses.** The reputation list never counts for a
+loopback, private, link-local or reserved address. FireHOL's level 1 list
+includes the bogons (10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16), and
+those entries are about spoofed traffic on the public internet, not about
+somebody on your own network. So level 1 can be loaded as published, and
+sign-ins from a corporate network, a VPN or a container network are not
+marked by it. The assessment records the list as set aside.
+
+The Tor and deny lists match such an address exactly as the list says.
 Behind a container bridge, a NAT or a proxy whose address is private, every
-person arrives from the same address, so one listed bogon puts a signal on
+person arrives from the same address, so one listed address puts a signal on
 everybody. Turn off `risk.listsMatchSpecialPurpose` (Monitoring → Risk) when
-you test on one machine or run that way. The Tor, reputation and deny lists
-are then set aside for such an address, and the assessment records which
-lists were set aside. The allow list is not affected. The setting is about
-lists only: a private address the person has never used is still new to the
-model.
+you test on one machine or run that way. The Tor and deny lists are then set
+aside for such an address too, and the assessment records which lists were
+set aside. The allow list is not affected. The setting is about lists only:
+a private address the person has never used is still new to the model.
 
 **A known context caps the address evidence at MEDIUM.** A person may have at
 least `risk.minimumHistory` earlier sign-ins from this exact address and this
@@ -813,8 +818,15 @@ names:
 - **The signature and the chain.** The chain must end at the FIDO root,
   GlobalSign Root CA - R3, which is found in the Node.js root store; iya-sts
   ships no FIDO certificate. `risk.mdsTrustAnchors` pins a different root.
+  FIDO signs the BLOB with an RSA-2048 key, so the signature and the signing certificate's
+  key are held to the 2048-bit floor of RFC 7518 rather than `keys.peerRsaMinBits` (3072 in
+  product mode) while `risk.mdsAcceptRsa2048` is on, which is the default.
 - **Revocation.** Each certificate in the chain is checked against its CRL,
   under the same revocation policy as any other presented certificate.
+  The CRL and OCSP addresses the chain's own certificates name (GlobalSign's
+  `crl.globalsign.com` and `ocsp.globalsign.com` today) are reachable for
+  this check without an entry in `security.outboundAllowedHosts`, so product
+  mode loads FIDO's BLOB with no further settings.
 - **A serial number greater than any BLOB already processed.** An older one
   is a rollback and is refused.
 
@@ -1036,6 +1048,7 @@ kept in step with `common/config.js`.
 | `risk.breachCacheSize` | `STS_RISK_BREACH_CACHE_SIZE` | `5000` | How many answers each process keeps. |
 | `risk.breachTimeoutMs` | `STS_RISK_BREACH_TIMEOUT_MS` | `3000` | How long a password being set waits for the API. |
 | `risk.mdsTrustAnchors` | `STS_RISK_MDS_TRUST_ANCHORS` | *(empty)* | The certificates a FIDO MDS3 BLOB's chain must end at; empty uses GlobalSign Root CA - R3 from the Node.js root store. |
+| `risk.mdsAcceptRsa2048` | `STS_RISK_MDS_ACCEPT_RSA2048` | `true` | Holds the BLOB's signature and its signer's key to RFC 7518's 2048-bit RSA floor rather than `keys.peerRsaMinBits`, because FIDO signs it with RSA-2048. Off, product mode refuses FIDO's current BLOB. |
 | `risk.mdsStaleGraceDays` | `STS_RISK_MDS_STALE_GRACE_DAYS` | `7` | How long past its `nextUpdate` the active BLOB still answers. |
 | `risk.mdsUrl` | `STS_RISK_MDS_URL` | *(empty)* | Where `risk.mds-refresh` downloads the BLOB from; empty dials nobody. |
 | `risk.mdsRefreshS` | `STS_RISK_MDS_REFRESH_S` | `86400` | How often it does, hourly once the BLOB is overdue. |
@@ -1047,7 +1060,7 @@ kept in step with `common/config.js`.
 | `risk.mediumScorePercent` | `STS_RISK_MEDIUM_SCORE_PERCENT` | `300` | The score, in hundredths, from which a sign-in is MEDIUM. |
 | `risk.highScorePercent` | `STS_RISK_HIGH_SCORE_PERCENT` | `1000` | The score, in hundredths, from which a sign-in is HIGH. |
 | `risk.signalFactors` | `STS_RISK_SIGNAL_FACTORS` | *(empty)* | Factors over the built-in ones, as `signal=factor`, comma-separated. |
-| `risk.listsMatchSpecialPurpose` | `STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE` | `true` | Let the Tor, reputation and deny lists match loopback, private and reserved addresses. Turn off for a service on one machine, or behind a private bridge, NAT or proxy. |
+| `risk.listsMatchSpecialPurpose` | `STS_RISK_LISTS_MATCH_SPECIAL_PURPOSE` | `true` | Let the Tor and deny lists match loopback, private and reserved addresses. Turn off for a service on one machine, or behind a private bridge, NAT or proxy. The reputation list never matches them. |
 | `risk.calibrationMediumPercent` | `STS_RISK_CALIBRATION_MEDIUM_PERCENT` | `5` | The share of sign-ins calibration aims to have at MEDIUM or worse. |
 | `risk.calibrationHighPercent` | `STS_RISK_CALIBRATION_HIGH_PERCENT` | `1` | The share of sign-ins calibration aims to have at HIGH. |
 | `risk.recordFailures` | `STS_RISK_RECORD_FAILURES` | `true` | Record every refused password. |

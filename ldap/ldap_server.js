@@ -214,6 +214,10 @@ const personEditor = require('./person_editor');
 // EVERY MEMBER'S `memberOf` AND `stsMemberOfRole` (#1622): a LIBRARY, handed
 // the directory functions it needs at construction (`backLinks`, below).
 const BackLinks = require('./back_links');
+// THE PROTECTED FIELDS (#2971): which attributes of an existing entry only a
+// principal holding ADMIN_WRITE may update, read from the model, and the
+// principal a door states. A leaf over the model's generated tables.
+const ProtectedFields = require('../common/protected_fields');
 // THE AUTHZEN TAB'S DIRECTORY (#563), the same arrangement: a library the
 // management API loads at 19, handed what it needs through setDirectory(),
 // filled below. It requires only the engine's model and the helpers.
@@ -5418,6 +5422,22 @@ function noteFederationCertificateOverwrite(dn, previous, stored, opts) {
 // the same entry would send the code back. Refusing here, and writing
 // nothing, is what every library door shares; the LDAP socket refuses the
 // same value before it calls this function.
+// The refusal a write door hands back when the directory refused a change to
+// a protected field (#2971): putEntry()'s shape for a refusal, so every caller
+// that already returns a NUL refusal returns this one the same way.
+function protectedFieldRefusal(dn, refused) {
+  log.debug('Entering protectedFieldRefusal(). dn=' + dn);
+  log.debug('Leaving protectedFieldRefusal().');
+  return coded('STS-LDAP-0308', {
+    ok: false,
+    reason: 'protected-field',
+    dn: String(dn),
+    attributes: {},
+    fields: refused.fields,
+    errors: [refused.sentence]
+  });
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -5534,6 +5554,18 @@ function putEntry(dn, attributes, options) {
   // a membership written meanwhile; a create starts with the roles already
   // naming it. `ldap/back_links.ts`.
   backLinks.place(stored, previous || null, moduleLoaded);
+  // A PROTECTED FIELD OF AN EXISTING ENTRY (#2971), asked after the entry's
+  // own back-links and identifiers are carried, so only what the caller
+  // changed is compared, and before anything is stored. A create is the
+  // door's own rule; a write with no principal is the service's own.
+  const protectedRefusal = previous
+    ? ProtectedFields.refusal(String(dn), previous.attributes,
+                              stored.attributes)
+    : null;
+  if (protectedRefusal) {
+    log.debug('Leaving putEntry(). Refused a protected field.');
+    return protectedFieldRefusal(dn, protectedRefusal);
+  }
   if (!moduleLoaded && (isUnder(dn, groupsDn()) || isUnder(dn, rolesDn()))) {
     seededBeforeLoad.push({ realm: realms.currentId(), dn: String(dn) });
   }
@@ -13000,6 +13032,46 @@ function securityNeedOf(operation, dn, changedTypes, _changedValues,
   return '';
 }
 
+// ---------------------------------------------------------------------------
+// THE PROTECTED FIELDS OVER THE SOCKET (#2971, rcbj 2026-12-19), IN EVERY
+// MODE. An update to a field the model marks `@protectedField` — a group's
+// members, a role's, a person's uid, cn and sn, the name of an entry —
+// needs the bound DN to hold ADMIN_WRITE, in the default realm or in the
+// realm the operation is in, as `directoryWriteRefusal()` asks it. It is the
+// one write development mode authorizes here, and it is the root CLAUDE.md's
+// named exception to "does not authorize an LDAP write in development mode".
+// Development checks no bind's password, so there a bind as an administrator
+// is as good as one: the same thing the console's development sign-in is.
+// What it does stop, in development too, is an anonymous connection, or a
+// bind as somebody who is not an administrator, adding a member to a group.
+// An add is a create and is the door's own rule.
+// ---------------------------------------------------------------------------
+function protectedLdapRefusal(req, operation, dn, before, after) {
+  log.debug('Entering protectedLdapRefusal(). ' + operation + ' ' + dn);
+  const fields = ProtectedFields.changed(dn, before, after);
+  if (!fields.length) {
+    log.debug('Leaving protectedLdapRefusal(). No protected field changes.');
+    return null;
+  }
+  const boundDn = boundDnOf(req);
+  if (boundDn && (boundDnHoldsRole(boundDn, 'write') ||
+                  boundDnHoldsRealmRole(boundDn, 'write'))) {
+    log.debug('Leaving protectedLdapRefusal(). An administrator.');
+    return null;
+  }
+  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
+           (boundDn || 'an anonymous connection') + ': it changes the ' +
+           'protected field(s) ' + fields.join(', ') + '.');
+  log.debug('Leaving protectedLdapRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-LDAP-0309', (boundDn || 'an anonymous ' +
+    'connection') + ' asked for a ' + operation + ' of ' + dn + ' changing ' +
+    'the protected field(s) ' + fields.join(', ') + ' without holding ' +
+    'Admin Write',
+    new ldap.InsufficientAccessRightsError(
+      'only an administrator may change ' + fields.join(', ') + ' on ' + dn +
+      ': protected fields, in every mode'), dn);
+}
+
 function directoryWriteRefusal(req, operation, dn, changedTypes,
                                changedValues) {
   log.debug('Entering directoryWriteRefusal(). ' + operation + ' ' + dn);
@@ -19034,6 +19106,18 @@ function writePersonAttribute(dn, name, values) {
     }
     kept.splice(0, kept.length, ...held.stscertificatebinding);
   }
+  // A PROTECTED FIELD (#2971): this writer does not go through putEntry()
+  // either, so the question is asked here, of the one attribute it writes.
+  const after = {};
+  after[key] = kept;
+  const beforeOne = {};
+  beforeOne[key] = stored.attributes[key] || [];
+  const protectedRefusal = ProtectedFields.refusal(String(stored.dn),
+                                                   beforeOne, after);
+  if (protectedRefusal) {
+    log.debug('Leaving writePersonAttribute(). Refused a protected field.');
+    return protectedFieldRefusal(stored.dn, protectedRefusal);
+  }
   if (kept.length) {
     stored.attributes[key] = kept;
   } else {
@@ -21001,8 +21085,19 @@ function boundDnOf(req) {
  * @param dn - the person's DN
  * @returns how many groups were rewritten
  */
+// A CONSEQUENCE OF A DOOR'S ACT (#2971), so the directory's own write: run
+// with no principal, for `ProtectedFields.asDirectory()`'s reason.
 function dropMemberships(dn) {
-  log.debug('Entering dropMemberships(). dn=' + dn);
+  log.debug('Entering dropMemberships().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return dropMembershipsNow(dn);
+  });
+  log.debug('Leaving dropMemberships().');
+  return answer;
+}
+
+function dropMembershipsNow(dn) {
+  log.debug('Entering dropMembershipsNow(). dn=' + dn);
   const key = normalizeDn(dn);
   const uid = (splitRdns(dn)[0] || '').toLowerCase().indexOf('uid=') === 0
     ? unescapeDnValue(rdnPairs(splitRdns(dn)[0])[0].value).toLowerCase() : '';
@@ -21035,7 +21130,8 @@ function dropMemberships(dn) {
   rewrites.forEach(function (one) {
     putEntry(one.dn, one.attributes, {});
   });
-  log.debug('Leaving dropMemberships(). ' + rewrites.length + ' group(s).');
+  log.debug('Leaving dropMembershipsNow(). ' + rewrites.length +
+            ' group(s).');
   return rewrites.length;
 }
 
@@ -24040,6 +24136,15 @@ function ldapModifyNow(req, res, next) {
   // A PIV CARD UUID THIS MODIFY WRITES (#1955 P2), normalised in the working
   // copy and held unique, before anything is committed: putEntry()'s check
   // does not see a modify.
+  // A PROTECTED FIELD (#2971), on the changes as applied, before anything is
+  // committed: an add of a value already held, or a replace with the same
+  // values, changes nothing and is not refused.
+  const modifyProtectedRefusal = protectedLdapRefusal(req, 'modify',
+    stored.dn, stored.attributes, working);
+  if (modifyProtectedRefusal) {
+    log.debug('Leaving the LDAP modify handler. A protected field.');
+    return next(modifyProtectedRefusal);
+  }
   const cardRefusal = pivCardUuidRefusal(stored.dn, working);
   if (cardRefusal) {
     log.debug('Leaving the LDAP modify handler. A card UUID was refused.');
@@ -24291,6 +24396,26 @@ server.modifyDN('', function (req, res, next) {
   if (renameRefusal) {
     log.debug('Leaving the LDAP modifyDN handler. Not authorized.');
     return next(renameRefusal);
+  }
+  // A RENAME CHANGES THE NAMING ATTRIBUTE (#2971): where the entry's RDN
+  // attribute is a protected field, the rename is an update of it, asked as
+  // the modify's is. A move to another container is one too.
+  const renameRdnOf = function (text) {
+    const pair = rdnPairs(splitRdns(text)[0] || '')[0] || null;
+    const out = {};
+    if (pair) {
+      out[pair.attribute] = [unescapeDnValue(pair.value)];
+    }
+    return out;
+  };
+  const renameBefore = renameRdnOf(dn);
+  const renameAfter = normalizeDn(newSuperior) === normalizeDn(parentDn(dn))
+    ? renameRdnOf(target) : {};
+  const renameProtectedRefusal = protectedLdapRefusal(req, 'rename', dn,
+    renameBefore, renameAfter);
+  if (renameProtectedRefusal) {
+    log.debug('Leaving the LDAP modifyDN handler. A protected field.');
+    return next(renameProtectedRefusal);
   }
   // The NEW DN the store cannot hold (#677), as the add refuses one.
   const renameKeyRefusal = persistence.dnKeyRefusal(realms.currentId(),
@@ -32168,12 +32293,23 @@ function batchForgetEntry(batch, key, before) {
  * @param origin - who deleted it, for the group writes
  * @returns how many groups were rewritten
  */
+// A CONSEQUENCE OF A DOOR'S ACT (#2971), so the directory's own write: run
+// with no principal, for `ProtectedFields.asDirectory()`'s reason.
 function forgetGroupMemberships(dn, origin) {
   log.debug('Entering forgetGroupMemberships().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return forgetGroupMembershipsNow(dn, origin);
+  });
+  log.debug('Leaving forgetGroupMemberships().');
+  return answer;
+}
+
+function forgetGroupMembershipsNow(dn, origin) {
+  log.debug('Entering forgetGroupMembershipsNow().');
   const key = normalizeDn(dn);
   const listed = groupIndexNow().byMember.get(key);
   if (!listed || !listed.size) {
-    log.debug('Leaving forgetGroupMemberships(). In no group.');
+    log.debug('Leaving forgetGroupMembershipsNow(). In no group.');
     return 0;
   }
   let changed = 0;
@@ -32227,7 +32363,7 @@ function forgetGroupMemberships(dn, origin) {
     log.info('ldap: the deleted ' + dn + ' was taken out of ' + changed +
              ' group(s).');
   }
-  log.debug('Leaving forgetGroupMemberships(). ' + changed + '.');
+  log.debug('Leaving forgetGroupMembershipsNow(). ' + changed + '.');
   return changed;
 }
 
@@ -32249,12 +32385,23 @@ function forgetGroupMemberships(dn, origin) {
  * @param newName - their username after, or ''
  * @returns how many groups were rewritten
  */
+// A CONSEQUENCE OF A DOOR'S ACT (#2971), so the directory's own write: run
+// with no principal, for `ProtectedFields.asDirectory()`'s reason.
 function moveGroupMemberships(oldDn, newDn, oldName, newName) {
   log.debug('Entering moveGroupMemberships().');
+  const answer = ProtectedFields.asDirectory(function () {
+    return moveGroupMembershipsNow(oldDn, newDn, oldName, newName);
+  });
+  log.debug('Leaving moveGroupMemberships().');
+  return answer;
+}
+
+function moveGroupMembershipsNow(oldDn, newDn, oldName, newName) {
+  log.debug('Entering moveGroupMembershipsNow().');
   const key = normalizeDn(oldDn);
   const listed = groupIndexNow().byMember.get(key);
   if (!listed || !listed.size) {
-    log.debug('Leaving moveGroupMemberships(). In no group.');
+    log.debug('Leaving moveGroupMembershipsNow(). In no group.');
     return 0;
   }
   let changed = 0;
@@ -32307,7 +32454,7 @@ function moveGroupMemberships(oldDn, newDn, oldName, newName) {
                 ' (' + written.reason + ').');
     }
   });
-  log.debug('Leaving moveGroupMemberships(). ' + changed + '.');
+  log.debug('Leaving moveGroupMembershipsNow(). ' + changed + '.');
   return changed;
 }
 

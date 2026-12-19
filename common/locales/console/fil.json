@@ -233,5 +233,6 @@
   "registration.subject": "Subject",
   "registration.revoke": "Revoke",
   "registration.empty": "None.",
-  "registration.needsWrite": "Approving, rejecting and revoking need Admin Write."
+  "registration.needsWrite": "Approving, rejecting and revoking need Admin Write.",
+  "nav.ssf-overview": "Pangkalahatang-tanaw"
 }

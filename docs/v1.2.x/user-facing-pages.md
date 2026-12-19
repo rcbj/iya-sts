@@ -217,7 +217,8 @@ credential or a link a person already holds from working.
 On Overview, two switches that are **off by default** let you change
 directory attributes from that page. **Update core LDAP attributes** covers
 the attributes your account is required to hold, except the username, the
-common name and the directory entry's name. **Update extended LDAP
+common name, the surname and the directory entry's name: your name is
+changed by an administrator or by provisioning, never here. **Update extended LDAP
 attributes** covers the other attributes that page shows about you, such as
 your telephone numbers and postal address. A password, a binary value and
 your email address stay on their own pages.

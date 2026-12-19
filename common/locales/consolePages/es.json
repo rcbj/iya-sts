@@ -164,5 +164,7 @@
   "title.devices-new": "Registrar un dispositivo",
   "title.attribute-sources-new": "Añadir un origen de atributos",
   "title.secret-destinations-new": "Añadir un destino de secretos",
-  "title.policies-new": "Nueva política"
+  "title.policies-new": "Nueva política",
+  "title.ssf-overview": "Resumen de Shared Signals",
+  "title.ssf-stream": "Flujo de Shared Signals"
 }

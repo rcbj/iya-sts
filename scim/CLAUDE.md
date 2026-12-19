@@ -491,6 +491,27 @@ by `administers()` reading the seeded flag); a role group renamed through
 the console while a client has it linked; a role group deleted here while
 linked; two cells over HTTP.
 
+## PROTECTED FIELDS NEED ADMIN_WRITE, AND A PROVISIONING APPLICATION HOLDS IT BY ROLE (#2971, rcbj 2026-12-19)
+
+rcbj's option (c): a change to a protected field of an existing resource (a
+Group's members and `displayName`, a User's `userName` and `name`; the list
+is the model's, `ldap/CLAUDE.md` *THE PROTECTED FIELDS*) needs a caller
+holding ADMIN_WRITE. **An application holds it as a member of the realm's
+ADMIN_WRITE role** — `roles.rolesOf({ kind: 'application' })`, #2733's
+arrangement for SECURITY_ADMIN — and a person as a roster member (never the
+open development console). Creation and ordinary fields stay under
+`scim:write`; development's unauthenticated SCIM creates and changes
+ordinary fields, and is refused a protected one.
+
+`authenticateAndRun()` runs the handler under `writePrincipal()`'s principal
+(`ProtectedFields.as()`), and the directory refuses (`STS-LDAP-0308`); the
+User and Group ingress turn that into a 403 (`protectedRefusal()`,
+`STS-SCIM-0093`). **A create is two writes** (`createUser()`, then
+`writePerson()` over it); the second runs under
+`ProtectedFields.asDirectory()`, because it is the create. The principal
+asks the role at the write, not at the door. `docs/v1.2.x/scim.md`,
+*Setting up a provisioning application*, is the operator's half.
+
 ## scimmy's FILTER TOKENISER IS BOUNDED BEFORE IT RUNS (#2916; 1.1.x #2915)
 
 **A crafted SCIM filter, path or id could make scimmy 1.3.5's filter
