@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "En certifikatutfärdares certifikat förnyades över sin egen nyckel"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "En ersatt nyckel för en certifikatutfärdare förstördes i HSM:en"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "Lyssnarens certifikat förnyades"
@@ -862,6 +866,10 @@
   "audit.actions.directory.disconnect.label": {
     "en": "bcd2a9278e87d9d7",
     "text": "En bunden anslutning stängdes utan Unbind"
+  },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "memberOf-uppgraderingen tog bort ett värde som en post hade skrivit för sig själv och som dess grupp inte listade"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",

@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Var en NY nyckel för en certifikatutfärdare skapas: roten, varje mellanliggande och varje utfärdande CA, nycklarna som också signerar tjänstens CRL:er och OCSP-svar. **`auto` skapar dem i HSM:en när en är konfigurerad** (keys.signingKeyToken namnger en token som denna process har öppnat, och nyckellagret är beständigt, som i produktläge) och annars i mjukvara; `on` kräver HSM:en och vägrar bygga en CA utan den (STS-PKI-0313); `off` behåller dem i mjukvara. I HSM:en är en CA-nyckel känslig, kan inte exporteras, får bara signera och signerar utanför händelseslingan. En postkvant- eller hybrid-CA-nyckel, och en nyckel som modulen inte kan skapa, stannar i mjukvara (STS-PKI-0314). En CA-nyckel som redan finns flyttas INTE när detta ändras: ge den en ny nyckel i HSM:en på /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Varje process och klusternod behöver samma token. Tokensignerings-, TLS-, Kerberos- och datanycklar påverkas inte (keys.signingKeyStore är tokensigneringsnycklarnas inställning)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Förstör en ersatt CA-nyckel i HSM:en efter så här många dagar"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Hur länge en nyckel för en certifikatutfärdare i HSM:en väntar, när ingen CA längre håller den (en återutfärdad utfärdande CA, en återuppbyggd gren, en ersatt rot, ett nyckelbyte till HSM:en, en borttagen förtroendedomän), innan det dagliga jobbet pki.hsm-key-destroy förstör dess nyckelobjekt i token. Den väntar också tills det sista certifikatet som nyckeln certifierades för har gått ut, eftersom inget som CA:n har signerat överlever det. Förstörelsen går inte att ångra och loggas per nyckel; 0 förstör ingenting, och de ersatta nycklarna ligger kvar i token som tidigare."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certifikat och nycklar som arbetsbänkens lager behåller, per sfär"
@@ -9839,6 +9847,22 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog-profilen (#1204): ett registrerat begärbart avslag vars advice listar värden urn:sts:xacml:advice:access-request:entitlement bär request_catalogs_url, dess Catalogs Document och Catalog Endpoint svarar den anropare som avslaget gavs till, en begäran måste välja en av behörigheterna i requested_access.entitlement, och godkännandet för den till policyn som ett betrott faktum. Av: advicens behörigheter ignoreras och de två slutpunkterna svarar 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Uppgifter om katalogposter i åtkomstbegäranden"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Catalog Item-medlemmarna i AuthZEN Access Request Catalog-profilen, avsnitt 8 (#2022): en behörighets risk_level och owner, från advicens entitlement-risk och entitlement-owner (value|text), och granted: true där subjektet redan har ett gällande godkännande av den, begärt av samma anropare för samma tupel. Informativt för PEP:en, aldrig ett beslut. Kräver authzen.accessRequestCatalogs. Av: en post är bara sitt värde och sin etikett."
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Beroende katalog i åtkomstbegäranden"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog-profilens scope_params (#2022): där advicen ger entitlement-scope-poster (entitlement|value|label) namnger Catalogs Document ett andra fält, requested_access.entitlement_scope, vars Catalog Endpoint avgränsas av den valda behörigheten (den enda scope-parameter som accepteras), och en inlämning måste välja en av dess poster för den behörigheten. Godkännandet för den till policyn som ett betrott faktum. Kräver authzen.accessRequestCatalogs. Av: advicens poster ignoreras."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Agerande parter i åtkomstbegäranden"
@@ -9846,6 +9870,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation-profilen (#1204): en åtkomstbegärans client.actor-kedja verifieras mot anroparens egna autentiseringsuppgift (en länk som är anroparen själv, eller act-kedjan i dess egen åtkomsttoken) och nekas annars, och client.source registreras. Båda visas för godkännarna och i granskningsloggen, och ingen av dem är ett policyfaktum. Av: båda godtas och läses aldrig."
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Dirigera åtkomstbegäranden efter agerande part"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "Dirigering av godkännandet efter en aktör (#2022, AuthZEN Actor Delegation-profilen, avsnitt 3): där advicen i ett begärbart avslag nämner approver-actor-owners är ägarna till varje program eller tjänstekonto i den här sfären som begärans verifierade client.actor-kedja nämner också godkännare: listade, aviserade per e-post och behöriga enligt åtkomstkontrollpolicyn. Kräver authzen.accessRequestActor. Av: den advicen dirigeras till ingen."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Aktörsintyg i åtkomstbegäranden"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Den här tjänstens eget bevis för en aktörskedja (#2022), i väntan på AuthZEN Actor Delegation-profilen: client.actor.assertion, en JWT vars iss går i god för kedjan (sub, sedan act), med den här sfärens endpoint för åtkomstbegäranden som audience, azp den inlämnande PEP:en, giltig högst tio minuter, förbrukad en gång. Verifieras mot de nyckeluppsättningar som truststore-användningsfallet authzen-actor-assertion namnger och som är bundna till actor-issuer:<iss>. Kräver authzen.accessRequestActor. Av: medlemmen ignoreras."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9855,6 +9895,14 @@
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests-profilen (#1204): en inlämning med items, var och en med sitt eget avslag, kontrolleras post för post som en enskild, och besvaras med ett Task Handle vars status sammanfattar posterna (partial när de slutade olika) och vars poster var och en bär sitt eget resultat. Varje post godkänns och omprövas för sig. Av: items nekas som tidigare."
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Callbacks för massåtkomstbegäranden"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "En callback för en massåtkomstbegäran (#2022, AuthZEN Callback Notifications-profilen tillsammans med Bulk Access Requests-profilen): hållen till anroparens registrerade URL:er som en enskild begärans är, och skickad en gång när ingen post längre väntar, för den sammanfattade statusen (approved, denied, expired, cancelled, failed, eller partial när posterna slutade olika), med paketets Task Handle och dess items. Görs om som varje callback. Kräver authzen.accessRequestBulk. Av: en callback för en massbegäran nekas."
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "Poster i en åtkomstbegäran i klump"
@@ -9862,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Det största antalet poster en åtkomstbegäran i klump får ha (#1204). Var och en räknas mot authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Stående prenumerationer på åtkomstbegäranden"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Den här tjänstens egen händelseprenumeration på driftsättningsnivå (#2022), i väntan på AuthZEN-utkasten: ett programs callback-URL markerad subscribe i set-callbacks (högst en) tar emot varje händelse för varje åtkomstbegäran som programmet lämnar in utan egen callback, skickad och omförsökt som en begärans callback, en gång per händelse i hela klustret. Av: markeringen behålls och ignoreras."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Händelser för åtkomstbegäranden via Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Den här tjänstens egen händelseprenumeration på driftsättningsnivå via Shared Signals (#2022), i väntan på AuthZEN-utkasten: varje åtkomstbegäran som ett program lämnat in skickar urn:iya:sts:secevent:event-type:access-request-finished till de strömmar programmet äger när den är klar, en gång per status i hela klustret. Den bär uppgiften och dess status-endpoint, aldrig resultatet. Av: inget skickas."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11180,12 +11244,12 @@
     "text": "Om varje värde är gruppens common name (`developers`) eller hela dess DN (`cn=developers,ou=groups,dc=example,dc=com`). Båda är vad någons verkliga identitetsleverantör gör — en OIDC-leverantör skickar vanligen namn och Active Directory skickar DN — och en klient som bara har tolkat det ena har aldrig kört den andra vägen."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Tro på en posts egen memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Tro på en posts egen memberOf (pensionerad, ignoreras)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Om en grupp som anges av PERSONENS egen `memberOf` räknas som medlemskap när gruppposten inte listar personen tillbaka. Inget i den här katalogen underhåller memberOf — det är inte ens ett standardattribut — så en klient som skriver det skapar precis den oenigheten, och /admin/groups finns delvis för att VISA den. Den här inställningen avgör vilken sida av den en token tror på. På som standard, eftersom en klient som skrev memberOf och inte fick något anspråk inte har fått veta något om varför; av är hur gruppposten förblir den enda auktoriteten. I båda fallen måste gruppen FINNAS här — en memberOf som inte anger någonting hittar inte på en grupp att lägga i en token."
+    "en": "2fb69449ede4dcb2",
+    "text": "PENSIONERAD 2026-12-19 OCH IGNORERAS. En persons egen memberOf tros aldrig: katalogen håller den utifrån de grupper som listar personen, ingen klient får skriva den, och ett gruppanspråk bär de grupper som listar en person och inget annat. Inställningen accepteras fortfarande, så en konfiguration som nämner den startar ändå; påslagen ändrar den ingenting och loggas en gång per process (STS-REG-0381). Ta bort den."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14159,6 +14223,14 @@
     "en": "807b209cdd2761ef",
     "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Visa Självbetjäning"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Visa Roller du äger"
@@ -14518,6 +14590,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Fråga igen när villkoren ändras"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "En person vars registrerade godkännande anger en äldre version av villkoren eller integritetsmeddelandet än den som krävs nu ombeds godkänna den nya efter inloggningen på inloggningsskärmen, innan sessionen startar. Att avböja startar ingen session. En person utan registrerat godkännande tillfrågas inte. Kräver att självbetjäning är på."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

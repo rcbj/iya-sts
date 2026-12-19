@@ -157,6 +157,7 @@ import errorCodes = require('../common/error_codes');
 // A session as the model says it means (#1579).
 import DomainClasses = require('../common/domain_classes');
 import HttpStatus = require('../common/http_status');
+import perfHooks = require('perf_hooks');
 
 // ---------------------------------------------------------------------------
 // THE SURFACES. This table is the whole register — there is no second list
@@ -289,6 +290,41 @@ const recordedSinceTrim = new Map<string, number>();
 // failing every second is logged when it starts failing and when it stops,
 // and not between (#771). This process's own; never persisted.
 const pollOutcomes = new Map<string, string>();
+
+// ---------------------------------------------------------------------------
+// WHERE ONE RUN OF THE INTERNAL POLL SPENT ITS THREAD (#2614, second part,
+// 2026-12-19). Over thirteen cluster runs the block report (STS-STORE-0192)
+// named this job's body in 215 of 222 blocks of a request worker's loop:
+// runs in flight for 50–520 s, each ten-second window blocked ~10 s. Which
+// step was the cost — the walk that finds what is waiting, or a SET taken
+// (read and verified, acted on, recorded, audited) — was not in any log.
+// So each run adds up the time its SYNCHRONOUS steps held the thread, and a
+// run whose steps held it for POLL_REPORT_MS or more says so at info, with
+// the step that cost most and the longest single SET. What it awaited (the
+// loopback poll, the change-log catch-up) is counted apart as waiting,
+// which leaves the loop free. Figures, never a SET or who it named; this
+// thread's own, reset per run.
+// ---------------------------------------------------------------------------
+interface PollFigures {
+  started: number;
+  scanMs: number;
+  surfaces: number;
+  waitingMax: number;
+  requests: number;
+  waitMs: number;
+  sets: number;
+  takeMs: number;
+  verifyMs: number;
+  actMs: number;
+  recordMs: number;
+  auditMs: number;
+  longestSetMs: number;
+  longestSetWhere: string;
+}
+const POLL_REPORT_MS = SsfProperties.POLL_REPORT_MS;
+let pollFigures: PollFigures | null = null;
+// The last finished run's, for `lastPollFigures()` (a test reads it).
+let lastFigures: PollFigures | null = null;
 
 // ---------------------------------------------------------------------------
 // THE BEARER TOKEN ON A SEEDED STREAM, AND WHY IT IS DERIVED RATHER THAN
@@ -1091,8 +1127,22 @@ class SsfReceivers {
     log.debug("Entering SsfReceivers.take(). " + surface.id);
     const res = how.res;
     const contentType = how.contentType;
+    // The internal poll's figures (#2614), for a SET it collected.
+    const figures = how.via === 'poll' ? pollFigures : null;
+    let stepFrom = perfHooks.performance.now();
+    // Hot path: four calls per SET a poll takes. No Entering/Leaving pair,
+    // which would put eight debug lines on every SET for a clock read.
+    const step = function (): number {
+      const now = perfHooks.performance.now();
+      const spent = now - stepFrom;
+      stepFrom = now;
+      return spent;
+    };
     const read = events.readSet(token);
     const verdict = events.verifySet(token, read.header);
+    if (figures) {
+      figures.verifyMs += step();
+    }
     const claims = read.claims || {};
     const entry: Loose = {
       surface: surface.id,
@@ -1149,9 +1199,18 @@ class SsfReceivers {
     entry.typOk = !read.problem && SsfReceivers.isSetTyp(read.header);
     // WHAT THE SURFACE DOES WITH IT (#62), decided before the row is written
     // so the row says it: rows are written once and never rewritten.
+    if (figures) {
+      step();
+    }
     entry.reactions = this.actOn(surface, entry);
+    if (figures) {
+      figures.actMs += step();
+    }
     this.record_(surface.id, entry);
     this.keepAnnouncement(surface, entry);
+    if (figures) {
+      figures.recordMs += step();
+    }
     audit.audit({ action: 'ssf.event.receive', category: 'signals',
       protocol: 'SSF', channel: how.via === 'poll' ? 'poll' : 'http',
       outcome: (read.problem || !entry.audienceOk || !entry.issuerOk ||
@@ -1167,6 +1226,9 @@ class SsfReceivers {
         types: Object.keys(claims.events || {}),
         audienceOk: entry.audienceOk, contentType: contentType,
         via: how.via } });
+    if (figures) {
+      figures.auditMs += step();
+    }
 
     if (read.problem) {
       log.debug("Leaving SsfReceivers.take(). Malformed.");
@@ -1314,8 +1376,14 @@ class SsfReceivers {
       if (Object.keys(setErrs).length) {
         asked.setErrs = setErrs;
       }
+      const askedAt = perfHooks.performance.now();
       const answer = await transport.pollOwn(url, asked,
         this.receiverToken(surface), batch);
+      const figures = pollFigures;
+      if (figures) {
+        figures.requests++;
+        figures.waitMs += perfHooks.performance.now() - askedAt;
+      }
       out.requests++;
       out.acknowledged += ack.length;
       ack = [];
@@ -1327,10 +1395,26 @@ class SsfReceivers {
       }
       const sets = (answer.json && answer.json.sets) || {};
       if (Object.keys(sets).length) {
+        const caughtFrom = perfHooks.performance.now();
         await this.catchUpBeforeTaking();
+        if (pollFigures) {
+          pollFigures.waitMs += perfHooks.performance.now() - caughtFrom;
+        }
       }
       Object.keys(sets).forEach((jti) => {
+        const takenFrom = perfHooks.performance.now();
         const taken = this.acceptPolled(surface.id, sets[jti]);
+        const figures = pollFigures;
+        if (figures) {
+          const spent = perfHooks.performance.now() - takenFrom;
+          figures.sets++;
+          figures.takeMs += spent;
+          if (spent > figures.longestSetMs) {
+            figures.longestSetMs = spent;
+            figures.longestSetWhere = surface.id + ' in realm ' +
+              realms.currentId();
+          }
+        }
         out.received++;
         if (taken.status === HttpStatus.ACCEPTED) {
           ack.push(jti);
@@ -1397,9 +1481,17 @@ class SsfReceivers {
       log.debug("Leaving SsfReceivers.pollAll(). Off.");
       return total;
     }
+    const figures: PollFigures = {
+      started: perfHooks.performance.now(), scanMs: 0, surfaces: 0,
+      waitingMax: 0, requests: 0, waitMs: 0, sets: 0, takeMs: 0,
+      verifyMs: 0, actMs: 0, recordMs: 0, auditMs: 0, longestSetMs: 0,
+      longestSetWhere: '' };
+    pollFigures = figures;
     for (const realm of realms.list()) {
       await realms.run(realm, async () => {
         for (const surface of SURFACES) {
+          const scanFrom = perfHooks.performance.now();
+          figures.surfaces++;
           let record = this.streamFor(surface.id);
           // MOVED HERE AS WELL AS AT SEEDING (#771's follow-up). On 8081 the
           // two streams were still push after the build that seeds them as
@@ -1416,6 +1508,7 @@ class SsfReceivers {
           }
           if (!record || (record.delivery || {}).method !==
                          streams.DELIVERY_POLL) {
+            figures.scanMs += perfHooks.performance.now() - scanFrom;
             continue;
           }
           // AND THE ANNOUNCEMENT EVENT, for the same reason (#1091): a
@@ -1426,6 +1519,8 @@ class SsfReceivers {
           // applied is collected by the next run; an empty stream is not
           // dialled at all, which is what keeps a realm nobody uses free.
           const waiting = streams.queueOf(record).length;
+          figures.scanMs += perfHooks.performance.now() - scanFrom;
+          figures.waitingMax = Math.max(figures.waitingMax, waiting);
           if (!waiting) {
             continue;
           }
@@ -1458,8 +1553,68 @@ class SsfReceivers {
         }
       });
     }
+    if (pollFigures === figures) {
+      pollFigures = null;
+    }
+    lastFigures = figures;
+    this.reportPollFigures(figures);
     log.debug("Leaving SsfReceivers.pollAll(). " + JSON.stringify(total));
     return total;
+  }
+
+  /**
+   * The figures of this thread's last finished run of the internal poll
+   * (#2614), or null before one has run.
+   *
+   * @returns a copy of the figures
+   */
+  lastPollFigures(): PollFigures | null {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.lastPollFigures().");
+    log.debug("Leaving SsfReceivers.lastPollFigures().");
+    return lastFigures ? Object.assign({}, lastFigures) : null;
+  }
+
+  /**
+   * Says, at info, where one run of the internal poll spent its thread,
+   * when its synchronous steps held it for `POLL_REPORT_MS` or more (#2614).
+   *
+   * @param figures - the run's figures
+   * @returns the line logged, or '' when the run was below the bound
+   */
+  reportPollFigures(figures: PollFigures): string {
+    const { log } = this.deps;
+    log.debug("Entering SsfReceivers.reportPollFigures().");
+    const held = figures.scanMs + figures.takeMs;
+    if (held < POLL_REPORT_MS) {
+      log.debug("Leaving SsfReceivers.reportPollFigures(). Below the bound.");
+      return '';
+    }
+    const ms = function ms(n: number): string {
+      log.debug("Entering ms().");
+      log.debug("Leaving ms().");
+      return Math.round(n) + ' ms';
+    };
+    const other = figures.takeMs - figures.verifyMs - figures.actMs -
+      figures.recordMs - figures.auditMs;
+    const line = 'ssf: a run of the internal poll held its thread for ' +
+      ms(held) + ' of synchronous work in ' +
+      ms(perfHooks.performance.now() - figures.started) + ': finding what ' +
+      'was waiting on ' + figures.surfaces + ' stream(s) ' +
+      ms(figures.scanMs) + ' (the most waiting on one, ' +
+      figures.waitingMax + '); taking ' + figures.sets + ' SET(s) ' +
+      ms(figures.takeMs) + ' — reading and verifying ' +
+      ms(figures.verifyMs) + ', acting on them ' + ms(figures.actMs) +
+      ', recording them ' + ms(figures.recordMs) + ', auditing ' +
+      ms(figures.auditMs) + ', the rest ' + ms(Math.max(0, other)) +
+      (figures.sets ? '; the longest SET ' + ms(figures.longestSetMs) +
+        ' (' + figures.longestSetWhere + ')' : '') +
+      '. It waited ' + ms(figures.waitMs) + ' on ' + figures.requests +
+      ' poll request(s) and change-log catch-ups, which leaves the loop ' +
+      'free (#2614).';
+    log.info(line);
+    log.debug("Leaving SsfReceivers.reportPollFigures().");
+    return line;
   }
 
   // ---------------------------------------------------------------------------
@@ -2686,6 +2841,8 @@ export = {
   acceptPolled: slot.forward('acceptPolled'),
   authorizesPoll: slot.forward('authorizesPoll'),
   pollAll: slot.forward('pollAll'),
+  lastPollFigures: slot.forward('lastPollFigures'),
+  reportPollFigures: slot.forward('reportPollFigures'),
   listFor: slot.forward('listFor'),
   announcementsFor: slot.forward('announcementsFor'),
   askForAnnouncements: slot.forward('askForAnnouncements'),

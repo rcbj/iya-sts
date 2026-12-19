@@ -316,6 +316,13 @@ on a schedule in product mode only. In development mode those keys are made
 anew at every start. The CA certificates and the listener certificate are
 renewed in both modes.
 
+A rotation of a realm's signing keys, refresh-token keys, credential signers
+or request decryption keys is all or nothing. Every new key is made first,
+and the realm's key set is replaced once, on every node. A rotation that is
+refused at any step leaves the keys as they were, and the next run tries
+again. An emergency rotation still ends every session of the realm when its
+new keys are refused, and its revoked certificates stay revoked.
+
 **Signing and encryption keys of a realm**
 
 | Key | Schedule | What happens to what was already issued | Settings |

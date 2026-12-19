@@ -108,20 +108,20 @@
     "text": "partial：可申請的拒絕（context.access_request、evaluation_id、evaluated_at、reason），即領域政策以 access-request 建議標記的 Deny，透過本領域簽署的 binding_token 依值綁定（內嵌宣告與 binding_hash），並透過拒絕記錄依參照綁定；帶 Idempotency-Key 的提交、201 或 202 及 Task Handle；帶 Retry-After 的任務狀態端點；以 POST 或 DELETE 取消；六種狀態；reevaluate 完成模式、在受信任狀態中解析的 approval.id、簽發並驗證的 approval.state（仍須查找），以及以受信任事實送達政策的核准；next_action 與五種原因；每種問題類型；中繼資料成員、jwks_uri 與能力；可申請拒絕上的 request_schema_url，即同源的提交選用補充內容的 JSON Schema；在 authzen.accessRequestDisplay 開啟時，可申請拒絕與 Task Handle 上的 display，使用 advice 自己的措辭或服務以所請求語言給出的措辭。在 authzen.accessRequestForm 開啟時，提供 form_url（拒絕的主體在其中提交申請的入口網站託管表單）與 links.ticket。缺少：基礎設定檔無缺；各配套規範自己的說明寫明其所缺。"
   },
   "stsmetadata.specs.authzen-arap-callback.coverage": {
-    "en": "ca5109eae0e95b17",
-    "text": "partial：提交的回呼（endpoint、state、events），endpoint 限於管理員為請求端 PEP 註冊的 URL，為每個請求的終態事件傳送僅通知的回呼，由本領域簽署的短 JWT 驗證，並受對外政策約束。網路錯誤、逾時或 HTTP 5xx 會重試至嘗試上限；HTTP 4xx 或對外政策拒絕的 URL 不會重試。尚缺：partial 事件（BULK）與部署層級的事件訂閱。"
+    "en": "41cc18fb891ea1aa",
+    "text": "partial：提交的回呼（endpoint、state、events），endpoint 限於管理員為請求端 PEP 註冊的 URL，為每個請求的終態事件傳送僅通知的回呼，由本領域簽署的短 JWT 驗證，並受對外政策約束。網路錯誤、逾時或 HTTP 5xx 會重試至嘗試上限；HTTP 4xx 或對外政策拒絕的 URL 不會重試。在 authzen.accessRequestBulkCallbacks 開啟時，批次申請的回呼針對該批的彙總狀態傳送一次，附帶 partial 事件及其 items。在草案推出之前，以本服務自己的兩種形式提供部署層級事件訂閱：應用程式標記為 subscribe 的回呼 URL（authzen.accessRequestStandingCallbacks），以及透過 Shared Signals 傳送的 access-request-finished 事件（authzen.accessRequestSignals）。尚缺：草案自身的訂閱格式，目前尚無草案定義。"
   },
   "stsmetadata.specs.authzen-arap-catalog.coverage": {
-    "en": "10acf494ad5f24ef",
-    "text": "partial：在 authzen.accessRequestCatalogs 開啟時，政策 advice 列出權限的已記錄可申請拒絕上的 request_catalogs_url；只有一個欄位 requested_access.entitlement 的 Catalogs Document；帶 q、cursor 與 limit 的 Catalog Endpoint，只回應該拒絕所回應的呼叫端；在提交時驗證、並作為核准的可信事實帶給政策的值。缺少：scope_params（單一目錄沒有可據以限定的內容）、granted、risk_level 與 owner，以及透過代理協定提供的目錄。"
+    "en": "0e0afd23cf4520fe",
+    "text": "partial：在 authzen.accessRequestCatalogs 開啟時，政策 advice 列出權限的已記錄可申請拒絕上的 request_catalogs_url；只有一個欄位 requested_access.entitlement 的 Catalogs Document；帶 q、cursor 與 limit 的 Catalog Endpoint，只回應該拒絕所回應的呼叫端；在提交時驗證、並作為核准的可信事實帶給政策的值；在 authzen.accessRequestCatalogItemFields 開啟時，取自 advice 的 risk_level 與 owner，以及取自主體有效核准的 granted；在 authzen.accessRequestCatalogScopes 開啟時，從屬欄位 requested_access.entitlement_scope 上的 scope_params，依權限限定並在提交時驗證。缺少：透過代理協定提供的目錄。"
   },
   "stsmetadata.specs.authzen-arap-actor.coverage": {
-    "en": "3b5295559cb3ed65",
-    "text": "partial：在 authzen.accessRequestActor 開啟時，client.actor（其 id、issuer、type 及巢狀的 act 鏈）依據呼叫端自己的憑證驗證（呼叫端本身這一環，或其自身存取權杖的 act 鏈，逐環比對），否則拒絕；client.source 作為稽核中繼資料記錄；兩者都顯示給核准人，且從不作為政策事實。缺少：依鏈中某個代理方路由核准，以及以簽署斷言或部署政策證明鏈。"
+    "en": "47c9b2477fcb285e",
+    "text": "partial：在 authzen.accessRequestActor 開啟時，client.actor（其 id、issuer、type 及巢狀的 act 鏈）依據呼叫端自己的憑證驗證（呼叫端本身這一環，或其自身存取權杖的 act 鏈，逐環比對），否則拒絕；client.source 作為稽核中繼資料記錄；兩者都顯示給核准人，且從不作為政策事實；在 authzen.accessRequestActorRouting 開啟且 advice 要求時，核准路由給鏈所指明的應用程式與服務帳戶的擁有者；在 authzen.accessRequestActorAssertions 開啟時，以簽署斷言 client.actor.assertion 證明鏈（在草案推出之前為本服務自己的形式），依據繫結到其簽發者的金鑰集驗證，且只能使用一次。缺少：以部署政策證明鏈。"
   },
   "stsmetadata.specs.authzen-arap-bulk.coverage": {
-    "en": "928b93533d6878b2",
-    "text": "partial：在 authzen.accessRequestBulk 開啟時，items（每一項都帶自己的拒絕，像單一提交一樣檢查，來自同一呼叫端、關於同一應用程式）；Task Handle 的 items，每項有自己的狀態與結果，彙總狀態含 partial，沒有頂層結果；取消待處理的項，所有項都結束後回應 409；每一項單獨核准、單獨重新評估；Idempotency-Key 涵蓋整個請求本文。缺少：捆綁拒絕與批次 binding_hash（本服務只簽發逐項拒絕）、逐項回呼與 partial 事件。"
+    "en": "dc5c384a26444e28",
+    "text": "partial：在 authzen.accessRequestBulk 開啟時，items（每一項都帶自己的拒絕，像單一提交一樣檢查，來自同一呼叫端、關於同一應用程式）；Task Handle 的 items，每項有自己的狀態與結果，彙總狀態含 partial，沒有頂層結果；取消待處理的項，所有項都結束後回應 409；每一項單獨核准、單獨重新評估；Idempotency-Key 涵蓋整個請求本文。缺少：捆綁拒絕與批次 binding_hash（本服務只簽發逐項拒絕）。在 authzen.accessRequestBulkCallbacks 開啟時，批次申請上帶 partial 事件的回呼。"
   },
   "stsmetadata.specs.xacmljson.coverage": {
     "en": "033abdbeee1f8a7f",
@@ -252,8 +252,8 @@
     "text": "full——就 @ldapjs/filter 所實作的部分而言：presence、equality、substrings、greater-or-equal、less-or-equal、approximate，以及 and/or/not 複合條件。屬性描述與值的比對都不區分大小寫，因為沒有結構描述可以從中選擇比對規則。可延伸比對不會被評估；這樣的嘗試會被記錄，而不是默默視為不符，因為從用戶端看來，不支援的篩選條件與空的目錄看起來一模一樣。"
   },
   "stsmetadata.specs.rfc4519.coverage": {
-    "en": "de15f5a667667bdb",
-    "text": "minimal：此目錄所使用的「名稱」來自這份文件——cn、sn、uid、mail、givenName、member、uniqueMember，以及用來建構預先植入之樹狀結構的 groupOfNames 與 organizationalUnit 類別。「其中沒有任何內容被強制執行」，這與 RFC 4512 所記錄的缺漏相同：在此處 member 是 groupOfNames 上的 MUST，但空群組會被接受，項目可以攜帶這些屬性中的任何一個而不需要定義它們的 objectClass，且不檢查任何語法或比對規則。memberOf「不是」出自這份文件或任何其他文件——它是 Microsoft 與 OpenLDAP 的，在具備它的目錄中由伺服器維護，在此處則沒有任何東西維護它，因此用戶端可以將它寫到項目上，並與群組不一致。/admin/groups 會回報這種不一致，而不是加以隱藏。其 applicationProcess 類別是 ou=applications 下的應用程式項目所攜帶的唯一「已註冊」類別：它帶來 cn 與 description，而任何地方都沒有用於 client_id、一組重新導向 URI 或服務主體名稱的標準，因此該結構描述的其餘部分是在此自行發明的，並公布於 /admin/ldap/applications，而不是隱而不宣。"
+    "en": "09e686e5f37bd1e3",
+    "text": "minimal：此目錄所使用的「名稱」來自這份文件——cn、sn、uid、mail、givenName、member、uniqueMember，以及用來建構預先植入之樹狀結構的 groupOfNames 與 organizationalUnit 類別。「其中沒有任何內容被強制執行」，這與 RFC 4512 所記錄的缺漏相同：在此處 member 是 groupOfNames 上的 MUST，但空群組會被接受，項目可以攜帶這些屬性中的任何一個而不需要定義它們的 objectClass，且不檢查任何語法或比對規則。memberOf「不是」出自這份文件或任何其他文件——它是 Microsoft 與 OpenLDAP 的，在具備它的目錄中由伺服器維護，自 #1622 起此處亦然：它是列出某項目之群組的反向連結，任何用戶端都不得寫入，它本身也不授予任何權限。其 applicationProcess 類別是 ou=applications 下的應用程式項目所攜帶的唯一「已註冊」類別：它帶來 cn 與 description，而任何地方都沒有用於 client_id、一組重新導向 URI 或服務主體名稱的標準，因此該結構描述的其餘部分是在此自行發明的，並公布於 /admin/ldap/applications，而不是隱而不宣。"
   },
   "stsmetadata.specs.rfc8446.coverage": {
     "en": "07ba142c1f4dccd1",
@@ -966,6 +966,10 @@
   "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlements.what": {
     "en": "307d85d64e66c5d4",
     "text": "GET 拒絕的政策 advice 所列的權限，作為 Catalog Item（value 與 label）：q 符合其中任一，cursor 繼續同一搜尋，limit 上限為 50。與 Catalogs Document 相同的呼叫端。提交的 requested_access.entitlement 必須是其中之一。"
+  },
+  "stsmetadata.endpoints./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.what": {
+    "en": "bf0cbb5ef20dc910",
+    "text": "GET 某一權限下從屬欄位 requested_access.entitlement_scope 的項目，範圍參數為 entitlement（#2022，scope_params）：q、cursor 與 limit 與權限目錄相同。沒有拒絕所列的權限時回傳 400；authzen.accessRequestCatalogScopes 關閉時回傳 403。與 Catalogs Document 相同的呼叫端。"
   },
   "stsmetadata.endpoints./access/v1/access-requests/:id.what": {
     "en": "264083b977756230",
@@ -2024,8 +2028,8 @@
     "text": "非規格端點。內嵌 LDAP 目錄中的每個群組；?group=<dn> 為深入檢視。沒有目錄的程序回應 200 並附 directory:false，不存在的群組則附 found:false，因為兩者都是回答而非錯誤。此處的群組不授予任何東西，但有兩個例外：沒有任何端點依群組做決策，唯一會這麼做的兩個是 admin.readGroup 與 admin.writeGroup，它們決定誰可以使用主控台。權杖「可以」攜帶群組——groups.claim 預設開啟——而攜帶一項事實並不等於依該事實行事。對應 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "039729aa128e5462",
-    "text": "作用於內嵌目錄的非規格路徑，於 2026-09-06 新增——在此之前，此 API 能將「人」放入目錄，卻無法將其放入「群組」，因此此處通往群組的入口只有原始通訊端上的 ldapadd 與 POST /scim/v2/Groups。此模式背後有「兩個」URL。create 在 cn=<name>,ou=groups 放置一個 groupOfNames，因此依 /admin/groups 所套用的「兩種」規則都會被算作群組；名稱同時成為 cn「與」RDN，因此含有 RFC 4514 第 2.4 節在 DN 中保留之字元的名稱會被「拒絕」而非跳脫，與使用者名稱完全相同。可提供成員，每個成員可以是使用者名稱或任何 DN，因為群組可以包含另一個群組。add-member 在既有群組上寫入「一個」值，且具「冪等性」——已列出的人會回應 ok 並附 changed:false 而非錯誤——而且它不會順帶建立群組，否則名稱打錯就會變成一個新群組。未指向任何對象的成員會被拒絕：目錄在兩個方向都把群組成員限於存在的項目，因此刪除會把 DN 從每個群組移除，寫入也不能加入未指向任何對象的成員。不會在「人」的項目上寫入任何東西：memberOf 在這裡沒有任何東西維護，寫入其中的值是其他任何入口都無法移除的。「移除」成員不在這裡——那是 ldapmodify、SCIM PATCH，或針對授予主控台權限的兩個群組使用 POST /admin-api/rbac。對應 POST /admin/groups。"
+    "en": "5e7c0af16b4ed7e2",
+    "text": "作用於內嵌目錄的非規格路徑，於 2026-09-06 新增——在此之前，此 API 能將「人」放入目錄，卻無法將其放入「群組」，因此此處通往群組的入口只有原始通訊端上的 ldapadd 與 POST /scim/v2/Groups。此模式背後有「兩個」URL。create 在 cn=<name>,ou=groups 放置一個 groupOfNames，因此依 /admin/groups 所套用的「兩種」規則都會被算作群組；名稱同時成為 cn「與」RDN，因此含有 RFC 4514 第 2.4 節在 DN 中保留之字元的名稱會被「拒絕」而非跳脫，與使用者名稱完全相同。可提供成員，每個成員可以是使用者名稱或任何 DN，因為群組可以包含另一個群組。add-member 在既有群組上寫入「一個」值，且具「冪等性」——已列出的人會回應 ok 並附 changed:false 而非錯誤——而且它不會順帶建立群組，否則名稱打錯就會變成一個新群組。未指向任何對象的成員會被拒絕：目錄在兩個方向都把群組成員限於存在的項目，因此刪除會把 DN 從每個群組移除，寫入也不能加入未指向任何對象的成員。「人」的 memberOf 會自行跟隨：它是目錄為列出此人的群組維護的反向連結（#1622），任何用戶端都不得寫入，它本身也不授予任何權限。「移除」成員不在這裡——那是 ldapmodify、SCIM PATCH，或針對授予主控台權限的兩個群組使用 POST /admin-api/rbac。對應 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",
@@ -3431,6 +3435,14 @@
     "en": "fc2116e31d3ead37",
     "text": "詢問此次登入要使用哪些可動態選擇的角色，然後以該選擇啟動被暫停的工作階段"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "條款變更時再次詢問（#1395）。開啟 selfService.reacceptance（預設關閉）後，如果某人已記錄的接受所對應的條款或隱私聲明版本早於現在要求的版本，則其在登入畫面上的登入會在角色步驟之後、任何登入後活動之前被暫停，本頁面列出每個新版本及其連結。接受（/authn-api/mfa/{id}/terms）會記錄所顯示的版本並啟動工作階段；拒絕不記錄任何內容、不啟動工作階段，並返回登入畫面。沒有已記錄接受的人不會被詢問；無法顯示本頁面的入口（聯合、錢包、SPNEGO、憑證）不會被拒絕：此人會在下次於登入畫面登入時被詢問。需要由被暫停的登入產生的 ?mfa= 識別碼，因此直接存取會回應 400。"
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "請某人接受新條款或新的隱私聲明，然後建立其暫停的登入工作階段"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "「第二種第二要素」（2026-09-10）。對於已註冊驗證器應用程式的人，成功的密碼步驟會來到這裡，此端點會要求輸入其應用程式所顯示的六位數字。成功時工作階段記錄 amr [\"pwd\",\"otp\"]——RFC 8176 的值，其登錄項目指名 RFC 4226 與 RFC 6238——以及 acr \"mfa\"，這是本服務能誠實宣稱兩個要素的唯一情況。**代碼在兩種模式下都會真正檢查**，與其前面的密碼不同：一個接受任意六位數字的一次性密碼驗證器不是寬鬆，而是故障，這是 SPNEGO 論證的再次應用。依身分「以及」依位址進行速率限制，因為六位數字只有一百萬個值，是本服務中最小的搜尋空間。「GET 是安全金鑰畫面上的 *use a code instead* 連結」，不會建立任何東西——它為已存在的步驟繪製頁面，並對沒有註冊的人拒絕。**它不為任何人註冊**，這正是它與旁邊的 /authn/webauthn 的全部差異：註冊意味著會看到共用密鑰，因此它發生在 /portal/mfa 或使用啟用連結時，絕不在登入畫面上。自 #572 起是登入介面的一個頁面：代碼傳送至 /authn-api/mfa/{id}/totp。"
@@ -3658,6 +3670,10 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
     "en": "26fc9f7a66659a20",
     "text": "非規範（#1072）。角色步驟的選擇，依該步驟的提供內容和每個角色的資格政策核對；被暫停的工作階段隨之啟動。"
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "非規範（#1395）。條款步驟的回應：接受時，該步驟顯示的版本在此人的註冊鎖下被記錄（期間版本若已提高，則重新顯示該步驟），被暫停的工作階段隨即啟動；拒絕時，不記錄任何內容，也不啟動工作階段。"
   },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",

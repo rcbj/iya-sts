@@ -335,8 +335,28 @@ Over SCIM that refusal is a 500.
 
 What counts as a group is two rules: an entry under `ou=groups`, **or** an entry
 with a group object class wherever it sits. `member` and `uniqueMember` hold DNs
-and `memberUid` holds a bare name. Nesting is shown and never expanded, and
-nothing maintains `memberOf`.
+and `memberUid` holds a bare name. Nesting is shown and never expanded.
+
+**The directory keeps `memberOf` and `stsMemberOfRole` on every member**
+(since 1.2.0). `memberOf` holds the DN of each group that lists the entry, and
+`stsMemberOfRole` the DN of each role under `ou=roles` that names it — both
+direct only, both updated with every membership change through any door (the
+console, `/admin-api`, SCIM, an LDAP add, modify, delete or rename), and
+neither writable by a client (`STS-LDAP-0076`). When several nodes change
+memberships at once their writes are merged, and the scheduler job
+`ldap.back-link-repair` (daily, and **Run now** on `/admin/scheduler`) sets
+every link to what the groups and roles say.
+
+**Upgrading a store from before 1.2.0.** A `memberOf` a client wrote used to
+grant the group even when the group did not list the entry. It grants nothing
+now: group membership is what the group lists, written only by an
+administrator (`admin:write`, Admin Write). The realm's first
+`ldap.back-link-repair` run drops every `memberOf` value no group's member
+list backs, records each one in the audit log as
+`directory.memberof-dropped` (the entry and the group it named), logs the
+count (`STS-LDAP-0307`) and records `stsBackLinkVersion: 1` on the realm's
+base entry. Nothing has to be run by hand. Where a dropped value was a real
+membership, add the person to the group.
 
 **A group grants nothing by being a group.** The exceptions are the groups a
 role or roster names: the console's `cn=admin-read` and `cn=admin-write`, the
@@ -459,7 +479,7 @@ provisioning client must.
 | `groups.claim` | `STS_GROUPS_CLAIM` | `true` | yes | Puts the person's directory groups in every access token, ID Token and SAML assertion, omitted for somebody in no group. |
 | `groups.claimName` | `STS_GROUPS_CLAIM_NAME` | `groups` | yes | The claim or SAML attribute name the groups are carried under. |
 | `groups.claimValue` | `STS_GROUPS_CLAIM_VALUE` | `cn` | yes | Whether each group is named by its common name or its whole DN. |
-| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `true` | yes | Whether a group named in the person's own `memberOf` counts when the group does not list them back. |
+| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `false` | yes | **Retired in 1.2.0 and ignored**: a person's own `memberOf` never counts. Still accepted; on, it logs `STS-REG-0381` once per process. |
 | `groups.claimMaxBytes` | `STS_GROUPS_CLAIM_MAX_BYTES` | `4096` | yes | The largest groups claim an access token or ID Token carries. Past it the token points at `/oauth2/groups` for the whole list instead (OpenID Connect Core section 5.6.2). `0` turns the cap off. |
 | `credentials.factorScanLimit` | `STS_CREDENTIALS_FACTOR_SCAN_LIMIT` | `5000` | yes | How many entries the second-factor columns on `/admin/users` and `GET /admin-api/mfa` read before they stop. |
 | `logout.ldapDisconnect` | `LOGOUT_LDAP_DISCONNECT` | `true` | yes | Whether a sign-out closes the directory connections bound as that person. |
@@ -787,8 +807,8 @@ specification named per group (RFC 4519, RFC 4524's COSINE, RFC 2798's
 inetOrgPerson, RFC 2307's NIS, RFC 4512's operational and root-DSE attributes,
 RFC 4530, RFC 5020, RFC 3045, PKCS#9), and this service's own inventions, each
 saying why nothing standard was used. `memberOf` sits in neither: it is
-ubiquitous and was never registered by anybody, and its conventional spelling
-must not be read as the attribute being maintained — nothing here maintains it.
+ubiquitous and was never registered by anybody. Since 1.2.0 the directory
+maintains it, as Active Directory and OpenLDAP's `memberof` overlay do.
 
 Each name is written once, as the canonical spelling, and the lower-cased key is
 derived from it, so a typo cannot hide in a key. Four sets of spellings reach

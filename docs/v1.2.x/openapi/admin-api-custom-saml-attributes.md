@@ -82,7 +82,6 @@ Scope: `admin:read`.
 | `groups.grants` | string |  |  |
 | `groups.loaded` | boolean |  |  |
 | `groups.maxBytes` | integer |  |  |
-| `groups.memberOfCounts` | boolean |  |  |
 | `groups.precedence` | string |  |  |
 | `groups.preview` | object |  |  |
 | `groups.preview.application` | string |  |  |
@@ -96,10 +95,8 @@ Scope: `admin:read`.
 | `groups.preview.groups[].rule` | string, or null |  |  |
 | `groups.preview.groups[].via` | list |  |  |
 | `groups.preview.groups[].via[]` | string |  |  |
-| `groups.preview.groups[].viaMemberOf` | boolean |  |  |
 | `groups.preview.key` | string, or null |  |  |
 | `groups.preview.loaded` | boolean |  |  |
-| `groups.preview.memberOfCounts` | boolean |  |  |
 | `groups.preview.reason` | string |  |  |
 | `groups.preview.user` | string |  |  |
 | `groups.preview.valueForm` | string, or null |  |  |

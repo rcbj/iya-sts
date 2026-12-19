@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Wo ein NEUER Schlüssel einer Zertifizierungsstelle erzeugt wird: die Root, jede Intermediate und jede Issuing CA – die Schlüssel, die auch die CRLs und OCSP-Antworten dieses Dienstes signieren. **`auto` erzeugt sie im HSM, wenn eines konfiguriert ist** (keys.signingKeyToken nennt ein Token, das dieser Prozess geöffnet hat, und der Keystore ist persistent, wie im Produktmodus), sonst in Software; `on` verlangt das HSM und baut ohne es keine CA (STS-PKI-0313); `off` belässt sie in Software. Im HSM ist ein CA-Schlüssel sensitiv, nicht exportierbar, darf nur signieren und signiert außerhalb der Event-Loop. Ein Post-Quanten- oder hybrider CA-Schlüssel und ein Schlüssel, den das Modul nicht erzeugen kann, bleibt in Software (STS-PKI-0314). Ein bereits vorhandener CA-Schlüssel wird bei einer Änderung NICHT verschoben: Erzeugen Sie auf /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm) einen neuen Schlüssel im HSM. Jeder Prozess und jeder Cluster-Knoten braucht dasselbe Token. Token-Signatur-, TLS-, Kerberos- und Datenschlüssel sind nicht betroffen (keys.signingKeyStore ist die Einstellung der Token-Signaturschlüssel)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Einen abgelösten CA-Schlüssel im HSM nach so vielen Tagen vernichten"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Wie lange ein CA-Schlüssel im HSM wartet, sobald keine CA ihn mehr verwendet (eine neu ausgestellte Issuing CA, ein neu aufgebauter Zweig, eine ersetzte Root, eine Neuverschlüsselung ins HSM, ein entfernter Vertrauensbereich), bevor der tägliche Job pki.hsm-key-destroy seine Schlüsselobjekte im Token vernichtet. Er wartet außerdem, bis das letzte Zertifikat, für das der Schlüssel zertifiziert wurde, abgelaufen ist, denn nichts, was die CA signiert hat, überdauert es. Die Vernichtung ist unwiderruflich und wird je Schlüssel protokolliert; 0 vernichtet nichts, und die abgelösten Schlüssel bleiben wie bisher im Token."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Zertifikate und Schlüssel, die der Workbench-Speicher je Vertrauensbereich behält"
@@ -9839,6 +9847,22 @@
     "en": "5809e31e9afa317e",
     "text": "Das AuthZEN Access Request Catalog Profile (#1204): Eine aufgezeichnete anforderbare Ablehnung, deren Advice Werte urn:sts:xacml:advice:access-request:entitlement aufführt, trägt request_catalogs_url, ihr Catalogs Document und ihr Catalog Endpoint antworten dem Aufrufer, dem die Ablehnung geantwortet wurde, eine Einreichung muss eine der Berechtigungen in requested_access.entitlement wählen, und die Genehmigung bringt sie als vertrauenswürdige Tatsache zur Richtlinie. Aus: Die Berechtigungen des Advice werden ignoriert und die beiden Endpunkte antworten 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Details der Katalogelemente bei Zugriffsanfragen"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Die Catalog-Item-Member des AuthZEN Access Request Catalog Profile, Abschnitt 8 (#2022): risk_level und owner einer Berechtigung, aus entitlement-risk und entitlement-owner des Advice (value|text), und granted: true, wo das Subjekt bereits eine gültige Genehmigung davon hält, die derselbe Aufrufer für dasselbe Tupel angefragt hat. Informativ für den PEP, nie eine Entscheidung. Erfordert authzen.accessRequestCatalogs. Aus: Ein Element ist nur sein Wert und sein Label."
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Abhängiger Katalog bei Zugriffsanfragen"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Die scope_params des AuthZEN Access Request Catalog Profile (#2022): Wo der Advice entitlement-scope-Elemente angibt (entitlement|value|label), nennt das Catalogs Document ein zweites Feld, requested_access.entitlement_scope, dessen Catalog Endpoint durch die gewählte Berechtigung eingegrenzt wird (der eine akzeptierte Scope-Parameter), und eine Einreichung muss für diese Berechtigung eines seiner Elemente wählen. Die Genehmigung bringt es als vertrauenswürdige Tatsache zur Richtlinie. Erfordert authzen.accessRequestCatalogs. Aus: Die Elemente des Advice werden ignoriert."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Handelnde Parteien bei Zugriffsanfragen"
@@ -9846,6 +9870,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "Das AuthZEN Actor Delegation Profile (#1204): Die client.actor-Kette einer Zugriffsanfrage wird gegen den eigenen Berechtigungsnachweis des Aufrufers geprüft (ein Glied, das der Aufrufer selbst ist, oder die act-Kette seines eigenen Zugriffstokens) und sonst abgelehnt, und client.source wird aufgezeichnet. Beide werden den Genehmigern und dem Audit-Log gezeigt, und keines ist eine Richtlinientatsache. Aus: Beide werden angenommen und nie gelesen."
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Zugriffsanfragen nach handelnder Partei weiterleiten"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "Weiterleitung der Genehmigung nach einem Akteur (#2022, das AuthZEN Actor Delegation Profile, Abschnitt 3): Wo der Advice einer anforderbaren Ablehnung approver-actor-owners nennt, sind die Besitzer jeder Anwendung und jedes Dienstkontos dieses Realms, die die geprüfte client.actor-Kette der Anfrage nennt, ebenfalls Genehmiger: aufgelistet, per Mail benachrichtigt und nach der Zugriffskontrollrichtlinie berechtigt. Erfordert authzen.accessRequestActor. Aus: Dieser Advice wird an niemanden weitergeleitet."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Akteur-Assertions bei Zugriffsanfragen"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Der eigene Nachweis dieses Dienstes für eine Akteurskette (#2022), bis das AuthZEN Actor Delegation Profile vorliegt: client.actor.assertion, ein JWT, dessen iss für die Kette bürgt (sub, dann act), mit dem Zugriffsanfrage-Endpunkt dieses Realms als Audience, azp der einreichende PEP, höchstens zehn Minuten gültig, einmal verbraucht. Geprüft gegen die Schlüsselsätze, die der Truststore-Anwendungsfall authzen-actor-assertion nennt und die an actor-issuer:<iss> gebunden sind. Erfordert authzen.accessRequestActor. Aus: Das Member wird ignoriert."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9855,6 +9895,14 @@
     "en": "8abb7e835c531ac9",
     "text": "Das AuthZEN Bulk Access Requests Profile (#1204): Eine Einreichung mit items, jedes mit seiner eigenen Ablehnung, wird Element für Element wie eine einzelne geprüft und beantwortet ein Task Handle, dessen Status seine Elemente zusammenfasst (partial, wenn sie verschieden geendet haben) und dessen Elemente jeweils ihr eigenes Ergebnis tragen. Jedes Element wird für sich genehmigt und neu bewertet. Aus: items wird wie bisher abgelehnt."
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Callbacks bei Sammel-Zugriffsanfragen"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Ein Callback bei einer Sammel-Zugriffsanfrage (#2022, das AuthZEN Callback Notifications Profile zusammen mit dem Bulk Access Requests Profile): an die registrierten URLs des Aufrufers gebunden wie der einer einzelnen Anfrage und einmal gesendet, sobald kein Element mehr wartet, für den zusammengefassten Status (approved, denied, expired, cancelled, failed oder partial, wenn die Elemente verschieden geendet haben), mit dem Task Handle des Bündels und seinen items. Wird wiederholt wie jeder Callback. Erfordert authzen.accessRequestBulk. Aus: Ein Callback bei einer Sammelanfrage wird abgelehnt."
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "Elemente einer Sammel-Zugriffsanfrage"
@@ -9862,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Die meisten Elemente, die eine Sammel-Zugriffsanfrage tragen darf (#1204). Jedes zählt gegen authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Dauerhafte Abonnements für Zugriffsanfragen"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Das eigene Ereignisabonnement dieses Dienstes auf Bereitstellungsebene (#2022), bis die AuthZEN-Entwürfe vorliegen: Die in set-callbacks mit subscribe markierte Callback-URL einer Anwendung (höchstens eine) erhält jedes Ereignis jeder Zugriffsanfrage, die die Anwendung ohne eigenen Callback einreicht, gesendet und wiederholt wie der Callback einer Anfrage, einmal pro Ereignis im ganzen Cluster. Aus: Die Markierung bleibt erhalten und wird ignoriert."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Zugriffsanfrage-Ereignisse über Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Das eigene Ereignisabonnement dieses Dienstes auf Bereitstellungsebene über Shared Signals (#2022), bis die AuthZEN-Entwürfe vorliegen: Jede Zugriffsanfrage, die eine Anwendung eingereicht hat, sendet urn:iya:sts:secevent:event-type:access-request-finished an die Streams, die der Anwendung gehören, sobald sie abgeschlossen ist, einmal pro Status im ganzen Cluster. Es trägt den Task und seinen Status-Endpunkt, nie das Ergebnis. Aus: Es wird nichts gesendet."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11180,12 +11244,12 @@
     "text": "Ob jeder Wert der Common Name der Gruppe (`developers`) oder ihr ganzes DN (`cn=developers,ou=groups,dc=example,dc=com`) ist. Beides tut der echte Identity Provider von jemandem — ein OIDC-Anbieter sendet gewöhnlich Namen und Active Directory sendet DNs —, und ein Client, der immer nur eines davon ausgewertet hat, hat den anderen Pfad nie durchlaufen."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Dem eigenen memberOf eines Eintrags glauben"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Dem eigenen memberOf eines Eintrags glauben (zurückgezogen, ignoriert)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Ob eine Gruppe, die das eigene `memberOf` der PERSON nennt, als Mitgliedschaft zählt, wenn der Gruppeneintrag die Person nicht seinerseits aufführt. Nichts in diesem Verzeichnis pflegt memberOf — es ist nicht einmal ein Standardattribut —, daher erzeugt ein Client, der es schreibt, genau diese Abweichung, und /admin/groups existiert zum Teil, um sie zu ZEIGEN. Diese Einstellung legt fest, welcher Seite davon ein Token glaubt. Standardmäßig ein, weil einem Client, der memberOf geschrieben und keinen Claim erhalten hat, nichts darüber gesagt wurde, warum; aus ist der Weg, auf dem der Gruppeneintrag die einzige Autorität bleibt. So oder so muss die Gruppe hier EXISTIEREN — ein memberOf, das nichts nennt, erfindet keine Gruppe, die in ein Token gesetzt wird."
+    "en": "2fb69449ede4dcb2",
+    "text": "ZURÜCKGEZOGEN AM 2026-12-19 UND IGNORIERT. Dem eigenen memberOf einer Person wird nie geglaubt: Das Verzeichnis führt es aus den Gruppen, die sie aufführen, kein Client darf es schreiben, und ein Gruppen-Claim trägt die Gruppen, die eine Person aufführen, und sonst nichts. Die Einstellung wird weiter akzeptiert, damit eine Konfiguration, die sie nennt, weiter startet; eingeschaltet ändert sie nichts und wird einmal je Prozess protokolliert (STS-REG-0381). Entfernen Sie sie."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14159,6 +14223,14 @@
     "en": "807b209cdd2761ef",
     "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Selbstverwaltung anzeigen"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "An, die Vorgabe, darf das Benutzerportal diese Seite zeigen. Aus bleibt die Seite aus der Spalte, und ein direkter Aufruf zeichnet nichts davon. Aus gilt auch gegenüber einem Nachweis, den die Person bereits besitzt. An holt keine Seite zurück, die ein Protokollschalter ausgeschaltet hat."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Rollen, die Sie besitzen anzeigen"
@@ -14518,6 +14590,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Erneut fragen, wenn sich die Bedingungen ändern"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "Eine Person, deren gespeicherte Zustimmung eine ältere Version der Bedingungen oder der Datenschutzerklärung nennt als die jetzt verlangte, wird nach der Anmeldung am Anmeldebildschirm und vor dem Start der Sitzung gebeten, der neuen zuzustimmen. Eine Ablehnung startet keine Sitzung. Eine Person ohne gespeicherte Zustimmung wird nicht gefragt. Setzt eingeschalteten Self-Service voraus."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

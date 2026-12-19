@@ -107,6 +107,10 @@
     "en": "2fc2571728b32fa3",
     "text": "Ang catalog ng mga entitlement ng isang kahilingan sa access"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "Ang dependent na catalog ng isang kahilingan sa access"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "Status ng task ng isang access request"
@@ -2111,6 +2115,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Hakbang ng dynamic na tungkulin"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Hakbang ng bagong mga tuntunin"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Hakbang ng one-time code bilang second factor"
@@ -2314,6 +2322,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "Piliin ang mga dynamic na tungkulin ng pag-sign in na ito"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Tanggapin o tanggihan ang bagong mga tuntunin pagkatapos mag-sign in"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

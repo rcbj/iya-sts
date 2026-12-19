@@ -2235,6 +2235,7 @@ Scope: `admin:read`.
 | `accessRequests.rows` | list |  |  |
 | `accessRequests.rows[].action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `accessRequests.rows[].actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `accessRequests.rows[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `accessRequests.rows[].actor.chain` | list |  |  |
 | `accessRequests.rows[].actor.chain[].id` | string |  |  |
 | `accessRequests.rows[].actor.chain[].issuer` | string |  |  |
@@ -2248,6 +2249,7 @@ Scope: `admin:read`.
 | `accessRequests.rows[].approval.id` | string |  |  |
 | `accessRequests.rows[].approval.revoked` | boolean |  |  |
 | `accessRequests.rows[].approvers` | object |  |  |
+| `accessRequests.rows[].approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `accessRequests.rows[].approvers.groups` | list |  |  |
 | `accessRequests.rows[].approvers.groups[]` | string |  |  |
 | `accessRequests.rows[].approvers.owners` | boolean |  |  |
@@ -2272,6 +2274,7 @@ Scope: `admin:read`.
 | `accessRequests.rows[].decidedBy` | string |  |  |
 | `accessRequests.rows[].emergency` | boolean |  |  |
 | `accessRequests.rows[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `accessRequests.rows[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `accessRequests.rows[].expiresAt` | number |  |  |
 | `accessRequests.rows[].finishedAt` | number |  |  |
 | `accessRequests.rows[].formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2455,6 +2458,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2468,6 +2472,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2492,6 +2497,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2518,6 +2524,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2531,6 +2538,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2555,6 +2563,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2606,6 +2615,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2619,6 +2629,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2643,6 +2654,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2669,6 +2681,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2682,6 +2695,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2706,6 +2720,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2757,6 +2772,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2770,6 +2786,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2794,6 +2811,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2820,6 +2838,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2833,6 +2852,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -2857,6 +2877,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2976,6 +2997,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -2989,6 +3011,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -3013,6 +3036,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -3039,6 +3063,7 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
@@ -3052,6 +3077,7 @@ Scope: `admin:write`.
 | `task.approval.id` | string |  |  |
 | `task.approval.revoked` | boolean |  |  |
 | `task.approvers` | object |  |  |
+| `task.approvers.actorOwners` | boolean |  | The advice routes approval to the owners of a verified actor too (#2022, `approver-actor-owners`). |
 | `task.approvers.groups` | list |  |  |
 | `task.approvers.groups[]` | string |  |  |
 | `task.approvers.owners` | boolean |  |  |
@@ -3076,6 +3102,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -3169,7 +3196,7 @@ Scope: `admin:write`.
 
 **Set the access request callback URLs of an AuthZEN caller**
 
-Replaces the callback URLs registered for a caller (#1180, #1202): an application's appAuthzenCallbackUri, and appAuthzenCallbackConfig where a URL overrides authzen.callbackAttempts or authzen.callbackBackoffS; a person's or service account's stsAuthzenCallbackUri, which takes no override. An access request's callback.endpoint must match a URL exactly; this service never dials a callback URL taken from a request alone. https only, at most eight. One per line, or a URL followed by attempts=N and backoff=S. Empty clears them. Audited.
+Replaces the callback URLs registered for a caller (#1180, #1202): an application's appAuthzenCallbackUri, and appAuthzenCallbackConfig where a URL overrides authzen.callbackAttempts or authzen.callbackBackoffS; a person's or service account's stsAuthzenCallbackUri, which takes no override. An access request's callback.endpoint must match a URL exactly; this service never dials a callback URL taken from a request alone. https only, at most eight. One per line, or a URL followed by attempts=N, backoff=S and subscribe (#2022: at most one URL, a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on). Empty clears them. Audited.
 
 **Mirrors** `POST /admin/xacml#xacml-tab-authzen` on the admin console.
 

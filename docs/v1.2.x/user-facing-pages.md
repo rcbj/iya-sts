@@ -39,6 +39,7 @@ started the sign-in.
 | One-time code step | `/authn/totp` | Types the code from an authenticator app | Yes |
 | Recovery code step | `/authn/backup-code` | Types one recovery code instead of the usual second factor | Yes |
 | Password as the second factor | `/authn/password-factor` | Types a password after a wallet, or an emailed code or link, as the first factor | Yes |
+| New terms | `/authn/terms` | After signing in, accepts a new version of the terms or the privacy notice, or declines and is not signed in ([Self-registration](self-registration.md#when-the-terms-change)) | Yes |
 | Post-login activity | `/authn/post-login` | After signing in, does what the realm asks — registers a post-quantum passkey, moves mail encryption to a post-quantum key, or enrols new PIV certificates — or skips it while allowed ([Post-login activities](post-login-activities.md)) | Yes |
 | Emailed code | `/authn/email-code` | Types the code that was mailed | Yes |
 | Emailed sign-in link | `/authn/email-link`, `/authn/email-link/open` | Waits for the link, then opens it | Yes |
@@ -249,6 +250,7 @@ not drawn.
 | Email address and verification | `/portal/email`, `/portal/verify-email` |
 | Sign-in names | `/portal/pseudonyms`, `/portal/verify-pseudonym`. [What one is](people.md#sign-in-names) |
 | Claim languages | `/portal/claim-languages`. [Claims languages](oauth-oidc.md#claims-languages) |
+| Self-service: your profile, how you sign in, linked providers, sessions, your data and deletion, each part shown while its switch is on. [Self-registration](self-registration.md#the-hosted-self-service-page) | `/portal/self-service` |
 | Forgotten password | `/portal/forgot-password`, `/portal/reset-password` |
 | Account activation | `/portal/activate` |
 | Change your password | `/portal/password` |

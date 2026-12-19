@@ -107,6 +107,10 @@
     "en": "2fc2571728b32fa3",
     "text": "فهرس استحقاقات طلب وصول"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "الفهرس التابع لطلب وصول"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "حالة مهمة طلب وصول"
@@ -2111,6 +2115,10 @@
     "en": "d10487ebcbc8b238",
     "text": "خطوة الأدوار الديناميكية"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "خطوة الشروط الجديدة"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "خطوة العامل الثاني بالرمز لمرة واحدة"
@@ -2314,6 +2322,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "اختيار الأدوار الديناميكية لتسجيل الدخول هذا"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "قبول الشروط الجديدة أو رفضها بعد تسجيل الدخول"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

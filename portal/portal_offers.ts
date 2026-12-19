@@ -399,6 +399,10 @@ class PortalOffers {
       email: PortalOffers.pageOn('email', true),
       pseudonyms: PortalOffers.pageOn('pseudonyms', true),
       claimLanguages: PortalOffers.pageOn('claimLanguages', true),
+      // SELF-SERVICE (#1395): the realm's master switch. Each section of
+      // the page is the switch product's, which the page's view answers.
+      selfService: PortalOffers.pageOn('selfService',
+        PortalOffers.isTrue('selfService.enabled')),
       ownedRoles: PortalOffers.pageOn('ownedRoles', true),
       ownedGroups: PortalOffers.pageOn('ownedGroups', true),
       ownedServiceAccounts: PortalOffers.pageOn(

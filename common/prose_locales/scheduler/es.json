@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Reemplaza la clave que este servicio creó para su propio aceptador por una nueva clave aleatoria con el siguiente kvno en cuanto tiene krb5.serviceKeyRotationIntervalDays, conservando la que reemplaza durante lo más que puede vivir un ticket emitido con ella, y nunca mientras esa ventana esté abierta. Una clave cuyo keytab se entregó se informa como pendiente en lugar de rotarse: su servicio necesita instalar el keytab nuevo."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparación de los vínculos inversos del directorio"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Ajusta memberOf y stsMemberOfRole de cada entrada a los grupos que la incluyen y a los roles que la nombran, y elimina lo que dejó una escritura fallida o dos nodos a la vez. La primera ejecución de un reino después de #1622 elimina cada valor de memberOf que una entrada escribió para sí misma y que su grupo no incluye, y registra cada uno en el registro de auditoría para que una pertenencia real pueda volver a añadirse."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Mantenimiento del espejo de conexiones LDAP"
@@ -566,6 +574,14 @@
   "sched.jobs.pki.ca-renew.describe": {
     "en": "8879042a18ef5cc5",
     "text": "Renueva la raíz, luego cada CA intermedia y luego cada CA emisora dentro de su plazo de antelación (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) con la misma clave y el mismo sujeto, de modo que todo lo que firmó se sigue verificando. Una raíz renovada se publica junto a la que reemplaza hasta que esta caduca. Una CA importada la renueva su operador."
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Destrucción de claves de CA sustituidas en el HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Destruye una clave de CA en el HSM que ya no usa ninguna CA (una CA emisora reemitida, una rama reconstruida, una raíz sustituida, un dominio de confianza eliminado) cuando han pasado pki.hsmKeyDestroyGraceDays y ha caducado el último certificado sobre la clave, para que el token no se llene. Cada destrucción queda auditada y es irreversible."
   },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",

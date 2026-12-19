@@ -605,6 +605,10 @@ const ACTIONS = [
   { action: 'pki.ca.renew', category: 'service',
     label: 'A certificate authority\'s certificate was renewed over its ' +
            'own key' },
+  // #2354: a superseded CA key destroyed in its HSM token by its job.
+  { action: 'pki.ca.hsm-key-destroy', category: 'service',
+    label: 'A superseded certificate authority key was destroyed in the ' +
+           'HSM' },
   { action: 'tls.server-certificate.renew', category: 'service',
     label: 'The listener certificate was renewed' },
   { action: 'keys.credential-signer.rotate', category: 'service',
@@ -906,6 +910,15 @@ const ACTIONS = [
     label: 'A bound connection ended with an Unbind' },
   { action: 'directory.disconnect', category: 'directory',
     label: 'A bound connection closed without an Unbind' },
+  // WHAT THE memberOf UPGRADE DROPPED (#1622, rcbj's decision of
+  // 2026-12-19): one row per value an entry wrote for itself in its own
+  // memberOf that the group's member list did not back, naming the entry
+  // (the target, and `detail.entry`) and the group (`detail.group`), so an
+  // administrator can add back a membership that was real. Written once per
+  // realm, by `ldap/back_links.ts`'s first repair.
+  { action: 'directory.memberof-dropped', category: 'directory',
+    label: 'The memberOf upgrade dropped a value an entry had written for ' +
+           'itself that its group did not list' },
 
   // Two rather than one, because "this application exists" and "this
   // application did something again" are different facts and a reader filtering

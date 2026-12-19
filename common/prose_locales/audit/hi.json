@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "एक प्रमाणपत्र प्राधिकरण का प्रमाणपत्र उसकी अपनी कुंजी पर नवीनीकृत किया गया"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "HSM में एक बदली गई प्रमाणपत्र प्राधिकरण कुंजी नष्ट की गई"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "लिसनर प्रमाणपत्र नवीनीकृत किया गया"
@@ -862,6 +866,10 @@
   "audit.actions.directory.disconnect.label": {
     "en": "bcd2a9278e87d9d7",
     "text": "एक bind किया गया कनेक्शन बिना Unbind के बंद हुआ"
+  },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "memberOf अपग्रेड ने वह मान हटा दिया जो किसी प्रविष्टि ने स्वयं के लिए लिखा था और जिसे उसका समूह सूचीबद्ध नहीं करता था"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",

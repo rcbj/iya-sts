@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "Ang sertipiko ng isang certificate authority ay na-renew sa sarili nitong susi"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "Nasira sa HSM ang isang napalitang certificate authority key"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "Ang sertipiko ng listener ay na-renew"
@@ -862,6 +866,10 @@
   "audit.actions.directory.disconnect.label": {
     "en": "bcd2a9278e87d9d7",
     "text": "Nagsara nang walang Unbind ang isang naka-bind na koneksyon"
+  },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "Inalis ng upgrade ng memberOf ang isang value na isinulat ng entry para sa sarili nito na hindi inililista ng grupo nito"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",

@@ -785,6 +785,7 @@ var config = {
     rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
     caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
     caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
+    hsmKeyDestroyGraceDays: 30,                                                                                                            // Destroy a superseded CA key in the HSM after this many days
     maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
@@ -1418,9 +1419,9 @@ var config = {
 
   // --- XACML -----------------------------------------------------------
   conditionalAccess: {
-    enabled: false,          // Conditional access
-    maxPolicies: 200,        // Conditional access policies a realm may hold
-    signalTtlMinutes: 1440   // How long a shared signal counts
+    enabled: false,         // Conditional access
+    maxPolicies: 200,       // Conditional access policies a realm may hold
+    signalTtlMinutes: 1440  // How long a shared signal counts
   },
 
   // --- AuthZEN ---------------------------------------------------------
@@ -1449,9 +1450,16 @@ var config = {
     accessRequestDisplay: false,       // Display hints on access requests
     accessRequestForm: false,          // Hosted form for access requests
     accessRequestCatalogs: false,      // Catalogs for access requests
+    accessRequestCatalogItemFields: false, // Catalog item details on access requests
+    accessRequestCatalogScopes: false, // Dependent catalog on access requests
     accessRequestActor: false,         // Acting parties on access requests
+    accessRequestActorRouting: false,  // Route access requests by actor
+    accessRequestActorAssertions: false, // Actor assertions on access requests
     accessRequestBulk: false,          // Bulk access requests
+    accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
     accessRequestMaxBulkItems: 16,     // Items in one bulk access request
+    accessRequestStandingCallbacks: false, // Standing access request subscriptions
+    accessRequestSignals: false,       // Access request events over Shared Signals
     callbackAttempts: 5,               // Access request callback attempts
     callbackBackoffS: 60,              // Access request callback backoff (seconds)
     externalPdp: false,                // Ask an external PDP before a token exchange.
@@ -1637,11 +1645,11 @@ var config = {
 
   // --- Group claim -----------------------------------------------------
   groups: {
-    claim: true,             // Carry a groups claim
-    claimName: "groups",     // Claim name
-    claimValue: "cn",        // What names a group
-    claimFromMemberOf: true, // Believe an entry's own memberOf
-    claimMaxBytes: 4096      // Largest groups claim in a token (bytes)
+    claim: true,              // Carry a groups claim
+    claimName: "groups",      // Claim name
+    claimValue: "cn",         // What names a group
+    claimFromMemberOf: false, // Believe an entry's own memberOf (retired, ignored)
+    claimMaxBytes: 4096       // Largest groups claim in a token (bytes)
   },
 
   // --- Roles -----------------------------------------------------------
@@ -1988,6 +1996,7 @@ var config = {
     email: true,                      // Show Email
     pseudonyms: true,                 // Show Sign-in names
     claimLanguages: true,             // Show Claim languages
+    selfService: true,                // Show Self-service
     ownedRoles: true,                 // Show Roles you own
     ownedGroups: true,                // Show Groups you own
     ownedServiceAccounts: true,       // Show Service accounts you own
@@ -2040,6 +2049,7 @@ var config = {
     termsAcceptanceRequired: false,       // Terms acceptance required
     privacyConsentRequired: false,        // Privacy consent required
     marketingConsent: false,              // Offer marketing consent
+    reacceptance: false,                  // Ask again when terms change
     botProtection: false,                 // Bot protection
     accountDeletion: false,               // Account deletion
     sessionManagement: false,             // Session management

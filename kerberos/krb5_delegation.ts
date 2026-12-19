@@ -534,6 +534,35 @@ class Krb5Delegation {
   }
 
   /**
+   * The S4UUserID with the user the KDC resolved in place of the one the
+   * request named (#2705): an NT-ENTERPRISE name answered by its canonical
+   * name, which the reply's PA-S4U-X509-USER then carries and checksums.
+   * The nonce, the certificate and the options are the request's bytes.
+   * MIT's client takes the reply's name as the user it then expects in the
+   * ticket (`verify_s4u2self_reply()`), so the two must agree.
+   *
+   * @param parsed - what readS4uX509User() returned
+   * @param cname - the canonical `{ type, name }`
+   * @param crealm - the canonical realm
+   * @returns a copy of `parsed` whose `userIdRaw`, `cname` and `crealm` name
+   *   the canonical user
+   */
+  static withUser(parsed: Json, cname: Json, crealm: string): Json {
+    log.debug("Entering Krb5Delegation.withUser().");
+    const fields = asn1.readTaggedSequence(
+      asn1.readTlv(parsed.userIdRaw, 0).value);
+    const userIdRaw = asn1.encTaggedSequence([
+      { tag: 0, value: fields[0].raw },
+      { tag: 1, value: msgs.encPrincipalName(cname) },
+      { tag: 2, value: asn1.encGeneralString(crealm) },
+      { tag: 3, value: fields[3] ? fields[3].raw : null },
+      { tag: 4, value: fields[4] ? fields[4].raw : null }]);
+    log.debug("Leaving Krb5Delegation.withUser().");
+    return Object.assign({}, parsed, { userIdRaw: userIdRaw, cname: cname,
+                                       crealm: crealm });
+  }
+
+  /**
    * The person a PA-S4U-X509-USER certificate names: the certificate this
    * realm's TLS client or enrollment Issuing CA issued, signed by it and not
    * revoked, carrying clientAuth and one `urn:sts:person:` name (or a
@@ -642,6 +671,7 @@ export = {
   userFromCertificate: Krb5Delegation.userFromCertificate,
   verifyS4uX509User: Krb5Delegation.verifyS4uX509User,
   replyS4uX509User: Krb5Delegation.replyS4uX509User,
+  withUser: Krb5Delegation.withUser,
   ensureSeeded: (): void => instance.ensureSeeded(),
   isProtected: (name: string[], realm: string): boolean =>
     instance.isProtected(name, realm),

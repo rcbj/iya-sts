@@ -440,7 +440,9 @@ const STEP_PAGES = {
   '/authn/email-link': 'email-link',
   '/authn/email-link/open': 'email-link-open',
   // The post-login activity (#1096).
-  '/authn/post-login': 'post-login'
+  '/authn/post-login': 'post-login',
+  // The terms step (#1395).
+  '/authn/terms': 'terms'
 };
 
 /**

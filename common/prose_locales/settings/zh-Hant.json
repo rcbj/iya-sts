@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "新的憑證授權機構金鑰在何處產生：Root、每個 Intermediate 與每個 Issuing CA，其金鑰也簽署本服務的 CRL 與 OCSP 回應。**`auto` 在設定了 HSM 時於其中產生**（keys.signingKeyToken 指定本程序已開啟的權杖，且金鑰庫是持久的，如產品模式），否則在軟體中產生；`on` 要求 HSM，沒有則拒絕建置 CA（STS-PKI-0313）；`off` 將其保留在軟體中。在 HSM 中，CA 金鑰是敏感的、不可匯出、只能簽署，並在事件迴圈之外簽署。後量子或混合 CA 金鑰，以及模組無法產生的金鑰，保留在軟體中（STS-PKI-0314）。變更此設定時，已有的 CA 金鑰不會被移動：請在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）為其在 HSM 中更換金鑰。每個程序與每個叢集節點都需要同一個權杖。權杖簽署、TLS、Kerberos 與資料金鑰不受影響（keys.signingKeyStore 是權杖簽署金鑰的設定）。"
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "在這麼多天後銷毀 HSM 中已被取代的 CA 金鑰"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "當 HSM 中的憑證授權單位金鑰已沒有任何 CA 持有（重新簽發的簽發 CA、重建的分支、被替換的根、移入 HSM 的金鑰更換、已刪除的信任領域）後，在每日工作 pki.hsm-key-destroy 銷毀其在權杖中的金鑰物件之前等待多久。它也會等到該金鑰被認證的最後一張憑證過期，因為 CA 簽署的任何內容都不會比它存續更久。銷毀無法復原，並按金鑰記入稽核；0 表示不銷毀任何內容，已被取代的金鑰像以前一樣留在權杖中。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台儲存區保留的憑證與金鑰數（每個領域）"
@@ -9839,6 +9847,22 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog 設定檔（#1204）：advice 列出 urn:sts:xacml:advice:access-request:entitlement 值的已記錄可申請拒絕帶有 request_catalogs_url，其 Catalogs Document 與 Catalog Endpoint 只回應該拒絕所回應的呼叫端，提交必須在 requested_access.entitlement 中選擇其中一項權限，核准會將其作為可信事實帶給政策。關閉時忽略 advice 的權限，兩個端點回應 403。"
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "存取申請中的目錄項目詳情"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "AuthZEN Access Request Catalog 設定檔第 8 節的 Catalog Item 成員（#2022）：權限的 risk_level 與 owner，取自 advice 的 entitlement-risk 與 entitlement-owner（value|text），以及 granted: true——當主體已持有同一呼叫端為同一元組申請的該權限的有效核准時。僅供 PEP 參考，從不是決定。需要 authzen.accessRequestCatalogs。關閉時，一個項目只有其值與標籤。"
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "存取申請的從屬目錄"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog 設定檔的 scope_params（#2022）：當 advice 給出 entitlement-scope 項目（entitlement|value|label）時，Catalogs Document 會指明第二個欄位 requested_access.entitlement_scope，其 Catalog Endpoint 依所選權限限定（唯一接受的範圍參數），提交時必須為該權限選擇其中一個項目。核准將其作為可信事實帶給政策。需要 authzen.accessRequestCatalogs。關閉時，advice 中的項目被忽略。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "存取申請中的代理方"
@@ -9846,6 +9870,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation 設定檔（#1204）：存取申請的 client.actor 鏈依據呼叫端自己的憑證驗證（即呼叫端本身這一環，或其自身存取權杖的 act 鏈），否則拒絕；client.source 會被記錄。兩者都顯示給核准人並寫入稽核日誌，均不作為政策事實。關閉時兩者都被接受但從不讀取。"
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "依代理方路由存取申請"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "依代理方路由核准（#2022，AuthZEN Actor Delegation 設定檔第 3 節）：當可申請拒絕的 advice 指明 approver-actor-owners 時，申請中經驗證的 client.actor 鏈所指明的本領域每個應用程式或服務帳戶的擁有者也是核准人：被列出、收到郵件，並依存取控制政策具備資格。需要 authzen.accessRequestActor。關閉時，該 advice 不路由給任何人。"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "存取申請中的代理方斷言"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "在 AuthZEN Actor Delegation 設定檔推出之前，本服務自己對代理方鏈的證明（#2022）：client.actor.assertion，一個 JWT，其 iss 為該鏈（sub，然後 act）作擔保，對象為本領域的存取申請端點，azp 為提交的 PEP，有效期最多十分鐘，只能使用一次。依據 authzen-actor-assertion 信任存放區用途所指明、且繫結到 actor-issuer:<iss> 的金鑰集進行驗證。需要 authzen.accessRequestActor。關閉時，該成員被忽略。"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9855,6 +9895,14 @@
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests 設定檔（#1204）：帶 items 的提交（每一項都帶自己的拒絕）會像單一提交一樣逐項檢查，並回應一個 Task Handle，其狀態彙總各項（各項結局不同時為 partial），每一項都帶有自己的結果。每一項單獨核准、單獨重新評估。關閉時 items 照舊被拒絕。"
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "批次存取申請的回呼"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "批次存取申請上的回呼（#2022，AuthZEN Callback Notifications 設定檔搭配 Bulk Access Requests 設定檔）：與單一申請的回呼一樣限於呼叫端註冊的 URL，在沒有待處理項時傳送一次，回報彙總狀態（approved、denied、expired、cancelled、failed，或各項結局不同時為 partial），並附帶該批的 Task Handle 及其 items。像任何回呼一樣重試。需要 authzen.accessRequestBulk。關閉時，批次申請上的回呼被拒絕。"
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "一個批次存取申請中的項數"
@@ -9862,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "一個批次存取申請最多可攜帶的項數（#1204）。每一項都計入 authzen.accessRequestMaxPending。"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "存取申請的常設訂閱"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "在 AuthZEN 草案推出之前，本服務自己的部署層級事件訂閱（#2022）：應用程式在 set-callbacks 中標記為 subscribe 的回呼 URL（最多一個）會接收該應用程式在未附帶自身回呼的情況下提交的每個存取申請的每個事件，其傳送與重試方式與申請的回呼相同，在整個叢集中每個事件一次。關閉時，該標記會保留並被忽略。"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "透過 Shared Signals 傳送的存取申請事件"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "在 AuthZEN 草案推出之前，本服務自己透過 Shared Signals 的部署層級事件訂閱（#2022）：應用程式提交的每個存取申請在完成後，會向該應用程式擁有的串流傳送 urn:iya:sts:secevent:event-type:access-request-finished，在整個叢集中每個狀態一次。它攜帶任務及其狀態端點，從不攜帶結果。關閉時，不傳送任何內容。"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11180,12 +11244,12 @@
     "text": "每個值是群組的通用名稱（`developers`）還是其完整 DN（`cn=developers,ou=groups,dc=example,dc=com`）。兩者都是真實身分提供者會做的——OIDC 提供者通常傳送名稱，Active Directory 傳送 DN——而只解析過其中一種的用戶端從未執行過另一條路徑。"
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "採信項目自身的 memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "採信項目自身的 memberOf（已停用，忽略）"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "當群組項目未反向列出某人時，由「該人員」自身 `memberOf` 所指名的群組是否算作成員資格。此目錄中沒有任何東西會維護 memberOf——它甚至不是標準屬性——因此寫入它的用戶端正好會造成這種不一致，而 /admin/groups 存在的部分原因就是為了「顯示」它。此設定決定權杖採信哪一方。預設開啟，因為寫入了 memberOf 卻沒有得到宣告的用戶端，完全沒有被告知原因；關閉則讓群組項目保持為唯一權威。無論哪種情況，群組都必須「存在」於此——未指名任何東西的 memberOf 不會虛構出一個群組放入權杖。"
+    "en": "2fb69449ede4dcb2",
+    "text": "已於 2026-12-19 停用並被忽略。個人自身的 memberOf 從不被採信：目錄根據列出此人的群組來維護它，任何用戶端都不得寫入，群組宣告只攜帶列出此人的群組。該設定仍被接受，因此提到它的設定仍能啟動；開啟後不會改變任何內容，並且每個程序記錄一次（STS-REG-0381）。請將其刪除。"
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14159,6 +14223,14 @@
     "en": "807b209cdd2761ef",
     "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "顯示自助服務"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "開啟（預設）時，使用者入口網站可以顯示此頁面。關閉時，該頁面不出現在欄目中，直接造訪也不會繪製它的任何內容。關閉優先於此人已持有的憑證。開啟不會恢復已被通訊協定開關關閉的頁面。"
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "顯示您擁有的角色"
@@ -14518,6 +14590,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "條款變更時再次詢問"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "如果某人記錄的接受所指的條款或隱私權聲明版本早於現在要求的版本，則在登入畫面登入後、工作階段開始之前，會請其接受新版本。拒絕則不會開始任何工作階段。沒有接受記錄的人不會被詢問。需要開啟自助服務。"
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "证书颁发机构的证书已在其自身密钥上续期"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "已在 HSM 中销毁一个已被取代的证书颁发机构密钥"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "监听器证书已续期"
@@ -862,6 +866,10 @@
   "audit.actions.directory.disconnect.label": {
     "en": "bcd2a9278e87d9d7",
     "text": "已绑定的连接未经 Unbind 即被关闭"
+  },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "memberOf 升级删除了一个条目为自己写入、而其组并未列出的值"
   },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",

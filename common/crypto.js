@@ -24598,6 +24598,58 @@ function forgetHsmKeys() {
   log.debug('Leaving forgetHsmKeys().');
 }
 
+// ---------------------------------------------------------------------------
+// A SUPERSEDED KEY DESTROYED IN ITS TOKEN (#2354). `common/pki.js`'s
+// `pki.hsm-key-destroy` job decides WHICH key and WHEN (a CA key nothing
+// holds any more, past its grace and its certificate's validity); this is
+// only the act: every object under the reference's CKA_ID — the private
+// and the public half, and for a composite (#2637) both pairs — destroyed
+// with C_DestroyObject on the token's control thread, off the event loop.
+// The token is found through the resolver slot asked `tokenOnly`, so a key
+// already gone is not a failure to find it: it answers 0 objects. What this
+// thread held for the reference is forgotten either way.
+// ---------------------------------------------------------------------------
+/**
+ * Destroys every object of one HSM key in its token: both halves of the
+ * pair, and both pairs of a composite. Irreversible.
+ *
+ * @param text - the key's reference (`pkcs11-key:v1:…`)
+ * @returns a promise of how many objects were destroyed (0: already gone)
+ * @throws STS-KEYS-0206 for a value that is not a reference, or a token
+ *   this thread cannot reach; the module's own error for a refusal
+ */
+async function destroyHsmKeyAsync(text) {
+  log.debug('Entering destroyHsmKeyAsync().');
+  const ref = hsmRefOf(text);
+  if (!ref || !pkcs11KeyResolver) {
+    log.debug('Leaving destroyHsmKeyAsync(). Not a reference here.');
+    throw errorCodes.mark(new Error('a key in the HSM was named to be ' +
+      'destroyed and ' + (ref ? 'this process holds no PKCS#11 token'
+                              : 'the value is not an HSM key reference')),
+      'STS-KEYS-0206');
+  }
+  const ids = ref.composite
+    ? [String(ref.composite.ml || ''), String(ref.composite.trad || '')]
+    : [String(ref.id || '')];
+  if (ids.some(function (id) {
+    return !/^[0-9a-f]{2,}$/i.test(id);
+  })) {
+    log.debug('Leaving destroyHsmKeyAsync(). No CKA_ID.');
+    throw errorCodes.mark(new Error('the HSM key reference names no ' +
+      'CKA_ID to destroy'), 'STS-KEYS-0206');
+  }
+  const found = await pkcs11KeyResolver(ref, { async: true,
+                                               tokenOnly: true });
+  let destroyed = 0;
+  for (const id of ids) {
+    destroyed += Number(await found.token.destroyByIdAsync(
+      Buffer.from(id, 'hex'))) || 0;
+  }
+  hsmKeys.delete(String(text));
+  log.debug('Leaving destroyHsmKeyAsync(). ' + destroyed + ' object(s).');
+  return destroyed;
+}
+
 function hsmRefText(ref) {
   log.debug('Entering hsmRefText().');
   log.debug('Leaving hsmRefText().');
@@ -27990,6 +28042,8 @@ module.exports = {
   findPkcs11KeyPairAsync: findPkcs11KeyPairAsync,
   hsmRefsIn: hsmRefsIn,
   resolveHsmKeysAsync: resolveHsmKeysAsync,
+  // A superseded CA key destroyed in its token (#2354).
+  destroyHsmKeyAsync: destroyHsmKeyAsync,
   forgetHsmKeys: forgetHsmKeys,
   pkcs11Capabilities: pkcs11Capabilities,
   // --- section 18: certificate field checks (#1360) ---

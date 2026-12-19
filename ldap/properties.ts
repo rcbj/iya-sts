@@ -79,6 +79,8 @@ class LdapProperties {
   static readonly OWNER_REFERENCE_LIMIT = 1000;
   // ldap/ldap_server.js
   static readonly MAX_GROUP_OWNERS = 25;
+  // ldap/ldap_server.js: the back-link repair's interval (#1622), a day.
+  static readonly BACK_LINK_REPAIR_EVERY_MS = 86400000;
   // ldap/person_editor.ts
   static readonly MAX_VALUE_LENGTH = 1024;
   // ldap/pseudonym_rules.js

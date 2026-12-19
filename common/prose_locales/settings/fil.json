@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Kung saan ginagawa ang BAGONG susi ng certificate authority: ang Root, bawat Intermediate at bawat Issuing CA, ang mga susing pumipirma rin sa mga CRL at sagot sa OCSP ng serbisyong ito. **Ang `auto` ay gumagawa ng mga ito sa HSM kapag may naka-configure** (pinangangalanan ng keys.signingKeyToken ang token na binuksan ng prosesong ito, at nananatili ang keystore, gaya sa product mode) at sa software kung hindi; hinihingi ng `on` ang HSM at tumatangging bumuo ng CA kung wala ito (STS-PKI-0313); pinananatili ng `off` ang mga ito sa software. Sa HSM, sensitibo ang susi ng CA, hindi mailalabas, pumipirma lamang, at pumipirma sa labas ng event loop. Ang post-quantum o hybrid na susi ng CA, at ang susing hindi kayang gawin ng module, ay nananatili sa software (STS-PKI-0314). HINDI inililipat ang susi ng CA na hawak na kapag binago ito: palitan ang susi nito sa HSM sa /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Kailangan ng bawat proseso at bawat node ng cluster ang parehong token. Hindi apektado ang mga susi sa pagpirma ng token, TLS, Kerberos at data (ang keys.signingKeyStore ang setting ng mga susi sa pagpirma ng token)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Sirain ang isang napalitang CA key sa HSM pagkalipas ng ganitong dami ng araw"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Gaano katagal naghihintay ang isang certificate authority key sa HSM, kapag wala nang CA na humahawak dito (isang muling inilabas na Issuing CA, isang muling binuong sangay, isang napalitang Root, isang re-key papunta sa HSM, isang inalis na trust realm), bago sirain ng araw-araw na job na pki.hsm-key-destroy ang mga key object nito sa token. Naghihintay din ito hanggang mag-expire ang huling certificate na pinagsertipikahan ng key, dahil walang nilagdaan ng CA ang lumalampas dito. Hindi na maibabalik ang pagsira at naka-audit ito bawat key; walang sinisira ang 0, at nananatili sa token ang mga napalitang key gaya ng dati."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Mga certificate at key na itinatago ng workbench store, bawat realm"
@@ -9839,6 +9847,22 @@
     "en": "5809e31e9afa317e",
     "text": "Ang AuthZEN Access Request Catalog Profile (#1204): ang isang naitalang pagtangging maaaring hilingin na ang advice ay naglilista ng mga halagang urn:sts:xacml:advice:access-request:entitlement ay may request_catalogs_url, sumasagot ang Catalogs Document at Catalog Endpoint nito sa tumawag na sinagot ng pagtanggi, kailangang pumili ang isang pagsusumite ng isa sa mga entitlement sa requested_access.entitlement, at dinadala ito ng pag-apruba sa patakaran bilang pinagkakatiwalaang katotohanan. Kapag naka-off, binabalewala ang mga entitlement ng advice at sumasagot ng 403 ang dalawang endpoint."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Mga detalye ng catalog item sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Ang mga Catalog Item member ng AuthZEN Access Request Catalog Profile, seksiyon 8 (#2022): ang risk_level at owner ng isang entitlement, mula sa entitlement-risk at entitlement-owner ng advice (value|text), at granted: true kapag may hawak na ang subject na buhay na pag-apruba nito na hiniling ng parehong tumatawag para sa parehong tuple. Pang-impormasyon para sa PEP, hindi kailanman isang desisyon. Kailangan ang authzen.accessRequestCatalogs. Kapag naka-off, ang item ay ang halaga at label lamang nito."
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Dependent na catalog sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Ang scope_params ng AuthZEN Access Request Catalog Profile (#2022): kapag nagbibigay ang advice ng mga entitlement-scope item (entitlement|value|label), pinapangalanan ng Catalogs Document ang ikalawang field, requested_access.entitlement_scope, na ang Catalog Endpoint ay nililimitahan ng napiling entitlement (ang iisang scope parameter na tinatanggap), at kailangang pumili ang isang pagsusumite ng isa sa mga item nito para sa entitlement na iyon. Dinadala ito ng pag-apruba sa patakaran bilang pinagkakatiwalaang katotohanan. Kailangan ang authzen.accessRequestCatalogs. Kapag naka-off, binabalewala ang mga item ng advice."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Mga kumikilos na partido sa mga kahilingan sa access"
@@ -9846,6 +9870,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "Ang AuthZEN Actor Delegation Profile (#1204): sinusuri ang client.actor chain ng isang kahilingan sa access laban sa sariling credential ng tumatawag (isang link na ang tumatawag mismo, o ang act chain ng sarili nitong access token) at tinatanggihan kung hindi, at itinatala ang client.source. Parehong ipinapakita sa mga tagapag-apruba at sa audit log, at wala sa mga ito ang katotohanan ng patakaran. Kapag naka-off, parehong tinatanggap at hindi kailanman binabasa."
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Iruta ang mga kahilingan sa access ayon sa kumikilos na partido"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "Pagruruta ng pag-apruba ayon sa isang actor (#2022, ang AuthZEN Actor Delegation Profile, seksiyon 3): kapag ang advice ng isang pagtangging maaaring hilingin ay nagbabanggit ng approver-actor-owners, ang mga may-ari ng bawat application o service account ng realm na ito na binabanggit ng na-verify na client.actor chain ng kahilingan ay mga tagapag-apruba rin: nakalista, pinapadalhan ng mail at karapat-dapat sa ilalim ng patakaran sa access control. Kailangan ang authzen.accessRequestActor. Kapag naka-off, hindi niruruta ang advice na iyon sa kahit sino."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Mga actor assertion sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Ang sariling patunay ng serbisyong ito ng isang actor chain (#2022), habang hinihintay ang AuthZEN Actor Delegation Profile: client.actor.assertion, isang JWT na ang iss ay nananagot para sa chain (sub, pagkatapos ay act), naka-audience sa access request endpoint ng realm na ito, ang azp ay ang nagsusumiteng PEP, nabubuhay nang hindi hihigit sa sampung minuto, ginagamit nang isang beses. Sinusuri laban sa mga key set na pinapangalanan ng truststore use case na authzen-actor-assertion na naka-bind sa actor-issuer:<iss>. Kailangan ang authzen.accessRequestActor. Kapag naka-off, binabalewala ang member."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9855,6 +9895,14 @@
     "en": "8abb7e835c531ac9",
     "text": "Ang AuthZEN Bulk Access Requests Profile (#1204): ang isang pagsusumite na may items, bawat isa ay may sariling pagtanggi, ay sinusuri isa-isa gaya ng iisang pagsusumite, at sumasagot ng iisang Task Handle na ang katayuan ay pinagsasama ang mga item nito (partial kapag magkakaiba ang kinalabasan) at ang bawat item ay may sariling resulta. Ang bawat item ay inaaprubahan at muling sinusuri nang hiwalay. Kapag naka-off, tinatanggihan ang items gaya ng dati."
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Mga callback sa mga bulk na kahilingan sa access"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Isang callback sa isang bulk na kahilingan sa access (#2022, ang AuthZEN Callback Notifications Profile kasama ang Bulk Access Requests Profile): nililimitahan sa mga nakarehistrong URL ng tumatawag gaya ng sa iisang kahilingan, at ipinapadala nang isang beses kapag wala nang item na nakabinbin, para sa pinagsamang katayuan (approved, denied, expired, cancelled, failed, o partial kapag magkakaiba ang kinalabasan ng mga item), kasama ang Task Handle ng bundle at ang items nito. Sinusubukang muli gaya ng anumang callback. Kailangan ang authzen.accessRequestBulk. Kapag naka-off, tinatanggihan ang callback sa isang bulk na kahilingan."
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "Mga item sa isang maramihang kahilingan sa access"
@@ -9862,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Ang pinakamaraming item na maaaring dalhin ng isang maramihang kahilingan sa access (#1204). Ang bawat isa ay binibilang sa authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Mga nakatayong subscription sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Ang sariling event subscription ng serbisyong ito sa antas ng deployment (#2022), habang hinihintay ang mga draft ng AuthZEN: ang callback URL ng isang application na may markang subscribe sa set-callbacks (hindi hihigit sa isa) ay tumatanggap ng bawat event ng bawat kahilingan sa access na isinusumite ng application nang walang sariling callback, ipinapadala at sinusubukang muli gaya ng callback ng isang kahilingan, isang beses bawat event sa buong cluster. Kapag naka-off, pinananatili at binabalewala ang marka."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Mga event ng kahilingan sa access sa Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Ang sariling event subscription ng serbisyong ito sa antas ng deployment sa Shared Signals (#2022), habang hinihintay ang mga draft ng AuthZEN: bawat kahilingan sa access na isinumite ng isang application ay nagpapadala ng urn:iya:sts:secevent:event-type:access-request-finished sa mga stream na pagmamay-ari ng application kapag natapos ito, isang beses bawat katayuan sa buong cluster. Dala nito ang task at ang status endpoint nito, hindi kailanman ang resulta. Kapag naka-off, walang ipinapadala."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11180,12 +11244,12 @@
     "text": "Kung ang bawat value ay ang common name ng group (`developers`) o ang buong DN nito (`cn=developers,ou=groups,dc=example,dc=com`). Pareho itong ginagawa ng tunay na identity provider ng isang tao — karaniwang nagpapadala ng mga pangalan ang OIDC provider at nagpapadala ng mga DN ang Active Directory — at ang client na isa lang ang na-parse kailanman ay hindi pa napapatakbo ang kabilang path."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Paniwalaan ang sariling memberOf ng entry"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Paniwalaan ang sariling memberOf ng entry (retirado, binabalewala)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Kung ang group na pinapangalanan ng sariling `memberOf` ng TAO ay binibilang na membership kapag hindi siya inililista pabalik ng group entry. Walang anuman sa directory na ito ang nagme-maintain ng memberOf — hindi pa nga ito standard na attribute — kaya ang client na sumusulat nito ay gumagawa mismo ng ganoong hindi pagkakasundo, at umiiral ang /admin/groups bahagyang para IPAKITA ito. Ang setting na ito ang pumipili kung aling panig ang pinaniniwalaan ng token. Naka-on bilang default, dahil ang client na sumulat ng memberOf at walang nakuhang claim ay walang nasabihan kung bakit; ang off ang paraan para manatiling tanging awtoridad ang group entry. Alinman dito, dapat UMIIRAL dito ang group — ang memberOf na walang pinapangalanan ay hindi nag-iimbento ng group na ilalagay sa token."
+    "en": "2fb69449ede4dcb2",
+    "text": "NIRETIRO NOONG 2026-12-19 AT BINABALEWALA. Hindi kailanman pinaniniwalaan ang sariling memberOf ng tao: pinapanatili ito ng directory mula sa mga grupong naglilista sa kanila, walang client na maaaring sumulat nito, at ang groups claim ay nagdadala lamang ng mga grupong naglilista sa tao. Tinatanggap pa rin ang setting, kaya patuloy na nagsisimula ang configuration na nagpapangalan dito; kapag naka-on, wala itong binabago at isang beses itong itinatala bawat proseso (STS-REG-0381). Alisin ito."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14159,6 +14223,14 @@
     "en": "807b209cdd2761ef",
     "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Ipakita ang Self-service"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Ipakita ang Mga role na pag-aari mo"
@@ -14518,6 +14590,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Magtanong muli kapag nagbago ang mga tuntunin"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "Ang taong ang naitalang pagtanggap ay tumutukoy sa mas lumang bersyon ng mga tuntunin o ng abiso sa privacy kaysa sa kinakailangan ngayon ay hihilingang tanggapin ang bago pagkatapos mag-sign in sa sign-in screen, bago magsimula ang session. Ang pagtanggi ay hindi nagsisimula ng session. Hindi tinatanong ang taong walang naitalang pagtanggap. Kailangang naka-on ang Self-service."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

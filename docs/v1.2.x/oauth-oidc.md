@@ -1176,6 +1176,9 @@ three ML-DSA names are in the JOSE registry; the other nine are draft names,
 so a proof made with one works with this service but may not work with
 other servers. `keys.postQuantumSigning` off removes all twelve.
 
+An OKP key under `EdDSA` may be Ed25519 or Ed448: RFC 8037 lets the key's
+`crv` choose the curve. Ed448 proofs were refused until #2708.
+
 **Turning it off (`oauth2.keyBinding`, #315).** Key Binding is on by
 default. Because `bound_key` is advertised in `scopes_supported`, a relying
 party that asks for every advertised scope and knows nothing of Key Binding

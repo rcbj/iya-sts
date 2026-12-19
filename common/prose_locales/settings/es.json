@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Dónde se genera una clave NUEVA de autoridad de certificación: la raíz, cada intermedia y cada CA emisora, las claves que también firman las CRL y las respuestas OCSP de este servicio. **`auto` las genera en el HSM cuando hay uno configurado** (keys.signingKeyToken nombra un token que este proceso abrió y el almacén de claves persiste, como en el modo producto) y en software en otro caso; `on` exige el HSM y se niega a construir una CA sin él (STS-PKI-0313); `off` las mantiene en software. En el HSM una clave de CA es sensible, no se puede extraer, solo puede firmar y firma fuera del bucle de eventos. Una clave de CA poscuántica o híbrida, y una clave que el módulo no puede generar, se queda en software (STS-PKI-0314). Una clave de CA ya existente NO se mueve cuando esto cambia: genérele una clave nueva en el HSM en /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Cada proceso y cada nodo del clúster necesita el mismo token. No afecta a las claves de firma de tokens, TLS, Kerberos ni de datos (keys.signingKeyStore es el ajuste de las claves de firma de tokens)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Destruir una clave de CA sustituida en el HSM tras estos días"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Cuánto espera una clave de autoridad de certificación en el HSM, una vez que ninguna CA la usa (una CA emisora reemitida, una rama reconstruida, una raíz sustituida, un cambio de clave al HSM, un dominio de confianza eliminado), antes de que la tarea diaria pki.hsm-key-destroy destruya sus objetos de clave en el token. También espera a que caduque el último certificado para el que se certificó la clave, ya que nada de lo que firmó la CA lo sobrevive. La destrucción es irreversible y se audita por clave; 0 no destruye nada, y las claves sustituidas permanecen en el token como antes."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certificados y claves que guarda el almacén del banco de trabajo, por dominio"
@@ -9839,6 +9847,22 @@
     "en": "5809e31e9afa317e",
     "text": "El perfil AuthZEN Access Request Catalog (#1204): una denegación solicitable registrada cuyo advice enumera valores urn:sts:xacml:advice:access-request:entitlement lleva request_catalogs_url, su Catalogs Document y su Catalog Endpoint responden al llamador al que se respondió la denegación, una solicitud debe elegir uno de los derechos en requested_access.entitlement, y la aprobación lo lleva a la política como hecho de confianza. Desactivado, los derechos del advice se ignoran y los dos puntos de conexión responden 403."
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "Detalles de los elementos del catálogo en las solicitudes de acceso"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "Los miembros Catalog Item del perfil AuthZEN Access Request Catalog, sección 8 (#2022): el risk_level y el owner de un derecho, tomados de entitlement-risk y entitlement-owner del advice (value|text), y granted: true cuando el sujeto ya tiene una aprobación vigente de ese derecho pedida por el mismo llamador para la misma tupla. Informativo para el PEP, nunca una decisión. Requiere authzen.accessRequestCatalogs. Desactivado, un elemento es solo su valor y su etiqueta."
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Catálogo dependiente en las solicitudes de acceso"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Los scope_params del perfil AuthZEN Access Request Catalog (#2022): cuando el advice da elementos entitlement-scope (entitlement|value|label), el Catalogs Document nombra un segundo campo, requested_access.entitlement_scope, cuyo Catalog Endpoint se acota por el derecho elegido (el único parámetro de ámbito aceptado), y un envío debe elegir uno de sus elementos para ese derecho. La aprobación lo lleva a la política como hecho de confianza. Requiere authzen.accessRequestCatalogs. Desactivado, los elementos del advice se ignoran."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Partes que actúan en las solicitudes de acceso"
@@ -9846,6 +9870,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "El perfil AuthZEN Actor Delegation (#1204): la cadena client.actor de una solicitud de acceso se verifica con la propia credencial del llamador (un eslabón que es el propio llamador, o la cadena act de su propio token de acceso) y se rechaza en otro caso, y client.source se registra. Ambos se muestran a los aprobadores y al registro de auditoría, y ninguno es un hecho de la política. Desactivado, ambos se aceptan y nunca se leen."
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "Enrutar las solicitudes de acceso por la parte que actúa"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "El enrutamiento de la aprobación por un actor (#2022, el perfil AuthZEN Actor Delegation, sección 3): cuando el advice de una denegación solicitable nombra approver-actor-owners, los propietarios de cada aplicación o cuenta de servicio de este dominio que nombra la cadena client.actor verificada de la solicitud también son aprobadores: listados, avisados por correo y habilitados según la política de control de acceso. Requiere authzen.accessRequestActor. Desactivado, ese advice no se enruta a nadie."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Aserciones de actor en las solicitudes de acceso"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "La prueba propia de este servicio de una cadena de actores (#2022), a la espera del perfil AuthZEN Actor Delegation: client.actor.assertion, un JWT cuyo iss avala la cadena (sub, luego act), con audiencia el endpoint de solicitudes de acceso de este dominio, azp el PEP que lo envía, con una vida de diez minutos como máximo, gastado una sola vez. Se verifica con los conjuntos de claves que nombra el caso de uso de almacén de confianza authzen-actor-assertion y que están vinculados a actor-issuer:<iss>. Requiere authzen.accessRequestActor. Desactivado, el miembro se ignora."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9855,6 +9895,14 @@
     "en": "8abb7e835c531ac9",
     "text": "El perfil AuthZEN Bulk Access Requests (#1204): una solicitud con items, cada uno con su propia denegación, se comprueba elemento a elemento como una solicitud única, y responde un solo Task Handle cuyo estado agrega sus elementos (partial cuando terminaron de forma distinta) y cuyos elementos llevan cada uno su propio resultado. Cada elemento se aprueba y se reevalúa por separado. Desactivado, items se rechaza como antes."
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "Callbacks en las solicitudes de acceso en bloque"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "Un callback en una solicitud de acceso en bloque (#2022, el perfil AuthZEN Callback Notifications junto con el perfil Bulk Access Requests): limitado a las URL registradas del llamador como el de una solicitud única, y enviado una vez que ningún elemento está pendiente, para el estado agregado (approved, denied, expired, cancelled, failed, o partial cuando los elementos terminaron de forma distinta), con el Task Handle del lote y sus items. Se reintenta como cualquier callback. Requiere authzen.accessRequestBulk. Desactivado, se rechaza un callback en una solicitud en bloque."
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "Elementos de una solicitud de acceso en bloque"
@@ -9862,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "El máximo de elementos que puede llevar una solicitud de acceso en bloque (#1204). Cada uno cuenta para authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Suscripciones permanentes a solicitudes de acceso"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "La suscripción a eventos propia de este servicio a nivel de despliegue (#2022), a la espera de los borradores de AuthZEN: la URL de callback de una aplicación marcada subscribe en set-callbacks (como máximo una) recibe cada evento de cada solicitud de acceso que la aplicación envía sin callback propio, enviado y reintentado como el callback de una solicitud, una vez por evento en todo el clúster. Desactivado, la marca se conserva y se ignora."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Eventos de solicitudes de acceso por Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "La suscripción a eventos propia de este servicio a nivel de despliegue por Shared Signals (#2022), a la espera de los borradores de AuthZEN: cada solicitud de acceso que envió una aplicación envía urn:iya:sts:secevent:event-type:access-request-finished a los flujos que posee la aplicación una vez que termina, una vez por estado en todo el clúster. Lleva la tarea y su endpoint de estado, nunca el resultado. Desactivado, no se envía nada."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11180,12 +11244,12 @@
     "text": "Si cada valor es el nombre común del grupo (`developers`) o su DN completo (`cn=developers,ou=groups,dc=example,dc=com`). Ambos son lo que hace el proveedor de identidad real de alguien — un proveedor OIDC suele enviar nombres y Active Directory envía DN — y un cliente que solo ha analizado uno de ellos nunca ha ejecutado la otra ruta."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Creer el propio memberOf de una entrada"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Creer el propio memberOf de una entrada (retirado, se ignora)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Si un grupo nombrado por el propio `memberOf` de la PERSONA cuenta como pertenencia cuando la entrada del grupo no la incluye a su vez. Nada en este directorio mantiene memberOf — ni siquiera es un atributo estándar —, así que un cliente que lo escribe crea exactamente esa discrepancia, y /admin/groups existe en parte para MOSTRARLA. Este ajuste es de qué lado de ella se pone un token. Activado por defecto, porque a un cliente que escribió memberOf y no obtuvo ningún claim no se le ha dicho nada sobre por qué; desactivado es como la entrada del grupo sigue siendo la única autoridad. En cualquier caso el grupo tiene que EXISTIR aquí — un memberOf que no nombra nada no inventa un grupo para ponerlo en un token."
+    "en": "2fb69449ede4dcb2",
+    "text": "RETIRADO EL 2026-12-19 Y SE IGNORA. Nunca se cree el propio memberOf de una persona: el directorio lo mantiene a partir de los grupos que la incluyen, ningún cliente puede escribirlo y un claim de grupos lleva los grupos que incluyen a la persona y nada más. El ajuste se sigue aceptando, de modo que una configuración que lo nombra sigue arrancando; activado, no cambia nada y se registra una vez por proceso (STS-REG-0381). Elimínelo."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14159,6 +14223,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Mostrar Autoservicio"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Mostrar Roles de los que es propietario"
@@ -14518,6 +14590,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Volver a preguntar cuando cambien los términos"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "A una persona cuya aceptación registrada nombra una versión de los términos o del aviso de privacidad anterior a la que se exige ahora se le pide que acepte la nueva después de iniciar sesión en la pantalla de inicio de sesión, antes de que empiece la sesión. Rechazarla no inicia ninguna sesión. A una persona sin aceptación registrada no se le pregunta. Requiere el autoservicio activado."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

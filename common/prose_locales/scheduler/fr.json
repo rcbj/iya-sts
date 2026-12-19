@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Remplace la clé que ce service a créée pour son propre accepteur par une nouvelle clé aléatoire au kvno suivant dès qu’elle a krb5.serviceKeyRotationIntervalDays, en conservant celle qu’elle remplace aussi longtemps qu’un ticket émis sous elle peut vivre, et jamais tant que cette fenêtre est ouverte. Une clé dont le keytab a été remis est signalée comme due au lieu d’être renouvelée : son service doit installer le nouveau keytab."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Réparation des liens inverses de l'annuaire"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Aligne memberOf et stsMemberOfRole de chaque entrée sur les groupes qui la listent et les rôles qui la nomment, et retire ce qu'une écriture échouée ou deux nœuds simultanés ont laissé. La première exécution d'un domaine après #1622 supprime chaque valeur memberOf qu'une entrée a écrite pour elle-même et que son groupe ne liste pas, et consigne chacune dans le journal d'audit pour qu'une appartenance réelle puisse être rajoutée."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Maintenance du miroir des connexions LDAP"
@@ -566,6 +574,14 @@
   "sched.jobs.pki.ca-renew.describe": {
     "en": "8879042a18ef5cc5",
     "text": "Renouvelle la racine, puis chaque AC intermédiaire, puis chaque AC émettrice entrée dans son délai d’anticipation (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) avec la même clé et le même sujet, de sorte que tout ce qu’elle a signé est encore vérifié. Une racine renouvelée est publiée à côté de celle qu’elle remplace jusqu’à l’expiration de celle-ci. Une AC importée est à renouveler par son opérateur."
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Destruction des clés d’AC remplacées dans le HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Détruit une clé d’AC dans le HSM qu’aucune AC ne détient plus (une AC émettrice réémise, une branche reconstruite, une racine remplacée, un domaine de confiance supprimé) une fois pki.hsmKeyDestroyGraceDays écoulés et le dernier certificat portant sur la clé expiré, pour que le jeton ne se remplisse pas. Chaque destruction est journalisée et irréversible."
   },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",

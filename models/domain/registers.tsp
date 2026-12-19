@@ -346,6 +346,12 @@ model DirectoryEntry {
 
   @fromAttr(#{attr: "memberOf"})
   `memberOf`?: string[];
+
+  @fromAttr(#{attr: "stsMemberOfRole"})
+  `memberOfRole`?: string[];
+
+  @fromAttr(#{attr: "stsBackLinkVersion"})
+  `backLinkVersion`?: string;
 }
 
 @domain(#{

@@ -293,3 +293,19 @@ The administrator's call to `/admin-api` that ends the person's session, in the 
 | Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
 | Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
 | Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+### SCIM servers and SCIM clients {#scim-video}
+
+[SCIM servers and SCIM clients, in one video](scim-video.md)
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode, with two trust realms |
+| Client recorded | iya-sts itself: one realm's outbound SCIM client, pushing to the other realm's `/scim/v2` |
+| Browser control and screen capture | Headless Google Chrome, driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+The two realms, the loopback dial, acme's custom attribute and administrator, and partner's application and its secret were made by the recording script off camera, through `/admin-api`.

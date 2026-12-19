@@ -61,7 +61,7 @@ const OPERATIONS = [
   'linkStart', 'linkFinish', 'unlink',
   'updateRegistrationProfile',
   'listMechanisms', 'removeMechanism', 'removeFederationMechanism',
-  'requestDeletion', 'withdrawMarketing', 'export',
+  'requestDeletion', 'withdrawMarketing', 'acceptMarketing', 'export',
   'listSessions', 'endSession',
   'notAnOperation'
 ].concat(EXISTING.map(function (id) {
@@ -113,6 +113,9 @@ function expectAllowed(switches, operation) {
              operation === 'withdrawMarketing' ||
              operation === 'export') {
     allowed = on;
+  } else if (operation === 'acceptMarketing') {
+    // The opt-in after registration (#1395, 2026-12-19).
+    allowed = on && switches.marketingConsent === true;
   } else if (operation === 'linkStart' || operation === 'linkFinish' ||
              operation === 'unlink') {
     allowed = on && switches.identityLinking === true;

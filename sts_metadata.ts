@@ -708,8 +708,16 @@ const SPECS: Spec[] = [
               'by a short JWT this realm signs, under the outbound policy. ' +
               'A network error, a timeout or an HTTP 5xx is retried up to ' +
               'the attempt bound; an HTTP 4xx or a URL the outbound policy ' +
-              'refuses is not. Missing: the partial event (BULK) and ' +
-              'deployment-level event subscriptions.' },
+              'refuses is not. A bulk request\'s callback, sent once for ' +
+              'the bundle\'s aggregate status with the partial event and ' +
+              'its items, while authzen.accessRequestBulkCallbacks is on. ' +
+              'Deployment-level event subscriptions in this service\'s ' +
+              'own two forms, pending the drafts: an application\'s ' +
+              'callback URL marked subscribe ' +
+              '(authzen.accessRequestStandingCallbacks), and an ' +
+              'access-request-finished event over Shared Signals ' +
+              '(authzen.accessRequestSignals). Missing: a subscription ' +
+              'format of the drafts\' own, which none defines yet.' },
   { id: 'authzen-arap-catalog',
     name: 'AuthZEN Access Request Catalog Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -722,9 +730,13 @@ const SPECS: Spec[] = [
               'Catalog Endpoint with q, cursor and limit, answered only to ' +
               'the caller the denial was answered to; the value validated ' +
               'at submission and reaching the policy as a trusted fact of ' +
-              'the approval. Missing: scope_params (one catalog has nothing ' +
-              'to scope by), granted, risk_level and owner, and the agent ' +
-              'protocol catalogs.' },
+              'the approval; risk_level and owner from the advice and ' +
+              'granted from a live approval of the subject\'s, while ' +
+              'authzen.accessRequestCatalogItemFields is on; scope_params ' +
+              'on a dependent field, requested_access.entitlement_scope, ' +
+              'scoped by the entitlement, validated at submission, while ' +
+              'authzen.accessRequestCatalogScopes is on. Missing: the ' +
+              'agent protocol catalogs.' },
   { id: 'authzen-arap-actor',
     name: 'AuthZEN Actor Delegation Profile 1.0 (draft)',
     where: 'OpenID Foundation AuthZEN WG',
@@ -736,8 +748,14 @@ const SPECS: Spec[] = [
               'chain of its own access token, link for link) and refused ' +
               'otherwise, while authzen.accessRequestActor is on; ' +
               'client.source recorded as audit metadata; both shown to ' +
-              'the approvers and never a policy fact. Missing: approval ' +
-              'routing by an actor in the chain, and signed assertions or ' +
+              'the approvers and never a policy fact; approval routed to ' +
+              'the owners of the applications and service accounts the ' +
+              'chain names, where the advice asks, while ' +
+              'authzen.accessRequestActorRouting is on; a signed assertion ' +
+              'as proof of a chain, client.actor.assertion, this ' +
+              'service\'s own form pending the draft, verified against a ' +
+              'key set bound to its issuer and spent once, while ' +
+              'authzen.accessRequestActorAssertions is on. Missing: ' +
               'deployment policies as proof of a chain.' },
   { id: 'authzen-arap-bulk',
     name: 'AuthZEN Bulk Access Requests Profile 1.0 (draft)',
@@ -753,8 +771,9 @@ const SPECS: Spec[] = [
               'every item finished; each item approved and re-evaluated ' +
               'on its own; Idempotency-Key over the whole body. Missing: ' +
               'a bundle denial and the bulk binding_hash (this service ' +
-              'issues per-item denials only), per-item callbacks and the ' +
-              'partial event.' },
+              'issues per-item denials only). A callback on a bulk ' +
+              'request with the partial event, while ' +
+              'authzen.accessRequestBulkCallbacks is on.' },
   { id: 'xacmljson', name: 'JSON Profile of XACML 3.0 v1.1',
     where: 'OASIS',
     url: 'https://docs.oasis-open.org/xacml/xacml-json-http/v1.1/os/' +
@@ -1401,10 +1420,10 @@ const SPECS: Spec[] = [
               'the objectClass that defines them, and none of the syntaxes ' +
               'or matching rules is checked. memberOf is NOT from this ' +
               'document or any other — it is Microsoft\'s and OpenLDAP\'s, ' +
-              'maintained by the server in the directories that have it and ' +
-              'maintained by nothing here, so a client can write it onto an ' +
-              'entry and disagree with the group. /admin/groups reports that ' +
-              'disagreement rather than hiding it. Its applicationProcess ' +
+              'maintained by the server in the directories that have it, ' +
+              'and here too since #1622: the back-link of the groups that ' +
+              'list an entry, which no client may write and which grants ' +
+              'nothing of its own. Its applicationProcess ' +
               'class is the one REGISTERED class an application entry under ' +
               'ou=applications carries: it brings cn and description, and ' +
               'there is nothing standard anywhere for a client_id, a set of ' +
@@ -4437,6 +4456,18 @@ const ENDPOINTS: EndpointEntry[] = [
           'continues the same search and limit is clamped to 50. The same ' +
           'caller as the Catalogs Document. A submission\'s ' +
           'requested_access.entitlement must be one of them.' },
+  { path: '/access/v1/access-requests/catalogs/:evaluation/' +
+          'entitlement-scopes',
+    group: 'AuthZEN',
+    name: 'An access request\'s dependent catalog',
+    specs: ['authzen-arap-catalog'],
+    what: 'GET the items of the dependent field ' +
+          'requested_access.entitlement_scope under one entitlement, the ' +
+          'scope parameter entitlement (#2022, scope_params): q, cursor ' +
+          'and limit as the entitlements catalog. 400 without an ' +
+          'entitlement the denial lists; 403 while ' +
+          'authzen.accessRequestCatalogScopes is off. The same caller as ' +
+          'the Catalogs Document.' },
   { path: '/access/v1/access-requests/:id', group: 'AuthZEN',
     name: 'An access request\'s task status',
     specs: ['authzen-arap', 'authzen-arap-bulk'],
@@ -6732,10 +6763,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'would then be a new group. A MEMBER THAT NAMES NOTHING IS ' +
           'REFUSED: the directory keeps group membership to entries that ' +
           'exist, in both directions, so a delete takes a DN out of every ' +
-          'group and a write may not add one that names nothing. Nothing is ' +
-          'written onto the PERSON: memberOf is maintained ' +
-          'by nothing here and a value written there is one no other door ' +
-          'can take away. REMOVING a member is not here — it is an ' +
+          'group and a write may not add one that names nothing. The ' +
+          'PERSON\'s memberOf follows by itself: it is the directory\'s ' +
+          'back-link of the groups that list them (#1622), no client may ' +
+          'write it, and it grants nothing of its own. REMOVING a member ' +
+          'is not here — it is an ' +
           'ldapmodify, a SCIM PATCH, or POST /admin-api/rbac for the two ' +
           'groups that grant the console. Mirrors POST /admin/groups.' },
   { path: '/admin-api/backup-codes', group: 'Management API',
@@ -10090,6 +10122,26 @@ const ENDPOINTS: EndpointEntry[] = [
           'each asked of its policy again at every issuance. Needs an ?mfa= ' +
           'id minted by the held sign-in, so following it bare answers 400.'
   },
+  { path: '/authn/terms', group: 'Authentication',
+    name: 'New terms step',
+    specs: ['oidc'],
+    effect: 'asks a person to accept new terms or a new privacy notice, ' +
+            'then establishes the sign-on session it held',
+    what: 'ASKED AGAIN WHEN THE TERMS CHANGE (#1395). With ' +
+          'selfService.reacceptance on (off by default), a sign-in at the ' +
+          'sign-in screen by a person whose recorded acceptance names an ' +
+          'older terms or privacy-notice version than the one required now ' +
+          'is HELD after the role step and before any post-login activity, ' +
+          'and this page names each new version with a link to it. Accept ' +
+          '(/authn-api/mfa/{id}/terms) records the versions shown and starts ' +
+          'the session; Decline records nothing, starts no session and ' +
+          'returns to the sign-in screen. A person with no recorded ' +
+          'acceptance is not asked, and a door that cannot draw this page ' +
+          '(federation, a wallet, SPNEGO, a certificate) is not refused: ' +
+          'the person is asked at their next sign-in at the screen. Needs ' +
+          'an ?mfa= id minted by the held sign-in, so following it bare ' +
+          'answers 400.'
+  },
   { path: '/authn/totp', group: 'Authentication',
     name: 'One-time code second-factor step',
     specs: ['rfc6238', 'rfc4226', 'oidc'],
@@ -10379,6 +10431,13 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#1072). The role step\'s choice, held to the step\'s ' +
           'own offer and each role\'s eligibility policy now; the held ' +
           'session starts with it.' },
+  { path: '/authn-api/mfa/:id/terms', group: 'Authentication',
+    name: 'Accept or decline new terms after signing in', specs: [],
+    what: 'NON-SPEC (#1395). The terms step\'s answer: accepted, the ' +
+          'versions the step showed are recorded under the person\'s ' +
+          'registration lock (a version raised meanwhile draws the step ' +
+          'again) and the held session starts; declined, nothing is ' +
+          'recorded and no session starts.' },
   { path: '/authn-api/mfa/:id/email/send', group: 'Authentication',
     name: 'Mail a sign-in code or link', specs: [],
     what: 'NON-SPEC (#573). To the verified address only; a resend ' +

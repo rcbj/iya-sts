@@ -80,6 +80,9 @@ import asyncHooks = require('async_hooks');
 import errorCodes = require('./error_codes');
 // A LEAF: the time a request's worker spent blocked here (#820).
 import requestPhases = require('./request_phases');
+// A LEAF: the same wait, by question, for the thread's block report
+// (STS-STORE-0192, #2614).
+import threadActivity = require('./thread_activity');
 
 const log = bunyan.createLogger({ name: 'sts-sync-query' });
 
@@ -386,6 +389,8 @@ class SyncQuery {
     const waited = Date.now() - started;
     this.figures.waitedMs += waited;
     requestPhases.noteBlocked(waited);
+    threadActivity.noteSyncWait(String(name), Array.isArray(args) ? args : [],
+                                waited);
     this.figures.longestMs = Math.max(this.figures.longestMs, waited);
     if (slot) {
       slot.waited += waited;

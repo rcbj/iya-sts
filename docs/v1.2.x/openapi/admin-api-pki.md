@@ -798,7 +798,18 @@ Scope: `admin:read`.
 | `tiers[].years` | number |  |  |
 | `tree` | object |  |  |
 | `tree.caKeys` | object |  | Where each certificate authority's key lives (ASVS 5.0.0 13.3.3): `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process (`inHsm`, with the token and why), and each CA's key `hsm` or `software`, its alternative (post-quantum) key's too. |
+| `tree.caKeys.destroyGraceDays` | integer |  | `pki.hsmKeyDestroyGraceDays` (#2354): how long a CA key in the HSM that no CA holds any more waits before the daily `pki.hsm-key-destroy` job destroys it in the token; 0 destroys nothing. |
 | `tree.caKeys.inHsm` | boolean |  |  |
+| `tree.caKeys.pendingDestruction` | list |  | The CA keys in the HSM that no CA holds any more and that are still in the token (#2354), each with when the job first found it superseded (`supersededAt`), the expiry of the last certificate over it (`notAfter`), when it may be destroyed (`destroyAfter`, the later of the grace's end and `notAfter`), its object label in the token, and the last error a destruction met. The Root's and the scopes asked for; a removed realm's only where every realm was asked for. |
+| `tree.caKeys.pendingDestruction[].destroyAfter` | string |  |  |
+| `tree.caKeys.pendingDestruction[].label` | string |  |  |
+| `tree.caKeys.pendingDestruction[].lastError` | string |  |  |
+| `tree.caKeys.pendingDestruction[].notAfter` | string |  |  |
+| `tree.caKeys.pendingDestruction[].objectLabel` | string |  |  |
+| `tree.caKeys.pendingDestruction[].scope` | string |  |  |
+| `tree.caKeys.pendingDestruction[].supersededAt` | string |  |  |
+| `tree.caKeys.pendingDestruction[].tier` | string |  |  |
+| `tree.caKeys.pendingDestruction[].useCase` | string, or null |  |  |
 | `tree.caKeys.setting` | one of `auto`, `on`, `off` |  |  |
 | `tree.caKeys.tiers` | list |  |  |
 | `tree.caKeys.tiers[].altLocation` | one of `hsm`, or one of `software`, or null |  |  |
@@ -7132,7 +7143,7 @@ Scope: `admin:read`.
 | `stores[].keys` | integer |  | A key-set truststore's pasted keys, counted, 0 for one that is fetched; an SSH CA truststore's keys, counted; or a document truststore's documents (a setting's files), counted. |
 | `stores[].kind` | string | yes | `built-in`, `view`, `setting`, `spiffe` or `named`. |
 | `stores[].name` | string | yes | Unique in its realm. A built-in (`system`, `service-root`, …), a view (`signers`, `client-certificates`), a legacy setting (`setting:<key>`), a SPIFFE bundle (`spiffe:<trust domain>`) or a named truststore. |
-| `stores[].party` | string |  | A key-set truststore's party, the one whose JSON Web Tokens its keys may verify: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>` or `oidfed-anchor:<entity id>`. |
+| `stores[].party` | string |  | A key-set truststore's party, the one whose JSON Web Tokens its keys may verify: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>`, `oidfed-anchor:<entity id>` or `actor-issuer:<iss>`. |
 | `stores[].problem` | string | yes | Why what it names could not be read (an unreadable legacy file), in English; empty where nothing is wrong. |
 | `stores[].readOnly` | boolean | yes | Whether this realm may change it here: built-ins, views and settings are changed where they are kept, and a service-wide named truststore only from the default realm. |
 | `stores[].scope` | string | yes | `service` (the default realm's, nameable by a handshake or outbound use case) or `realm`. |
@@ -7303,7 +7314,7 @@ Scope: `admin:write`.
 | `jwksUri` | string |  | A key set's jwks_uri, fetched under the outbound policy; not with `jwks`. |
 | `kind` | one of `x509`, `jwks`, `ssh`, `cosign`, `sigstore-root`, `tuf-root` |  | `x509` (the default: certificates), `jwks`: a key set bound to one party (#2149), `ssh`: SSH certificate authority keys (#2151), or `cosign`, `sigstore-root` or `tuf-root`: a document of Sigstore trust material (#2152). |
 | `name` | string | yes | The truststore's name: once trimmed, 1 to 63 lower-case letters, digits and hyphens, starting with a letter or digit, and not one of the built-in names. A name this realm already holds is refused. |
-| `party` | string |  | A key set's party: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>` or `oidfed-anchor:<entity id>`. Fixed once created. |
+| `party` | string |  | A key set's party: `client:<client_id>`, `federation:<relationship id>`, `claims-provider:<provider id>`, `oidfed-anchor:<entity id>` or `actor-issuer:<iss>`. Fixed once created. |
 | `sshKeys` | string |  | An `ssh` truststore's SSH CA public keys, in authorized_keys form, one per line (#2151). |
 
 **200**: The truststore was created.

@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Ersätter nyckeln som den här tjänsten skapade för sin egen mottagare med en ny slumpnyckel på nästa kvno när den är krb5.serviceKeyRotationIntervalDays gammal, behåller den den ersätter så länge en biljett under den kan leva, och aldrig medan det fönstret är öppet. En nyckel vars keytab har lämnats ut rapporteras som förfallen i stället för att roteras: dess tjänst behöver den nya keytab-filen installerad."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparation av katalogens bakåtlänkar"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Sätter varje posts memberOf och stsMemberOfRole till de grupper som listar den och de roller som namnger den, och tar bort det som en misslyckad skrivning eller två noder samtidigt lämnade efter sig. En realms första körning efter #1622 tar bort varje memberOf-värde som en post skrev för sig själv och som dess grupp inte listar, och registrerar vart och ett i granskningsloggen så att ett verkligt medlemskap kan läggas till igen."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Underhåll av LDAP-anslutningsspegeln"
@@ -566,6 +574,14 @@
   "sched.jobs.pki.ca-renew.describe": {
     "en": "8879042a18ef5cc5",
     "text": "Förnyar roten, sedan varje mellanliggande CA, sedan varje utfärdande CA inom dess framförhållning (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) med samma nyckel och subjekt, så allt den signerat verifieras fortfarande. En förnyad rot publiceras bredvid den den ersätter tills den går ut. En importerad CA förnyas av operatören."
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Förstörelse av ersatta CA-nycklar i HSM:en"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Förstör en CA-nyckel i HSM:en som ingen CA längre håller (en återutfärdad utfärdande CA, en återuppbyggd gren, en ersatt rot, en borttagen förtroendedomän) när pki.hsmKeyDestroyGraceDays har gått och det sista certifikatet över nyckeln har gått ut, så att token inte blir full. Varje förstörelse loggas och går inte att ångra."
   },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",

@@ -2582,8 +2582,10 @@ const CODES = [
   { code: 'STS-STORE-0192',
     summary: 'A thread\'s event loop (the front process or a named request ' +
       'worker) was blocked past persistence.blockReportMs; the line lists ' +
-      'the requests and scheduler job bodies that thread had in flight and ' +
-      'the longest that finished in the window (#2614).',
+      'the requests and scheduler job bodies that thread had in flight, ' +
+      'the longest that finished in the window, and the window\'s ' +
+      'synchronous store reads on that thread by question and store ' +
+      '(#2614).',
     spec: 'none — a warning in the log' },
   { code: 'STS-STORE-0193',
     summary: 'A write was made after the operation it ran in had ended (a ' +
@@ -6701,6 +6703,30 @@ const CODES = [
       'key cannot be read, or the issue failed. The surfaces that chose it ' +
       'sign with saml.signatureAlgorithm until it is (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-PKI-0331',
+    summary: 'A certificate authority key in the HSM that no CA holds any ' +
+      'more, past pki.hsmKeyDestroyGraceDays and its certificate\'s ' +
+      'validity, could not be destroyed in its token by the ' +
+      'pki.hsm-key-destroy job (#2354): the token is not open in this ' +
+      'process, or the module refused C_DestroyObject. The key stays in ' +
+      'the token, the entry records the error, and the next run tries ' +
+      'again.',
+    spec: 'none — nothing is answered; the scheduled run fails and is ' +
+      'audited' },
+  { code: 'STS-PKI-0332',
+    summary: 'A certificate authority key in the HSM was due for ' +
+      'destruction and is not destroyed: a CA holds it again (an operation ' +
+      'rolled back, or a row another node wrote), or it is no longer due ' +
+      '(#2354). It stays in the token, and its grace starts again once no ' +
+      'CA holds it.',
+    spec: 'none — the key is kept' },
+  { code: 'STS-PKI-0333',
+    summary: 'A certificate authority key just made in the HSM could not ' +
+      'be entered in the register of keys destroyed once superseded ' +
+      '(#2354). The CA is built as usual; the pki.hsm-key-destroy job ' +
+      'enters the key at its next run while a CA holds it, and one that no ' +
+      'CA ever held stays in the token.',
+    spec: 'none — the CA is built' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -17835,6 +17861,30 @@ const CODES = [
       'be read from the directory, so the KDC refused it as it refuses a ' +
       'disabled account, until the directory answers (#2865).',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
+  { code: 'STS-KRB-0273',
+    summary: 'An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, ' +
+      'named nobody: not one component, an empty user or suffix, or a ' +
+      'name no person here holds as userPrincipalName or mail whose suffix ' +
+      'is neither this realm\'s nor routed by a trust (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0274',
+    summary: 'An NT-ENTERPRISE client name is the userPrincipalName, or the ' +
+      'mail, of more than one person, so it was refused rather than ' +
+      'resolved to one of them (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
+  { code: 'STS-KRB-0275',
+    summary: 'The directory could not be asked who an NT-ENTERPRISE client ' +
+      'name is, so the request was refused as naming nobody (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0276',
+    summary: 'An AS-REQ named an NT-ENTERPRISE client whose suffix a ' +
+      'Kerberos trust routes, and was answered with a client referral to ' +
+      'that partner realm (#2705).',
+    spec: 'RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the ' +
+      'referred realm' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -18084,8 +18134,9 @@ const CODES = [
     spec: 'LDAP result code 50, insufficientAccessRights' },
   { code: 'STS-LDAP-0076',
     summary: 'An add or modify named an attribute the directory maintains ' +
-      'itself: entryUUID or stsProvisionedBy in every mode, and in product ' +
-      'mode createTimestamp, modifyTimestamp and entryDN as well.',
+      'itself: entryUUID, stsProvisionedBy, memberOf, stsMemberOfRole or ' +
+      'stsBackLinkVersion (#1622) in every mode, and in product mode ' +
+      'createTimestamp, modifyTimestamp and entryDN as well.',
     spec: 'LDAP result code 19, constraintViolation' },
   { code: 'STS-LDAP-0077',
     summary: 'A delete or rename of a realm\'s bootstrap administrator ' +
@@ -18847,6 +18898,21 @@ const CODES = [
       'that wrote; the write stands. Evidence for #2615, where a ' +
       'relationship presented a certificate no logged issuance made.',
     spec: 'none — a warning' },
+  { code: 'STS-LDAP-0306',
+    summary: 'The back-link repair (the ldap.back-link-repair scheduler job, ' +
+      '#1622) failed in a realm: memberOf and stsMemberOfRole there are as ' +
+      'the membership writes left them, and the realm keeps the back-link ' +
+      'version it had. The scheduler records the run as failed; the next ' +
+      'run, or Run now on /admin/scheduler, tries again.',
+    spec: 'none — a scheduler run failure' },
+  { code: 'STS-LDAP-0307',
+    summary: 'The back-link upgrade (#1622) dropped memberOf values entries ' +
+      'had written for themselves that no group\'s member list backed: such ' +
+      'a value granted its group until then and grants nothing now. Each ' +
+      'is an audit row, directory.memberof-dropped, naming the entry and ' +
+      'the group; add the person to the group where the membership was ' +
+      'real.',
+    spec: 'none — a logged warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -22606,6 +22672,12 @@ const CODES = [
       'written before the push could not be committed first (#1590). It ' +
       'was not signed badly; the store refused a write.',
     spec: 'none (the transmit report says it was not delivered)' },
+  { code: 'STS-SSF-0169',
+    summary: 'access-request-finished could not be built or sent for an ' +
+      'AuthZEN access request an application submitted (#2022). Logged ' +
+      'and nothing else: the event is a hint, the task\'s status endpoint ' +
+      'is the record the PEP enforces from.',
+    spec: 'none (a log line)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -23338,6 +23410,11 @@ const CODES = [
     spec: 'HTTP 401 GNAP invalid_client' },
   { code: 'STS-GNAP-0014',
     summary: 'A JWK presented in GNAP does not import as a public key.',
+    spec: 'HTTP 401 GNAP invalid_client' },
+  { code: 'STS-GNAP-0015',
+    summary: 'A GNAP key\'s "cert" member carries a post-quantum public key ' +
+      'that no post-quantum JWS algorithm names, or whose bytes are not a ' +
+      'key of that algorithm.',
     spec: 'HTTP 401 GNAP invalid_client' },
   { code: 'STS-GNAP-0020',
     summary: 'A GNAP document\'s "access" member is not an array of access ' +
@@ -29636,8 +29713,8 @@ const CODES = [
       'applications (#1204).',
     spec: 'none — 400 problem+json' },
   { code: 'STS-AUTHZEN-0160',
-    summary: 'A bulk access request carried a callback, which this service ' +
-      'does not take on a bulk request (#1204).',
+    summary: 'A bulk access request carried a callback while ' +
+      'authzen.accessRequestBulkCallbacks is off (#1204, #2022).',
     spec: 'none — 400 problem+json' },
   { code: 'STS-AUTHZEN-0161',
     summary: 'An access request was not decided or cancelled: the claim ' +
@@ -29646,6 +29723,65 @@ const CODES = [
     spec: 'HTTP 503 { ok: false, errors } on /admin-api and ' +
       '/account-api; 503 problem+json on a PEP\'s cancellation, a ' +
       'bundle\'s included; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0162',
+    summary: 'The first attempt of a bulk access request\'s callback for ' +
+      'one aggregate status could not be claimed, because the claim store ' +
+      'could not be asked, so nothing was sent then (#2022). The ' +
+      'access-requests job asks again; a claim another node holds is that ' +
+      'node\'s delivery and is not this code.',
+    spec: 'logged; the callback is not sent now and is tried again by the ' +
+      'authzen.access-requests job' },
+  { code: 'STS-AUTHZEN-0163',
+    summary: 'The dependent access request catalog was asked without the ' +
+      'entitlement it is scoped by, or under one the entitlements catalog ' +
+      'does not list (#2022, the CATALOG companion\'s scope_params).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0164',
+    summary: 'The dependent access request catalog was asked while ' +
+      'authzen.accessRequestCatalogScopes is off (#2022).',
+    spec: 'HTTP 403 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0165',
+    summary: 'A submission\'s requested_access.entitlement_scope was ' +
+      'missing where the entitlement chosen has a dependent catalog, was ' +
+      'not one of its items, or was given where it has none (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0166',
+    summary: 'A submission\'s client.actor.assertion did not verify: not a ' +
+      'compact JWS, no key set bound to its issuer assigned to the ' +
+      'authzen-actor-assertion truststore use case, a bad signature, ' +
+      'audience or lifetime, an azp other than the caller, or a sub and ' +
+      'act chain that is not one (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0167',
+    summary: 'A submission carried a client.actor.assertion already ' +
+      'presented: its issuer and jti were claimed by an earlier submission, ' +
+      'at this node or another (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0168',
+    summary: 'A submission\'s client.actor.assertion could not be spent, ' +
+      'because the claim store could not be asked; nothing was submitted ' +
+      '(#2022).',
+    spec: 'HTTP 503 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0169',
+    summary: 'set-callbacks was refused: more than one of an ' +
+      'application\'s callback URLs was marked subscribe, and an ' +
+      'application has at most one standing subscription (#2022).',
+    spec: 'HTTP 400 { ok: false, errors } on /admin-api; the console ' +
+      'shows it; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0170',
+    summary: 'The first attempt of a standing subscription\'s callback for ' +
+      'one status could not be claimed, because the claim store could not ' +
+      'be asked, so nothing was sent then (#2022). The access-requests job ' +
+      'asks again.',
+    spec: 'logged; the callback is not sent now and is tried again by the ' +
+      'job' },
+  { code: 'STS-AUTHZEN-0171',
+    summary: 'An access request\'s Shared Signals event could not be ' +
+      'claimed, because the claim store could not be asked, so nothing was ' +
+      'sent then (#2022). The access-requests job asks again from this ' +
+      'process.',
+    spec: 'logged; the event is not sent now and is tried again by the ' +
+      'job' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -30636,8 +30772,10 @@ const CODES = [
   { code: 'STS-ADMIN-0586',
     summary: 'A console role revoke was refused because the person holds the ' +
       'role through a memberOf value on their own entry, which this ' +
-      'console does not write.',
-    spec: 'HTTP 400 (API) or a 303 with error=' },
+      'console does not write. Retired with #1622: a person\'s own ' +
+      'memberOf grants no role, so there is nothing such a revoke could ' +
+      'leave behind.',
+    spec: 'HTTP 400 (API) or a 303 with error=', retired: true },
   { code: 'STS-ADMIN-0587',
     summary: 'The console roles\' directory slot was offered a filler ' +
       'missing required functions and was not installed; the roles read as ' +
@@ -34232,6 +34370,13 @@ const CODES = [
     spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
       'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
       'sent' },
+  { code: 'STS-REG-0381',
+    summary: 'groups.claimFromMemberOf, or an application\'s ' +
+      'appGroupsClaimFromMemberOf, is set on and was ignored: both are ' +
+      'retired (#1622). A person\'s own memberOf is never believed, so a ' +
+      'groups claim carries the groups that list them and nothing else. ' +
+      'Said once per process; remove the setting.',
+    spec: 'none — a logged warning' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
@@ -35257,7 +35402,43 @@ const CODES = [
       'name that folds to an existing person\'s could not be ruled out. ' +
       'The link is not spent.',
     spec: 'HTTP 503 "The directory is being indexed. Try again in a few ' +
-      'minutes."' }
+      'minutes."' },
+  { code: 'STS-SREG-0042',
+    summary: 'A sign-in at the sign-in screen was held, before its session ' +
+      'started, because selfService.reacceptance is on and the person\'s ' +
+      'recorded acceptance names an older terms or privacy-notice version ' +
+      'than the one required now. Not a failure: the terms step is drawn ' +
+      'in place of the refusal.',
+    spec: 'the terms step, /authn/terms' },
+  { code: 'STS-SREG-0043',
+    summary: 'A person declined the new terms or privacy notice at the ' +
+      'terms step. Nothing was recorded and no session was started; the ' +
+      'pending sign-in was put back on the sign-in screen with the reason.',
+    spec: 'HTTP 400, next "refused", the sign-in screen says why' },
+  { code: 'STS-SREG-0044',
+    summary: 'An acceptance at the terms step named a version that is no ' +
+      'longer the one required: the setting was changed while the page was ' +
+      'open. Nothing was written; the step is drawn again with the version ' +
+      'required now.',
+    spec: 'HTTP 400 "The terms changed while this page was open."' },
+  { code: 'STS-SREG-0045',
+    summary: 'An acceptance at the terms step could not be recorded: the ' +
+      'person\'s registration lock was held by another act or could not be ' +
+      'asked, or the directory did not store the consent lines. The step ' +
+      'stays, to answer again.',
+    spec: 'HTTP 409 "Your acceptance could not be recorded."' },
+  { code: 'STS-SREG-0046',
+    summary: 'A person with new terms to accept signed in through a door ' +
+      'that cannot draw the terms step (federation, a wallet, SPNEGO, a ' +
+      'certificate). The session started; they are asked at their next ' +
+      'sign-in at the sign-in screen.',
+    spec: 'log only' },
+  { code: 'STS-SREG-0047',
+    summary: 'A marketing-consent change on /account-api/self-service ' +
+      '(an opt-in or a withdrawal) could not take the person\'s ' +
+      'registration lock: another act on the account held it, or the ' +
+      'claim store could not be asked. Nothing was written.',
+    spec: 'HTTP 409 "Another change to this account is being made."' }
   // ===== END ===============================================================
 ];
 

@@ -96,7 +96,8 @@ console's **Configuration** page in the *Self-service* group, and in
 | `selfService.administratorApprovalRequired` | off | A new account stays `pending-approval` until an administrator approves it. Approval does not skip an unverified address. |
 | `selfService.termsAcceptanceRequired` | off | A registration must carry the current `selfService.termsVersion`. |
 | `selfService.privacyConsentRequired` | off | A registration must carry the current `selfService.privacyVersion`. |
-| `selfService.marketingConsent` | off | The form offers an optional marketing box. It never decides whether registration succeeds. |
+| `selfService.marketingConsent` | off | The form offers an optional marketing box. It never decides whether registration succeeds. The self-service page offers the same choice later to a person who has not agreed (below). |
+| `selfService.reacceptance` | off | A person whose recorded acceptance names an older terms or privacy-notice version than the one required now is asked to accept the new one when they next sign in ([When the terms change](#when-the-terms-change)). |
 | `selfService.botProtection` | off | Registration requires the bot verifier. The shipped verifier is empty, so turning this on refuses registration until one is configured. |
 | `selfService.accountDeletion` | off | A signed-in person may ask for their account to be deleted. The request disables the account; the retention job deletes it later. |
 | `selfService.sessionManagement` | off | A signed-in person may list their sign-on sessions and end one. |
@@ -170,6 +171,80 @@ and `al_ice` are refused as `alice` is. Nothing else is folded against the
 people already here, so `bili` beside `bill`, `a1ice` beside `alice` and
 `alice2` are different names. The lookalike folding above is for the
 reserved names only.
+
+## The hosted self-service page
+
+A person who is signed in finds **Self-service** under *Your account* in the
+user portal (`/portal/self-service`). The page is in the column only while
+`selfService.enabled` is on, and an administrator can also hide it with
+`portalPages.selfService`. It is drawn from `GET /account-api/self-service`,
+which a custom application can call the same way.
+
+The page shows one part for each switch that is on, and nothing for a
+switch that is off:
+
+| Part | Switch | What it does |
+|---|---|---|
+| Your profile | `selfService.profileManagement` | Each attribute a person may set (above) is its own form, so saving one changes only that attribute. A value held several times is one line each. |
+| How you sign in | `selfService.authenticationManagement` | Lists the password, each passkey and an authenticator app, each with Remove. The last way in cannot be removed. |
+| Linked providers | `selfService.identityLinking` | Lists the providers linked to the account, with Disconnect when `selfService.authenticationManagement` is on too, and a Connect button for each provider the realm offers. Connecting asks for a recent sign-in, and comes back to this page. |
+| Your sessions | `selfService.sessionManagement` | Lists the sign-on sessions, the current one marked, each with End. |
+| Your data | the master switch | Download my data saves the export as `account-export.json`. A person whose latest marketing answer was yes is offered a withdrawal; one who has not agreed is offered an opt-in while `selfService.marketingConsent` is on. |
+| Delete this account | `selfService.accountDeletion` | A box to tick and a button. The account is disabled at once and the browser is signed out; the retention job deletes it later. |
+
+Every button calls the `/account-api/self-service` operation that a
+custom application would call, so the rules are the same: each one asks
+for a recent sign-in, and a refusal is drawn as the operation answered it.
+Every operation answers in the person's language, as the other portal
+operations do, including the sentence that says why a profile value was
+refused.
+
+**Marketing, both ways.** The opt-in (`POST
+/account-api/self-service/marketing/accept`) and the withdrawal (`POST
+/account-api/self-service/marketing/withdraw`) each add one line to the
+person's consent record — `marketing <version>` or `marketing-withdrawn
+<version>`, with the version the caller names (`1` and `withdrawn` when it
+names none) — and never remove an earlier one, so the record says what was
+agreed and when. Each change is made under the person's registration lock,
+on every node: asking for what is already the person's choice adds nothing
+and answers the same success, so two tabs agreeing at once record one line.
+If another change to the account holds the lock, the answer is `409` and
+nothing is written (`STS-SREG-0047`).
+
+## When the terms change
+
+When an operator raises `selfService.termsVersion` or
+`selfService.privacyVersion`, people who accepted the older version can be
+asked to accept the new one. Turn on `selfService.reacceptance` (off by
+default; the master switch has to be on too). A version is asked for only
+while its own requirement is on (`selfService.termsAcceptanceRequired`,
+`selfService.privacyConsentRequired`).
+
+* **Who is asked.** A person whose latest recorded acceptance of that kind
+  names a different version. A person with no recorded acceptance (made by
+  an administrator, imported, or registered while the requirement was off)
+  is not asked.
+* **When.** After they sign in at the sign-in screen, once every factor and
+  the role step are done and before any [post-login
+  activity](post-login-activities.md). The session is held, not started, so
+  it cannot be taken to the application without an answer. The page
+  (`/authn/terms`) names each new version and links to it where
+  `selfService.termsUrl` or `selfService.privacyUrl` is set.
+* **Accept** records the versions shown (`terms <version>`, `privacy
+  <version>`) and the sign-in continues. **Decline** records nothing,
+  starts no session, and returns to the sign-in screen saying why
+  (`STS-SREG-0043`); the person is asked again at the next sign-in.
+* **A version changed while the page was open** is not accepted: nothing is
+  recorded and the page is drawn again with the version required now
+  (`STS-SREG-0044`). An acceptance is recorded under the person's
+  registration lock, so two tabs answering at once record the new version
+  once; an acceptance that cannot be recorded leaves the page to answer
+  again (`409`, `STS-SREG-0045`).
+* **A sign-in that does not pass through the sign-in screen** — through a
+  partner, a wallet, Kerberos or a certificate — is not interrupted and not
+  refused (`STS-SREG-0046`, logged): the person is asked the next time they
+  sign in at the screen. Refusing it would shut out, for as long as the
+  versions differ, someone who only ever signs in through a partner.
 
 ## Security behaviour
 

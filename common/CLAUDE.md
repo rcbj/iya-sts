@@ -5389,10 +5389,11 @@ with `Cannot find module` naming a file the operator never mentioned.
    `uniqueMember` and `memberUid` exactly as the console's member list does —
    `memberUid` holds a bare name and the other two hold a DN, and treating them
    alike is how every `posixGroup` membership silently stops reaching a token.
-   It reports BOTH directions (`via` for the group's own attributes,
-   `viaMemberOf` for the person's claim) and applies neither, because which one
-   a token believes is `groups.claimFromMemberOf` and that is a policy. Same
-   split as `oauth2_bcp.js` and `oauth2.js`. **An entry is not required**: a
+   It reports the groups that LIST the person, each with `via` naming the
+   attributes that did; the person's own `memberOf` is believed nowhere since
+   #1622 (rcbj, 2026-12-19), save a cell projection's, which its home wrote
+   (`ldap/CLAUDE.md`, *The back-links*, rule 7), and `groups.claimFromMemberOf`
+   is retired and ignored. **An entry is not required**: a
    group listing a DN nothing is stored at is a dangling member from the group's
    side and is still the group saying so.
 
@@ -9295,8 +9296,19 @@ SLH-DSA has no mechanism here. `docs/v1.2.x/hsm.md` is the operator half.
   (`STS-PKI-0315`, `0316`), and **with each tier's own key and alternative
   algorithm** (`none` where it has none; the merger's review of #2351):
   left absent the alternative is `pki.alternativeKeyAlgorithm`'s, and a
-  classical branch would have gained a hybrid key nobody chose. Superseded
-  key objects are never destroyed in the token (`docs/v1.2.x/hsm.md`). Importing a software key (C_CreateObject) is
+  classical branch would have gained a hybrid key nobody chose. **A
+  superseded CA key object is destroyed in the token by `pki.hsm-key-destroy`
+  (#2354)** once no CA holds it, `pki.hsmKeyDestroyGraceDays` (30) have passed
+  since the job first saw it so, and the last certificate over it has expired
+  — `pki.js`'s *A superseded CA key in the HSM is destroyed after a grace
+  period* argues each condition. The register is the SERVICE row's
+  `hsmCaKeys` by CKA_ID: a key is entered when `issueCaTier()` makes it,
+  outside the caller's unit (the object exists whether or not the build is
+  rolled back), and every run enters each key a CA holds; `pki_merge.js`'s
+  `mergeHsmCaKeys()` never forgets an entry until it records its
+  destruction. The act is `crypto.js`'s `destroyHsmKeyAsync()` (every object
+  under the CKA_ID, both pairs of a composite, off the loop; the resolver
+  slot asked `tokenOnly`). Realm signing keys are not touched. Importing a software key (C_CreateObject) is
   deliberately not offered. A cluster needs the same token on every node.
   `tests/pki_ca_keys_hsm.js` holds it to the fake module and SoftHSM2.
 * **LIBUV'S THREAD POOL.** The asynchronous pkcs11js calls run on libuv's
@@ -12357,14 +12369,15 @@ the reason (`crlReason`, from `pki_admin.ts`'s `rotationAfterRevoke()`).
 
 **A clean next key is promoted; a revoked one is replaced too (rcbj's
 decision on #2750, 2026-12-17).** A next key whose certificate is on its
-CA's list is not clean, whatever the reason: `rotate()` replaces it first
-(`revokedNextUnits()`) and promotes the fresh key, so a compromise of both
+CA's list is not clean, whatever the reason: `rotate()` drops it and
+promotes a fresh key in its place, in the rotation's one generation
+(`revokedNextUnits()`, `replaceNext`, #2781), so a compromise of both
 leaves a new current key and a new next key, neither old kid published,
 both serials on the CRL. A revoked next key alone is replaced and the
 current key keeps signing. **One compromise is one rotation**: the run asks
 the promotion FROM the revoked kid (`fromKids`, through `rotate()` to
-`promoteGenerations()`) and replaces a revoked next key BY kid (`onlyKids`,
-`replaceNextGenerations()`). Each is a generation agreed with the store, so
+`rotateKeySet()`) and replaces a revoked next key BY kid (`replaceNext`
+inside a rotation, `onlyKids` in `replaceNextGenerations()` alone). Each is a generation agreed with the store, so
 a second run of the same revoke, on this node or another, rebuilt on the
 winner's set, finds the key no longer current and its next already gone,
 and changes nothing. `tests/signing_rotation.js` K18–K21b.
@@ -12457,7 +12470,36 @@ taken. A promotion that never wins fails the run (`STS-KEYS-0063`), which
 writes no audit row. A retirement that lost is worked out again on the
 winner's set and supersedes only what was dropped there; a refresh-token
 rotation the winner already made is `skipped` and not reported.
-`tests/signing_rotation.js` K12–K12e. `replaceGeneration()` (install, then
+`tests/signing_rotation.js` K12–K12e.
+
+**ONE ROTATION IS ONE GENERATION (#2781, found in the review of #2766).** A
+signing rotation was several generations — a revoked next key's
+replacement, the refresh-token keys, one promotion per distinct grace —
+each offered and put in use by itself, so a refusal part way left the
+earlier keys moved. `helpers.rotateKeySet()` makes every key first (the
+fresh next keys, the refresh-token set), reads the set once, applies every
+step to one `plainCopyOf()` (`stagePromotion()` per grace group) and offers
+it ONCE; `promoteGenerations()` and `rotateRefreshTokenKeys()` are that
+function with one step. A refusal at any step offers nothing, so the realm
+keeps the set it had on every node. **The keys a rotation moves on FROM are
+fixed when it is asked** (`fromKids`, `refreshFrom`; `rotate()` reads them
+before it queues): a rotation built again on a set another process
+installed meanwhile, or a second rotation asked at once, moves only what
+has not moved, so each key moves once. The next-key mint after the
+generation is taken is a generation of its own and not the rotation: its
+failure is logged (`STS-KEYS-0298`) and the rotation stands. **An
+emergency's revocations and ended sessions stand when the set is refused**:
+the sessions end either way, and the refusal is recorded as a
+`keys.rotate.emergency` failure naming what was revoked. The
+request-decryption keys were already one offer; they now fix the keys they
+move on from as well, every KEM kid by kind (a map of one kid per kind
+retired only one of several KEM keys on a retry). The credential signers
+are not a generation: `credential_signer.js`'s `rotateFamiliesAsync()`
+makes every family's next key first, under its claim, and joins them in
+ONE `keystore.remember()`; a family that cannot be made joins nothing and
+gives its claims back. `tests/key_set_staged_rotation.js`.
+
+`replaceGeneration()` (install, then
 publish) had no caller left, and is gone; the lazy units
 (post-quantum, BBS, signer groups, request-decryption keys, a credential
 signer's member) add members to the SAME generation through
@@ -19635,9 +19677,18 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
   Root's is served at `/pki/ca/service/root-previous.cer` until it expires, so
   a Root renewal is published rather than swapped in. A pin on the key holds.
   A re-key stays an on-demand act, in `admin-core/dual_control.ts`'s table.
+* **`pki.hsm-key-destroy`** (service, daily, both modes, no Run now; #2354)
+  calls `pki.js`'s `sweepHsmCaKeys()` and then `destroySupersededHsmCaKey()`
+  for each key due, audited one by one (`pki.ca.hsm-key-destroy`); a key that
+  could not be destroyed fails the run with `STS-PKI-0331` after the others
+  were tried, and stays for the next. Off with `pki.hsmKeyDestroyGraceDays`
+  0, or with no token and an empty register. See *Keys in a hardware
+  security module*.
 * **`keys.credential-signer-rotate`** (realm, hourly, product) moves a
   dedicated credential signer family to its next generation
-  (`credential_signer.js`'s `rotateFamilyAsync()`, the distrust path's door);
+  (`credential_signer.js`'s `rotateFamiliesAsync()`: every family due made
+  first and joined in one write, #2781; the distrust path keeps
+  `memberForAsync()`);
   the old generation stays in `trustedMembersOf()` and is never dropped.
 * **`keys.encryption-key-rotate`** (realm, hourly, product) calls
   `helpers.rotateEncryptionKeys()`: a new generation of the key set whose

@@ -1853,6 +1853,13 @@ async function resolveS4u(ctx) {
                    mapped.why
           });
         }
+        // An NT-ENTERPRISE name beside the certificate (#2705) is compared
+        // as the person it names, not as its text.
+        const namedBeside = x509.cname
+          ? principals.resolveEnterpriseName(x509.cname, x509.crealm) : null;
+        if (namedBeside && namedBeside.outcome === 'person') {
+          userComponents = namedBeside.name.name;
+        }
         if (userComponents && userComponents.join('/') !== mapped.username) {
           log.debug("Leaving resolveS4u().");
           return refuseS4u(intent, 75, {
@@ -1949,6 +1956,38 @@ async function resolveS4u(ctx) {
             ' ' +
             'rather than -138');
       }
+    }
+
+    // AN NT-ENTERPRISE NAME (#2705, RFC 6806 section 5; [MS-SFU]
+    // 3.1.5.1.1.1 lets a service name the user by UPN): resolved to the
+    // person it names, AFTER the checksum — which covers the name as sent —
+    // and before anything reads the name as a username. The ticket and the
+    // reply's PA-S4U-X509-USER name the canonical person; a suffix a trust
+    // routes becomes the user's realm, and crossRealmSelf() refers it on.
+    // See krb5_principals.js's resolveEnterpriseName().
+    const named = principals.resolveEnterpriseName(forUser.userName,
+                                                   forUser.userRealm);
+    if (named && named.outcome === 'refused') {
+      log.debug("Leaving resolveS4u(). The enterprise name names nobody.");
+      // error-code: none — the code is the resolver's own, STS-KRB-0273..0275
+      return refuseS4u(intent, named.code, {
+        errorCode: named.errorCode,
+        crealm: ticketPart.crealm, cname: ticketPart.cname,
+        realm: ctx.answeringRealm, sname: body.sname,
+        eText: 'S4U2Self named ' + forUser.userName.name.join('/') + ': ' +
+               named.eText
+      });
+    }
+    if (named && named.outcome === 'person') {
+      intent.initial.presented = named.name.name.join('/') + '@' +
+        named.realm + ' (named as ' + forUser.userName.name.join('/') + ')';
+      forUser = Object.assign({}, forUser, { userName: named.name,
+                                             userRealm: named.realm });
+      if (x509) {
+        x509 = krb5Delegation().withUser(x509, named.name, named.realm);
+      }
+    } else if (named && named.outcome === 'referral') {
+      forUser = Object.assign({}, forUser, { userRealm: named.realm });
     }
 
     // A service may only ask for a ticket to ITSELF this way.
@@ -3329,7 +3368,9 @@ async function answerAnonymousAsReq(request, fast, pkinit) {
 // provider's state for an armored one, whose INNER request `request` then is.
 async function answerAsReq(request, fast) {
   log.debug('Entering answerAsReq().');
-  const body = request.reqBody;
+  // `let`: an NT-ENTERPRISE client name is answered as the person it
+  // names, below (#2705).
+  let body = request.reqBody;
   const provider = principals.preauthProvider();
 
   // A Kerberos realm the AMBIENT trust realm's KDC answers for — two in the
@@ -3369,6 +3410,50 @@ async function answerAsReq(request, fast) {
     const anonymous = await answerAnonymousAsReq(request, fast, pkinit);
     log.debug("Leaving answerAsReq(). Anonymous.");
     return anonymous;
+  }
+
+  // AN NT-ENTERPRISE CLIENT NAME (#2705, RFC 6806 section 5): `kinit -E`,
+  // and the AS-REQ MIT's `kvno -U` sends first to learn a user's realm
+  // (`k5_identify_realm()`, which stops at KDC_ERR_PREAUTH_REQUIRED and
+  // follows KDC_ERR_WRONG_REALM). The name is resolved to the person it
+  // names and the exchange goes on AS THAT PERSON — their keys, their salt,
+  // their PAC, and the canonical name in the reply and the ticket, which an
+  // enterprise request lets the client accept whether or not it set
+  // `canonicalize` (MIT's `verify_as_reply()`). A suffix a trust routes is
+  // a client referral: KDC_ERR_WRONG_REALM with the partner in `crealm`
+  // (RFC 6806 section 4). See krb5_principals.js's resolveEnterpriseName().
+  const enterprise = principals.resolveEnterpriseName(body.cname, asRealm);
+  if (enterprise && enterprise.outcome === 'refused') {
+    log.info('krb5: the enterprise name ' + body.cname.name.join('/') +
+             ' names nobody: ' + enterprise.eText);
+    log.debug("Leaving answerAsReq(). An enterprise name named nobody.");
+    return errorReply(enterprise.code, {
+      // error-code: none — the code is the resolver's own, STS-KRB-0273..0275
+      errorCode: enterprise.errorCode,
+      crealm: body.realm, cname: body.cname, sname: body.sname,
+      eText: enterprise.eText
+    });
+  }
+  if (enterprise && enterprise.outcome === 'referral') {
+    log.debug("Leaving answerAsReq(). A client referral.");
+    return errorReply(68, {
+      errorCode: 'STS-KRB-0276',
+      crealm: enterprise.realm, cname: body.cname,
+      realm: ourRealm(), sname: body.sname,
+      eText: 'the enterprise name ' + body.cname.name.join('/') + ' is ' +
+             'routed to ' + enterprise.realm + ' by the trust suffix ' +
+             enterprise.suffix + ' (RFC 6806 section 4)'
+    });
+  }
+  if (enterprise && enterprise.outcome === 'person') {
+    // A COPY, never the message read off the wire: FAST's and PKINIT's
+    // checksums are over the ORIGINAL bytes (`raw`, REQUEST_BYTES), which
+    // the copy carries unchanged.
+    const asSent = request;
+    body = Object.assign({}, body, { cname: enterprise.name });
+    request = Object.assign({}, asSent, { reqBody: body });
+    Object.defineProperty(request, REQUEST_BYTES,
+                          { value: asSent[REQUEST_BYTES], enumerable: false });
   }
 
   // Any username authenticates here, so a name that is not in the table gets an

@@ -740,8 +740,8 @@
     "text": "AuthZEN 存取請求回呼（#1180）：此用戶端作為 AuthZEN PEP 可指定為存取請求 callback.endpoint 的 https URL——每個值一個，須完全相符。指定其他任何 URL 的請求都會被拒絕；本服務絕不會僅憑請求中的 URL 就向其發出回呼。由管理員設定，絕不由呼叫端設定。"
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN 回呼重試（#1202）：一條已登記的回呼 URL，以及為它覆寫 authzen.callbackAttempts 和 authzen.callbackBackoffS 的嘗試次數與退避。值是該 URL，然後是 attempts=N（1 到 20）和 backoff=S（60 到 86400），二者可只寫其一或都寫。該 URL 也必須是一個 appAuthzenCallbackUri 值。缺省時，該 URL 使用領域的設定。由管理員設定，絕不由呼叫端設定。"
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN 回呼重試（#1202）：一條已登記的回呼 URL，以及為它覆寫 authzen.callbackAttempts 和 authzen.callbackBackoffS 的嘗試次數與退避。值是該 URL，然後是 attempts=N（1 到 20）、backoff=S（60 到 86400）和 subscribe，可寫其中任意幾項；在 authzen.accessRequestStandingCallbacks 開啟時，subscribe（#2022，最多一個 URL）使該 URL 成為對該應用程式未附帶回呼提交的每個存取申請的常設訂閱。該 URL 也必須是一個 appAuthzenCallbackUri 值。缺省時，該 URL 使用領域的設定。由管理員設定，絕不由呼叫端設定。"
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -1168,8 +1168,8 @@
     "text": "宣告攜帶每個群組的名稱還是其完整 DN，覆寫 groups.claimValue。依賴方確實各有不同：有的依 `cn` 比對，有的則是針對 LDAP DN 撰寫的。"
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "為此應用程式讀取群組的來源，覆寫 groups.claimFromMemberOf——該人的 memberOf 屬性，或搜尋群組容器。在此目錄中兩者一致；值得區分它們，是因為實際目錄的 memberOf 可能會落後。"
+    "en": "2b12b14d43e5c22a",
+    "text": "已停用並被忽略（#1622）。它曾覆寫 groups.claimFromMemberOf，後者也隨之停用：個人自身的 memberOf 從不被採信，因此無論此處為何值，群組宣告都攜帶列出此人的群組。攜帶它的項目仍可載入；請將其刪除。"
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

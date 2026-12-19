@@ -280,33 +280,42 @@ function checkIdempotenceAndRefusals(t) {
 }
 
 // ---------------------------------------------------------------------------
-// 5. NOTHING IS EVER WRITTEN ONTO THE PERSON, AND THE ENTRY KEEPS ITS SHAPE.
+// 5. THE PERSON GAINS ITS BACK-LINK, AND THE ENTRY KEEPS ITS SHAPE.
 //
-// `memberOf` is maintained by nothing here — it is not even a standard
-// attribute — so a value written there is one no other door in this service can
-// take away, which is why `admin_rbac.ts` REFUSES a revoke of a membership held
-// that way. And `entryDN` is SYNTHESISED by `entryObject()` rather than stored,
+// Until #1622 `memberOf` was maintained by nothing here, and this asserted the
+// person gained none. Since then the directory keeps it from the group's list
+// (`ldap/back_links.ts`), so an add writes the group's DN onto the person, and
+// `tests/directory_back_links.js` holds the rest. And `entryDN` is SYNTHESISED
+// by `entryObject()` rather than stored,
 // so writing a read object straight back would turn it into a real attribute:
 // the one thing every door onto this directory is told never to do.
 // ---------------------------------------------------------------------------
 function checkWhatIsNotWritten(t) {
   log.debug("Entering checkWhatIsNotWritten().");
-  t.log.info('what is not written');
+  t.log.info('what is written onto the person, and what is not');
 
   withRealm(t, 'dgw-untouched', function () {
     const person = dir.createUser('dgw-erin', { origin: 'test' });
     const group = dir.createGroup('dgw-clean', { origin: 'test' });
     dir.addGroupMember('dgw-clean', 'dgw-erin', { origin: 'test' });
 
-    const entry = dir.objectFor('dgw-erin');
+    // `objectFor()` answers the entry under `.entry`; this read `.attributes`
+    // off the answer itself until #1622, which held nothing, so the old
+    // "gained no memberOf" assertion could not fail.
+    const view = dir.objectFor('dgw-erin');
+    const entry = (view && view.entry) || null;
     const held = {};
     Object.keys((entry && entry.attributes) || {}).forEach(function (name) {
-      held[name.toLowerCase()] = true;
+      held[name.toLowerCase()] = (entry.attributes[name] || []).map(
+        function (value) {
+          return String(value).toLowerCase();
+        });
     });
-    t.check(!held.memberof,
-            'the PERSON gained no memberOf — nothing here maintains it, and ' +
-            'a value written there is one no other door can take away',
-            person.dn);
+    t.check(JSON.stringify(held.memberof || []) ===
+              JSON.stringify([String(group.dn).toLowerCase()]),
+            'the PERSON gained memberOf naming the group, and only it — the ' +
+            'directory keeps the back-link since #1622',
+            person.dn + ' ' + JSON.stringify(held.memberof || []));
 
     // Read the stored group back and look for the synthesised attribute having
     // become a real one. It is asserted after an ADD rather than after a

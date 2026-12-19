@@ -308,6 +308,19 @@ const ROWS: UseCase[] = [
       'keys',
     sites: ['oidfed/oidfed.ts anchors', 'oidfed/trust_chain.ts validate'],
     defaults: ['registered-keys'] },
+  // #2022: an AuthZEN access request's `client.actor.assertion`, by its
+  // issuer. No registration exists for such an issuer, so the default list
+  // is empty and nothing verifies until an administrator assigns a key set
+  // bound to `actor-issuer:<iss>`.
+  { id: 'authzen-actor-assertion', scope: 'realm', kind: 'jwks',
+    direction: 'inbound',
+    title: 'An AuthZEN access request\'s actor assertion, signed by the ' +
+      'issuer that vouches for the actor chain',
+    sites: ['authzen/authzen_access_request.ts actorAssertionOf'],
+    // `registered-keys` is the default every key-set use case has, and here
+    // it names nothing: an actor issuer is registered nowhere else, so
+    // only a key set bound to it, added to this list, verifies (#2022).
+    defaults: ['registered-keys'] },
   { id: 'claims-provider-jwt', scope: 'realm', kind: 'jwks',
     direction: 'inbound',
     title: 'Aggregated or distributed claims a claims provider signed',

@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "在这么多天后销毁 HSM 中已被取代的 CA 密钥"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "当 HSM 中的证书颁发机构密钥已没有任何 CA 持有（重新签发的签发 CA、重建的分支、被替换的根、迁入 HSM 的密钥更换、已删除的信任域）后，在每日作业 pki.hsm-key-destroy 销毁其在令牌中的密钥对象之前等待多久。它还会等到该密钥被认证的最后一张证书过期，因为 CA 签署的任何内容都不会比它存续更久。销毁不可撤销，并按密钥记入审计；0 表示不销毁任何内容，已被取代的密钥像以前一样留在令牌中。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台存储保留的证书和密钥数（每个领域）"
@@ -9839,6 +9847,22 @@
     "en": "5809e31e9afa317e",
     "text": "AuthZEN Access Request Catalog 配置文件（#1204）：advice 列出 urn:sts:xacml:advice:access-request:entitlement 值的已记录可申请拒绝携带 request_catalogs_url，其 Catalogs Document 和 Catalog Endpoint 只答复该拒绝所答复的调用方，提交必须在 requested_access.entitlement 中选择其中一项权限，批准会将其作为可信事实带给策略。关闭时忽略 advice 的权限，两个端点返回 403。"
   },
+  "authzen.accessRequestCatalogItemFields|label": {
+    "en": "e24fe8402a008a66",
+    "text": "访问申请中的目录项详情"
+  },
+  "authzen.accessRequestCatalogItemFields|description": {
+    "en": "35e36ca0ed814838",
+    "text": "AuthZEN Access Request Catalog 配置文件第 8 节的 Catalog Item 成员（#2022）：权限的 risk_level 和 owner，取自 advice 的 entitlement-risk 和 entitlement-owner（value|text），以及 granted: true——当主体已持有同一调用方为同一元组申请的该权限的有效批准时。仅供 PEP 参考，从不是决定。需要 authzen.accessRequestCatalogs。关闭时，一个项只有其值和标签。"
+  },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "访问申请的从属目录"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog 配置文件的 scope_params（#2022）：当 advice 给出 entitlement-scope 项（entitlement|value|label）时，Catalogs Document 会指明第二个字段 requested_access.entitlement_scope，其 Catalog Endpoint 按所选权限限定（唯一接受的范围参数），提交时必须为该权限选择其中一项。批准将其作为可信事实带给策略。需要 authzen.accessRequestCatalogs。关闭时，advice 中的项被忽略。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "访问申请中的代理方"
@@ -9846,6 +9870,22 @@
   "authzen.accessRequestActor|description": {
     "en": "2ad9ec45c4e1ebfe",
     "text": "AuthZEN Actor Delegation 配置文件（#1204）：访问申请的 client.actor 链依据调用方自己的凭据校验（即调用方本身这一环，或其自身访问令牌的 act 链），否则拒绝；client.source 会被记录。两者都展示给审批人并写入审计日志，均不作为策略事实。关闭时两者都被接受但从不读取。"
+  },
+  "authzen.accessRequestActorRouting|label": {
+    "en": "2cf6f5be53f259f2",
+    "text": "按代理方路由访问申请"
+  },
+  "authzen.accessRequestActorRouting|description": {
+    "en": "54d24710f5958249",
+    "text": "按代理方路由审批（#2022，AuthZEN Actor Delegation 配置文件第 3 节）：当可申请拒绝的 advice 指明 approver-actor-owners 时，申请中经校验的 client.actor 链所指明的本领域每个应用程序或服务账户的所有者也是审批人：被列出、收到邮件，并按访问控制策略具备资格。需要 authzen.accessRequestActor。关闭时，该 advice 不路由给任何人。"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "访问申请中的代理方断言"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "在 AuthZEN Actor Delegation 配置文件出台之前，本服务自己对代理方链的证明（#2022）：client.actor.assertion，一个 JWT，其 iss 为该链（sub，然后 act）作担保，受众为本领域的访问申请端点，azp 为提交的 PEP，有效期最多十分钟，只能使用一次。依据 authzen-actor-assertion 信任库用例所指明、且绑定到 actor-issuer:<iss> 的密钥集进行校验。需要 authzen.accessRequestActor。关闭时，该成员被忽略。"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9855,6 +9895,14 @@
     "en": "8abb7e835c531ac9",
     "text": "AuthZEN Bulk Access Requests 配置文件（#1204）：带 items 的提交（每一项都带自己的拒绝）会像单个提交一样逐项检查，并返回一个 Task Handle，其状态汇总各项（各项结局不同时为 partial），每一项都带有自己的结果。每一项单独审批、单独重新评估。关闭时 items 照旧被拒绝。"
   },
+  "authzen.accessRequestBulkCallbacks|label": {
+    "en": "b55a01eb2374f478",
+    "text": "批量访问申请的回调"
+  },
+  "authzen.accessRequestBulkCallbacks|description": {
+    "en": "15c386f88d871098",
+    "text": "批量访问申请上的回调（#2022，AuthZEN Callback Notifications 配置文件配合 Bulk Access Requests 配置文件）：与单个申请的回调一样限于调用方注册的 URL，在没有待处理项时发送一次，报告汇总状态（approved、denied、expired、cancelled、failed，或各项结局不同时为 partial），并附带该批的 Task Handle 及其 items。像任何回调一样重试。需要 authzen.accessRequestBulk。关闭时，批量申请上的回调被拒绝。"
+  },
   "authzen.accessRequestMaxBulkItems|label": {
     "en": "bed33a03d68efa71",
     "text": "一个批量访问申请中的项数"
@@ -9862,6 +9910,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "一个批量访问申请最多可携带的项数（#1204）。每一项都计入 authzen.accessRequestMaxPending。"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "访问申请的常设订阅"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "在 AuthZEN 草案出台之前，本服务自己的部署级事件订阅（#2022）：应用程序在 set-callbacks 中标记为 subscribe 的回调 URL（最多一个）会接收该应用程序在未附带自身回调的情况下提交的每个访问申请的每个事件，其发送和重试方式与申请的回调相同，在整个集群中每个事件一次。关闭时，该标记被保留并忽略。"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "通过 Shared Signals 发送的访问申请事件"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "在 AuthZEN 草案出台之前，本服务自己通过 Shared Signals 的部署级事件订阅（#2022）：应用程序提交的每个访问申请在完成后，会向该应用程序拥有的流发送 urn:iya:sts:secevent:event-type:access-request-finished，在整个集群中每个状态一次。它携带任务及其状态端点，从不携带结果。关闭时，不发送任何内容。"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11180,12 +11244,12 @@
     "text": "每个值是组的通用名称（`developers`）还是其完整 DN（`cn=developers,ou=groups,dc=example,dc=com`）。两者都是真实身份提供方的做法——OIDC 提供方通常发送名称，Active Directory 发送 DN——只解析过其中一种的客户端从未走过另一条路径。"
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "信任条目自身的 memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "信任条目自身的 memberOf（已停用，忽略）"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "当组条目没有反向列出该人员时，由该人员自身的 `memberOf` 所指明的组是否算作成员关系。此目录中没有任何东西维护 memberOf——它甚至不是标准属性——因此写入它的客户端恰恰会制造这种不一致，而 /admin/groups 的部分存在目的就是展示它。此设置决定令牌信任哪一方。默认开启，因为写入了 memberOf 却没有得到声明的客户端完全不知道原因；关闭则使组条目保持为唯一的权威。无论哪种情况，组都必须在此处存在——指向不存在之物的 memberOf 不会凭空造出一个组放进令牌。"
+    "en": "2fb69449ede4dcb2",
+    "text": "已于 2026-12-19 停用并被忽略。个人自身的 memberOf 从不被信任：目录根据列出此人的组来维护它，任何客户端都不得写入，组声明只携带列出此人的组。该设置仍被接受，因此提到它的配置仍能启动；开启后不会改变任何内容，并且每个进程记录一次（STS-REG-0381）。请将其删除。"
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14159,6 +14223,14 @@
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "显示自助服务"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "显示您拥有的角色"
@@ -14518,6 +14590,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "条款变更时再次询问"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "如果某人记录的接受所指的条款或隐私声明版本早于现在要求的版本，则在登录屏幕登录后、会话开始之前，会请其接受新版本。拒绝则不会开始任何会话。没有接受记录的人不会被询问。需要开启自助服务。"
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

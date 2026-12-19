@@ -145,6 +145,14 @@ const STEP_ACTS: Json = {
     choose: { op: 'roles', body: function (f: Json): Json {
       return { roles: [].concat(f.roles || []).map(String) };
     } } },
+  // THE TERMS STEP (#1395): Accept, or Decline.
+  '/authn/terms': {
+    accept: { op: 'terms', body: function (): Json {
+      return { accept: true };
+    } },
+    decline: { op: 'terms', body: function (): Json {
+      return { accept: false };
+    } } },
   // THE POST-LOGIN ACTIVITY (#1096): Register, and Skip.
   '/authn/post-login': {
     register: { op: 'post-login/register', body: function (): Json {

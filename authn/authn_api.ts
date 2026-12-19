@@ -141,6 +141,9 @@ const SEND_BODY = ModelZod.body('authn', 'sendEmailedFactor');
 
 const ROLES_BODY = ModelZod.body('authn', 'chooseRoles');
 
+// The terms step's answer (#1395).
+const TERMS_BODY = ModelZod.body('authn', 'answerTerms');
+
 // The post-login mail-encryption activity's acts (#2009 P2).
 const POST_LOGIN_MAIL_BODY = ModelZod.body('authn', 'answerPostLoginMail');
 
@@ -370,6 +373,11 @@ const SCREEN_OPERATIONS = [
     operationId: 'chooseRoles', access: 'mfa',
     action: 'choose',
     handler: 'mfaAct', body: ROLES_BODY },
+  // --- the terms step (#1395) ----------------------------------------------
+  { method: 'POST', path: API + '/mfa/:id/terms',
+    operationId: 'answerTerms', access: 'mfa',
+    action: 'answer',
+    handler: 'mfaAct', body: TERMS_BODY },
   { method: 'POST', path: API + '/mfa/:id/email/send',
     operationId: 'sendEmailedFactor', access: 'mfa',
     action: 'send',
@@ -1465,6 +1473,7 @@ class AuthnApi {
     const out = factor === 'enrol' || factor === 'enrol-totp' ? 'setup'
       : factor === 'post-login' ? 'post-login'
       : factor === 'roles' ? 'roles'
+      : factor === 'terms' ? 'terms'
       : (['totp', 'webauthn', 'password', 'email-code', 'email-link']
           .indexOf(factor) >= 0 ? factor : 'totp');
     log.debug("Leaving AuthnApi.pageOf(). " + out);
@@ -1575,6 +1584,13 @@ class AuthnApi {
         authn.rolesAct(req, res as IyaApi.AuthnAnswering<'chooseRoles'>, id,
                        Array.isArray(body.roles) ? body.roles.map(String)
                                                  : []);
+        break;
+      case 'answerTerms':
+        // THE TERMS STEP (#1395): accepted or declined, recorded there
+        // against the versions the step showed.
+        await authn.termsAct(req,
+          res as IyaApi.AuthnAnswering<'answerTerms'>, id,
+          body.accept === true);
         break;
       case 'sendEmailedFactor':
         await ef.sendAct(req,

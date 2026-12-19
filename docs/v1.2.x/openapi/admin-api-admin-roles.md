@@ -728,7 +728,7 @@ The roles are two ORDINARY GROUPS in the embedded LDAP directory (`admin.readGro
 
 `enforced` reports whether the roster decides anything. It is always true now — the console gate became unconditional on 2026-09-06 — and the field is kept because a client reading it should not have to know that.
 
-**EVERY LIST IN THE REPLY IS PAGED.** `grants` by `page` and `per`, with `page`, `pages`, `perPage`, `firstRow`, `lastRow` and `matched` at the top level; `candidates` by `candidatesPage` and the same `per`, answered in `candidatesPaging`. `roles` carries each role's counts (`memberCount`, `presentCount`, `danglingCount`, `claimedCount`) and, since 2026-09-13, not its `members` and `claimed` lists: those were every membership unpaged, and they are the rows `grants` pages — `?role=read` narrows it to one role.
+**EVERY LIST IN THE REPLY IS PAGED.** `grants` by `page` and `per`, with `page`, `pages`, `perPage`, `firstRow`, `lastRow` and `matched` at the top level; `candidates` by `candidatesPage` and the same `per`, answered in `candidatesPaging`. `roles` carries each role's counts (`memberCount`, `presentCount`, `danglingCount`) and, since 2026-09-13, not its `members` list: that was every membership unpaged, and they are the rows `grants` pages — `?role=read` narrows it to one role.
 
 **Mirrors** `GET /admin/rbac` on the admin console.
 
@@ -845,7 +845,6 @@ Scope: `admin:read`.
 | `roleChoices[].setting` | string |  |  |
 | `roleChoices[].what` | string |  |  |
 | `roles` | list |  |  |
-| `roles[].claimedCount` | number |  |  |
 | `roles[].cn` | string |  |  |
 | `roles[].createdAt` | string, or number, or null |  |  |
 | `roles[].danglingCount` | number |  |  |

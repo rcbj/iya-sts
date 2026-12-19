@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Ersetzt den Schlüssel, den dieser Dienst für seinen eigenen Akzeptor erzeugt hat, durch einen neuen Zufallsschlüssel mit der nächsten kvno, sobald er krb5.serviceKeyRotationIntervalDays alt ist; der ersetzte bleibt so lange erhalten, wie ein Ticket unter ihm gültig sein kann, und nie wird rotiert, solange dieses Fenster offen ist. Ein Schlüssel, dessen Keytab ausgegeben wurde, wird als fällig gemeldet statt rotiert: sein Dienst braucht die neue Keytab installiert."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparatur der Verzeichnis-Rückverweise"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "Setzt memberOf und stsMemberOfRole jedes Eintrags auf die Gruppen, die ihn aufführen, und die Rollen, die ihn nennen, und entfernt, was ein fehlgeschlagener Schreibvorgang oder zwei gleichzeitig arbeitende Knoten hinterlassen haben. Der erste Lauf eines Realms nach #1622 entfernt jeden memberOf-Wert, den ein Eintrag für sich selbst geschrieben hat und den seine Gruppe nicht aufführt, und hält jeden im Audit-Log fest, damit eine echte Mitgliedschaft wieder hinzugefügt werden kann."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Wartung des LDAP-Verbindungsspiegels"
@@ -566,6 +574,14 @@
   "sched.jobs.pki.ca-renew.describe": {
     "en": "8879042a18ef5cc5",
     "text": "Erneuert die Root, dann jede Intermediate, dann jede Issuing CA innerhalb ihrer Vorlaufzeit (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) mit demselben Schlüssel und Subject, sodass alles, was sie signiert hat, weiterhin verifiziert wird. Eine erneuerte Root wird neben der ersetzten veröffentlicht, bis diese abläuft. Eine importierte CA erneuert ihr Betreiber."
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Vernichtung abgelöster CA-Schlüssel im HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Vernichtet einen CA-Schlüssel im HSM, den keine CA mehr verwendet (eine neu ausgestellte Issuing CA, ein neu aufgebauter Zweig, eine ersetzte Root, ein entfernter Vertrauensbereich), sobald pki.hsmKeyDestroyGraceDays vergangen sind und das letzte Zertifikat über den Schlüssel abgelaufen ist, damit sich das Token nicht füllt. Jede Vernichtung wird protokolliert und ist unwiderruflich."
   },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",

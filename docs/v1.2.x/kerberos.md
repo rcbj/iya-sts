@@ -105,6 +105,38 @@ the TGT session key otherwise ([MS-SFU] 2.2.2). MIT Kerberos's
 before 1.2.0 this KDC tried only the session key and refused it
 (`KRB_AP_ERR_MODIFIED`, `STS-KRB-0171`).
 
+### Enterprise names (UPNs)
+
+A client may name a user by an **NT-ENTERPRISE** name ([RFC 6806](https://www.rfc-editor.org/rfc/rfc6806)
+section 5): a single name component of the form `user@suffix`. MIT
+Kerberos's `kvno -U user@REALM` and `kinit -E` send one, and so does a
+Windows service that runs S4U2Self for a UPN. The KDC accepts an enterprise
+name in an AS-REQ, in PA-FOR-USER and in PA-S4U-X509-USER, and resolves it to
+a person in this order:
+
+1. the person whose `userPrincipalName` is the name (case is ignored);
+2. the implicit UPN, `<username>@<suffix>`, where the suffix is this
+   Kerberos realm's name or the trust realm's DNS domain and a person has
+   that username;
+3. the person whose `mail` is the name;
+4. a suffix that one of this realm's [Kerberos trusts](#kerberos-trusts)
+   routes: an AS-REQ gets a client referral (`KDC_ERR_WRONG_REALM`, the
+   partner in `crealm`, `STS-KRB-0276`), and S4U2Self is referred toward
+   that realm;
+5. otherwise, with this realm's own suffix, the user part as a username.
+
+A step that matches two people refuses the name with
+`KDC_ERR_PRINCIPAL_NOT_UNIQUE` (`STS-KRB-0274`) instead of choosing one. A
+name nobody holds is `KDC_ERR_C_PRINCIPAL_UNKNOWN` (`STS-KRB-0273`), and is
+never created as a new account. A name with no `@` is the username itself.
+
+The reply names the **canonical** person (the username, NT-PRINCIPAL). This
+applies to the AS-REP and its ticket, to the S4U2Self ticket, and to the
+reply's PA-S4U-X509-USER, which MIT's client checks against the ticket. The
+S4U2Proxy that follows therefore works as it does for a plain name. A user
+principal name is looked up only after the directory's index backfill has
+finished. Until then, steps 2, 3 and 5 still apply.
+
 **Who may do what is the one delegation policy (#186)** that also decides
 WS-Trust's `OnBehalfOf` / `ActAs` and the OAuth 2.0 token exchange, from the
 same controls on the same directory entries — see

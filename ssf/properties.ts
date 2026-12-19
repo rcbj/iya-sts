@@ -40,6 +40,9 @@ class SsfProperties {
   static readonly INBOX_KEEP_MS = 30 * 24 * 3600 * 1000;
   // ssf/ssf_receivers.ts
   static readonly INBOX_TRIM_EVERY = 50;
+  // ssf/ssf_receivers.ts: a run of the internal poll whose synchronous
+  // steps held its thread this long says where at info (#2614)
+  static readonly POLL_REPORT_MS = 1000;
   // ssf/ssf_stream_rows.ts: far longer than a node can be behind
   static readonly REMOVED_SUBJECT_KEEP_MS = 3600 * 1000;
   // ssf/ssf_stream_rows.ts

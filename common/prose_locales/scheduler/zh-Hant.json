@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "當本服務為其自身接受方產生的金鑰使用達到 krb5.serviceKeyRotationIntervalDays 時，以下一個 kvno 的新隨機金鑰取代它，並在其下簽發的票證最長存活期間保留被取代的金鑰，且該視窗開啟期間絕不輪替。已交出 keytab 的金鑰會被回報為到期而不是被輪替：其服務需要安裝新的 keytab。"
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "目錄反向連結修復"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "將每個項目的 memberOf 與 stsMemberOfRole 設為列出它的群組與指名它的角色，並清除寫入失敗或兩個節點同時操作所留下的內容。#1622 之後某個領域的首次執行會刪除項目為自己寫入、而其群組並未列出的每個 memberOf 值，並將每一個記錄到稽核日誌中，以便重新加入真實的成員資格。"
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "LDAP 連線鏡像維護"
@@ -566,6 +574,14 @@
   "sched.jobs.pki.ca-renew.describe": {
     "en": "8879042a18ef5cc5",
     "text": "依序續期根 CA、每個中繼 CA 和每個簽發 CA（在其提前期 pki.rootRenewalLeadDays、pki.caRenewalLeadDays 內），使用相同的金鑰和主體，因此它簽署的一切仍可驗證。續期後的根憑證與被取代的根憑證並列發布，直到後者到期。匯入的 CA 由其營運者續期。"
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "銷毀 HSM 中已被取代的 CA 金鑰"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "當 HSM 中的某個 CA 金鑰已沒有任何 CA 持有（重新簽發的簽發 CA、重建的分支、被替換的根、已刪除的信任領域），且已過 pki.hsmKeyDestroyGraceDays、以該金鑰為基礎的最後一張憑證也已過期時，銷毀它，以免權杖被占滿。每次銷毀都會記入稽核，且無法復原。"
   },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",

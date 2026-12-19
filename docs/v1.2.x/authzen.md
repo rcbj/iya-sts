@@ -928,12 +928,14 @@ assignments, each named `urn:sts:xacml:advice:access-request:<name>`, say:
 | `approver-role` | a role whose holders may approve (repeatable) |
 | `approver-group` | a group, by name or DN, whose members may approve (repeatable) |
 | `approver-owners` | `true`: the owners of the application the question is scoped to may approve |
+| `approver-actor-owners` | `true`: the owners of the applications and service accounts the request's verified actor chain names may approve, while `authzen.accessRequestActorRouting` is on (see *Acting parties*) |
 | `max-approval-seconds` | the longest an approval holds (never longer than `authzen.accessRequestMaxApprovalS`) |
 | `emergency` | `true`: emergency access is allowed (below) |
 | `context-member` | a `context` member that binds the request and the approval (repeatable); none means only subject, resource and action bind |
 | `template`, `reason` | echoed as `context.access_request.template` and `context.reason` |
 | `display-title`, `display-description` | the denial's `display`, sent as written while `authzen.accessRequestDisplay` is on (below) |
 | `entitlement` | one item of the denial's catalog, `value` or `value\|label` (repeatable, at most 32), while `authzen.accessRequestCatalogs` is on (see *Catalogs*) |
+| `entitlement-risk`, `entitlement-owner` | `value\|text`: that catalog item's `risk_level` or `owner`, while `authzen.accessRequestCatalogItemFields` is on (see *Catalogs*) |
 
 An example in ALFA:
 
@@ -1113,9 +1115,67 @@ permits nothing by itself.
 A denial whose record was not kept has no `request_catalogs_url`, as it
 has no `form_url`. With the catalogs off, the advice's entitlements are
 ignored: nothing is advertised, required or recorded, and the two
-endpoints answer `403`. Not built: `scope_params` (a single catalog has
-nothing to scope by), `granted`, `risk_level` and `owner`, and catalogs
-over an agent protocol.
+endpoints answer `403`.
+
+**What an item says beyond its value.** With
+`authzen.accessRequestCatalogItemFields` on as well (it is off by default),
+a Catalog Item also carries the draft's well-known members:
+
+* `risk_level` and `owner`, as the advice gives them for that value:
+
+  ```
+  "urn:sts:xacml:advice:access-request:entitlement-risk" = "read-write|high"
+  "urn:sts:xacml:advice:access-request:entitlement-owner" = "read-write|data-stewards"
+  ```
+
+  They are signed into the denial with the list, so an item cannot change
+  between the catalog call and the submission. The owner is disclosed
+  only because the policy named it, and only to the denial's own caller.
+* `granted: true` when the subject already holds a live approval of that
+  entitlement, asked by the same caller about the same tuple: an approval
+  that caller could present at re-evaluation now. A revoked or expired
+  approval is not granted. It lets a PEP skip a request for access it
+  already has. **It is never a decision**: the draft forbids a PEP to
+  treat it as one, and the policy still decides at re-evaluation.
+
+**A dependent catalog, scoped by the entitlement.** With
+`authzen.accessRequestCatalogScopes` on as well (it is off by default),
+the advice may list, under each entitlement, the values of a second
+field, `requested_access.entitlement_scope` (`entitlement|value|label`,
+the label optional):
+
+```
+"urn:sts:xacml:advice:access-request:entitlement-scope" = "read-write|project-a|Project A"
+"urn:sts:xacml:advice:access-request:entitlement-scope" = "read-only|archive|The archive"
+```
+
+The Catalogs Document then names that field too, with the draft's
+`scope_params`. Its one scope parameter is `entitlement`, filled from the
+entitlement the requester chose:
+
+```json
+"/requested_access/entitlement_scope": {
+  "endpoint": "https://sts.example.com/realm/acme/access/v1/access-requests/catalogs/eval_…/entitlement-scopes",
+  "search_param": "q",
+  "scope_params": { "entitlement": "/requested_access/entitlement" }
+}
+```
+
+`GET …/entitlement-scopes?entitlement=read-write` answers that
+entitlement's values only, with `q`, `cursor` and `limit` as above. Without
+an `entitlement`, or with one the denial does not list, it answers `400`,
+and while the setting is off, `403`. Any other query parameter is ignored,
+as the draft asks. A cursor belongs to one entitlement. A submission whose
+entitlement has values must choose one of them, and one from another
+entitlement's list is refused `400`, as section 10.3 of the draft says. An
+approval that chose one adds the trusted fact
+`urn:sts:xacml:authzen:approved-entitlement-scope` at re-evaluation. The
+hosted form does not offer the dependent field yet. A request made
+through it carries no entitlement scope and is not refused for it. Values
+listed under an entitlement the advice does not list are dropped.
+
+Catalogs over an agent protocol are not built. See
+[What is not built yet, and why](#what-is-not-built-yet-and-why).
 
 ### Bulk requests
 
@@ -1146,7 +1206,8 @@ submission is checked, and every item's denial must be about the same
 application. The submission may carry at most
 `authzen.accessRequestMaxBulkItems` items. An item's own
 `requested_access` is merged over the top-level one. A bulk submission
-takes no `callback`.
+takes a `callback` only while `authzen.accessRequestBulkCallbacks` is on
+(see *Callbacks*); otherwise it is refused `400`.
 
 The answer is one Task Handle, `arb_…`, whose `items` follow the
 submission's order. Each item has its own `status`, and once it is
@@ -1187,6 +1248,37 @@ chains are accepted:
   `act.sub`, each nested `act.sub` against the next, and any `issuer` or
   `iss` given against the token's.
 
+**An actor assertion.** With `authzen.accessRequestActorAssertions` on
+as well (it is off by default), a third chain is accepted: one an
+assertion vouches for. **This is this service's own design. The draft
+does not define a signed proof of a chain yet, and this section will
+follow it when it does.** `client.actor.assertion` is a compact JWT:
+
+* `iss` is the party vouching for the chain. Its keys are a key-set
+  truststore bound to the party `actor-issuer:<iss>`, with pasted keys only
+  (never a `jwks_uri`), assigned to the realm's
+  `authzen-actor-assertion` truststore use case. By default the use case
+  names only `registered-keys`, which holds no key for an actor issuer, so
+  nothing verifies until an administrator adds a key set. See
+  [Truststores](truststores.md).
+* `sub` is the first link's `id`, and each nested `act.sub` the next one,
+  as in OAuth 2.0 Token Exchange.
+* `aud` is this realm's `…/access/v1/access-requests`, and `azp` is the
+  submitting caller (its DN, client_id or application identifier).
+* `iat`, `exp` and `jti` are required, and the lifetime is at most ten
+  minutes. An assertion is spent the first time it is presented, on every
+  node: the same `iss` and `jti` again is refused `400`.
+* The signature is checked by the service's one verifier. `none` and the
+  HMAC algorithms are refused.
+
+`client.actor` must then name the same chain, link for link. Each link is
+recorded with the assertion's `iss` as its issuer. In the management API
+and the portal the request's `actor` then carries `assertedBy` (that `iss`)
+instead of `verifiedBy`, whose values stay `caller` and `token`. So a chain an assertion proves never names an entry of this
+directory, and never routes approval by itself. An assertion that does not
+verify, or that has already been spent, is refused `400`. While the setting is off, `assertion`
+is ignored, and a chain only it would prove is refused as before.
+
 Anything else is refused `400`, and so is a malformed actor or source: a
 link without its id, a chain deeper than 8, or an `external_url` that is
 not `https`. `external_url` is recorded and never fetched.
@@ -1199,6 +1291,25 @@ approval question and the re-evaluation are unchanged.
 today. A pending revision of the draft would bring it back in, and this
 section will change if that is adopted. While the setting is off,
 `client.actor` and `client.source` are accepted and never read.
+
+**Routing by an actor.** With `authzen.accessRequestActorRouting` on as
+well (it is off by default), the advice may route approval to the people
+who own the acting party:
+
+```
+"urn:sts:xacml:advice:access-request:approver-actor-owners" = "true"
+```
+
+The owners of each application or service account of this realm that
+the verified chain names (by identifier, username or DN) are then
+approvers of the request: listed on the portal, mailed, and eligible
+under the access-control policy, as the owners `approver-owners` names
+are. A link whose `issuer` is not this realm names nothing in this
+directory and routes to nobody, and a person in the chain has no owners.
+A request with no verified actor routes nothing this way; when the advice
+names no other approver, an administrator decides it. Routing only says
+who may decide; the built-in rule still refuses the subject and the
+requesting PEP.
 
 ### Submitting, polling and cancelling
 
@@ -1349,6 +1460,56 @@ day of retention while its callback is still being tried**, and never past
 the last attempt the bound allows; a task that must go with its delivery
 still open gets the final `STS-AUTHZEN-0135` audit row first.
 
+**A bulk request's callback.** With `authzen.accessRequestBulkCallbacks`
+on (it is off by default, and needs `authzen.accessRequestBulk`), a bulk
+submission may carry `callback` too, held to the same registered URLs.
+Nothing is sent while any item is pending. Once every item has finished,
+the service sends ONE notification for the bundle's aggregate status —
+`approved`, `denied`, `expired`, `cancelled`, `failed`, or `partial` when
+the items finished differently — if `events` names it (all of them when
+`events` is absent). Its `task` is the bundle's Task Handle with its
+`items`, each with its own status and, once approved, its own `result`,
+as the bundle's status endpoint answers it; enforce each item from its own
+`result`, never from the aggregate. It is signed, retried and given up
+exactly as a single task's callback is. Two nodes can finish a bundle's
+last two items at the same moment, so the first attempt for an event is
+taken under a cluster claim and the notification goes once.
+
+### Standing subscriptions
+
+**This is this service's own design.** The Callback Notifications
+Profile leaves deployment-level event subscriptions to companion
+specifications, and none defines one yet. This section will follow the
+drafts when they do. There are two ways, each with its own setting, both
+off by default. Each event is sent once across the cluster.
+
+**A standing callback.** With `authzen.accessRequestStandingCallbacks` on,
+an application may mark one of its registered callback URLs `subscribe`
+in `set-callbacks` (an `appAuthzenCallbackConfig` line,
+`https://host/path subscribe`, which may also carry `attempts=` and
+`backoff=`). Every access request the application submits without a
+`callback` of its own then gets that URL as its callback, for every event.
+The notification is the one a request's own callback receives, with no
+`state`. It is signed, retried and given up in the same way. The first
+attempt for each event is taken under a cluster claim, so two nodes that
+both see a request finish send one notification. Only an application may
+subscribe (`STS-AUTHZEN-0137`), and only one URL (`STS-AUTHZEN-0169`).
+While the setting is off, the mark is kept and ignored.
+
+**A Shared Signals stream.** With `authzen.accessRequestSignals` on, each
+access request an application submitted sends
+`urn:iya:sts:secevent:event-type:access-request-finished` when it
+finishes. That is one of this service's own event types (see
+[Shared Signals](shared-signals.md)). It goes to the Shared Signals streams that the
+application owns and that ask for the event. The event names the
+application as its subject and carries `task_id`, `status` and
+`status_endpoint`. Like a callback, it carries no `result`: fetch the task
+before enforcing. One event is sent for each status across the cluster,
+under a cluster claim. If the claim store cannot be asked, nothing is sent
+then (`STS-AUTHZEN-0171`), and the `authzen.access-requests` job tries
+again within an hour of the finish. A request a person PEP submitted is
+not sent.
+
 ### When a request fails
 
 A task's status is `failed`, rather than `expired`, when a step of the
@@ -1444,9 +1605,16 @@ live source; this table is a copy.
 | `authzen.accessRequestDisplay` | `STS_AUTHZEN_ACCESS_REQUEST_DISPLAY` | `false` | A requestable denial carries `access_request.display` and a Task Handle `task.display` (see *Display hints*) |
 | `authzen.accessRequestForm` | `STS_AUTHZEN_ACCESS_REQUEST_FORM` | `false` | A recorded requestable denial carries `form_url`, the portal's `/portal/access-request`, and a Task Handle `links.ticket` (see *The hosted form and the ticket*) |
 | `authzen.accessRequestCatalogs` | `STS_AUTHZEN_ACCESS_REQUEST_CATALOGS` | `false` | A recorded requestable denial whose advice lists entitlements carries `request_catalogs_url`, and a submission must choose one (see *Catalogs*) |
+| `authzen.accessRequestCatalogItemFields` | `STS_AUTHZEN_ACCESS_REQUEST_CATALOG_ITEM_FIELDS` | `false` | A Catalog Item carries `risk_level` and `owner` from the advice, and `granted` where the subject already holds a live approval of it (see *Catalogs*) |
+| `authzen.accessRequestCatalogScopes` | `STS_AUTHZEN_ACCESS_REQUEST_CATALOG_SCOPES` | `false` | The Catalogs Document names the dependent field `requested_access.entitlement_scope`, scoped by the entitlement with `scope_params`, and a submission must choose one of its values (see *Catalogs*) |
 | `authzen.accessRequestActor` | `STS_AUTHZEN_ACCESS_REQUEST_ACTOR` | `false` | A submission's `client.actor` chain is verified against the caller's credential, and `client.source` is recorded (see *Acting parties*) |
+| `authzen.accessRequestActorRouting` | `STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ROUTING` | `false` | The advice's `approver-actor-owners` routes approval to the owners of the actors the verified chain names (see *Acting parties*) |
+| `authzen.accessRequestActorAssertions` | `STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ASSERTIONS` | `false` | `client.actor.assertion`, a JWT from an issuer whose key set the `authzen-actor-assertion` use case names, proves the chain (see *Acting parties*) |
 | `authzen.accessRequestBulk` | `STS_AUTHZEN_ACCESS_REQUEST_BULK` | `false` | A submission may carry `items`, each with its own denial, answered by one Task Handle (see *Bulk requests*) |
+| `authzen.accessRequestBulkCallbacks` | `STS_AUTHZEN_ACCESS_REQUEST_BULK_CALLBACKS` | `false` | A bulk submission may carry `callback`, sent once for the bundle's aggregate status, `partial` included (see *Callbacks*) |
 | `authzen.accessRequestMaxBulkItems` | `STS_AUTHZEN_ACCESS_REQUEST_MAX_BULK_ITEMS` | `16` | The most items one bulk request may carry (2–64) |
+| `authzen.accessRequestStandingCallbacks` | `STS_AUTHZEN_ACCESS_REQUEST_STANDING_CALLBACKS` | `false` | An application's callback URL marked `subscribe` receives every event of its requests that name no callback (see *Standing subscriptions*) |
+| `authzen.accessRequestSignals` | `STS_AUTHZEN_ACCESS_REQUEST_SIGNALS` | `false` | An application's finished request sends `access-request-finished` to the Shared Signals streams it owns (see *Standing subscriptions*) |
 | `authzen.callbackAttempts` | `STS_AUTHZEN_CALLBACK_ATTEMPTS` | `5` | How many times a finished access request's callback is sent, the first included. `1` is one attempt. An application's `appAuthzenCallbackConfig` may set another bound for one URL |
 | `authzen.callbackBackoffS` | `STS_AUTHZEN_CALLBACK_BACKOFF_S` | `60` | Seconds to wait after the first failed callback; each later wait doubles, up to a day. The job runs every 60 seconds, so a shorter wait is not offered. An application's `appAuthzenCallbackConfig` may set a longer wait for one URL |
 | `authzen.externalPdp` | `STS_AUTHZEN_EXTERNAL_PDP` | `false` | Ask an external PDP before issuing an OAuth access token for a token exchange (see *Asking an external PDP*) |
@@ -1474,24 +1642,35 @@ live source; this table is a copy.
   failed in a way that can still succeed.
 * `/admin/sts-metadata` lists the endpoints.
 
-## What is not built yet
+## What is not built yet, and why
+
+Two optional parts of the Access Request and Approval Profile's companions
+are waiting for the drafts to settle. Neither is advertised in the
+metadata. The roadmap for both is kept with every other specification's in
+the [specification compliance roadmap](spec-compliance-roadmap.md#authzen).
+
+* **A bundle denial and the bulk `binding_hash`** (the BULK companion).
+  This service issues a denial for each item only, and a bulk request
+  carries each item's own denial. The draft says a batch evaluation can
+  produce one denial covering several items, with a `binding_hash` over
+  all of them, but it gives that denial no place in the Access
+  Evaluations response, and AuthZEN 1.0's response has none. Building it
+  now would mean inventing a wire format that the draft may define
+  differently. Each item's denial already carries its own
+  `binding_hash`.
+* **Catalogs over an agent protocol** (the CATALOG companion). The draft
+  does not yet define the transport or how a catalog is discovered over
+  one, and this service runs no agent-protocol server. The HTTP catalogs
+  are built (see [Catalogs](#catalogs)).
+
+Of the ACTOR companion, deployment policies as a proof of a chain are not
+built either. A chain is proved by the caller's own credential, or by an
+actor assertion (see [Acting parties](#acting-parties)).
+
+## Other parts not built
 
 None of these is advertised in the metadata:
 
-* Of the Access Request and Approval Profile: of the BULK companion, a
-  bundle denial and the bulk `binding_hash` (this service issues
-  per-item denials only) and a callback on a bulk request; of the ACTOR
-  companion, approval routing by an actor and proofs of a chain
-  other than the caller's own credential; and of the CATALOG companion `scope_params`, `granted`,
-  `risk_level`, `owner` and agent-protocol catalogs. A denial carries
-  `request_schema_url` and, when switched on, `display`, `form_url` and
-  `request_catalogs_url`. It may be submitted by `evaluation_id` or
-  by `binding_token` (which also carries `binding_hash`), and an approval
-  may carry `state`.
-* Of the Callback Notifications Profile: the `partial` event and
-  deployment-level event subscriptions. Retrying a notification that failed
-  with a network error or an HTTP 5xx is built; see
-  [Callbacks](#callbacks).
 * Direction B, this authorization server asking an external PDP, is built
   (see *Asking an external PDP*). The edge PDP does not answer the binding.
 * The [edge PDP](remote-pep.md#an-authzen-edge-pdp) answers evaluations and

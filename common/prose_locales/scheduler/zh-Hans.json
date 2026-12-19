@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "当本服务为其自身接受方生成的密钥使用达到 krb5.serviceKeyRotationIntervalDays 时，以下一个 kvno 的新随机密钥替换它，并在其下签发的票据最长存活期间保留被替换的密钥，且该窗口打开期间绝不轮换。已交出 keytab 的密钥会被报告为到期而不是被轮换：其服务需要安装新的 keytab。"
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "目录反向链接修复"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "578c12693f4675bb",
+    "text": "将每个条目的 memberOf 和 stsMemberOfRole 设置为列出它的组和指名它的角色，并清除写入失败或两个节点同时操作所遗留的内容。#1622 之后某个领域的首次运行会删除条目为自己写入、而其组并未列出的每个 memberOf 值，并将每一个记录到审计日志中，以便重新添加真实的成员资格。"
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "LDAP 连接镜像维护"
@@ -566,6 +574,14 @@
   "sched.jobs.pki.ca-renew.describe": {
     "en": "8879042a18ef5cc5",
     "text": "依次续期根 CA、每个中间 CA 和每个签发 CA（在其提前期 pki.rootRenewalLeadDays、pki.caRenewalLeadDays 内），使用相同的密钥和主体，因此它签署的一切仍可验证。续期后的根证书与被替换的根证书并列发布，直到后者到期。导入的 CA 由其运营者续期。"
+  },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "销毁 HSM 中已被取代的 CA 密钥"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "当 HSM 中的某个 CA 密钥已没有任何 CA 持有（重新签发的签发 CA、重建的分支、被替换的根、已删除的信任域），且已过 pki.hsmKeyDestroyGraceDays、基于该密钥的最后一张证书也已过期时，销毁它，以免令牌被占满。每次销毁都会记入审计，且不可撤销。"
   },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
