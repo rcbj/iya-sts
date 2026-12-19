@@ -9847,6 +9847,14 @@
     "en": "35e36ca0ed814838",
     "text": "Ang mga Catalog Item member ng AuthZEN Access Request Catalog Profile, seksiyon 8 (#2022): ang risk_level at owner ng isang entitlement, mula sa entitlement-risk at entitlement-owner ng advice (value|text), at granted: true kapag may hawak na ang subject na buhay na pag-apruba nito na hiniling ng parehong tumatawag para sa parehong tuple. Pang-impormasyon para sa PEP, hindi kailanman isang desisyon. Kailangan ang authzen.accessRequestCatalogs. Kapag naka-off, ang item ay ang halaga at label lamang nito."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Dependent na catalog sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "Ang scope_params ng AuthZEN Access Request Catalog Profile (#2022): kapag nagbibigay ang advice ng mga entitlement-scope item (entitlement|value|label), pinapangalanan ng Catalogs Document ang ikalawang field, requested_access.entitlement_scope, na ang Catalog Endpoint ay nililimitahan ng napiling entitlement (ang iisang scope parameter na tinatanggap), at kailangang pumili ang isang pagsusumite ng isa sa mga item nito para sa entitlement na iyon. Dinadala ito ng pag-apruba sa patakaran bilang pinagkakatiwalaang katotohanan. Kailangan ang authzen.accessRequestCatalogs. Kapag naka-off, binabalewala ang mga item ng advice."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Mga kumikilos na partido sa mga kahilingan sa access"
@@ -9862,6 +9870,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "Pagruruta ng pag-apruba ayon sa isang actor (#2022, ang AuthZEN Actor Delegation Profile, seksiyon 3): kapag ang advice ng isang pagtangging maaaring hilingin ay nagbabanggit ng approver-actor-owners, ang mga may-ari ng bawat application o service account ng realm na ito na binabanggit ng na-verify na client.actor chain ng kahilingan ay mga tagapag-apruba rin: nakalista, pinapadalhan ng mail at karapat-dapat sa ilalim ng patakaran sa access control. Kailangan ang authzen.accessRequestActor. Kapag naka-off, hindi niruruta ang advice na iyon sa kahit sino."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Mga actor assertion sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Ang sariling patunay ng serbisyong ito ng isang actor chain (#2022), habang hinihintay ang AuthZEN Actor Delegation Profile: client.actor.assertion, isang JWT na ang iss ay nananagot para sa chain (sub, pagkatapos ay act), naka-audience sa access request endpoint ng realm na ito, ang azp ay ang nagsusumiteng PEP, nabubuhay nang hindi hihigit sa sampung minuto, ginagamit nang isang beses. Sinusuri laban sa mga key set na pinapangalanan ng truststore use case na authzen-actor-assertion na naka-bind sa actor-issuer:<iss>. Kailangan ang authzen.accessRequestActor. Kapag naka-off, binabalewala ang member."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9886,6 +9902,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Ang pinakamaraming item na maaaring dalhin ng isang maramihang kahilingan sa access (#1204). Ang bawat isa ay binibilang sa authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Mga nakatayong subscription sa mga kahilingan sa access"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Ang sariling event subscription ng serbisyong ito sa antas ng deployment (#2022), habang hinihintay ang mga draft ng AuthZEN: ang callback URL ng isang application na may markang subscribe sa set-callbacks (hindi hihigit sa isa) ay tumatanggap ng bawat event ng bawat kahilingan sa access na isinusumite ng application nang walang sariling callback, ipinapadala at sinusubukang muli gaya ng callback ng isang kahilingan, isang beses bawat event sa buong cluster. Kapag naka-off, pinananatili at binabalewala ang marka."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Mga event ng kahilingan sa access sa Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Ang sariling event subscription ng serbisyong ito sa antas ng deployment sa Shared Signals (#2022), habang hinihintay ang mga draft ng AuthZEN: bawat kahilingan sa access na isinumite ng isang application ay nagpapadala ng urn:iya:sts:secevent:event-type:access-request-finished sa mga stream na pagmamay-ari ng application kapag natapos ito, isang beses bawat katayuan sa buong cluster. Dala nito ang task at ang status endpoint nito, hindi kailanman ang resulta. Kapag naka-off, walang ipinapadala."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

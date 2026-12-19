@@ -366,6 +366,9 @@ const VOCABULARY = Object.freeze({
   // The catalog item the approved request chose (#1204, the CATALOG
   // companion), present only when it chose one.
   AUTHZEN_APPROVED_ENTITLEMENT: 'urn:sts:xacml:authzen:approved-entitlement',
+  // Its item of the dependent catalog (#2022, scope_params).
+  AUTHZEN_APPROVED_ENTITLEMENT_SCOPE:
+    'urn:sts:xacml:authzen:approved-entitlement-scope',
   // THE FACTS OF A FINE-GRAINED AUTHORIZATION QUESTION (#564): one RFC 9396
   // authorization detail, asked of the policy of the RESOURCE application
   // that declares its type. Written by `xacml/fga_map.ts` alone, through
@@ -1330,7 +1333,8 @@ class AuthorizationRequest {
   //                       trusted, from the authenticated caller
   //   supplied            the paths of every member the caller sent
   //   approval            a VERIFIED approval (#1180), { approvalId,
-  //                       approvedUntil, approver, approvedEntitlement },
+  //                       approvedUntil, approver, approvedEntitlement,
+  //                       approvedEntitlementScope },
   //                       or null
   //   attributes          [{ category, attributeId, dataType, values }],
   //                       each a catalogue row's, the values lexical
@@ -1372,6 +1376,10 @@ class AuthorizationRequest {
       if (approval.approvedEntitlement) {
         this.environment(V.AUTHZEN_APPROVED_ENTITLEMENT,
                          one(approval.approvedEntitlement));
+      }
+      if (approval.approvedEntitlementScope) {
+        this.environment(V.AUTHZEN_APPROVED_ENTITLEMENT_SCOPE,
+                         one(approval.approvedEntitlementScope));
       }
     }
     const self = this;

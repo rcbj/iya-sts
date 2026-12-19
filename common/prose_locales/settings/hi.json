@@ -9847,6 +9847,14 @@
     "en": "35e36ca0ed814838",
     "text": "AuthZEN Access Request Catalog प्रोफ़ाइल, खंड 8 (#2022) के Catalog Item सदस्य: किसी अधिकार का risk_level और owner, advice के entitlement-risk और entitlement-owner (value|text) से, और granted: true जहाँ subject के पास पहले से उसका एक सक्रिय अनुमोदन है जो उसी कॉलर ने उसी tuple के लिए माँगा था। PEP के लिए केवल जानकारी, कभी निर्णय नहीं। authzen.accessRequestCatalogs आवश्यक है। बंद होने पर item केवल उसका मान और लेबल होता है।"
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "एक्सेस अनुरोधों पर आश्रित कैटलॉग"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog प्रोफ़ाइल के scope_params (#2022): जहाँ advice entitlement-scope items (entitlement|value|label) देता है, वहाँ Catalogs Document एक दूसरा फ़ील्ड requested_access.entitlement_scope नामित करता है, जिसका Catalog Endpoint चुने गए अधिकार से सीमित होता है (स्वीकृत एकमात्र scope पैरामीटर), और सबमिशन को उस अधिकार के लिए उसके items में से एक चुनना होगा। अनुमोदन इसे विश्वसनीय तथ्य के रूप में नीति तक ले जाता है। authzen.accessRequestCatalogs आवश्यक है। बंद होने पर advice के items अनदेखे किए जाते हैं।"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "एक्सेस अनुरोधों में कार्य करने वाले पक्ष"
@@ -9862,6 +9870,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "किसी actor के अनुसार अनुमोदन की रूटिंग (#2022, AuthZEN Actor Delegation प्रोफ़ाइल, खंड 3): जहाँ किसी अनुरोध-योग्य अस्वीकृति का advice approver-actor-owners का नाम लेता है, वहाँ इस क्षेत्र के हर उस एप्लिकेशन या सेवा खाते के स्वामी, जिसका नाम अनुरोध की सत्यापित client.actor श्रृंखला लेती है, भी अनुमोदक होते हैं: सूचीबद्ध, मेल द्वारा सूचित और एक्सेस-नियंत्रण नीति के अंतर्गत पात्र। authzen.accessRequestActor आवश्यक है। बंद होने पर वह advice किसी को रूट नहीं होता।"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "एक्सेस अनुरोधों पर actor assertions"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "actor श्रृंखला का इस सेवा का अपना प्रमाण (#2022), AuthZEN Actor Delegation प्रोफ़ाइल आने तक: client.actor.assertion, एक JWT जिसका iss श्रृंखला (sub, फिर act) की पुष्टि करता है, जिसका audience इस क्षेत्र का एक्सेस अनुरोध एंडपॉइंट है, azp सबमिट करने वाला PEP, अधिकतम दस मिनट जीवित, एक बार उपयोग किया जाता है। उन कुंजी सेटों के विरुद्ध जाँचा जाता है जिन्हें authzen-actor-assertion truststore उपयोग-मामला नामित करता है और जो actor-issuer:<iss> से बंधे हैं। authzen.accessRequestActor आवश्यक है। बंद होने पर सदस्य अनदेखा किया जाता है।"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9886,6 +9902,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "एक थोक एक्सेस अनुरोध में अधिकतम कितने items हो सकते हैं (#1204)। हर एक authzen.accessRequestMaxPending में गिना जाता है।"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "एक्सेस अनुरोधों की स्थायी सदस्यताएँ"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "इस सेवा की अपनी परिनियोजन-स्तर की ईवेंट सदस्यता (#2022), AuthZEN ड्राफ़्ट आने तक: set-callbacks में subscribe चिह्नित किसी एप्लिकेशन का callback URL (अधिकतम एक) उस हर एक्सेस अनुरोध का हर ईवेंट प्राप्त करता है जिसे एप्लिकेशन अपने callback के बिना सबमिट करता है, अनुरोध के callback की तरह भेजा और पुनः आज़माया जाता है, पूरे क्लस्टर में प्रति ईवेंट एक बार। बंद होने पर चिह्न रखा जाता है और अनदेखा किया जाता है।"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Shared Signals पर एक्सेस अनुरोध ईवेंट"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Shared Signals पर इस सेवा की अपनी परिनियोजन-स्तर की ईवेंट सदस्यता (#2022), AuthZEN ड्राफ़्ट आने तक: किसी एप्लिकेशन द्वारा सबमिट किया गया हर एक्सेस अनुरोध समाप्त होने पर urn:iya:sts:secevent:event-type:access-request-finished उन streams को भेजता है जिनका स्वामी एप्लिकेशन है, पूरे क्लस्टर में प्रति स्थिति एक बार। यह task और उसका स्थिति एंडपॉइंट ले जाता है, परिणाम कभी नहीं। बंद होने पर कुछ नहीं भेजा जाता।"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

@@ -9847,6 +9847,14 @@
     "en": "35e36ca0ed814838",
     "text": "Catalog Item-medlemmarna i AuthZEN Access Request Catalog-profilen, avsnitt 8 (#2022): en behörighets risk_level och owner, från advicens entitlement-risk och entitlement-owner (value|text), och granted: true där subjektet redan har ett gällande godkännande av den, begärt av samma anropare för samma tupel. Informativt för PEP:en, aldrig ett beslut. Kräver authzen.accessRequestCatalogs. Av: en post är bara sitt värde och sin etikett."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Beroende katalog i åtkomstbegäranden"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog-profilens scope_params (#2022): där advicen ger entitlement-scope-poster (entitlement|value|label) namnger Catalogs Document ett andra fält, requested_access.entitlement_scope, vars Catalog Endpoint avgränsas av den valda behörigheten (den enda scope-parameter som accepteras), och en inlämning måste välja en av dess poster för den behörigheten. Godkännandet för den till policyn som ett betrott faktum. Kräver authzen.accessRequestCatalogs. Av: advicens poster ignoreras."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Agerande parter i åtkomstbegäranden"
@@ -9862,6 +9870,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "Dirigering av godkännandet efter en aktör (#2022, AuthZEN Actor Delegation-profilen, avsnitt 3): där advicen i ett begärbart avslag nämner approver-actor-owners är ägarna till varje program eller tjänstekonto i den här sfären som begärans verifierade client.actor-kedja nämner också godkännare: listade, aviserade per e-post och behöriga enligt åtkomstkontrollpolicyn. Kräver authzen.accessRequestActor. Av: den advicen dirigeras till ingen."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Aktörsintyg i åtkomstbegäranden"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Den här tjänstens eget bevis för en aktörskedja (#2022), i väntan på AuthZEN Actor Delegation-profilen: client.actor.assertion, en JWT vars iss går i god för kedjan (sub, sedan act), med den här sfärens endpoint för åtkomstbegäranden som audience, azp den inlämnande PEP:en, giltig högst tio minuter, förbrukad en gång. Verifieras mot de nyckeluppsättningar som truststore-användningsfallet authzen-actor-assertion namnger och som är bundna till actor-issuer:<iss>. Kräver authzen.accessRequestActor. Av: medlemmen ignoreras."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9886,6 +9902,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Det största antalet poster en åtkomstbegäran i klump får ha (#1204). Var och en räknas mot authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Stående prenumerationer på åtkomstbegäranden"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Den här tjänstens egen händelseprenumeration på driftsättningsnivå (#2022), i väntan på AuthZEN-utkasten: ett programs callback-URL markerad subscribe i set-callbacks (högst en) tar emot varje händelse för varje åtkomstbegäran som programmet lämnar in utan egen callback, skickad och omförsökt som en begärans callback, en gång per händelse i hela klustret. Av: markeringen behålls och ignoreras."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Händelser för åtkomstbegäranden via Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Den här tjänstens egen händelseprenumeration på driftsättningsnivå via Shared Signals (#2022), i väntan på AuthZEN-utkasten: varje åtkomstbegäran som ett program lämnat in skickar urn:iya:sts:secevent:event-type:access-request-finished till de strömmar programmet äger när den är klar, en gång per status i hela klustret. Den bär uppgiften och dess status-endpoint, aldrig resultatet. Av: inget skickas."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

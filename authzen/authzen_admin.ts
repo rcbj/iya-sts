@@ -955,7 +955,8 @@ class AuthzenAdmin {
   }
 
   // One callback specification: a URL, or that URL followed by
-  // attempts=N and backoff=S. An array element is one specification, so it
+  // attempts=N, backoff=S and `subscribe` (#2022, a standing
+  // subscription). An array element is one specification, so it
   // may contain spaces. A string with a newline is one specification per
   // line. A string that names an override and has no newline is one
   // specification. Anything else is the old split on spaces and commas,
@@ -974,7 +975,7 @@ class AuthzenAdmin {
         items = text.split(/\r?\n/).map(function (one: string) {
           return one.trim();
         });
-      } else if (/attempts=|backoff=/.test(text)) {
+      } else if (/attempts=|backoff=|\ssubscribe(\s|$)/.test(text)) {
         items = [text.trim()];
       } else {
         items = text.split(/[\s,]+/);
@@ -1006,7 +1007,16 @@ class AuthzenAdmin {
     }
     let attempts: number | null = null;
     let backoff: number | null = null;
+    let subscribe = false;
     for (let i = 1; i < tokens.length; i += 1) {
+      if (tokens[i] === 'subscribe') {
+        if (subscribe) {
+          log.debug("Leaving AuthzenAdmin.parseCallbackItem(). Repeated.");
+          return { problem: 'override', url: urlText };
+        }
+        subscribe = true;
+        continue;
+      }
       const attemptsMatch = /^attempts=(\d+)$/.exec(tokens[i]);
       const backoffMatch = /^backoff=(\d+)$/.exec(tokens[i]);
       if (attemptsMatch) {
@@ -1035,7 +1045,8 @@ class AuthzenAdmin {
       }
     }
     log.debug("Leaving AuthzenAdmin.parseCallbackItem().");
-    return { url: urlText, attempts: attempts, backoff: backoff };
+    return { url: urlText, attempts: attempts, backoff: backoff,
+             subscribe: subscribe };
   }
 
   // THE CALLBACK URLS A CALLER MAY NAME (#1180, #1202): an
@@ -1075,8 +1086,8 @@ class AuthzenAdmin {
     if (badOverride) {
       log.debug("Leaving AuthzenAdmin.setCallbacks(). A bad override.");
       return self.refused('STS-AUTHZEN-0137', 'A callback override is ' +
-                          'attempts=N (1 to 20) or backoff=S (60 to 86400), ' +
-                          'each at most once; "' +
+                          'attempts=N (1 to 20), backoff=S (60 to 86400) ' +
+                          'or subscribe, each at most once; "' +
                           String(badOverride.url).slice(0, 120) +
                           '" is not.');
     }
@@ -1093,12 +1104,14 @@ class AuthzenAdmin {
     });
     if (caller.kind !== 'application') {
       if (specs.some(function (one: any) {
-        return one.attempts !== null || one.backoff !== null;
+        return one.attempts !== null || one.backoff !== null ||
+          one.subscribe;
       })) {
         log.debug("Leaving AuthzenAdmin.setCallbacks(). An override for " +
                   "a person.");
-        return self.refused('STS-AUTHZEN-0137', 'attempts=N and ' +
-                            'backoff=S are an application\'s; ' +
+        return self.refused('STS-AUTHZEN-0137', 'attempts=N, ' +
+                            'backoff=S and subscribe are an ' +
+                            'application\'s; ' +
                             caller.name + ' is a ' + caller.kind + ', ' +
                             'whose callbacks take the realm\'s settings.');
       }
@@ -1118,8 +1131,18 @@ class AuthzenAdmin {
       return { ok: true, changed: true,
                caller: Object.assign({}, caller, { callbacks: urls }) };
     }
+    // ONE STANDING SUBSCRIPTION PER APPLICATION (#2022): two would send
+    // every event twice, and which one a PEP reads would be a guess.
+    if (specs.filter(function (one: any) {
+      return one.subscribe;
+    }).length > 1) {
+      log.debug("Leaving AuthzenAdmin.setCallbacks(). Two subscriptions.");
+      return self.refused('STS-AUTHZEN-0169', 'An application has at most ' +
+                          'one standing subscription: one callback URL ' +
+                          'marked subscribe.');
+    }
     const configs = specs.filter(function (one: any) {
-      return one.attempts !== null || one.backoff !== null;
+      return one.attempts !== null || one.backoff !== null || one.subscribe;
     }).map(function (one: any) {
       let line = one.url;
       if (one.attempts !== null) {
@@ -1127,6 +1150,9 @@ class AuthzenAdmin {
       }
       if (one.backoff !== null) {
         line += ' backoff=' + one.backoff;
+      }
+      if (one.subscribe) {
+        line += ' subscribe';
       }
       return line;
     });

@@ -9847,6 +9847,14 @@
     "en": "35e36ca0ed814838",
     "text": "AuthZEN Access Request Catalog 配置文件第 8 节的 Catalog Item 成员（#2022）：权限的 risk_level 和 owner，取自 advice 的 entitlement-risk 和 entitlement-owner（value|text），以及 granted: true——当主体已持有同一调用方为同一元组申请的该权限的有效批准时。仅供 PEP 参考，从不是决定。需要 authzen.accessRequestCatalogs。关闭时，一个项只有其值和标签。"
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "访问申请的从属目录"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog 配置文件的 scope_params（#2022）：当 advice 给出 entitlement-scope 项（entitlement|value|label）时，Catalogs Document 会指明第二个字段 requested_access.entitlement_scope，其 Catalog Endpoint 按所选权限限定（唯一接受的范围参数），提交时必须为该权限选择其中一项。批准将其作为可信事实带给策略。需要 authzen.accessRequestCatalogs。关闭时，advice 中的项被忽略。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "访问申请中的代理方"
@@ -9862,6 +9870,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "按代理方路由审批（#2022，AuthZEN Actor Delegation 配置文件第 3 节）：当可申请拒绝的 advice 指明 approver-actor-owners 时，申请中经校验的 client.actor 链所指明的本领域每个应用程序或服务账户的所有者也是审批人：被列出、收到邮件，并按访问控制策略具备资格。需要 authzen.accessRequestActor。关闭时，该 advice 不路由给任何人。"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "访问申请中的代理方断言"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "在 AuthZEN Actor Delegation 配置文件出台之前，本服务自己对代理方链的证明（#2022）：client.actor.assertion，一个 JWT，其 iss 为该链（sub，然后 act）作担保，受众为本领域的访问申请端点，azp 为提交的 PEP，有效期最多十分钟，只能使用一次。依据 authzen-actor-assertion 信任库用例所指明、且绑定到 actor-issuer:<iss> 的密钥集进行校验。需要 authzen.accessRequestActor。关闭时，该成员被忽略。"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9886,6 +9902,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "一个批量访问申请最多可携带的项数（#1204）。每一项都计入 authzen.accessRequestMaxPending。"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "访问申请的常设订阅"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "在 AuthZEN 草案出台之前，本服务自己的部署级事件订阅（#2022）：应用程序在 set-callbacks 中标记为 subscribe 的回调 URL（最多一个）会接收该应用程序在未附带自身回调的情况下提交的每个访问申请的每个事件，其发送和重试方式与申请的回调相同，在整个集群中每个事件一次。关闭时，该标记被保留并忽略。"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "通过 Shared Signals 发送的访问申请事件"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "在 AuthZEN 草案出台之前，本服务自己通过 Shared Signals 的部署级事件订阅（#2022）：应用程序提交的每个访问申请在完成后，会向该应用程序拥有的流发送 urn:iya:sts:secevent:event-type:access-request-finished，在整个集群中每个状态一次。它携带任务及其状态端点，从不携带结果。关闭时，不发送任何内容。"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

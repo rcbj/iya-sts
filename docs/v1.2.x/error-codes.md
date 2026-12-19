@@ -4714,6 +4714,7 @@ Raised from: ssf/.
 | `STS-SSF-0166` | pep-policies-changed could not be built or sent for a remote PEP embedded in an application (#2028). Logged and nothing else: the event is a hint, the policy change it follows has happened, and the PEP converges on its fallback poll. | none (a log line) |
 | `STS-SSF-0167` | A change to a federation partner's Shared Signals stream was not made, because another change to it is being made or undone, or was made and could not be recorded here, and is undone at the partner (#1590). | none (an administrator's act) |
 | `STS-SSF-0168` | A Security Event Token was not pushed, because what was written before the push could not be committed first (#1590). It was not signed badly; the store refused a write. | none (the transmit report says it was not delivered) |
+| `STS-SSF-0169` | access-request-finished could not be built or sent for an AuthZEN access request an application submitted (#2022). Logged and nothing else: the event is a hint, the task's status endpoint is the record the PEP enforces from. | none (a log line) |
 
 ## STS-RISK
 
@@ -6180,6 +6181,15 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0160` | A bulk access request carried a callback while authzen.accessRequestBulkCallbacks is off (#1204, #2022). | none — 400 problem+json |
 | `STS-AUTHZEN-0161` | An access request was not decided or cancelled: the claim that makes its decision the only one, on every node, could not be asked for, so nothing was decided (#1590). | HTTP 503 { ok: false, errors } on /admin-api and /account-api; 503 problem+json on a PEP's cancellation, a bundle's included; the code is recorded, not sent |
 | `STS-AUTHZEN-0162` | The first attempt of a bulk access request's callback for one aggregate status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again; a claim another node holds is that node's delivery and is not this code. | logged; the callback is not sent now and is tried again by the authzen.access-requests job |
+| `STS-AUTHZEN-0163` | The dependent access request catalog was asked without the entitlement it is scoped by, or under one the entitlements catalog does not list (#2022, the CATALOG companion's scope_params). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0164` | The dependent access request catalog was asked while authzen.accessRequestCatalogScopes is off (#2022). | HTTP 403 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0165` | A submission's requested_access.entitlement_scope was missing where the entitlement chosen has a dependent catalog, was not one of its items, or was given where it has none (#2022). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0166` | A submission's client.actor.assertion did not verify: not a compact JWS, no key set bound to its issuer assigned to the authzen-actor-assertion truststore use case, a bad signature, audience or lifetime, an azp other than the caller, or a sub and act chain that is not one (#2022). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0167` | A submission carried a client.actor.assertion already presented: its issuer and jti were claimed by an earlier submission, at this node or another (#2022). | HTTP 400 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0168` | A submission's client.actor.assertion could not be spent, because the claim store could not be asked; nothing was submitted (#2022). | HTTP 503 problem+json; the code is recorded, not sent |
+| `STS-AUTHZEN-0169` | set-callbacks was refused: more than one of an application's callback URLs was marked subscribe, and an application has at most one standing subscription (#2022). | HTTP 400 { ok: false, errors } on /admin-api; the console shows it; the code is recorded, not sent |
+| `STS-AUTHZEN-0170` | The first attempt of a standing subscription's callback for one status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again. | logged; the callback is not sent now and is tried again by the job |
+| `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 
 ## STS-FGA
 

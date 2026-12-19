@@ -111,6 +111,24 @@
 //      pending, one partial notification carrying the bundle's items once
 //      both finished, never twice; a bundle event's two deliveries merge
 //      per status, and the sweep keeps the first item for it.
+//   SC. THE DEPENDENT CATALOG (#2022, scope_params): off, one field and
+//      the endpoint 403 (0164); on, a second field whose Catalog Reference
+//      names scope_params { entitlement }, its endpoint answering only
+//      under a listed entitlement (0163) and only that entitlement's items,
+//      an item of another entitlement's list refused at submission (0165),
+//      and the approval carrying it as a trusted fact.
+//   AS. AN ACTOR ASSERTION (#2022): ignored while off; on, a JWT bound to
+//      actor-issuer:<iss> verifies the chain (verifiedBy assertion, each
+//      link's issuer the assertion's), and an unassigned issuer, another
+//      audience, another azp, a lifetime over ten minutes are 0166; a
+//      replay is 0167, and two submissions of one assertion at once are
+//      one task.
+//   ST. A STANDING SUBSCRIPTION (#2022): subscribe is an application's,
+//      one per application (0169); off, a request without a callback has
+//      none; on, it gets the subscription's, every event, one POST.
+//   SG. SHARED SIGNALS (#2022): off, nothing; on, an application's
+//      finished request is handed to Shared Signals once, recorded on the
+//      row, and a person PEP's is not; the event type is this service's.
 //   O. OFF: authzen.accessRequests off answers 403, the schema too, and
 //      no denial is requestable.
 // ---------------------------------------------------------------------------
@@ -191,6 +209,14 @@ const POLICY = [
   '"read-write|high"',
   '                    "' + ADVICE + ':entitlement-owner" = ' +
   '"read-write|data-stewards"',
+  '                    "' + ADVICE + ':entitlement-scope" = ' +
+  '"read-write|project-a|Project A"',
+  '                    "' + ADVICE + ':entitlement-scope" = ' +
+  '"read-write|project-b"',
+  '                    "' + ADVICE + ':entitlement-scope" = ' +
+  '"read-only|archive|The archive"',
+  '                    "' + ADVICE + ':entitlement-scope" = ' +
+  '"admin|nowhere"',
   '                }',
   '            }',
   '        }',
@@ -2645,6 +2671,414 @@ async function childBody() {
   inRealm(function () {
     config.clearOverride('authzen.accessRequestBulkCallbacks');
     config.clearOverride('authzen.accessRequestBulk');
+  });
+
+  // -------------------------------------------------------------------------
+  // SC. THE DEPENDENT CATALOG (#2022, the CATALOG companion's scope_params):
+  // a second field scoped by the entitlement chosen.
+  // -------------------------------------------------------------------------
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestCatalogs', true);
+  });
+  r = await request(port, 'POST', EVAL, pepCred, share());
+  const scDenied = r.json || {};
+  const scDoc = pathOf(((scDenied.context || {}).access_request || {})
+    .request_catalogs_url);
+  const scOffDoc = await request(port, 'GET', scDoc, pepCred);
+  const scOffItems = await request(port, 'GET', scDoc +
+    '/entitlement-scopes?entitlement=read-write', pepCred);
+  since = marks.length;
+  t.check(scOffDoc.status === HttpStatus.OK &&
+          Object.keys((scOffDoc.json || {}).fields || {}).length === 1 &&
+          scOffItems.status === HttpStatus.FORBIDDEN &&
+          marks.indexOf('STS-AUTHZEN-0164') >= 0,
+          'SC1. off, the Catalogs Document names one field and the ' +
+          'dependent catalog answers 403 (0164)',
+          brief(scOffDoc) + ' / ' + brief(scOffItems));
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestCatalogScopes', true);
+  });
+  const scOnDoc = await request(port, 'GET', scDoc, pepCred);
+  const scField = (((scOnDoc.json || {}).fields || {})[
+    '/requested_access/entitlement_scope']) || {};
+  t.check(scOnDoc.status === HttpStatus.OK &&
+          pathOf(scField.endpoint) === scDoc + '/entitlement-scopes' &&
+          scField.search_param === 'q' && scField.scope_params &&
+          Object.keys(scField.scope_params).join() === 'entitlement' &&
+          scField.scope_params.entitlement ===
+            '/requested_access/entitlement',
+          'SC2. on, a second field whose Catalog Reference names ' +
+          'scope_params { entitlement: /requested_access/entitlement }',
+          brief(scOnDoc));
+  since = marks.length;
+  const scNone = await request(port, 'GET', scDoc + '/entitlement-scopes',
+                               pepCred);
+  const scUnlisted = await request(port, 'GET', scDoc +
+    '/entitlement-scopes?entitlement=admin', pepCred);
+  const scRw = await request(port, 'GET', scDoc +
+    '/entitlement-scopes?entitlement=read-write&other=1', pepCred);
+  const scRo = await request(port, 'GET', scDoc +
+    '/entitlement-scopes?entitlement=read-only&q=ARCH', pepCred);
+  const scPage = await request(port, 'GET', scDoc +
+    '/entitlement-scopes?entitlement=read-write&limit=1', pepCred);
+  const scCursor = String((scPage.json || {}).next_cursor || '');
+  const scCross = await request(port, 'GET', scDoc +
+    '/entitlement-scopes?entitlement=read-only&limit=1&cursor=' +
+    encodeURIComponent(scCursor), pepCred);
+  const rwValues = ((scRw.json || {}).items || []).map(function (one) {
+    return one.value;
+  });
+  t.check(scNone.status === HttpStatus.BAD_REQUEST &&
+          scUnlisted.status === HttpStatus.BAD_REQUEST &&
+          markedSince(since, 'STS-AUTHZEN-0163') &&
+          scRw.status === HttpStatus.OK &&
+          rwValues.join() === 'project-a,project-b' &&
+          scRw.json.items[0].label === 'Project A' &&
+          !('risk_level' in scRw.json.items[0]) &&
+          ((scRo.json || {}).items || []).length === 1 &&
+          scRo.json.items[0].value === 'archive' && scCursor &&
+          scCross.status === HttpStatus.BAD_REQUEST,
+          'SC3. the dependent catalog answers only under a listed ' +
+          'entitlement (0163), only its items, ignores another parameter, ' +
+          'and a cursor of one entitlement does not page another',
+          brief(scNone) + ' / ' + brief(scRw) + ' / ' + brief(scCross));
+  since = marks.length;
+  r = await request(port, 'POST', SUBMIT, pepCred, submission(scDenied, {
+    action: { name: 'share' },
+    requested_access: { entitlement: 'read-write' } }));
+  const scCrossSubmit = await request(port, 'POST', SUBMIT, pepCred,
+    submission(scDenied, { action: { name: 'share' },
+      requested_access: { entitlement: 'read-write',
+                          entitlement_scope: 'archive' } }));
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          scCrossSubmit.status === HttpStatus.BAD_REQUEST &&
+          markedSince(since, 'STS-AUTHZEN-0165'),
+          'SC4. a submission must choose an item of the entitlement\'s own ' +
+          'list: none, or another entitlement\'s, is refused (0165)',
+          brief(r) + ' / ' + brief(scCrossSubmit));
+  r = await request(port, 'POST', SUBMIT, pepCred, submission(scDenied, {
+    action: { name: 'share' },
+    requested_access: { entitlement: 'read-write',
+                        entitlement_scope: 'project-b' } }));
+  const scTask = (r.json || {}).task || {};
+  const scSchema = await request(port, 'GET', PREFIX +
+                                 '/access/v1/access-requests/schema', null);
+  const scView = inRealm(function () {
+    return requests.viewOf(requests.task(String(scTask.id)));
+  });
+  const scDecided = inRealm(function () {
+    return requests.decide(String(scTask.id), 'approve',
+                           { username: 'azbob', door: 'portal' });
+  });
+  const scFacts = inRealm(function () {
+    return requests.AccessRequests.factsOf({ ok: true,
+      task: requests.task(String(scTask.id)) });
+  });
+  t.check(r.status === HttpStatus.ACCEPTED &&
+          scView.entitlementScope === 'project-b' &&
+          ((((scSchema.json || {}).properties || {}).requested_access || {})
+            .properties || {}).entitlement_scope &&
+          scDecided && scDecided.ok && scFacts &&
+          scFacts.approvedEntitlement === 'read-write' &&
+          scFacts.approvedEntitlementScope === 'project-b',
+          'SC5. an item of its list submits, the approvers and the schema ' +
+          'see it, and the approval carries it as a trusted fact',
+          brief(r) + ' / ' + JSON.stringify(scFacts));
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestCatalogScopes');
+    config.clearOverride('authzen.accessRequestCatalogs');
+  });
+
+  // -------------------------------------------------------------------------
+  // AS. AN ACTOR ASSERTION (#2022): this service's own proof of a chain,
+  // verified against a key set bound to its issuer and spent once.
+  // -------------------------------------------------------------------------
+  const truststores = require(ROOT + '/common/truststores');
+  const AGENTS = 'https://agents-' + process.pid + '.example.com';
+  const agentKeys = nodeCrypto.generateKeyPairSync('ec',
+                                                   { namedCurve: 'P-256' });
+  const agentJwk = Object.assign({ kid: 'agents-1', alg: 'ES256' },
+    agentKeys.publicKey.export({ format: 'jwk' }));
+  const b64 = function (value) {
+    log.debug("Entering b64().");
+    log.debug("Leaving b64().");
+    return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  };
+  const assertion = function (overrides) {
+    log.debug("Entering assertion().");
+    const now = Math.floor(Date.now() / 1000);
+    const claims = Object.assign({
+      iss: AGENTS, sub: 'agent-7', aud: own + '/access/v1/access-requests',
+      azp: appName, iat: now, exp: now + 300,
+      jti: 'jti-' + nodeCrypto.randomBytes(8).toString('hex'),
+      act: { sub: 'orchestrator-1' } }, overrides || {});
+    const input = b64({ alg: 'ES256', kid: 'agents-1', typ: 'JWT' }) + '.' +
+      b64(claims);
+    const signature = nodeCrypto.sign('sha256', Buffer.from(input), {
+      key: agentKeys.privateKey, dsaEncoding: 'ieee-p1363' });
+    log.debug("Leaving assertion().");
+    return input + '.' + signature.toString('base64url');
+  };
+  const asserted = async function (jwt) {
+    log.debug("Entering asserted().");
+    const denied = (await request(port, 'POST', EVAL, appCred,
+                                  evaluation())).json || {};
+    log.debug("Leaving asserted().");
+    return submission(denied, { client: { actor: {
+      id: 'agent-7', type: 'ai_agent', act: { sub: 'orchestrator-1' },
+      assertion: jwt } } });
+  };
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestActor', true);
+  });
+  since = marks.length;
+  r = await request(port, 'POST', SUBMIT, appCred,
+                    await asserted(assertion()));
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          markedSince(since, 'STS-AUTHZEN-0154'),
+          'AS1. while authzen.accessRequestActorAssertions is off, an ' +
+          'assertion proves nothing and the chain is refused (0154)',
+          brief(r));
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestActorAssertions', true);
+  });
+  since = marks.length;
+  r = await request(port, 'POST', SUBMIT, appCred,
+                    await asserted(assertion()));
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          markedSince(since, 'STS-AUTHZEN-0166'),
+          'AS2. on, an issuer no assigned key set is bound to verifies ' +
+          'nothing (0166)', brief(r));
+  const storeName = 'agents-' + process.pid;
+  const made = truststores.create(REALM, { name: storeName + '-uri',
+    kind: 'jwks', party: 'actor-issuer:' + AGENTS,
+    jwksUri: AGENTS + '/jwks' });
+  const created = truststores.create(REALM, { name: storeName,
+    kind: 'jwks', party: 'actor-issuer:' + AGENTS,
+    jwks: JSON.stringify({ keys: [agentJwk] }) });
+  const assigned = truststores.assign(REALM, 'authzen-actor-assertion',
+                                      [storeName]);
+  t.check(made.code === 'STS-PKI-0308' && created.ok && assigned.ok,
+          'AS3. an actor issuer\'s key set is pasted keys only, and is ' +
+          'assigned to the authzen-actor-assertion use case',
+          JSON.stringify([made, created, assigned]));
+  const good = assertion();
+  r = await request(port, 'POST', SUBMIT, appCred, await asserted(good));
+  const asTask = (r.json || {}).task || {};
+  const asView = inRealm(function () {
+    return requests.viewOf(requests.task(String(asTask.id)));
+  });
+  t.check(r.status === HttpStatus.ACCEPTED && asView.actor &&
+          asView.actor.verifiedBy === 'assertion' &&
+          asView.actor.chain.length === 2 &&
+          asView.actor.chain[0].id === 'agent-7' &&
+          asView.actor.chain[0].issuer === AGENTS &&
+          asView.actor.chain[1].issuer === AGENTS,
+          'AS4. a verified assertion proves the chain, each link\'s issuer ' +
+          'the assertion\'s', brief(r) + ' / ' +
+          JSON.stringify(asView.actor));
+  since = marks.length;
+  r = await request(port, 'POST', SUBMIT, appCred, await asserted(good));
+  t.check(r.status === HttpStatus.BAD_REQUEST &&
+          markedSince(since, 'STS-AUTHZEN-0167'),
+          'AS5. the same assertion again is a replay (0167)', brief(r));
+  since = marks.length;
+  const badAud = await request(port, 'POST', SUBMIT, appCred,
+    await asserted(assertion({ aud: 'https://elsewhere.example.com' })));
+  const badAzp = await request(port, 'POST', SUBMIT, appCred,
+    await asserted(assertion({ azp: 'somebody-else' })));
+  const tooLong = await request(port, 'POST', SUBMIT, appCred,
+    await asserted(assertion({ exp: Math.floor(Date.now() / 1000) + 3600 })));
+  const otherChain = await request(port, 'POST', SUBMIT, appCred,
+    await asserted(assertion({ act: { sub: 'someone-else' } })));
+  const asCodes = marks.slice(since);
+  t.check([badAud, badAzp, tooLong].every(function (one) {
+    return one.status === HttpStatus.BAD_REQUEST;
+  }) && asCodes.filter(function (c) {
+    return c === 'STS-AUTHZEN-0166';
+  }).length === 3 && otherChain.status === HttpStatus.BAD_REQUEST &&
+          asCodes.indexOf('STS-AUTHZEN-0154') >= 0,
+          'AS6. another audience, another azp or a lifetime over ten ' +
+          'minutes is 0166; a chain other than the one vouched for is 0154',
+          JSON.stringify(asCodes));
+  const once = assertion();
+  const bodies = [await asserted(once), await asserted(once)];
+  const racing = await Promise.all(bodies.map(function (body) {
+    return request(port, 'POST', SUBMIT, appCred, body);
+  }));
+  t.check(racing.filter(function (one) {
+    return one.status === HttpStatus.ACCEPTED;
+  }).length === 1 && racing.filter(function (one) {
+    return one.status === HttpStatus.BAD_REQUEST;
+  }).length === 1,
+          'AS7. CONCURRENCY: two submissions of one assertion at once make ' +
+          'one task', racing.map(brief).join(' / '));
+  truststores.assign(REALM, 'authzen-actor-assertion', ['registered-keys']);
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestActorAssertions');
+    config.clearOverride('authzen.accessRequestActor');
+  });
+
+  // -------------------------------------------------------------------------
+  // ST. A STANDING SUBSCRIPTION (#2022): an application's URL marked
+  // subscribe takes every event of its requests that named no callback.
+  // -------------------------------------------------------------------------
+  const stBefore = inRealm(function () {
+    return authzenAdmin.callerOf('azapp');
+  });
+  since = marks.length;
+  const stTwo = inRealm(function () {
+    return authzenAdmin.act({ action: 'set-callbacks', caller: 'azapp',
+      callbacks: PUBLIC + ' subscribe\nhttps://pep2.example.com/cb ' +
+                 'subscribe' }, { actor: 'azcarol', via: 'api' });
+  });
+  const stPerson = inRealm(function () {
+    return authzenAdmin.act({ action: 'set-callbacks', caller: 'azpep',
+      callbacks: PUBLIC + ' subscribe' }, { actor: 'azcarol', via: 'api' });
+  });
+  const stSet = inRealm(function () {
+    return authzenAdmin.act({ action: 'set-callbacks', caller: 'azapp',
+      callbacks: PUBLIC + ' attempts=3 subscribe' },
+      { actor: 'azcarol', via: 'api' });
+  });
+  t.check(!stTwo.ok && errorCodes.codeOf(stTwo) === 'STS-AUTHZEN-0169' &&
+          !stPerson.ok &&
+          errorCodes.codeOf(stPerson) === 'STS-AUTHZEN-0137' &&
+          stSet.ok && stSet.caller.callbackConfigs.join() ===
+            PUBLIC + ' attempts=3 subscribe',
+          'ST1. subscribe is an application\'s (0137), at most one URL ' +
+          '(0169), and is kept with the URL\'s override',
+          JSON.stringify([stTwo, stPerson, stSet.caller]));
+  r = await request(port, 'POST', SUBMIT, appCred,
+                    submission(await freshApp()));
+  const stOff = (r.json || {}).task || {};
+  t.check(r.status === HttpStatus.ACCEPTED && !inRealm(function () {
+    return requests.task(String(stOff.id)).callback;
+  }), 'ST2. off, a request that names no callback has none', brief(r));
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestStandingCallbacks', true);
+  });
+  const stPosts = [];
+  fedHttp.deliverJson = function (target, attribute, payload) {
+    stPosts.push({ target: target, payload: payload });
+    return Promise.resolve({ ok: true, status: HttpStatus.NO_CONTENT,
+                             kind: '', why: '' });
+  };
+  r = await request(port, 'POST', SUBMIT, appCred,
+                    submission(await freshApp()));
+  const stTask = (r.json || {}).task || {};
+  const stSpec = inRealm(function () {
+    return requests.task(String(stTask.id)).callback || {};
+  });
+  const stNotified = await inRealm(function () {
+    requests.decide(String(stTask.id), 'deny',
+                    { username: 'azbob', door: 'portal' });
+    const row = requests.task(String(stTask.id));
+    return Promise.all([requests.notify(row), requests.notify(row)]);
+  });
+  await tick();
+  const stAgain = await inRealm(function () {
+    return requests.notify(requests.task(String(stTask.id)));
+  });
+  r = await request(port, 'POST', SUBMIT, pepCred,
+                    submission(await fresh()));
+  const stPersonTask = (r.json || {}).task || {};
+  t.check(stSpec.standing === true && stSpec.endpoint === PUBLIC &&
+          stSpec.attempts === 3 && stSpec.events.length === 5 &&
+          stPosts.length === 1 && stPosts[0].payload.task.id === stTask.id &&
+          stPosts[0].payload.task.status === 'denied' &&
+          stAgain === false && !inRealm(function () {
+            return requests.task(String(stPersonTask.id)).callback;
+          }),
+          'ST3. on, the application\'s request gets the subscription for ' +
+          'every event, one POST however often it is notified, and a ' +
+          'person PEP\'s request gets none', JSON.stringify([stSpec,
+            stNotified, stPosts.length, stAgain]));
+  fedHttp.deliverJson = realDeliver;
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestStandingCallbacks');
+    authzenAdmin.act({ action: 'set-callbacks', caller: 'azapp',
+      callbacks: (stBefore.callbacks || []).map(function (url) {
+        return (stBefore.callbackConfigs || []).filter(function (line) {
+          return line.indexOf(url + ' ') === 0;
+        })[0] || url;
+      }).join('\n') }, { actor: 'azcarol', via: 'api' });
+  });
+
+  // -------------------------------------------------------------------------
+  // SG. SHARED SIGNALS (#2022): an application's finished request is one
+  // access-request-finished event.
+  // -------------------------------------------------------------------------
+  const serviceSignals = require(ROOT + '/ssf/service_signals');
+  const ssfEvents = require(ROOT + '/ssf/ssf_events');
+  const realSignal = serviceSignals.accessRequestFinished;
+  const signals = [];
+  serviceSignals.accessRequestFinished = function (notice) {
+    signals.push(notice);
+    return Promise.resolve(1);
+  };
+  r = await request(port, 'POST', SUBMIT, appCred,
+                    submission(await freshApp()));
+  const sgOff = (r.json || {}).task || {};
+  inRealm(function () {
+    requests.decide(String(sgOff.id), 'deny',
+                    { username: 'azbob', door: 'portal' });
+  });
+  await tick();
+  const offCount = signals.length;
+  inRealm(function () {
+    config.setOverride('authzen.accessRequestSignals', true);
+  });
+  r = await request(port, 'POST', SUBMIT, appCred,
+                    submission(await freshApp()));
+  const sgTask = (r.json || {}).task || {};
+  inRealm(function () {
+    requests.decide(String(sgTask.id), 'approve',
+                    { username: 'azbob', door: 'portal' });
+  });
+  await tick();
+  const sgAgain = await inRealm(function () {
+    requests.sweep();
+    return requests.signal(requests.task(String(sgTask.id)));
+  });
+  await tick();
+  const sgRow = inRealm(function () {
+    return requests.task(String(sgTask.id));
+  });
+  r = await request(port, 'POST', SUBMIT, pepCred,
+                    submission(await fresh()));
+  const sgPerson = (r.json || {}).task || {};
+  inRealm(function () {
+    requests.decide(String(sgPerson.id), 'deny',
+                    { username: 'azbob', door: 'portal' });
+  });
+  await tick();
+  const ofTask = signals.filter(function (one) {
+    return one.taskId === sgTask.id;
+  });
+  const row = ssfEvents.EVENT_BY_URI[ssfEvents.ACCESS_REQUEST_FINISHED];
+  const payload = row ? row.generate({ task_id: 'arq_1', status: 'denied',
+    status_endpoint: own + '/access/v1/access-requests/arq_1' }) : {};
+  t.check(offCount === 0 && ofTask.length === 1 &&
+          ofTask[0].application === 'azapp' &&
+          ofTask[0].status === 'approved' &&
+          /\/access\/v1\/access-requests\//.test(ofTask[0].statusEndpoint) &&
+          sgAgain === false && sgRow.signalled &&
+          sgRow.signalled.approved === true &&
+          !signals.some(function (one) {
+            return one.taskId === sgPerson.id;
+          }) &&
+          ssfEvents.ACCESS_REQUEST_FINISHED ===
+            'urn:iya:sts:secevent:event-type:access-request-finished' &&
+          payload.task_id === 'arq_1' && payload.status === 'denied' &&
+          !('result' in payload),
+          'SG1. off, nothing; on, an application\'s finished request is ' +
+          'handed to Shared Signals once, the job does not send it again, ' +
+          'a person PEP\'s is not, and the event carries no result',
+          JSON.stringify([offCount, signals, sgRow.signalled, payload]));
+  serviceSignals.accessRequestFinished = realSignal;
+  inRealm(function () {
+    config.clearOverride('authzen.accessRequestSignals');
   });
 
   // -------------------------------------------------------------------------

@@ -107,6 +107,10 @@
     "en": "2fc2571728b32fa3",
     "text": "Le catalogue des droits d’une demande d’accès"
   },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "Le catalogue dépendant d’une demande d’accès"
+  },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
     "text": "État de la tâche d’une demande d’accès"

@@ -740,8 +740,8 @@
     "text": "CALLBACK NG AUTHZEN ACCESS REQUEST (#1180): isang https URL na maaaring ipangalan ng client na ito, bilang AuthZEN PEP, bilang callback.endpoint ng isang access request — isa bawat value, eksaktong tugma. Tinatanggihan ang request na may ibang pinangalanan; hindi kailanman nagda-dial ang serbisyong ito ng callback URL na galing lang sa isang request. Itinatakda ng administrator, hindi kailanman ng caller."
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN CALLBACK RETRY (#1202): isang nakarehistrong callback URL at ang mga pagtatangka at backoff na pumapalit sa authzen.callbackAttempts at authzen.callbackBackoffS para rito. Ang value ay ang URL, tapos attempts=N (1 hanggang 20) at backoff=S (60 hanggang 86400), isa o pareho. Dapat value din ng appAuthzenCallbackUri ang URL. Kapag wala, ginagamit ng URL na iyon ang mga setting ng realm. Itinatakda ng administrator, hindi kailanman ng caller."
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN CALLBACK RETRY (#1202): isang nakarehistrong callback URL at ang mga pagtatangka at backoff na pumapalit sa authzen.callbackAttempts at authzen.callbackBackoffS para rito. Ang value ay ang URL, tapos attempts=N (1 hanggang 20), backoff=S (60 hanggang 86400) at subscribe, alinman sa mga ito; ginagawa ng subscribe (#2022, hindi hihigit sa isang URL) ang URL na isang nakatayong subscription sa bawat kahilingan sa access na isinusumite ng application nang walang callback, habang naka-on ang authzen.accessRequestStandingCallbacks. Dapat value din ng appAuthzenCallbackUri ang URL. Kapag wala, ginagamit ng URL na iyon ang mga setting ng realm. Itinatakda ng administrator, hindi kailanman ng caller."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",

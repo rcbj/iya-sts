@@ -6788,7 +6788,8 @@ op `submitAccessRequestForm`(`requestBody/content/application~1json/schema`: {
   `createdAt`: numeric;
   `expiresAt`: numeric;
   `approvedUntil`?: numeric;
-  @js(#{`description`:"The entitlement the request chose from the denial's catalog (#1204)."}) `entitlement`?: string
+  @js(#{`description`:"The entitlement the request chose from the denial's catalog (#1204)."}) `entitlement`?: string;
+  @js(#{`description`:"Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params)."}) `entitlementScope`?: string
 }
 
 /** A refusal that draws the page. */

@@ -9847,6 +9847,14 @@
     "en": "35e36ca0ed814838",
     "text": "AuthZEN Access Request Catalog 設定檔第 8 節的 Catalog Item 成員（#2022）：權限的 risk_level 與 owner，取自 advice 的 entitlement-risk 與 entitlement-owner（value|text），以及 granted: true——當主體已持有同一呼叫端為同一元組申請的該權限的有效核准時。僅供 PEP 參考，從不是決定。需要 authzen.accessRequestCatalogs。關閉時，一個項目只有其值與標籤。"
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "存取申請的從屬目錄"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog 設定檔的 scope_params（#2022）：當 advice 給出 entitlement-scope 項目（entitlement|value|label）時，Catalogs Document 會指明第二個欄位 requested_access.entitlement_scope，其 Catalog Endpoint 依所選權限限定（唯一接受的範圍參數），提交時必須為該權限選擇其中一個項目。核准將其作為可信事實帶給政策。需要 authzen.accessRequestCatalogs。關閉時，advice 中的項目被忽略。"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "存取申請中的代理方"
@@ -9862,6 +9870,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "依代理方路由核准（#2022，AuthZEN Actor Delegation 設定檔第 3 節）：當可申請拒絕的 advice 指明 approver-actor-owners 時，申請中經驗證的 client.actor 鏈所指明的本領域每個應用程式或服務帳戶的擁有者也是核准人：被列出、收到郵件，並依存取控制政策具備資格。需要 authzen.accessRequestActor。關閉時，該 advice 不路由給任何人。"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "存取申請中的代理方斷言"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "在 AuthZEN Actor Delegation 設定檔推出之前，本服務自己對代理方鏈的證明（#2022）：client.actor.assertion，一個 JWT，其 iss 為該鏈（sub，然後 act）作擔保，對象為本領域的存取申請端點，azp 為提交的 PEP，有效期最多十分鐘，只能使用一次。依據 authzen-actor-assertion 信任存放區用途所指明、且繫結到 actor-issuer:<iss> 的金鑰集進行驗證。需要 authzen.accessRequestActor。關閉時，該成員被忽略。"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9886,6 +9902,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "一個批次存取申請最多可攜帶的項數（#1204）。每一項都計入 authzen.accessRequestMaxPending。"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "存取申請的常設訂閱"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "在 AuthZEN 草案推出之前，本服務自己的部署層級事件訂閱（#2022）：應用程式在 set-callbacks 中標記為 subscribe 的回呼 URL（最多一個）會接收該應用程式在未附帶自身回呼的情況下提交的每個存取申請的每個事件，其傳送與重試方式與申請的回呼相同，在整個叢集中每個事件一次。關閉時，該標記會保留並被忽略。"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "透過 Shared Signals 傳送的存取申請事件"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "在 AuthZEN 草案推出之前，本服務自己透過 Shared Signals 的部署層級事件訂閱（#2022）：應用程式提交的每個存取申請在完成後，會向該應用程式擁有的串流傳送 urn:iya:sts:secevent:event-type:access-request-finished，在整個叢集中每個狀態一次。它攜帶任務及其狀態端點，從不攜帶結果。關閉時，不傳送任何內容。"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",

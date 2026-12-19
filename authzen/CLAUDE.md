@@ -1127,18 +1127,60 @@ header argues each. What a maintainer needs quickly:
   subject index, never a walk, and only a live approval this caller
   could present now (same requester, application and tuple, not revoked
   or expired). Never a decision, here or at the PEP.
-* Not built: of BULK, a bundle denial and the bulk `binding_hash` (the
-  draft says a batch evaluation CAN produce one but gives it no place in
-  the Access Evaluations response, and AuthZEN 1.0's has none, so it
-  waits on rcbj, #2022); of ACTOR, proofs of a chain other than the
-  caller's own credential (the draft names no carrier for a signed
-  assertion); of CATALOG, `scope_params` (one catalog field, nothing to
-  scope by) and agent-protocol catalogs (the draft defines neither
-  transport nor discovery); of CALLBACK, deployment-level subscriptions
-  (left to companion specifications, none of which exists).
-  `tests/authzen_access_request.js` holds it in process (sections N, I
-  and J for #2022) and `tests/protocol/sts_authzen.js` section 9 over
-  HTTP.
+* **THE DEPENDENT CATALOG (#2022, rcbj 2026-12-19: `scope_params`,
+  `entitlement` only)**, behind `authzen.accessRequestCatalogScopes`
+  (off, needs CATALOG). The advice's `entitlement-scope`
+  (`entitlement|value|label`) is `Terms.entitlementScopes`, signed with
+  the rest; one under an unlisted entitlement is dropped at the read. The
+  field is `/requested_access/entitlement_scope`, its endpoint
+  `…/entitlement-scopes`, its ONE scope param `entitlement` (anything
+  else ignored, as the draft says); missing or unlisted is 0163, off is
+  0164, and the cursor's tag includes the entitlement, so a cursor of
+  one list does not page another. `requestedAccess()` refuses a missing
+  or foreign scope (0165, section 10.3) — except on the hosted form,
+  which does not offer the field and records no scope rather than
+  refusing for a field it never showed. Fact
+  `approved-entitlement-scope`.
+* **AN ACTOR ASSERTION (#2022, rcbj 2026-12-19; THIS SERVICE'S OWN
+  DESIGN, the draft names no carrier)**, behind
+  `authzen.accessRequestActorAssertions` (off, needs ACTOR).
+  `client.actor.assertion` is verified by `actorAssertionOf()` BEFORE
+  the synchronous submit (the route awaits it): `crypto.js` only, against
+  pasted key sets bound to `actor-issuer:<iss>` that the
+  `authzen-actor-assertion` truststore use case names (its default
+  `registered-keys` holds nothing for an actor issuer, and the
+  `registered` flag is never read); `aud` this realm's request
+  endpoint, `azp` the caller, `exp`/`iat`/`jti` with at most ten minutes;
+  0166 otherwise. SPENT ONCE across nodes by a claim on
+  `iss + jti` (`authzen.actor-assertion`): used is 0167, a store that
+  cannot be asked 0168. Only its digest is held. It is kept out of the
+  idempotency fingerprint (`withoutAssertion()`), so a retry with a fresh
+  assertion is the same request. The asserted chain's links carry the
+  assertion's `iss`, so they are never local and never route.
+* **STANDING SUBSCRIPTIONS (#2022, rcbj 2026-12-19; THIS SERVICE'S OWN
+  DESIGN, pending the drafts)**, two switches. (a)
+  `authzen.accessRequestStandingCallbacks`: an application's
+  `appAuthzenCallbackConfig` line may carry `subscribe` (an application's
+  only, 0137; one URL, 0169); `openTask()` gives a request that names no
+  callback that URL for every event (`callback.standing`), and its first
+  attempt per event is claimed like a bundle's (scope
+  `authzen.standing-callback`, 0170 when the store cannot be asked).
+  (b) `authzen.accessRequestSignals`: `signal()` sends this service's own
+  `access-request-finished` through `ssf/service_signals.ts` to the
+  streams the requesting application owns — claimed per task and status
+  (`authzen.access-request-signal`), recorded in `signalled` (merged as a
+  union), retried by the job within `SIGNAL_WINDOW_S` only when the claim
+  could not be asked (0171). A person PEP's request sends nothing.
+* Not built, by rcbj's decision of 2026-12-19 (WAIT): of BULK, a bundle
+  denial and the bulk `binding_hash` (the draft says a batch evaluation
+  CAN produce one but gives it no place in the Access Evaluations
+  response, and AuthZEN 1.0's has none); of CATALOG, agent-protocol
+  catalogs (the draft defines neither transport nor discovery). Of
+  ACTOR, deployment policies as a proof. `docs/v1.2.x/authzen.md`, *What
+  is not built yet, and why*, links the central roadmap.
+  `tests/authzen_access_request.js` holds it in process (sections N, I,
+  J, SC, AS, ST and SG for #2022) and `tests/protocol/sts_authzen.js`
+  section 9 over HTTP.
 
 ### One decision per request, on every node (#1590, 2026-12-17)
 
@@ -1315,7 +1357,12 @@ malformed `client.actor` or `client.source`; 0156–0160 the bulk request
 0158 a bundle denial or an item without its own, 0159 items about different
 applications, 0160 a callback while bulk callbacks are off; 0161 a
 decision whose one claim could not be asked for (#1590); 0162 a bulk
-callback's first-attempt claim that could not be asked for (#2022).
+callback's first-attempt claim that could not be asked for (#2022);
+0163–0171 the second #2022 round: 0163 the dependent catalog without a
+listed entitlement, 0164 it off, 0165 a submission's scope, 0166 an actor
+assertion that does not verify, 0167 one already spent, 0168 one that
+could not be spent, 0169 two `subscribe` URLs, 0170 a standing callback's
+claim, 0171 a Shared Signals event's claim.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

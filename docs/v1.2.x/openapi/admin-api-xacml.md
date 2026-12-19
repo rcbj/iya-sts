@@ -2239,7 +2239,7 @@ Scope: `admin:read`.
 | `accessRequests.rows[].actor.chain[].id` | string |  |  |
 | `accessRequests.rows[].actor.chain[].issuer` | string |  |  |
 | `accessRequests.rows[].actor.chain[].type` | string |  |  |
-| `accessRequests.rows[].actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `accessRequests.rows[].actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `accessRequests.rows[].application` | string, or null |  |  |
 | `accessRequests.rows[].approval` | object |  |  |
 | `accessRequests.rows[].approval.approvedAt` | number |  |  |
@@ -2273,6 +2273,7 @@ Scope: `admin:read`.
 | `accessRequests.rows[].decidedBy` | string |  |  |
 | `accessRequests.rows[].emergency` | boolean |  |  |
 | `accessRequests.rows[].entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `accessRequests.rows[].entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `accessRequests.rows[].expiresAt` | number |  |  |
 | `accessRequests.rows[].finishedAt` | number |  |  |
 | `accessRequests.rows[].formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2460,7 +2461,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2494,6 +2495,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2524,7 +2526,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2558,6 +2560,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2613,7 +2616,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2647,6 +2650,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2677,7 +2681,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2711,6 +2715,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2766,7 +2771,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2800,6 +2805,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2830,7 +2836,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2864,6 +2870,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -2987,7 +2994,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -3021,6 +3028,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -3051,7 +3059,7 @@ Scope: `admin:write`.
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -3085,6 +3093,7 @@ Scope: `admin:write`.
 | `task.decidedBy` | string |  |  |
 | `task.emergency` | boolean |  |  |
 | `task.entitlement` | string |  | The entitlement the request chose from the denial's catalog (#1204). |
+| `task.entitlementScope` | string |  | Its item of the dependent catalog, scoped by the entitlement (#2022, the CATALOG companion's scope_params). |
 | `task.expiresAt` | number |  |  |
 | `task.finishedAt` | number |  |  |
 | `task.formSubmittedBy` | string |  | The person who made the request on the hosted form (#1204), when it was made there. |
@@ -3178,7 +3187,7 @@ Scope: `admin:write`.
 
 **Set the access request callback URLs of an AuthZEN caller**
 
-Replaces the callback URLs registered for a caller (#1180, #1202): an application's appAuthzenCallbackUri, and appAuthzenCallbackConfig where a URL overrides authzen.callbackAttempts or authzen.callbackBackoffS; a person's or service account's stsAuthzenCallbackUri, which takes no override. An access request's callback.endpoint must match a URL exactly; this service never dials a callback URL taken from a request alone. https only, at most eight. One per line, or a URL followed by attempts=N and backoff=S. Empty clears them. Audited.
+Replaces the callback URLs registered for a caller (#1180, #1202): an application's appAuthzenCallbackUri, and appAuthzenCallbackConfig where a URL overrides authzen.callbackAttempts or authzen.callbackBackoffS; a person's or service account's stsAuthzenCallbackUri, which takes no override. An access request's callback.endpoint must match a URL exactly; this service never dials a callback URL taken from a request alone. https only, at most eight. One per line, or a URL followed by attempts=N, backoff=S and subscribe (#2022: at most one URL, a standing subscription to every access request the application submits without a callback, while authzen.accessRequestStandingCallbacks is on). Empty clears them. Audited.
 
 **Mirrors** `POST /admin/xacml#xacml-tab-authzen` on the admin console.
 

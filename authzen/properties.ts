@@ -64,5 +64,12 @@ class AuthzenProperties {
   // authzen_access_request.ts: how long past the task's last possible
   // moment its one decision claim outlives it (#1590), seconds.
   static readonly DECISION_CLAIM_SLACK_S = 3600;
+  // authzen_access_request.ts: the longest an actor assertion may live,
+  // exp - iat, seconds, and its longest compact form, characters (#2022).
+  static readonly ASSERTION_MAX_LIFETIME_S = 600;
+  static readonly ASSERTION_MAX_CHARS = 16384;
+  // authzen_access_request.ts: how long after a request finished the job
+  // still sends its Shared Signals event (#2022), seconds.
+  static readonly SIGNAL_WINDOW_S = 3600;
 }
 export = AuthzenProperties;

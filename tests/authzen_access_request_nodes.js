@@ -50,6 +50,10 @@
 //      nodes at once, each node notifying: one POST; a node that has not
 //      heard of the delivery notifies later and sends nothing (the
 //      claim); twenty bundles the same
+//   T  A STANDING SUBSCRIPTION AND A SHARED SIGNALS EVENT (#2022): one
+//      request finished at two nodes, each notifying and signalling at
+//      once: one POST and one event; a node that has not heard sends
+//      nothing; twenty the same; and the merge keeps `signalled`
 //
 // A NODE HERE is an instance with task rows of its own; the claims are in a
 // table both share (`cluster_single_use_credentials.js`'s, with postgres's
@@ -935,6 +939,111 @@ async function sectionS(t) {
   log.debug("Leaving sectionS().");
 }
 
+// A node whose application requests go to a stubbed Shared Signals relay
+// and a counted callback, as `authzen.accessRequestSignals` and a
+// standing subscription would send them.
+function subscribing(nodes, sent) {
+  log.debug("Entering subscribing().");
+  nodes.forEach(function (n) {
+    n.ar.signalsOn = function () {
+      return true;
+    };
+    n.ar.callbackCaller = function () {
+      return { kind: 'application', name: 'todo-app' };
+    };
+    n.deps.loadSignals = function () {
+      return { accessRequestFinished: function (notice) {
+        const key = 'signal#' + notice.taskId + '#' + notice.status;
+        sent[key] = (sent[key] || 0) + 1;
+        return Promise.resolve(1);
+      } };
+    };
+    n.ar.sendCallback = function (row, isBundle, event) {
+      const key = 'post#' + row.id + '#' + event;
+      sent[key] = (sent[key] || 0) + (isBundle ? 0 : 1);
+      return new Promise(function (ok) {
+        setTimeout(function () {
+          ok({ ok: true, status: 204, kind: '', why: '' });
+        }, 5);
+      });
+    };
+  });
+  log.debug("Leaving subscribing().");
+}
+
+// A pending application request with a standing subscription, finished
+// (denied) at each node given.
+function standing(nodes) {
+  log.debug("Entering standing().");
+  const id = pending(nodes);
+  const now = Math.floor(Date.now() / 1000);
+  nodes.forEach(function (n) {
+    const row = n.deps.tasks.get(id);
+    row.requesterKind = 'application';
+    row.callback = { endpoint: 'https://pep.test/standing', attempts: 3,
+                     backoffS: 60, standing: true,
+                     events: ['approved', 'denied', 'expired', 'cancelled',
+                              'failed'] };
+    row.status = 'denied';
+    row.finishedAt = now;
+    row.keepUntil = now + HOUR_S;
+  });
+  log.debug("Leaving standing().");
+  return id;
+}
+
+async function sectionT(t) {
+  log.debug("Entering sectionT().");
+  const here = node();
+  const there = node();
+  const sent = {};
+  subscribing([here, there], sent);
+  const one = standing([here, there]);
+  const both = await Promise.all([
+    here.ar.notify(copyOf(here, one)), there.ar.notify(copyOf(there, one)),
+    here.ar.signal(copyOf(here, one)), there.ar.signal(copyOf(there, one))]);
+  t.check(sent['post#' + one + '#denied'] === 1 &&
+          sent['signal#' + one + '#denied'] === 1 &&
+          both.slice(2).filter(Boolean).length === 1,
+          'T1. a request finished at two nodes, each notifying and ' +
+          'signalling at once: one POST to the standing subscription and ' +
+          'one Shared Signals event', JSON.stringify([both, sent]));
+  const later = node();
+  subscribing([later], sent);
+  const two = standing([here, later]);
+  await here.ar.notify(copyOf(here, two));
+  await here.ar.signal(copyOf(here, two));
+  const lateNotify = await later.ar.notify(copyOf(later, two));
+  const lateSignal = await later.ar.signal(copyOf(later, two));
+  const merged = AccessRequests.mergeTasks(copyOf(here, two),
+                                           { id: two, status: 'denied',
+                                             finishedAt: 1 });
+  t.check(lateNotify === false && lateSignal === false &&
+          sent['post#' + two + '#denied'] === 1 &&
+          sent['signal#' + two + '#denied'] === 1 &&
+          merged.signalled && merged.signalled.denied === true,
+          'T2. a node that has not heard of either sends neither (the ' +
+          'claims), and the merge keeps signalled',
+          JSON.stringify([lateNotify, lateSignal, merged.signalled]));
+  const many = [];
+  for (let i = 0; i < 20; i += 1) {
+    many.push(standing([here, there]));
+  }
+  await Promise.all(many.map(function (id) {
+    return Promise.all([
+      here.ar.notify(copyOf(here, id)), there.ar.notify(copyOf(there, id)),
+      here.ar.signal(copyOf(here, id)), there.ar.signal(copyOf(there, id))]);
+  }));
+  const wrong = many.filter(function (id) {
+    return sent['post#' + id + '#denied'] !== 1 ||
+           sent['signal#' + id + '#denied'] !== 1;
+  });
+  t.check(wrong.length === 0, 'T3. twenty requests, each notified and ' +
+          'signalled at two nodes at once: one POST and one event each',
+          JSON.stringify(wrong));
+  log.debug("Leaving sectionT().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   const shared = require('./cluster_single_use_credentials').sharedStore();
@@ -963,6 +1072,7 @@ async function run(t) {
     sectionQ(t);
     await sectionR(t);
     await sectionS(t);
+    await sectionT(t);
   } finally {
     persistence.clusterStore = clusterStore;
     claims.reset();
@@ -979,6 +1089,7 @@ module.exports = {
             'person, a callback of another status, an associative merge, ' +
             'a throw, a rollback, the store\'s wiring, the 503s, and ' +
             'twenty at once (#1590); a bulk request\'s callback sent ' +
-            'once from two nodes (#2022)',
+            'once from two nodes, and a standing subscription\'s POST ' +
+            'and a Shared Signals event once from two nodes (#2022)',
   run: run
 };
