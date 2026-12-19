@@ -298,7 +298,7 @@ draws it with a description of every field.
 |---|---|
 | Identity | `fedId`, `fedName`, `fedEnabled`, `fedProtocol`, `fedRole`, `fedPeer`, `fedLocalEntityId`, `fedApplication`, `fedApplicationUse` |
 | Endpoints | `fedSsoUrl`, `fedSloUrl`, `fedSloBinding`, `fedBinding`, `fedTokenUrl`, `fedUserinfoUrl`, `fedEndSessionUrl`, `fedJwksUri` |
-| Keys | `fedSigningCertificate` (**decides whose assertions are believed**), `fedJwks`, `fedEncryptionKey` (**withheld**), `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm`, `fedSignRequest` |
+| Keys | `fedSigningCertificate` (**decides whose assertions are believed**), `fedJwks`, `fedAccessTokenAudience` (the `aud` a plain OAuth 2.0 JWT access token must carry), `fedEncryptionKey` (**withheld**), `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm`, `fedSignRequest` |
 | OIDC as client | `fedClientId`, `fedClientSecret` (**withheld**), `fedScope`, `fedResponseType` |
 | Policy | `fedAllowUnsolicited`, `fedAllowUnencrypted`, `fedAcceptSignout`, `fedRequireSignedLogout`, `fedMayAssertAdministrators`, `fedAuthnMechanism`, `fedAuthnRelationship` |
 | Subjects and provisioning | `fedSubjectPolicy`, `fedSubjectPattern`, `fedSubjectDomain`, `fedSubjectGroup`, `fedHomeRealmDomain` (#148, the domains whose `domain_hint` goes to this partner), `fedUsernameSource`, `fedAutocreateUsers`, `fedUpdateUserAttributes`, `fedProvisionGroups`, `fedProvisionCap`, `fedProvisionIdleMinutes`, `fedAttributeMap`, `fedRelease` |

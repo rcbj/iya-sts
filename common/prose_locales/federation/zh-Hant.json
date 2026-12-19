@@ -235,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "夥伴的公開金鑰，以 JWKS 文件原樣保存。在 fedJwksUri「之前」讀取且從不重新整理，因此攜帶此屬性的關係完全不會為金鑰發出外送請求。"
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "僅限純 OAUTH 2.0，且在設定了 fedJwks 或 fedJwksUri 時必填（#2980）。此關係期望 JWT 存取權杖的 aud 宣告中包含的、代表其自身的識別碼：RFC 9068 第 4 節使信賴方成為該權杖的資源伺服器，而資源伺服器必須拒絕 aud 不包含其自身識別碼的權杖（STS-FED-0273），以及標頭 typ 不是 at+jwt 的權杖（STS-FED-0272）。沒有它，合作夥伴為其任何其他 API 簽發的權杖都會在此讓某人登入，因此讀取 JWT 存取權杖的關係在設定它之前不處於就緒狀態。絕對 URI 也會作為 RFC 8707 的 resource 參數在授權請求與權杖請求中傳送，這是向合作夥伴請求該受眾的標準方式；任何其他值（合作夥伴依 API 名稱或依 scope 定址權杖）只做檢查而不傳送，因為 RFC 8707 只接受絕對 URI。透過 fedUserinfoUrl 讀取的不透明存取權杖不受影響。"
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "「僅限 OPENID CONNECT」。此領域其中一個 Trust Anchor 的 Entity Identifier（/admin/oidfed）。設定後，fedPeer 所指名的 OP 會透過其 Trust Chain 解析到該錨點，其端點與金鑰即為該鏈所背書的 openid_provider 中繼資料，而本服務會以自己的 Entity Identifier「自動」向它註冊，並以其 ES256 金鑰簽署其請求與權杖端點驗證——因此不會讀取 fedSsoUrl、fedTokenUrl、fedJwks、fedJwksUri、fedClientId 與 fedClientSecret。空白時，關係如往常一樣以手動設定。"
