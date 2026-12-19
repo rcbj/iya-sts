@@ -59,6 +59,7 @@
 delete process.env.CONFIG_FILE;
 
 const persistence = require('../persistence/persistence');
+const HttpStatus = require('../common/http_status');
 const claims = require('../cluster/cluster_claims');
 const { AccessRequests } =
   require('../authzen/authzen_access_request');
@@ -859,7 +860,8 @@ function counting(nodes, sent) {
       sent[key] = (sent[key] || 0) + (isBundle ? 1 : 0);
       return new Promise(function (ok) {
         setTimeout(function () {
-          ok({ ok: true, status: 204, kind: '', why: '' });
+          ok({ ok: true, status: HttpStatus.NO_CONTENT, kind: '',
+               why: '' });
         }, 5);
       });
     };
