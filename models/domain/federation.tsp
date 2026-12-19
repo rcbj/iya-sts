@@ -76,6 +76,9 @@ model FederationRelationship {
   @fromAttr(#{attr: "fedJwks"})
   `jwks`?: string;
 
+  @fromAttr(#{attr: "fedAccessTokenAudience"})
+  `accessTokenAudience`?: string;
+
   @fromAttr(#{attr: "fedTrustAnchor"})
   `trustAnchor`?: string;
 

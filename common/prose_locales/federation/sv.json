@@ -227,6 +227,10 @@
     "en": "e5d612d3437f7654",
     "text": "Partnerns publika nycklar som ett JWKS-dokument, ordagrant. Läses FÖRE fedJwksUri och uppdateras aldrig, så en relation med detta gör ingen utgående begäran efter nycklar alls."
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "ENDAST REN OAUTH 2.0, OCH OBLIGATORISK DÄR fedJwks ELLER fedJwksUri ÄR SATT (#2980). Den identifierare som den här relationen förväntar sig för sig själv i en JWT-åtkomsttokens aud-anspråk: RFC 9068 avsnitt 4 gör den förlitande parten till tokenets resursserver, och en resursserver MÅSTE avvisa en token vars aud inte innehåller dess egen identifierare (STS-FED-0273), och en vars typ i huvudet inte är at+jwt (STS-FED-0272). Utan den skulle en token som partnern utfärdat för någon av sina andra API:er logga in en person här, så en relation som läser JWT-åtkomsttoken är inte redo förrän den är satt. En absolut URI skickas också som RFC 8707:s resource-parameter i auktoriserings- och tokenbegäran, standardsättet att be partnern om den målgruppen; alla andra värden (en partner som adresserar token till ett API:s namn eller till ett scope) kontrolleras och skickas inte, eftersom RFC 8707 bara tar en absolut URI. Ogenomskinliga åtkomsttoken som läses via fedUserinfoUrl påverkas inte."
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "ENDAST OPENID CONNECT. Entity Identifier för ett av den här sfärens Trust Anchors (/admin/oidfed). Satt löses den OP som fedPeer namnger upp genom sin Trust Chain till det ankaret, dess slutpunkter och nycklar är den openid_provider-metadata som kedjan går i god för, och den här tjänsten registrerar sig hos den AUTOMATISKT under sin egen Entity Identifier och signerar sina begäranden och sin autentisering vid tokenslutpunkten med sin ES256-nyckel — så fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId och fedClientSecret läses inte. Tom konfigureras relationen för hand som alltid."
