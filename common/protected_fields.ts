@@ -40,6 +40,17 @@
 //     principal is the service's own (a seed, a job, a federated sign-in's
 //     provisioning, a consequence of a delete) and is not asked.
 //
+// **THE SERVICE'S OWN WRITES ARE NOT ASKED, BY DECISION** (rcbj, 2026-12-19,
+// on #2978): federated sign-in provisioning, registration's default groups,
+// seeds and scheduler jobs write with no principal, because the rule governs
+// a caller's update and these are not one.
+//
+// **ONE NARROWER GRANT**: a door may state `mayChange(dn, fields)` beside
+// `holdsAdminWrite()`. Only `/admin-api` does, for a Security
+// Administrator's `admin:security` token and who holds SECURITY_ADMIN
+// alone: the role entry's members and the roster's Security Administrator
+// group's (rcbj, 2026-12-19).
+//
 // **A CONSEQUENCE IS THE DIRECTORY'S OWN WRITE.** Deleting a person takes
 // their DN out of every group, and renaming one follows it there; the delete
 // or rename was the door's act, and what follows from it is run through
@@ -66,6 +77,15 @@ interface WritePrincipal {
   who: string;
   /** Whether they hold ADMIN_WRITE in the realm NOW. */
   holdsAdminWrite: () => boolean;
+  /**
+   * A narrower grant a door may state beside ADMIN_WRITE: whether this
+   * principal may make this one change without it. Asked only when
+   * `holdsAdminWrite()` answers false, and AT THE WRITE like it. The one
+   * door that states one is the management API, for a Security
+   * Administrator's change to SECURITY_ADMIN's own members (rcbj,
+   * 2026-12-19).
+   */
+  mayChange?: (dn: string, fields: string[]) => boolean;
   /**
    * The first refusal the directory made for this principal, so a door
    * whose action folded it into its own answer can still say what it was.
@@ -338,6 +358,32 @@ class ProtectedFields {
   }
 
   /**
+   * Whether a principal's narrower grant (`mayChange`) covers one change.
+   * A grant that throws covers nothing.
+   *
+   * @param principal - the principal
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when the door's grant covers exactly this change
+   */
+  static mayChange(principal: WritePrincipal, dn: string,
+                   fields: string[]): boolean {
+    log.debug("Entering ProtectedFields.mayChange().");
+    let answer = false;
+    if (typeof principal.mayChange === 'function') {
+      try {
+        answer = principal.mayChange(String(dn), fields.slice(0)) === true;
+      } catch (e) {
+        log.debug("Caught in ProtectedFields.mayChange(): " +
+                  ((e && e.message) || e));
+        answer = false;
+      }
+    }
+    log.debug("Leaving ProtectedFields.mayChange(). " + answer);
+    return answer;
+  }
+
+  /**
    * The directory's question at a write that replaces an existing entry or
    * writes one of its attributes: the protected fields it changes, when the
    * principal in progress does not hold ADMIN_WRITE. Null when it may.
@@ -364,7 +410,8 @@ class ProtectedFields {
         return derived.indexOf(name) < 0 ||
           ProtectedFields.valuesIn(before, name).length > 0;
       });
-    if (!fields.length || ProtectedFields.holds(principal)) {
+    if (!fields.length || ProtectedFields.holds(principal) ||
+        ProtectedFields.mayChange(principal, dn, fields)) {
       log.debug("Leaving ProtectedFields.refusal(). Allowed.");
       return null;
     }

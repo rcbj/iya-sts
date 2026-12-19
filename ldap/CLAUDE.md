@@ -1620,6 +1620,16 @@ development" row names it as the exception.
   modify's working copy and on a modifyDN's RDN, `STS-LDAP-0309`): the bound
   DN must hold Admin Write in the default realm or this one. A write with no
   principal is the service's own and is not asked.
+* **The service's own writes are not asked, by decision** (rcbj,
+  2026-12-19): federated sign-in provisioning, registration's default
+  groups, seeds and scheduler jobs write with no principal, because the
+  rule governs a CALLER's update and these are not one.
+* **One narrower grant, at one door**: a principal may state `mayChange(dn,
+  fields)`, asked only when `holdsAdminWrite()` says no. `/admin-api` states
+  it for a Security Administrator's `admin:security` token, covering only
+  who holds SECURITY_ADMIN — the role entry's member lists and the roster's
+  Security Administrator group's `member` (rcbj, 2026-12-19); an owner's
+  token stays refused (`mgmt-api/CLAUDE.md`).
 * **Asked at the write.** A principal's `holdsAdminWrite()` reads the roster
   or the role register when the directory asks, not when the request arrived:
   a role revoked while a request waits is revoked for its write

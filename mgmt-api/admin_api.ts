@@ -14284,16 +14284,29 @@ class AdminApi {
   // change to a field the model marks `@protectedField` — a group's or a
   // role's members, a person's uid, cn or sn, the name of an entry — needs a
   // token carrying `admin:write` whose subject holds ADMIN_WRITE. An owner's
-  // token (`owner:write`, #607) and a Security Administrator's
-  // (`admin:security`, #645) reach other operations on the same objects and
-  // are refused this one. Asked AT THE WRITE: the subject's roles are read
-  // again then, so a role taken away while the request waits is taken away
-  // for its write.
+  // token (`owner:write`, #607) reaches other operations on the same objects
+  // and is refused this one.
+  //
+  // **THE ONE NARROWER GRANT (rcbj, 2026-12-19, on #2978)**: a token
+  // carrying `admin:security` whose subject holds SECURITY_ADMIN may add
+  // and remove who holds SECURITY_ADMIN — the role entry's members and the
+  // roster's Security Administrator group's, the change #645 reserves to a
+  // Security Administrator, which Admin Write does not reach — and nothing
+  // else protected: no other role, no other group, no name. `mayChange` states it; the directory asks it only after
+  // ADMIN_WRITE answered no.
+  //
+  // Both are asked AT THE WRITE: the subject's roles are read again then,
+  // so a role taken away while the request waits is taken away for its
+  // write.
   // ---------------------------------------------------------------------------
   writePrincipalFor(res: any, claims: any, tokenRealm: string): any {
     log.debug("Entering AdminApi.writePrincipalFor().");
     const caller = (res && res.locals && res.locals.apiCaller) || {};
     const scopes: string[] = (caller.scopes || []).slice(0);
+    const holdsNow = function (role: string): boolean {
+      const now = rolePermissions.effectiveRoles(claims, scopes, tokenRealm);
+      return !!now && (now.roles || []).indexOf(role) >= 0;
+    };
     log.debug("Leaving AdminApi.writePrincipalFor().");
     return {
       door: 'admin-api',
@@ -14302,11 +14315,59 @@ class AdminApi {
         if (scopes.indexOf('admin:write') < 0) {
           return false;
         }
-        const now = rolePermissions.effectiveRoles(claims, scopes,
-                                                   tokenRealm);
-        return !!now && (now.roles || []).indexOf('ADMIN_WRITE') >= 0;
+        return holdsNow('ADMIN_WRITE');
+      },
+      mayChange: function (dn: string, fields: string[]): boolean {
+        if (scopes.indexOf('admin:security') < 0) {
+          return false;
+        }
+        if (!AdminApi.isSecurityAdminMembers(dn, fields)) {
+          return false;
+        }
+        return holdsNow(SecurityOperations.REGISTER_ROLE);
       }
     };
+  }
+
+  /**
+   * Whether one write changes only who holds SECURITY_ADMIN, which is held
+   * in two places: the role entry `cn=SECURITY_ADMIN,ou=roles,<base>`, whose
+   * three member lists name its applications (and groups), and the
+   * console roster's Security Administrator group (`admin.securityGroup`),
+   * whose `member` names its PEOPLE — `roles.write()` refuses a person on
+   * a console role, so a grant on `/admin/rbac` is the only way a person
+   * comes to hold it. Both are the change #645 reserves to a Security
+   * Administrator; any other entry, or any other field of these two, is
+   * not.
+   *
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is exactly that
+   */
+  static isSecurityAdminMembers(dn: string, fields: string[]): boolean {
+    log.debug("Entering AdminApi.isSecurityAdminMembers().");
+    const ldap = require('../ldap/ldap_server');
+    const only = function (names: string[]): boolean {
+      return fields.length > 0 && fields.every(function (one) {
+        return names.indexOf(String(one).toLowerCase()) >= 0;
+      });
+    };
+    const target = ldap.normalizeDn(String(dn));
+    const entry = ldap.normalizeDn('cn=' + SecurityOperations.REGISTER_ROLE +
+                                   ',ou=roles,' + ldap.baseDn());
+    if (target === entry) {
+      const answer = only(['rolememberuser', 'rolemembergroup',
+                           'rolememberapplication']);
+      log.debug("Leaving AdminApi.isSecurityAdminMembers(). The role " +
+                "entry: " + answer);
+      return answer;
+    }
+    const roster = rbac.rosterFor(SecurityOperations.ROSTER_ROLE);
+    const group = roster && roster.dn ? ldap.normalizeDn(roster.dn) : '';
+    const answer = !!group && target === group && only(['member']);
+    log.debug("Leaving AdminApi.isSecurityAdminMembers(). The roster " +
+              "group: " + answer);
+    return answer;
   }
 
   // THE TABLE'S ROUTES, registered by the exported `registerRoutes(app)`

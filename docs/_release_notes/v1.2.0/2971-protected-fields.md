@@ -22,11 +22,14 @@ draws it.
   ([how](scim.md#setting-up-a-provisioning-application)).
   Creating resources and changing ordinary fields still need only
   `scim:write` (`403`, `STS-SCIM-0093`).
-- **`/admin-api`**: an owner's token, a Security Administrator's and the
-  development open API no longer change memberships (`403`,
-  `STS-API-0152`).
+- **`/admin-api`**: an owner's token and the development open API no longer
+  change memberships (`403`, `STS-API-0152`). A Security Administrator's
+  token (`admin:security`) changes who holds SECURITY_ADMIN (the role's
+  members and the Security Administrator group's) and no other protected
+  field.
 - **The user portal**: a person can no longer change their own `cn` or `sn`
-  (`403`, `STS-SREG-0048`).
+  (`403`, `STS-SREG-0048`), and Overview no longer offers the surname. A
+  person's name is changed by an administrator or by provisioning.
 
 Creating and deleting entries keep each door's existing rule.
 

@@ -20,7 +20,10 @@
 //      at the directory), an application that is a member of ADMIN_WRITE
 //      is not, and an ordinary field and a create stay open;
 //   D. the management API's principal: an owner's token, a Security
-//      Administrator's and the open API hold nothing;
+//      Administrator's and the open API hold nothing; a Security
+//      Administrator's admin:security changes SECURITY_ADMIN's own members
+//      (the role entry's, and the roster's Security Administrator group's)
+//      and no other role or group, and an owner's is refused those too;
 //   E. the account API's principal: a person changing their own cn holds
 //      ADMIN_WRITE only as an administrator;
 //   F. A ROLE REVOKED MID-REQUEST: the principal is asked at the write, so
@@ -398,6 +401,125 @@ async function sectionsIn(t, mode) {
     t.check(ownerWrite.ok === false && ownerWrite.reason === 'protected-field',
             'D2. (' + mode + ') and an owner\'s token is refused a member',
             JSON.stringify(ownerWrite));
+
+    // D3–D7. THE SECURITY ADMINISTRATOR'S ONE GRANT (rcbj, 2026-12-19, on
+    // #2978): admin:security whose subject holds SECURITY_ADMIN may add and
+    // remove SECURITY_ADMIN's own members, and nothing else protected.
+    const sec = 'pf-sec-' + mode;
+    person(t, sec);
+    const secGranted = adminRbac.grant(sec, 'security',
+                                       { via: 'test', actor: 'test',
+                                         realm: realmId });
+    t.check(!!secGranted && secGranted.ok !== false,
+            'D3. (' + mode + ') the Security Administrator holds the role',
+            JSON.stringify(secGranted));
+    const securityToken = function (scopes, subject) {
+      return api.writePrincipalFor({ locals: { apiCaller: {
+        name: subject, scopes: scopes } } }, { sub: subject }, realmId);
+    };
+    const roleMembers = function (name, kind, member, holds) {
+      const record = roles.read(name) || {};
+      const list = (record[kind] || []).filter(function (one) {
+        return String(one).toLowerCase() !== member.toLowerCase();
+      });
+      if (holds) {
+        list.push(member);
+      }
+      const next = { description: record.description,
+        users: (record.users || []).slice(),
+        groups: (record.groups || []).slice(),
+        applications: (record.applications || []).slice(),
+        permissions: record.permissions, application: record.application,
+        displayName: record.displayName, memberTypes: record.memberTypes };
+      next[kind] = list;
+      return roles.write(name, next);
+    };
+    // SECURITY_ADMIN is a console role: its PEOPLE are the roster's
+    // (`roles.write()` refuses a person), so its entry's members a Security
+    // Administrator changes here are applications.
+    const inRole = function (name, member) {
+      return ((roles.read(name) || {}).applications || []).some(
+        function (one) {
+          return String(one).toLowerCase() === member.toLowerCase();
+        });
+    };
+    const secApp = 'pf-secapp-' + mode;
+    const asSec = securityToken(['admin:security'], sec);
+    const secAdd = ProtectedFields.as(asSec, function () {
+      return roleMembers('SECURITY_ADMIN', 'applications', secApp, true);
+    });
+    t.check(!!secAdd && secAdd.ok !== false &&
+            inRole('SECURITY_ADMIN', secApp),
+            'D4. (' + mode + ') admin:security adds a member to ' +
+            'SECURITY_ADMIN', JSON.stringify(secAdd));
+    const secRemove = ProtectedFields.as(asSec, function () {
+      return roleMembers('SECURITY_ADMIN', 'applications', secApp, false);
+    });
+    t.check(!!secRemove && secRemove.ok !== false &&
+            !inRole('SECURITY_ADMIN', secApp),
+            'D5. (' + mode + ') and takes one out', JSON.stringify(secRemove));
+    const secOther = ProtectedFields.as(asSec, function () {
+      return roleMembers('ADMIN_WRITE', 'applications', secApp, true);
+    });
+    const secGroup = tryWrite(asSec, Object.assign(groupAttributes(team),
+      { member: membersOf(team).concat([plain(joe)]) }));
+    t.check(!!secOther && secOther.ok === false &&
+            secOther.reason === 'protected-field' &&
+            errorCodes.codeOf(secOther) === 'STS-LDAP-0308' &&
+            !inRole('ADMIN_WRITE', secApp) &&
+            secGroup.ok === false && secGroup.reason === 'protected-field',
+            'D6. (' + mode + ') admin:security is refused any other role ' +
+            'and any group', JSON.stringify([secOther, secGroup]));
+    const ownerSec = ProtectedFields.as(securityToken(['owner:write'], sec),
+      function () {
+        return roleMembers('SECURITY_ADMIN', 'applications', secApp, true);
+      });
+    const notSec = ProtectedFields.as(securityToken(['admin:security'],
+                                                    'pf-adm-' + mode),
+      function () {
+        return roleMembers('SECURITY_ADMIN', 'applications', secApp, true);
+      });
+    t.check(!!ownerSec && ownerSec.ok === false &&
+            ownerSec.reason === 'protected-field' &&
+            !!notSec && notSec.ok === false &&
+            notSec.reason === 'protected-field' &&
+            !inRole('SECURITY_ADMIN', secApp),
+            'D7. (' + mode + ') an owner\'s token is refused ' +
+            'SECURITY_ADMIN\'s members, and so is admin:security whose ' +
+            'subject does not hold SECURITY_ADMIN',
+            JSON.stringify([ownerSec, notSec]));
+    // D8. SECURITY_ADMIN's PEOPLE are the roster's Security Administrator
+    // group: a grant there is the other half of its members, and the Admin
+    // Write group is another group.
+    const grantAs = function (principal, roleId) {
+      return ProtectedFields.as(principal, function () {
+        return adminRbac.grant('pf-joe-' + mode, roleId,
+                               { via: 'api', actor: sec, realm: realmId });
+      });
+    };
+    const secGrant = grantAs(asSec, 'security');
+    const writeGrant = grantAs(asSec, 'write');
+    t.check(!!secGrant && secGrant.ok === true &&
+            adminRbac.rolesOf('pf-joe-' + mode, realmId).security === true &&
+            !!writeGrant && writeGrant.ok === false &&
+            writeGrant.reason === 'protected-field' &&
+            adminRbac.rolesOf('pf-joe-' + mode, realmId).write !== true,
+            'D8. (' + mode + ') admin:security grants a person the ' +
+            'Security Administrator\'s role on the roster, and is refused ' +
+            'the Admin Write group', JSON.stringify([secGrant, writeGrant]));
+    const secRevoke = ProtectedFields.as(asSec, function () {
+      return adminRbac.revoke('pf-joe-' + mode, 'security',
+                              { via: 'api', actor: sec, realm: realmId });
+    });
+    const ownerGrant = grantAs(securityToken(['owner:write'], sec),
+                               'security');
+    t.check(!!secRevoke && secRevoke.ok === true &&
+            !!ownerGrant && ownerGrant.ok === false &&
+            ownerGrant.reason === 'protected-field' &&
+            adminRbac.rolesOf('pf-joe-' + mode, realmId).security !== true,
+            'D9. (' + mode + ') admin:security revokes it, and an ' +
+            'owner\'s token may not grant it', JSON.stringify([ownerGrant,
+                                                         secRevoke]));
 
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(

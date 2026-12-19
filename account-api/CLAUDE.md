@@ -312,7 +312,10 @@ person, holding ADMIN_WRITE only while the roster says so (never the open
 development console). A person's `uid`, `cn` and `sn` are protected
 (`ldap/CLAUDE.md`, *THE PROTECTED FIELDS*), so the profile form refuses a
 change to one before writing (`portal/portal_registration.ts`,
-`STS-SREG-0048`, 403), and the directory refuses any other door's.
+`STS-SREG-0048`, 403), and the directory refuses any other door's. **So a
+person does not change their own name** (rcbj, 2026-12-19, on #2978): an
+administrator does, on the console or `/admin-api`, or a provisioning
+application holding ADMIN_WRITE over SCIM.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 
