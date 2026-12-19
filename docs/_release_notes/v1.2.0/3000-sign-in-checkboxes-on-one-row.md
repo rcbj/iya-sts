@@ -21,3 +21,7 @@ In development mode the first note now says it is development mode, that
 the reserved password `invalid` is still refused, and that a second factor
 asked for is still verified. It no longer says the service authenticates
 nobody.
+
+The Kerberos and wallet buttons share one row as well, each button's
+explanation its tooltip. A door that is withheld still says why, and the
+wallet's note that a second factor follows stays drawn under the row.

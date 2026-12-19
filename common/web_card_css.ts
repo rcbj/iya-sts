@@ -393,6 +393,12 @@ class WebCardCss {
     // words, and only a URL with no break in it is cut, as the narrow
     // screen's `.meta` already does — `break-all` cut "identity" in two.
     '#authn-meta{word-break:normal;overflow-wrap:anywhere}' +
+    // THE KERBEROS AND WALLET BUTTONS ON ONE ROW (#3000): side by side,
+    // each taking an equal share, wrapping only where the card is too
+    // narrow for two; their blurbs are the buttons' titles.
+    '.doorrow{display:flex;flex-wrap:wrap;gap:8px}.doorrow a.fedbtn{flex:1' +
+    ' 1 140px;margin:0;display:flex;flex-direction:column;justify-content:' +
+    'center}' +
     WebCardCss.CHOOSER_CSS + WebCardCss.STEP_CSS + WebCardCss.FOLD_CSS +
     // The steps' rules BEFORE the wide card's, which win where both speak.
     WebCardCss.WIDE_CSS + WebCardCss.CONSENT_CSS +

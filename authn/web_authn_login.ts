@@ -450,7 +450,17 @@ class WebAuthnLogin {
           : (p.kind === 'own-one' ? t.html('authn.options.federatedOwnOne')
                                   : t.html('authn.options.federatedAny')), t);
     }
+    // THE KERBEROS AND WALLET BUTTONS SHARE ONE ROW (rcbj, 2026-12-19,
+    // #3000), as the boxes above do: each button's blurb — what the door
+    // is and when it works — is its `title`, and a door WITHHELD keeps its
+    // sentence as a line, because it says why a door is missing. The
+    // wallet's "a second factor follows" stays drawn under the row: it
+    // changes what happens next, and a tooltip is not seen on a touch
+    // screen.
     const k = v.kerberos;
+    const w = v.wallet;
+    const buttons: string[] = [];
+    let after = '';
     if (k && k.state === 'withheld-key') {
       out += '<div class="fed"><p>' +
         t.html('authn.options.kerberosWithheldKey') + '</p></div>';
@@ -458,28 +468,34 @@ class WebAuthnLogin {
       out += '<div class="fed"><p>' +
         t.html('authn.options.kerberosWithheldMfa') + '</p></div>';
     } else if (k) {
-      out += '<div class="fed">' + kit.note(t.html('authn.options.kerberos')) +
-        '<a class="fedbtn" href="' + esc(k.href) + '">' +
+      buttons.push('<a class="fedbtn" href="' + esc(k.href) + '" title="' +
+        esc(t.text('authn.options.kerberos')) + '">' +
         t.html('authn.options.kerberosButton') +
-        '<span>SPNEGO &middot; RFC 4559</span></a></div>';
+        '<span>SPNEGO &middot; RFC 4559</span></a>');
     }
-    const w = v.wallet;
     if (w && w.state === 'withheld') {
       out += '<div class="fed"><p id="wallet-withheld">' +
         t.html('authn.options.walletWithheld') + '</p></div>';
     } else if (w) {
-      out += '<div class="fed">' + kit.note(t.html('authn.options.wallet') +
-        (w.mfaNote ? ' <span id="wallet-mfa-note">' +
-                     t.html('authn.options.walletMfaNote') + '</span>' : '')) +
-        '<a class="fedbtn" id="wallet-signin" href="' + esc(w.href) +
+      buttons.push('<a class="fedbtn" id="wallet-signin" href="' +
+        esc(w.href) + '" title="' + esc(t.text('authn.options.wallet')) +
         '">' + t.html('authn.options.walletButton') +
-        '<span>OpenID4VP &middot; Digital Credentials API</span></a>' +
-        (w.siop
-          ? '<a class="fedbtn" id="siop-signin" href="' + esc(w.siop) +
-            '">' + t.html('authn.options.siopButton') +
-            '<span>SIOPv2 &middot; ' + t.html('authn.options.siopNote') +
-            '</span></a>'
-          : '') + '</div>';
+        '<span>OpenID4VP &middot; Digital Credentials API</span></a>');
+      if (w.siop) {
+        buttons.push('<a class="fedbtn" id="siop-signin" href="' +
+          esc(w.siop) + '" title="' + esc(t.text('authn.options.wallet')) +
+          '">' + t.html('authn.options.siopButton') +
+          '<span>SIOPv2 &middot; ' + t.html('authn.options.siopNote') +
+          '</span></a>');
+      }
+      after = w.mfaNote
+        ? '<p class="note" id="wallet-mfa-note">' +
+          t.html('authn.options.walletMfaNote') + '</p>'
+        : '';
+    }
+    if (buttons.length) {
+      out += '<div class="fed doors"><div class="doorrow">' +
+        buttons.join('') + '</div>' + after + '</div>';
     }
     return out;
   }
