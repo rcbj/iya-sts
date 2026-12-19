@@ -107,12 +107,14 @@ namespace IyaSts.Directory;
 })
 model Application {
   // --- identity ---------------------------------------------------------
+  @protectedField(#{why: "The application's key, which every protocol finds it by."})
   @attr(#{
     kind: "single",
     from: "every protocol",
     what: "THE KEY: the identifier exactly as the protocol presented it. The entry's own cn may be a digest of it where it is too long to be a readable RDN, so this is the attribute to search on — the same arrangement didSubject has on a DID-named person."
   })
   appIdentifier?: string;
+  @protectedField(#{why: "It names the entry."})
   @attr(#{
     kind: "single",
     from: "this registry",

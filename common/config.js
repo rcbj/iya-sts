@@ -20988,6 +20988,25 @@ const SETTINGS = [
                  'shipped with this service. Set it only to pin a different ' +
                  'root, or for a test BLOB.' },
 
+  // FIDO SIGNS THE BLOB WITH RSA-2048 (#3005, rcbj 2026-12-19: "have the
+  // default be to accept the current MDS3 ... digital signature key size.
+  // We have no control over that."). keys.peerRsaMinBits is about a key a
+  // PARTNER chose; FIDO's is chosen by FIDO for every relying party there
+  // is, so held to it product refused the real BLOB.
+  { key: 'risk.mdsAcceptRsa2048', group: 'Risk',
+    label: 'Accept FIDO metadata signed with RSA-2048',
+    env: 'STS_RISK_MDS_ACCEPT_RSA2048', type: 'bool', dflt: true,
+    runtime: true,
+    description: 'Holds the FIDO MDS3 BLOB\'s signature, and its signing ' +
+                 'certificate\'s key, to the 2048-bit RSA floor of RFC 7518 ' +
+                 'rather than to `keys.peerRsaMinBits` (#3005). FIDO signs ' +
+                 'the BLOB with an RSA-2048 key, and no deployment chooses ' +
+                 'that size, so on — the default — the real BLOB loads in ' +
+                 'product mode, whose peer floor is 3072. Off holds it to ' +
+                 '`keys.peerRsaMinBits`, and FIDO\'s current BLOB is then ' +
+                 'refused. A key under 2048 bits is refused either way, and ' +
+                 'every other check of the chain is made as before.' },
+
   { key: 'risk.mdsUrl', group: 'Risk',
     label: 'FIDO metadata BLOB address',
     env: 'STS_RISK_MDS_URL', type: 'string', dflt: '', runtime: true,

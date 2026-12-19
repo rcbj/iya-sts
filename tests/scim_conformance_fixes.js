@@ -122,6 +122,10 @@ function childMain() {
 
     await realms.run(realms.DEFAULT_REALM, async function () {
       ldap.createUser('sc-client', { invent: false });
+      // An administrator: G2 takes a Group's members away, a protected
+      // field a SCIM caller changes only holding ADMIN_WRITE (#2971).
+      require(ROOT + '/admin-ui/admin_rbac').grant('sc-client', 'write',
+        { via: 'test', actor: 'test' });
       const auth = { authorization: 'Basic ' +
         Buffer.from('sc-client:whatever').toString('base64') };
       const scim = function (method, p, json, extra) {

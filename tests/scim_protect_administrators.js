@@ -123,6 +123,11 @@ function childMain() {
         }
       });
       ldap.addGroupMember(writeGroup, 'spa-admin', { actor: 'test' });
+      // The SCIM caller holds Admin Write too: a Group's members are a
+      // protected field (#2971), which a caller without ADMIN_WRITE never
+      // changes, so without it every membership write below would be
+      // refused for that reason and not for the one this file is about.
+      ldap.addGroupMember(writeGroup, 'spa-client', { actor: 'test' });
       ldap.createGroup('spa-ordinary', { members: [] });
       const auth = { authorization: 'Basic ' +
         Buffer.from('spa-client:whatever').toString('base64') };

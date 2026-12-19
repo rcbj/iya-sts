@@ -174,14 +174,15 @@ async function checks(t, tag, touched) {
   t.check(config.value('portalPages.overview.updateCore') === false &&
           config.value('portalPages.overview.updateExtended') === false,
           'A. both switches ship off (#2484)');
-  t.check(kind('sn') === 'core' && kind('givenName') === 'core' &&
+  t.check(kind('sn') === 'locked' && kind('givenName') === 'core' &&
           kind('roomNumber') === 'extended' && kind('displayName') ===
             'extended' && kind('title') === 'locked' &&
           kind('uid') === 'locked' && kind('dn') === 'locked' &&
           kind('cn') === 'locked' && kind('mail') === 'locked' &&
           kind('userPassword') === 'locked' &&
           kind('jpegPhoto') === 'locked' && kind('noSuchAttr') === 'none',
-          'A. core is a required attribute except uid, dn and cn; the ' +
+          'A. core is a required attribute except uid, dn, cn and sn ' +
+          '(a person\'s protected fields, #2971); the ' +
           'rest Overview shows is extended; a secret, a binary value, ' +
           'mail and title are locked',
           [kind('sn'), kind('roomNumber'), kind('title'), kind('mail'),
@@ -240,13 +241,13 @@ async function checks(t, tag, touched) {
   t.check(coreOff.ok === true && extendedOff.ok === true,
           'B. both switches are pinned off',
           JSON.stringify([coreOff.errors, extendedOff.errors]));
-  const offSn = await postDir({ attribute: 'sn', values: ['Byron'] });
+  const offSn = await postDir({ attribute: 'givenName', values: ['Augusta'] });
   const offTitle = await postDir({ attribute: 'roomNumber', values: ['12'] });
   t.check(offSn.status === HttpStatus.FORBIDDEN && offSn
     .code === 'STS-PORTAL-0640' &&
           offTitle.status === HttpStatus.FORBIDDEN && offTitle
             .code === 'STS-PORTAL-0640' &&
-          JSON.stringify(attributeOf(person, 'sn')) === '["Lovelace"]' &&
+          JSON.stringify(attributeOf(person, 'givenName')) === '["Ada"]' &&
           attributeOf(person, 'roomNumber').length === 0,
           'B. both switches off, a core write and an extended write are ' +
           '0640 and nothing is written',
@@ -265,16 +266,18 @@ async function checks(t, tag, touched) {
           'B. a custom attribute the definition lets them edit still ' +
           'writes; one it does not stays 0628',
           JSON.stringify([badge, nickWrite.status, badgeWrite.code]));
-  t.check(!rowOf(offView, 'sn').editable &&
+  t.check(!rowOf(offView, 'givenName').editable &&
           !rowOf(offView, 'roomNumber').editable &&
-          rowOf(offView, 'sn').seen === undefined,
+          rowOf(offView, 'givenName').seen === undefined,
           'B. and the directory table stays read-only, with no token',
-          JSON.stringify([rowOf(offView, 'sn').editable,
+          JSON.stringify([rowOf(offView, 'givenName').editable,
                           rowOf(offView, 'roomNumber').editable]));
 
   const coreOn = turn(touched, 'portalPages.overview.updateCore', true);
-  const snWrite = await postDir({ attribute: 'sn', values: ['Byron'] });
+  const snWrite = await postDir({ attribute: 'givenName',
+                                  values: ['Augusta'] });
   const cnWrite = await postDir({ attribute: 'cn', values: ['Ada Byron'] });
+  const surnameWrite = await postDir({ attribute: 'sn', values: ['Byron'] });
   const mailWrite = await postDir({ attribute: 'mail',
                                     values: ['other@poa.example.test'] });
   const secretWrite = await postDir({ attribute: 'userPassword',
@@ -286,30 +289,34 @@ async function checks(t, tag, touched) {
                                      values: ['red'] });
   const coreView = overview.overview(caller);
   t.check(coreOn.ok === true && snWrite.status === HttpStatus.OK &&
-          JSON.stringify(attributeOf(person, 'sn')) === '["Byron"]' &&
+          JSON.stringify(attributeOf(person, 'givenName')) === '["Augusta"]' &&
           cnWrite.status === HttpStatus.BAD_REQUEST && cnWrite
             .code === 'STS-PORTAL-0641' &&
+          surnameWrite.code === 'STS-PORTAL-0641' &&
+          JSON.stringify(attributeOf(person, 'sn')) === '["Lovelace"]' &&
+          !rowOf(coreView, 'sn').editable &&
           mailWrite.code === 'STS-PORTAL-0641' &&
           secretWrite.code === 'STS-PORTAL-0641' &&
           binaryWrite.code === 'STS-PORTAL-0641' &&
           titleOff.code === 'STS-PORTAL-0640' &&
           customDoor.code === 'STS-PORTAL-0641' &&
-          rowOf(coreView, 'sn').editable === true &&
+          rowOf(coreView, 'givenName').editable === true &&
           !rowOf(coreView, 'cn').editable &&
-          typeof rowOf(coreView, 'sn').seen === 'string' &&
-          rowOf(coreView, 'sn').seen.length > 20 &&
+          typeof rowOf(coreView, 'givenName').seen === 'string' &&
+          rowOf(coreView, 'givenName').seen.length > 20 &&
           !rowOf(coreView, 'roomNumber').editable &&
           attributeOf(person, 'roomNumber').length === 0,
-          'C. core on writes sn, refuses cn, mail, a secret, a binary ' +
-          'value, an extended attribute and a custom name',
-          JSON.stringify([snWrite.status, cnWrite.code, mailWrite.code,
-                          titleOff.code, customDoor.code]));
+          'C. core on writes givenName, refuses cn, sn (#2971), mail, a ' +
+          'secret, a binary value, an extended attribute and a custom ' +
+          'name',
+          JSON.stringify([snWrite.status, cnWrite.code, surnameWrite.code,
+                          mailWrite.code, titleOff.code, customDoor.code]));
 
   const coreBack = turn(touched, 'portalPages.overview.updateCore', false);
   const extendedOn = turn(touched,
     'portalPages.overview.updateExtended', true);
   const titleWrite = await postDir({ attribute: 'roomNumber', values: ['12'] });
-  const snOff = await postDir({ attribute: 'sn', values: ['King'] });
+  const snOff = await postDir({ attribute: 'givenName', values: ['Grace'] });
   const extendedView = overview.overview(caller);
   const badgeOn = customOf(extendedView, 'badgeColour');
   const badgeNow = postCustom({ attribute: 'badgeColour',
@@ -319,9 +326,9 @@ async function checks(t, tag, touched) {
           JSON.stringify(attributeOf(person, 'roomNumber')) === '["12"]' &&
           snOff.status === HttpStatus.FORBIDDEN && snOff
             .code === 'STS-PORTAL-0640' &&
-          JSON.stringify(attributeOf(person, 'sn')) === '["Byron"]' &&
+          JSON.stringify(attributeOf(person, 'givenName')) === '["Augusta"]' &&
           rowOf(extendedView, 'roomNumber').editable === true &&
-          !rowOf(extendedView, 'sn').editable &&
+          !rowOf(extendedView, 'givenName').editable &&
           badgeOn && badgeOn.editable === false &&
           badgeNow.status === HttpStatus.FORBIDDEN && badgeNow
             .code === 'STS-PORTAL-0628' &&

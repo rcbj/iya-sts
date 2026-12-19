@@ -164,5 +164,7 @@
   "title.devices-new": "تسجيل جهاز",
   "title.attribute-sources-new": "إضافة مصدر سمات",
   "title.secret-destinations-new": "إضافة وجهة أسرار",
-  "title.policies-new": "سياسة جديدة"
+  "title.policies-new": "سياسة جديدة",
+  "title.ssf-overview": "نظرة عامة على الإشارات المشتركة",
+  "title.ssf-stream": "تدفق الإشارات المشتركة"
 }

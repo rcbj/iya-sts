@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "die Ereignisnutzdaten, als JSON",
   "card.subjectPlaceholder": "sub_id, als JSON — optional",
   "card.transmit": "Übertragen",
-  "card.delete": "Diesen Stream löschen"
+  "card.delete": "Diesen Stream löschen",
+  "list.note": "Jeder Stream öffnet sich auf einer eigenen Seite, mit seinen Subjekten, seiner Warteschlange, seinen unzustellbaren Nachrichten, seinem Verlauf und den Steuerelementen, die auf ihn wirken.",
+  "list.stream": "Stream",
+  "list.eventTypes": "Ereignistypen",
+  "list.waiting": "Wartend",
+  "list.deadLetters": "Unzustellbare Nachrichten",
+  "stream.missing": "In diesem Realm gibt es keinen Stream <code>{id}</code>. Möglicherweise wurde er gelöscht.",
+  "overview.intro": "Was der Shared-Signals-Sender dieses Realms getan hat, gezählt. Die Streams selbst, ihre Steuerelemente und die Einstellungen finden Sie unter",
+  "overview.configure": "Protokolle &rarr; Gemeinsame Signale"
 }

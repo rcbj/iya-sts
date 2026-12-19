@@ -928,7 +928,7 @@ the file the row names.
 | Check an end user's password, **in development mode** | `authn/CLAUDE.md`, `kerberos/CLAUDE.md`, `common/CLAUDE.md` |
 | Verify a client's credential, **in development mode outside RFC 9700, OAuth 2.1 and FAPI mode** | `oauth-oidc/CLAUDE.md` |
 | Refuse an LDAP bind, **in development mode**, except the password `invalid` and a disabled account | `ldap/CLAUDE.md` |
-| Authorize an LDAP write or read, **in development mode** | `ldap/CLAUDE.md` |
+| Authorize an LDAP write or read, **in development mode** — except a change to a protected field of an existing entry (a membership, a name), which needs Admin Write in every mode (#2971) | `ldap/CLAUDE.md`, `common/protected_fields.ts` |
 | Check a Kerberos password, **in development mode** — though it cannot not check the KEY | `kerberos/CLAUDE.md` |
 | Verify an access token at the OpenID4VCI endpoints or in RFC 8693 token exchange, **in development mode** | `oauth-oidc/CLAUDE.md`, `oid4vc/CLAUDE.md` |
 | Refuse a credential configuration the access token does not authorize, **in development mode** (#2583) | `oid4vc/CLAUDE.md` |

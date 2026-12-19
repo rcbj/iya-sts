@@ -182,6 +182,11 @@ that throws locks every attribute for that request (`STS-PORTAL-0642`).
 **Do not widen this by turning the lock into a denylist of today's
 policies alone**: a policy saved tomorrow names an attribute the person
 may already have rewritten, which is why the fixed list stays.
+**A person's protected fields are locked too** (#2971): `uid`, `cn` and
+`sn`, read from `ProtectedFields.namesOfObject('person')`, because the
+directory refuses their change to anybody without ADMIN_WRITE, and rcbj
+decided on #2978 (2026-12-19) that a name is changed by an administrator or
+by provisioning, never by the person.
 
 **THE WRITE IS ONE COMPARED REPLACE (#2484)**: each editable row carries
 `seen` (`person_editor.valuesToken()` of the values drawn), the form sends

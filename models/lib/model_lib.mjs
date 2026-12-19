@@ -30,6 +30,7 @@ const TABLE = Symbol.for('iya.model.table');
 const COLUMN = Symbol.for('iya.model.column');
 const SCHEMA = Symbol.for('iya.model.schema');
 const SPELLINGS = Symbol.for('iya.model.spellings');
+const PROTECTED = Symbol.for('iya.model.protectedField');
 
 /**
  * Records one decorator's value on the program.
@@ -67,6 +68,9 @@ export const $decorators = {
     },
     spellings: function (context, target, options) {
       record(context, SPELLINGS, target, options);
+    },
+    protectedField: function (context, target, options) {
+      record(context, PROTECTED, target, options);
     }
   }
 };
@@ -371,6 +375,42 @@ export function factsOf(objects) {
   });
   log.debug("Leaving factsOf().");
   return out;
+}
+
+/**
+ * THE PROTECTED FIELDS (#2971): for each directory object, the container it
+ * is filed under and every attribute marked `@protectedField`, in the
+ * model's order. An object that marks none is listed with none, so the
+ * generated page can say so rather than leave it out.
+ *
+ * @param program - the compiled program
+ * @returns by object id, `{ container, fields: [{ name, why }] }`
+ */
+export function readProtected(program) {
+  log.debug("Entering readProtected().");
+  const marks = program.stateMap(PROTECTED);
+  const out = {};
+  Array.from(program.stateMap(ENTRY).entries()).forEach(function (pair) {
+    const model = pair[0];
+    const options = pair[1];
+    const object = out[options.id] || { container: '', fields: [] };
+    if (!options.onPerson && options.container !== undefined) {
+      object.container = options.container;
+    }
+    Array.from(model.properties.values()).forEach(function (property) {
+      const mark = marks.get(property);
+      if (mark) {
+        object.fields.push({ name: property.name, why: mark.why });
+      }
+    });
+    out[options.id] = object;
+  });
+  const sorted = {};
+  Object.keys(out).sort().forEach(function (id) {
+    sorted[id] = out[id];
+  });
+  log.debug("Leaving readProtected().");
+  return sorted;
 }
 
 /**

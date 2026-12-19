@@ -184,6 +184,8 @@ const CONSOLE: Record<string, string> = {
   '/admin/signals': 'shared-signals.html',
   '/admin/ssf': 'shared-signals.html',
   '/admin/ssf/dead-letters': 'shared-signals.html',
+  '/admin/ssf/overview': 'shared-signals.html#the-shared-signals-overview',
+  '/admin/ssf/stream': 'shared-signals.html#streams-in-the-console',
   '/admin/ssf/transmitters': 'shared-signals.html',
   '/admin/tls': 'tls.html',
   '/admin/tls-connection': 'tls.html',

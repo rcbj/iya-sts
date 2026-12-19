@@ -797,7 +797,8 @@ class ModelEmit {
       'These are the directory models, in reading form. Each heading is',
       'one TypeSpec model. [Abstract data model](data-model.md) is the',
       'picture. [LDAP schema](ldap-schema.md) explains the names. The',
-      'directory still enforces nothing.',
+      'directory still enforces nothing of these models but the',
+      '[protected fields](#protected-fields).',
       '',
       'A value is **one**, **several**, or **not stated** when the model',
       'does not say. A name\'s origin is **RFC**, **other standard**,',
@@ -838,6 +839,7 @@ class ModelEmit {
         String((attributes || []).length) + ' |');
     });
     lines.push('');
+    ModelEmit.protectedFieldsDocs(lines);
     entries.forEach(function (entry) {
       lines.push('## ' + entry.title);
       lines.push('');
@@ -845,6 +847,45 @@ class ModelEmit {
     });
     log.debug("Leaving ModelEmit.directoryDocs().");
     return lines.join('\n');
+  }
+
+  /**
+   * THE PROTECTED FIELDS (#2971), one row per object: what the model marks
+   * `@protectedField`, read from the generated table the service enforces,
+   * so the page and the doors cannot disagree.
+   *
+   * @param lines - the page being built
+   */
+  static protectedFieldsDocs(lines: string[]): void {
+    log.debug("Entering ModelEmit.protectedFieldsDocs().");
+    const objects = ModelTables.file('directory.protected.json') || {};
+    lines.push('## Protected fields',
+      '',
+      'An update to one of these fields of an existing entry needs a',
+      'principal holding ADMIN_WRITE in the realm, or a token carrying',
+      '`admin:write` whose subject holds it, **in every mode,',
+      'development included**. Creating an entry with them, and deleting',
+      'one, stay under each door\'s own rule. The doors are LDAP (modify',
+      'and modifyDN), SCIM, `/admin-api` and `/account-api`; a write the',
+      'service makes for itself (a seed, a job, a federated sign-in) is',
+      'not asked. [LDAP](ldap.md#protected-fields) says what each door',
+      'answers. The list is the model\'s `@protectedField`.',
+      '',
+      '| Model | Container | Protected fields |',
+      '|---|---|---|');
+    Object.keys(objects).forEach(function (id: string) {
+      const object = objects[id] || {};
+      const fields = (object.fields || []).map(function (field: any) {
+        return '`' + field.name + '` (' + ModelEmit.tableCell(field.why) +
+          ')';
+      });
+      lines.push('| ' + ModelEmit.tableCell(ModelEmit.directoryTitle(id)) +
+        ' | ' + ModelEmit.tableCell(object.container ||
+          (id === 'operational' ? 'every entry' : '')) + ' | ' +
+        (fields.length ? fields.join('<br>') : 'none') + ' |');
+    });
+    lines.push('');
+    log.debug("Leaving ModelEmit.protectedFieldsDocs().");
   }
 
   /**

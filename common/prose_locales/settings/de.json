@@ -10891,6 +10891,14 @@
     "en": "ca66b9e9d43f7790",
     "text": "Die Zertifikate, bei denen die Signaturkette eines BLOB nach FIDO MDS3 enden muss (#62 P5), als PEM-Bündel. Leer — der Standard — verwendet die Root, die FIDO dokumentiert, GlobalSign Root CA - R3, zu finden im eigenen Root-Speicher von Node: Mit diesem Dienst wird nichts FIDO-Spezifisches ausgeliefert. Setzen Sie ihn nur, um eine andere Root zu pinnen, oder für ein Test-BLOB."
   },
+  "risk.mdsAcceptRsa2048|label": {
+    "en": "2f276dcd655b22f1",
+    "text": "FIDO-Metadaten mit RSA-2048-Signatur akzeptieren"
+  },
+  "risk.mdsAcceptRsa2048|description": {
+    "en": "603992ff036326fd",
+    "text": "Misst die Signatur des FIDO-MDS3-BLOB und den Schlüssel seines Signaturzertifikats an der 2048-Bit-RSA-Untergrenze von RFC 7518 statt an `keys.peerRsaMinBits` (#3005). FIDO signiert den BLOB mit einem RSA-2048-Schlüssel, und keine Installation wählt diese Größe; eingeschaltet – die Voreinstellung – wird der echte BLOB daher im Produktmodus geladen, dessen Untergrenze für Partner 3072 ist. Ausgeschaltet gilt `keys.peerRsaMinBits`, und der aktuelle BLOB von FIDO wird abgelehnt. Ein Schlüssel unter 2048 Bit wird in beiden Fällen abgelehnt, und alle anderen Prüfungen der Kette laufen wie bisher."
+  },
   "risk.mdsUrl|label": {
     "en": "2eb20da84daf977d",
     "text": "Adresse des FIDO-Metadaten-BLOB"

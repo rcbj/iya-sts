@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "事件有效负载，JSON 格式",
   "card.subjectPlaceholder": "sub_id，JSON 格式——可选",
   "card.transmit": "发送",
-  "card.delete": "删除此流"
+  "card.delete": "删除此流",
+  "list.note": "每个流都在自己的页面上打开，包含其主体、队列、死信、历史记录以及作用于它的控件。",
+  "list.stream": "流",
+  "list.eventTypes": "事件类型",
+  "list.waiting": "等待中",
+  "list.deadLetters": "死信",
+  "stream.missing": "此领域中没有流 <code>{id}</code>。它可能已被删除。",
+  "overview.intro": "此领域的共享信号发送方所做的事情，按数量统计。流本身、其控件和设置位于",
+  "overview.configure": "协议 &rarr; 共享信号"
 }

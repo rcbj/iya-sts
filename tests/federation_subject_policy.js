@@ -1136,6 +1136,12 @@ function childMain() {
     const ivyId = attr(entryOf(IVY), 'entryUUID')[0];
     const put = Object.assign({ schemas: scimBody.schemas, userName: IVY },
                               ivyNames);
+    // The name the entry holds NOW, sent back unchanged: the sign-in in 8b
+    // may have rewritten cn and sn, which are protected fields (#2971) this
+    // SCIM caller may not change, and this step is about the links.
+    put.name = Object.assign({}, ivyNames.name, {
+      formatted: (attr(entryOf(IVY), 'cn') || [])[0],
+      familyName: (attr(entryOf(IVY), 'sn') || [])[0] || IVY });
     put[EXT] = { federationLinks: [] };
     const sessionsBefore = fedSessionsOf(IVY).length;
     jar = {};

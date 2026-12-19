@@ -781,7 +781,18 @@ async function test() {
     await apiOk(REALM, "/consent/grant-global-consent",
                 { client: CLIENT, scope: one }, "consented " + one);
   }
+  // THE BINDER (#2971): a rename changes a person's `uid`, a protected
+  // field an anonymous connection may not change in any mode, so the LDAP
+  // client binds as a person holding Admin Write in this realm.
+  const binder = "ssub-binder";
+  await createPerson(REALM, binder);
+  await apiOk(REALM, "/rbac/grant", { username: binder, role: "write" },
+              "granted " + binder + " Admin Write");
   const client = ldapClient();
+  const bound = await settle(function (done) {
+    client.bind("uid=" + binder + "," + USERS_DN, PASSWORD, done);
+  });
+  must(bound.code === 0, "the binder's bind: " + JSON.stringify(bound));
   try {
     await directory(client);
     await tokens(client);

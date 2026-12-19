@@ -194,6 +194,11 @@ async function test() {
   });
   const binder = "chrb-" + K.STAMP;
   await person(realm, binder);
+  // A rename changes `uid`, a protected field (#2971) refused to a bind
+  // without Admin Write in every mode: the binder holds it.
+  await K.ok(K.rb(realm) + "/admin-api/rbac/grant",
+             { username: binder, role: "write" },
+             "granted " + binder + " Admin Write");
   const binderDn = await dnOf(realm, binder);
   const moved = await ldapOp(binderDn, await dnOf(realm, who), renamed);
   assert.ok(moved.ok, "the rename over LDAP: " + moved.message);

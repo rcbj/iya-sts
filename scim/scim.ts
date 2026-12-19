@@ -282,6 +282,7 @@ import realms = require('../common/realms');
 // roster or an application that is a member of SECURITY_ADMIN.
 import adminRbac = require('../admin-ui/admin_rbac');
 import roles = require('../common/roles');
+import ProtectedFields = require('../common/protected_fields');
 import SecurityOperations = require('../common/security_operations');
 import cells = require('../common/cells');
 // THE CONSOLE PROSE IN THE READER'S LANGUAGE (#543): `fill()` makes the
@@ -976,6 +977,65 @@ class Scim {
     return config.value('scim.protectAdministrators') !== false;
   }
 
+  // ---------------------------------------------------------------------------
+  // THE PROTECTED FIELDS OVER SCIM (#2971, rcbj's option (c), 2026-12-19). A
+  // change to a field the model marks `@protectedField` — a Group's members
+  // or displayName, a User's userName or name — needs a caller holding
+  // ADMIN_WRITE: a provisioning APPLICATION holds it as a member of the
+  // realm's ADMIN_WRITE role (#2733's arrangement for SECURITY_ADMIN), a
+  // person on the realm's roster. Creating a resource and changing its
+  // ordinary fields stay under `scim:write`. Development's unauthenticated
+  // SCIM may create and change ordinary fields, and is refused a protected
+  // one: nobody is asking, so nobody holds the role. Asked at the write
+  // (`ProtectedFields.holds()`), so a membership taken away while a request
+  // waits is taken away for its write.
+  // ---------------------------------------------------------------------------
+  private writePrincipal(req: ScimRequest): any {
+    const { log } = this.deps;
+    log.debug("Entering Scim.writePrincipal().");
+    const decision: any = (req && (req as any).scimAuth) || null;
+    const anonymous = !decision || decision.anonymous || !decision.principal;
+    const name = anonymous ? '' : String(decision.principal);
+    const isClient = !anonymous && !!decision.isClient;
+    const realm = realms.currentId();
+    log.debug("Leaving Scim.writePrincipal().");
+    return {
+      door: 'scim',
+      who: name,
+      holdsAdminWrite: function (): boolean {
+        if (anonymous) {
+          return false;
+        }
+        if (isClient) {
+          return roles.rolesOf({ kind: 'application', name: name,
+                                 authenticated: true })
+            .indexOf('ADMIN_WRITE') >= 0;
+        }
+        const held = adminRbac.rolesOf(name, realm);
+        return !!held && held.write === true && held.open !== true;
+      }
+    };
+  }
+
+  // The 403 for a write the directory refused because it changed a
+  // protected field (#2971): see writePrincipal().
+  private protectedRefusal(req: ScimRequest, written: any): any {
+    const { log, SCIMMY } = this.deps;
+    const { coded } = this;
+    log.debug("Entering Scim.protectedRefusal().");
+    const decision: any = (req && (req as any).scimAuth) || null;
+    const who = decision && !decision.anonymous && decision.principal
+      ? String(decision.principal) : '';
+    log.debug("Leaving Scim.protectedRefusal().");
+    return coded('STS-SCIM-0093', new SCIMMY.Types.Error(403, null,
+      ((written && written.errors && written.errors[0]) ||
+       'This change reaches a protected field.') + ' ' +
+      (who ? 'Make "' + who + '" a member of ADMIN_WRITE on /admin/roles ' +
+             '(POST /admin-api/roles/add-member), or leave the field out.'
+           : 'An unauthenticated caller holds no role: authenticate as a ' +
+             'provisioning application that is a member of ADMIN_WRITE.')));
+  }
+
   // The 403 for a write of an administrator or a role group (#2733).
   private administratorRefusal(req: ScimRequest, what: string): any {
     const { log, errorCodes, SCIMMY } = this.deps;
@@ -1362,7 +1422,12 @@ class Scim {
             log.debug("The SCIM handler refused a text scimmy would parse.");
             return undefined;
           }
-          return fn(req, res);
+          // WHO IS WRITING (#2971), for the directory's protected-field
+          // question at every write this request makes: see
+          // writePrincipal().
+          return ProtectedFields.as(this.writePrincipal(req), () => {
+            return fn(req, res);
+          });
         })
         .catch((ex) => {
           log.debug("Caught in Scim.handle(): " + ((ex && ex.message) || ex));
@@ -2870,7 +2935,8 @@ class Scim {
         // A `cn` FROM THE NAMES where the resource gives no displayName
         // (#396), as every other door does; and on an update, no required
         // value taken away — a PATCH reaches here as the whole resource too.
-        attributePolicy.deriveCommonName(converted.attributes);
+        const cnDerived =
+          attributePolicy.deriveCommonName(converted.attributes);
         if (existing && before) {
           // WHOSE PROFILE (#1241): the person as the write leaves them —
           // their own stsAttributePolicy (SCIM maps none, so the entry's)
@@ -2916,8 +2982,25 @@ class Scim {
         }
         // `scim` (#64): an address a provisioning client sends is verified —
         // SCIM is one of the trusted sources rcbj named.
-        const written = directory.writePerson(dn, converted.attributes,
-                                              { mailSource: 'scim' });
+        // THE SECOND HALF OF A CREATE (#2971): createUser() made the entry
+        // and this write puts SCIM's values over it, so it is the create,
+        // and the create's rule is scim:write's. An update is asked.
+        // A `cn` derived above where the entry held none is the service's
+        // filling of an empty name, not the caller's change of one
+        // (`ProtectedFields.filling()`).
+        const writePersonNow = (): any => {
+          const write = (): any => {
+            return directory.writePerson(dn, converted.attributes,
+                                         { mailSource: 'scim' });
+          };
+          return cnDerived ? ProtectedFields.filling(['cn'], write) : write();
+        };
+        const written = createdHere
+          ? ProtectedFields.asDirectory(writePersonNow)
+          : writePersonNow();
+        if (!written.ok && written.reason === 'protected-field') {
+          throw undoCreate(this.protectedRefusal(req, written));
+        }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
           // no 507, and scimmy refuses to build an error it does not list.
@@ -3147,6 +3230,9 @@ class Scim {
             });
         }
         const written = directory.writeGroupEntry(dn, converted.attributes);
+        if (!written.ok && written.reason === 'protected-field') {
+          throw this.protectedRefusal(req, written);
+        }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
           // no 507, and scimmy refuses to build an error it does not list.

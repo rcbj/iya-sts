@@ -1585,6 +1585,67 @@ two nodes merged, the library against stubs (each edit inside the write's
 turn, a projection untouched), and a self-written `memberOf` granting nothing
 in either mode.
 
+## THE PROTECTED FIELDS (#2971, rcbj 2026-12-19): AN UPDATE NEEDS ADMIN_WRITE, IN EVERY MODE
+
+rcbj, on #1622: group membership "should be protected fields that only
+properly authenticated sessions with the admin:write (scope) / ADMIN_WRITE
+role should be able to update", and each directory object type's protected
+fields established and documented. **This is the one write development mode
+authorizes**, and the root `CLAUDE.md`'s "does not authorize an LDAP write in
+development" row names it as the exception.
+
+* **The list is the model's.** `@protectedField(#{why})` on a property in
+  `models/directory/*.tsp` (`lib/model_lib.tsp`), generated into
+  `models/generated/directory.protected.json` with each object's container,
+  read by `common/protected_fields.ts`. It starts from each object's naming
+  and required fields and the memberships: a person's `uid`, `cn`, `sn`; a
+  group's `cn`, `member`, `uniqueMember`, `memberUid`; a role's name and its
+  three member lists; an application's identifier and `cn`; the naming `cn`
+  of a device, a SPIFFE registration, a federation relationship and an
+  attribute source; the back-links. An entry takes the lists of the objects
+  filed under its parent's RDN (people and service accounts share
+  `ou=users`); the operational object's (`memberOf`, `stsMemberOfRole`) are
+  on every entry. `data-model-directory.md` draws the table.
+* **An update, not a create or a delete.** Each door's create and delete
+  rules are unchanged. A write that changes no value set (an add of a value
+  held, a replace with the same values in another order or case) is not an
+  update of the field.
+* **Two halves.** A door states its principal with `ProtectedFields.as()`
+  (SCIM's `writePrincipal()`, `/admin-api`'s `writePrincipalFor()`,
+  `/account-api`'s), and the directory asks `ProtectedFields.refusal()` where
+  an existing entry is replaced (`putEntry()`, after the back-links and
+  identifiers are carried) and where one person attribute is written
+  (`writePersonAttribute()`), answering `STS-LDAP-0308` in putEntry's refusal
+  shape. **The LDAP socket asks it itself** (`protectedLdapRefusal()`, on the
+  modify's working copy and on a modifyDN's RDN, `STS-LDAP-0309`): the bound
+  DN must hold Admin Write in the default realm or this one. A write with no
+  principal is the service's own and is not asked.
+* **The service's own writes are not asked, by decision** (rcbj,
+  2026-12-19): federated sign-in provisioning, registration's default
+  groups, seeds and scheduler jobs write with no principal, because the
+  rule governs a CALLER's update and these are not one.
+* **One narrower grant, at one door**: a principal may state `mayChange(dn,
+  fields)`, asked only when `holdsAdminWrite()` says no. `/admin-api` states
+  it for a Security Administrator's `admin:security` token, covering only
+  who holds SECURITY_ADMIN — the role entry's member lists and the roster's
+  Security Administrator group's `member` (rcbj, 2026-12-19); an owner's
+  token stays refused (`mgmt-api/CLAUDE.md`).
+* **Asked at the write.** A principal's `holdsAdminWrite()` reads the roster
+  or the role register when the directory asks, not when the request arrived:
+  a role revoked while a request waits is revoked for its write
+  (`tests/protected_fields.js` holds it).
+* **A consequence is the directory's own write.** `dropMemberships()`,
+  `forgetGroupMemberships()`, `moveGroupMemberships()` and `roles.js`'s
+  `forgetMember()`, `renameMember()` and `forgetApplicationRoles()` run under
+  `ProtectedFields.asDirectory()`: a delete or a rename a door was allowed to
+  make takes its DN out of, or follows it through, every group and role.
+  **So does SCIM's second write of a create** (`createUser()` made the entry,
+  `writePerson()` puts SCIM's values over it): it is the create.
+* **In development a bind checks no password**, so a bind as an
+  administrator's DN is one, as the console's development sign-in is. What it
+  stops there is the anonymous connection, or a non-administrator's bind,
+  changing a membership or a name.
+
 ## `entryUUID`: THE ONE THING ABOUT AN ENTRY THAT NEVER CHANGES, AND A PERSON'S `sub` (2026-09-14)
 
 **A person's `sub` is `urn:uuid:<entryUUID>` in both modes**, and a SCIM resource's `id`

@@ -310,6 +310,23 @@ The administrator's call to `/admin-api` that ends the person's session, in the 
 
 The two realms, the loopback dial, acme's custom attribute and administrator, and partner's application and its secret were made by the recording script off camera, through `/admin-api`.
 
+### CAEP and RISC: the Shared Signals iya-sts sends {#caep-risc-video}
+
+[CAEP and RISC: the Shared Signals iya-sts sends, in one video](caep-risc-video.md)
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode |
+| Client recorded | The Node.js demonstration application of [`oidc-caep-risc-nodejs`](authentication-libraries.md), in a Docker container of its own, registered on camera on the admin console |
+| Browser control and screen capture | Google Chrome (headless for the administrator, a visible window for Alice, because product mode refuses a headless browser's sign-in on risk), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`) |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+Alice, her password and her authenticator app, and the demo application's configuration file, were made by the recording script off camera. The temporary password the reset showed on camera was read off the page by the script for Alice's next sign-in. The demo application was held paused while the administrator made the changes, so that its reaction is seen as it happens, and its own return to its home page was held back for a few seconds, so that its notice can be read.
+
 ### Risk scoring, in one video {#risk-scoring-video}
 
 [Risk scoring, in one video](risk-scoring-video.md)

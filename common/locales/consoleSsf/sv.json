@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "händelsens nyttolast, som JSON",
   "card.subjectPlaceholder": "sub_id, som JSON — valfritt",
   "card.transmit": "Sänd",
-  "card.delete": "Ta bort den här strömmen"
+  "card.delete": "Ta bort den här strömmen",
+  "list.note": "Varje ström öppnas på en egen sida, med sina subjekt, sin kö, sina döda brev, sin historik och de kontroller som verkar på den.",
+  "list.stream": "Ström",
+  "list.eventTypes": "Händelsetyper",
+  "list.waiting": "Väntar",
+  "list.deadLetters": "Döda brev",
+  "stream.missing": "Det finns ingen ström <code>{id}</code> i den här realmen. Den kan ha tagits bort.",
+  "overview.intro": "Vad den här realmens Shared Signals-sändare har gjort, räknat. Själva strömmarna, deras kontroller och inställningarna finns under",
+  "overview.configure": "Protokoll &rarr; Shared Signals"
 }

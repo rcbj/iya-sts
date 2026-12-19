@@ -920,11 +920,9 @@ changed with `POST /admin-api/config/set`.
 ## In the running service
 
 * **Protocols → Shared Signals** (`/admin/ssf`): the `ssf.*` settings, and
-  every stream this realm's transmitter holds, with its subjects, queue,
-  counters, log and dead letters. A dead stream is marked. Each stream has
-  controls to change its status, delete it, send it a SET, **Send a
-  verification event**, **Revive** it and **Drop its dead letters**.
-  There is no control to create a stream (see *Not implemented*).
+  a paged table of every stream this realm's transmitter holds. Each row
+  opens [the stream's own page](#streams-in-the-console). There is no
+  control to create a stream (see *Not implemented*).
 * **Protocols → CAEP** (`/admin/caep`): the `caep.*` settings, the catalogue
   of the eight event types and their members, and the form for sending one by
   hand. You pick a session by searching for the person, and only live
@@ -932,7 +930,9 @@ changed with `POST /admin-api/config/set`.
 * **Protocols → RISC** (`/admin/risc`): the `risc.*` settings, the catalogue
   of the fourteen event types, and the form for sending one by hand about an
   account.
-* **Monitoring → Shared Signals**: *CAEP sessions* (`/admin/caep-sessions`),
+* **Monitoring → Shared Signals**: *Overview* (`/admin/ssf/overview`, see
+  [below](#the-shared-signals-overview)),
+  *CAEP sessions* (`/admin/caep-sessions`),
   *RISC accounts* (`/admin/risc-accounts`), *Signals received*
   (`/admin/signals`), *Signals from partners* (`/admin/ssf/transmitters`) and
   *Dead letters* (`/admin/ssf/dead-letters`). The
@@ -957,6 +957,30 @@ changed with `POST /admin-api/config/set`.
 Every failure is recorded under an `STS-SSF-NNNN` code. See
 [error codes](error-codes.md).
 
+### Streams in the console
+
+The **Shared Signals** tab of **Protocols → Shared Signals** lists the
+realm's streams as a paged table: the stream, its audience, its delivery
+method, its state (a dead stream is marked), its event types, and how many
+events it has delivered, how many are waiting and how many dead letters it
+holds. Each row opens `/admin/ssf/stream?stream=<id>`, the stream's own page,
+which reads the same `GET /admin-api/ssf` asked with `stream`. The page shows
+the stream's facts, subjects, queue, dead letters and history, and its
+controls: **Send a verification event**, set its status, transmit a SET,
+**Revive** it, **Drop its dead letters** and delete it. The links on
+**Monitoring → Shared Signals → Dead letters** open the same page.
+
+### The Shared Signals overview
+
+**Monitoring → Shared Signals → Overview** (`/admin/ssf/overview`) holds the
+counters. For the transmitter: its streams, how many are enabled, the events
+delivered, the deliveries refused, what is waiting, the dead streams and the
+dead letters. For each vocabulary, CAEP and RISC: the sessions or accounts
+tracked, the event types, the events sent and the acts that send one on their
+own. It reads `GET /admin-api/ssf`, `GET /admin-api/caep` and
+`GET /admin-api/risc`, and changes nothing; the settings and the controls are
+on **Protocols → Shared Signals**.
+
 
 ## Post-quantum support
 
@@ -970,6 +994,7 @@ included.
 
 ## Related
 
+* [CAEP and RISC, in one video](caep-risc-video.md): what sends each event, configured on the console, with the console, the portal and an application as receivers
 * [CAEP events](caep-events.md): what triggers each of the eight CAEP events
 * [Signals received](signals-received.md): the console and portal as receivers
 * [Sessions](sessions.md), [Signing out](signing-out.md): the session acts

@@ -657,7 +657,11 @@ function childMain() {
         '/scim/v2/Users/' + created.json.id, {
           headers: scimHeaders,
           json: { schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
-                  userName: 'ad-scim-user', active: false } });
+                  // The name it was created with, sent back: a person's
+                  // sn is a protected field (#2971), and a PUT that left
+                  // it out would take it away, which this caller may not.
+                  userName: 'ad-scim-user', name: created.json.name,
+                  active: false } });
       await sleep(300);
       note(deactivated.status === HttpStatus.OK && deactivated.json
         .active === false &&
@@ -673,7 +677,8 @@ function childMain() {
         '/scim/v2/Users/' + created.json.id, {
           headers: scimHeaders,
           json: { schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
-                  userName: 'ad-scim-user', active: true } });
+                  userName: 'ad-scim-user', name: created.json.name,
+                  active: true } });
       note(reactivated.status === HttpStatus.OK && reactivated.json
         .active === true &&
            !credentials.accountDisabled('ad-scim-user'),
