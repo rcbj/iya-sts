@@ -33,8 +33,10 @@
 //                                     its key is as old as its setting asks
 //                                     (keys.credentialSignerRotationInterval
 //                                     Days), through `credential_signer.js`'s
-//                                     `rotateFamilyAsync()`; the one it
-//                                     replaces stays published and accepted.
+//                                     `rotateFamiliesAsync()`, every family
+//                                     due made first and joined in one write
+//                                     (#2781); the one it replaces stays
+//                                     published and accepted.
 //   `keys.encryption-key-rotate`      cluster, realm; hourly. Replaces the
 //                                     request object encryption keys, the
 //                                     OpenID4VCI request-encryption key and
@@ -411,56 +413,70 @@ class KeyRenewal {
       });
       self.forgetOthers('vc:', kept);
     });
-    const rotated: Json[] = [];
-    for (let i = 0; i < due.length; i++) {
-      if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
-        break;
-      }
-      let done = null;
-      try {
-        // NOT AN ITEM (#1590 P7, the #2766 review): the new signer goes
-        // into the realm's key set through `keystore.remember()`, which no
-        // unit can put back. A refusal leaves it in place; #2781.
-        done = await this.inRealm(realmId, function (): Json {
-          return credentialSigner().rotateFamilyAsync(set,
-            due[i].familySlot, keys().CURVE_KEY_SPECS);
-        });
-      } catch (e) {
-        log.error(errorCodes.tag(errorCodes.codeOf(e) || 'STS-PKI-0312') +
-                  'key renewal: the "' + (realmId || 'default') + '" ' +
-                  'realm\'s ' + due[i].familySlot + ' credential signer ' +
-                  'could not be rotated: ' + ((e && e.message) || e) +
-                  '. It goes on signing.');
-        audit().record({
-          action: 'keys.credential-signer.rotate', protocol: 'Keys',
-          channel: 'scheduler', outcome: 'failure', realm: realmId,
-          errorCode: errorCodes.codeOf(e) || 'STS-PKI-0312',
-          summary: 'The ' + due[i].familySlot + ' credential signer could ' +
-                   'not be rotated',
-          detail: { family: due[i].familySlot,
-                    why: String((e && e.message) || e) }
-        });
-        log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
-                  "Failed.");
-        throw errorCodes.mark(new Error('the ' + due[i].familySlot +
-          ' credential signer could not be rotated: ' +
-          ((e && e.message) || e)), errorCodes.codeOf(e) || 'STS-PKI-0312');
-      }
-      this.inRealm(realmId, function (): void {
-        self.firstSeen('vc:' + done.to, nowMs);
+    if (!due.length || (ctx && typeof ctx.stillOwner === 'function' &&
+                        !ctx.stillOwner())) {
+      log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
+                "Nothing to rotate.");
+      return { summary: '0 rotated of ' + families.length + ' famil' +
+                        (families.length === 1 ? 'y' : 'ies'),
+               rotated: [] };
+    }
+    const names = due.map(function (one: Json): string {
+      return String(one.familySlot);
+    });
+    // EVERY FAMILY DUE, MADE FIRST AND JOINED ONCE (#2781): a refusal while
+    // making any of them leaves the realm with the signers it had. Each
+    // family names the key it moves on from, so a run beside another
+    // rotates a family once. Not an item (#1590 P7, the #2766 review): the
+    // join is `keystore.remember()`, which no unit can put back, and a
+    // refused run joined nothing.
+    let done: Json = null;
+    try {
+      done = await this.inRealm(realmId, function (): Json {
+        return credentialSigner().rotateFamiliesAsync(set,
+          due.map(function (one: Json): Json {
+            return { familySlot: one.familySlot,
+                     fromKid: one.current.publicJwk.kid };
+          }), keys().CURVE_KEY_SPECS);
       });
-      rotated.push({ family: due[i].familySlot, from: done.from,
-                     to: done.to });
+    } catch (e) {
+      const code = errorCodes.codeOf(e) || 'STS-PKI-0312';
+      log.error(errorCodes.tag(code) + 'key renewal: the "' +
+                (realmId || 'default') + '" realm\'s ' + names.join(', ') +
+                ' credential signer(s) could not be rotated: ' +
+                ((e && e.message) || e) + '. None of them moved, and each ' +
+                'goes on signing.');
+      audit().record({
+        action: 'keys.credential-signer.rotate', protocol: 'Keys',
+        channel: 'scheduler', outcome: 'failure', realm: realmId,
+        errorCode: code,
+        summary: 'The ' + names.join(', ') + ' credential signer(s) could ' +
+                 'not be rotated',
+        detail: { family: names.join(', '), families: names,
+                  why: String((e && e.message) || e) }
+      });
+      log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
+                "Failed.");
+      throw errorCodes.mark(new Error('the ' + names.join(', ') +
+        ' credential signer(s) could not be rotated: ' +
+        ((e && e.message) || e)), code);
+    }
+    const rotated: Json[] = [];
+    (done.rotated || []).forEach(function (one: Json): void {
+      self.inRealm(realmId, function (): void {
+        self.firstSeen('vc:' + one.to, nowMs);
+      });
+      rotated.push({ family: one.family, from: one.from, to: one.to });
       audit().record({
         action: 'keys.credential-signer.rotate', protocol: 'Keys',
         channel: 'scheduler', outcome: 'success', realm: realmId,
-        summary: 'The ' + due[i].familySlot + ' credential signer moved on ' +
-                 'to ' + done.to + '; ' + done.from + ' is retired and ' +
+        summary: 'The ' + one.family + ' credential signer moved on ' +
+                 'to ' + one.to + '; ' + one.from + ' is retired and ' +
                  'stays published',
-        detail: { family: due[i].familySlot, from: done.from, to: done.to,
-                  slot: done.slot }
+        detail: { family: one.family, from: one.from, to: one.to,
+                  slot: one.slot }
       });
-    }
+    });
     log.debug("Leaving KeyRenewal.rotateCredentialSignersDue(). " +
               rotated.length + ".");
     return { summary: rotated.length + ' rotated of ' + families.length +
@@ -564,9 +580,10 @@ class KeyRenewal {
       return { summary: 'not rotated: this node no longer owns the run',
                rotated: [] };
     }
-    // NOT AN ITEM (#1590 P7, the #2766 review): the kinds are replaced
-    // together by `keystore.replaceKeySet()`, which no unit can put back;
-    // #2781 stages the set and replaces it once.
+    // ONE GENERATION (#2781): every kind due is made first and the set is
+    // offered once, so a refusal leaves every key as it was. Not an item
+    // (#1590 P7, the #2766 review): nothing a unit could put back is
+    // written, and a refused rotation wrote nothing.
     const done = await keys().rotateEncryptionKeys(realmId, kinds,
       this.encryptionOverlapMs(), 'a scheduled rotation of the ' +
       'request-decryption keys (' + kinds.join(', ') + ')');

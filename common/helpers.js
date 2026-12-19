@@ -1889,10 +1889,20 @@ function afterNextMint(realmId, fn) {
     return fn();
   });
   nextMinting.set(id, run);
-  run.finally(function () {
+  // Released either way, and the rejection handled HERE: `run.finally()`
+  // made a second promise that rejected with nobody to catch it, so a
+  // rotation that threw (a key that could not be made, #2781) was an
+  // unhandled rejection although its caller caught the throw.
+  const release = function () {
+    log.debug("Entering release().");
     if (nextMinting.get(id) === run) {
       nextMinting.delete(id);
     }
+    log.debug("Leaving release().");
+  };
+  run.then(release, function (e) {
+    log.debug("Caught in afterNextMint(): " + ((e && e.message) || e));
+    release();
   });
   log.debug("Leaving afterNextMint().");
   return run;
@@ -7857,46 +7867,285 @@ async function promoteGenerations(realmId, options) {
 async function promoteGenerationsNow(realmId, options) {
   log.debug("Entering promoteGenerationsNow(). realm=" + realmId);
   const o = options || {};
-  // The id the queue and the cache use (#1392's review): '' and the
-  // default realm's id are one set.
-  const id = realmKeyId(realmId);
-  const now = Date.now();
-  const graceMs = Math.max(0, Number(o.graceMs) || 0);
-  let keys = stsKeysFor.of(id);
-  // THE KEYS THIS ROTATION MOVES ON FROM, fixed at the first attempt. A
-  // retry (below) is built on the set another process offered first; a unit
-  // whose current key that set already moved on is not rotated a second
-  // time.
-  const fromKids = o.fromKids || {};
-  const rows = unitsWanted(keys, o.units).filter(function (row) {
-    return !o.fromKids || fromKids[row.unit] === row.kid;
+  // ONE GENERATION, BUILT WHOLE (#2781): `rotateKeySetNow()` with the units
+  // as one group and no refresh-token keys.
+  const done = await rotateKeySetNow(realmKeyId(realmId), {
+    groups: [{ units: o.units, graceMs: o.graceMs,
+               retireReason: o.retireReason }],
+    emergency: !!o.emergency, fromKids: o.fromKids }, null);
+  log.debug("Leaving promoteGenerationsNow(). " +
+            (done.ok ? done.rotated.length + " rotated." : "Refused."));
+  return { ok: done.ok, why: done.why, rotated: done.rotated,
+           dropped: done.dropped, generation: done.generation };
+}
+
+// ---------------------------------------------------------------------------
+// ONE ROTATION IS ONE GENERATION (#2781, found in the review of #2766).
+//
+// A signing rotation used to move a realm's keys in several steps — the
+// refresh-token encryption keys, then one promotion per distinct grace, then
+// a revoked next key's replacement before either — and each step was a
+// generation of its own, offered through `replaceGenerationAgreed()` and put
+// in use, published and queued for the store at once. A step refused after
+// another had been taken left the earlier keys moved: the rotation answered
+// refused, and some keys had rotated. Nothing was lost, but nothing was all
+// or nothing either.
+//
+// **NOW EVERY STEP IS MADE ON ONE COPY, AND THE COPY IS OFFERED ONCE.** The
+// keys are made first (the fresh next keys, the refresh-token set), off the
+// loop; then the set is read once, and each step is applied to the same
+// `plainCopyOf()` — the refresh-token keys retired and replaced, each grace
+// group's units promoted (`stagePromotion()`), a revoked next key dropped and
+// a fresh one promoted in its place. The copy is one generation, agreed with
+// the store or the front process before anything uses it. A refusal at ANY
+// step — a key that could not be made, a store that did not answer — leaves
+// the realm with the set it had, on this node and on every other, because
+// nothing was offered.
+//
+// **ANOTHER PROCESS MAY REPLACE THE SET WHILE THE COPY IS MADE.** The offer
+// is then `lost` (or `not-newer`): this process has adopted the winner's
+// set, and the rotation is built again on it — but only for what has not
+// moved: the keys it moves on FROM are fixed at the first attempt
+// (`fromKids`, `refreshFrom`), so a unit or a refresh-token set the winner
+// already rotated is not rotated twice. Each piece rotates once, and the set
+// this rotation installs is still whole.
+//
+// **WHAT COMES AFTER IS NOT THE ROTATION.** Once the generation is taken a
+// fresh `next` is minted for every unit rotated, a generation of its own: it
+// keeps the published keys one rotation ahead. Its failure is logged
+// (STS-KEYS-0298) and does not make the rotation refused — the keys have
+// moved — and the next scheduled run mints what is missing.
+//
+// `plan`: `refresh` (`{ graceMs, madeKeys }`, or absent), `groups` (`[{
+// units, graceMs, retireReason }]`, one per distinct grace), `emergency`,
+// `fromKids` (unit -> the kid it moves on from), `refreshFrom` (the
+// refresh-token set's kid it moves on from), `replaceNext` (kids of next
+// keys to drop rather than promote, a fresh key promoted instead) and `why`.
+// Resolves `{ ok, why, rotated, dropped, replaced, refresh, generation }`;
+// `refresh` is `{ from, to }`, `{ from, to, skipped: true }` when the set
+// that won had already rotated it, or null.
+// ---------------------------------------------------------------------------
+/**
+ * Rotates a realm's refresh-token keys and any number of signing units in
+ * ONE generation: every step is made on one copy of the set, which is
+ * offered once, so a refusal at any step leaves the set as it was.
+ *
+ * @param realmId - the realm
+ * @param plan - `{ refresh, groups, emergency, fromKids, refreshFrom,
+ *   replaceNext, why }`
+ * @returns a promise of `{ ok, why, rotated, dropped, replaced, refresh,
+ *   generation }`
+ */
+async function rotateKeySet(realmId, plan) {
+  log.debug("Entering rotateKeySet(). realm=" + realmId);
+  // On the mint's queue, as every act that writes a generation is (#1392).
+  try {
+    const answer = await afterNextMint(realmKeyId(realmId), function () {
+      return rotateKeySetNow(realmId, plan, null);
+    });
+    log.debug("Leaving rotateKeySet().");
+    return answer;
+  } catch (e) {
+    log.debug("Caught in rotateKeySet(): " + ((e && e.message) || e));
+    log.debug("Leaving rotateKeySet(). Failed.");
+    throw e;
+  }
+}
+
+// The unit rows of a rotation, read off `keys`: those its groups name, and
+// of them only the ones still on the key the rotation moves on from.
+function rotationRows(keys, groups, fromKids) {
+  log.debug("Entering rotationRows().");
+  const out = [];
+  groups.forEach(function (group, at) {
+    unitsWanted(keys, group.units).forEach(function (row) {
+      const taken = out.some(function (one) {
+        return one.row.unit === row.unit;
+      });
+      if (!taken && fromKids[row.unit] === row.kid) {
+        out.push({ row: row, group: at });
+      }
+    });
   });
-  if (!o.fromKids) {
-    rows.forEach(function (row) {
-      fromKids[row.unit] = row.kid;
+  log.debug("Leaving rotationRows(). " + out.length + ".");
+  return out;
+}
+
+// `retry` is this function's own: the attempt, and the keys fixed at the
+// first one (`fromKids`, `refreshFrom`, the refresh-token set made then).
+async function rotateKeySetNow(realmId, plan, retry) {
+  log.debug("Entering rotateKeySetNow(). realm=" + realmId);
+  const p = plan || {};
+  const id = realmKeyId(realmId);
+  const attempt = (retry && Number(retry.attempt)) || 0;
+  const groups = (p.groups || []).map(function (one) {
+    return { units: one.units, retireReason: one.retireReason || '',
+             graceMs: Math.max(0, Number(one.graceMs) || 0) };
+  });
+  const replaceNext = (p.replaceNext || []).map(String);
+  let keys = stsKeysFor.of(id);
+  // THE KEYS THIS ROTATION MOVES ON FROM, fixed at the first attempt: the
+  // caller's, or the current ones of every unit its groups name.
+  const fromKids = retry ? retry.fromKids
+    : Object.assign({}, p.fromKids || {});
+  if (!retry && !p.fromKids) {
+    groups.forEach(function (group) {
+      unitsWanted(keys, group.units).forEach(function (row) {
+        if (fromKids[row.unit] === undefined) {
+          fromKids[row.unit] = row.kid;
+        }
+      });
     });
   }
-  // A unit must have a `next` to promote. An emergency never promotes the one
-  // it has — it was stored beside the compromised key — so it mints fresh.
+  let refreshFrom = retry ? retry.refreshFrom : String(p.refreshFrom || '');
+  if (p.refresh && !refreshFrom) {
+    refreshFrom = refreshTokenKeysFor(keys).secretKid;
+  }
+  // EVERY KEY IS MADE BEFORE THE SET IS COPIED: a unit with no `next`, an
+  // emergency (whose `next` was stored beside the key presumed
+  // compromised), and a unit whose `next` is named in `replaceNext` gets a
+  // fresh one; the refresh-token set is made once and kept across a retry.
+  // A key that cannot be made throws here, before anything is offered.
   const fresh = {};
-  for (let i = 0; i < rows.length; i++) {
-    const hasNext = standbyOf(keys, rows[i].unit).some(function (one) {
+  const replaced = [];
+  const wanted = rotationRows(keys, groups, fromKids);
+  for (let i = 0; i < wanted.length; i++) {
+    const row = wanted[i].row;
+    const nexts = standbyOf(keys, row.unit).filter(function (one) {
       return one.role === 'next';
     });
-    if (o.emergency || !hasNext) {
-      fresh[rows[i].unit] = await mintStandbyKey(rows[i], 'next');
+    const revoked = nexts.filter(function (one) {
+      return replaceNext.indexOf(String(one.kid)) >= 0;
+    });
+    if (p.emergency || !nexts.length || revoked.length) {
+      fresh[row.unit] = await mintStandbyKey(row, 'next', id);
+    }
+    if (!p.emergency) {
+      revoked.forEach(function (one) {
+        replaced.push({ unit: row.unit, kid: one.kid, role: 'next' });
+      });
     }
   }
+  let made = null;
+  if (p.refresh) {
+    const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
+    made = (retry && retry.madeRefresh) || p.refresh.madeKeys ||
+           realms.run(realm, function () {
+             return makeRefreshTokenEncryptionKeys();
+           });
+  }
+  // THE ONE READ the copy is built from. Another process may have moved the
+  // set while the keys above were made; what it moved is not moved again.
   keys = stsKeysFor.of(id);
-  const copy = plainCopyOf(keys);
+  const now = Date.now();
+  const old = p.refresh ? refreshTokenKeysFor(keys) : null;
+  const refreshing = !!(old && old.secretKid === refreshFrom);
+  const copy = plainCopyOf(keys, refreshing ? { refreshTokenEncKeys: made }
+                                            : undefined);
+  if (refreshing) {
+    copy.generations.retiredRefresh = copy.generations.retiredRefresh.concat([
+      { kid: old.secretKid, retiredAt: now,
+        retiredUntil: now + Math.max(0, Number(p.refresh.graceMs) || 0),
+        keys: old }]);
+    copy.generations.rotated['refresh:enc'] = now;
+  }
+  const rows = rotationRows(keys, groups, fromKids);
+  let rotated = [];
+  let dropped = [];
+  groups.forEach(function (group, at) {
+    const mine = rows.filter(function (one) {
+      return one.group === at;
+    }).map(function (one) {
+      return one.row;
+    });
+    if (!mine.length) {
+      return;
+    }
+    const staged = stagePromotion(copy, mine, fresh, {
+      emergency: !!p.emergency, retireReason: group.retireReason,
+      graceMs: group.graceMs, now: now });
+    rotated = rotated.concat(staged.rotated);
+    dropped = dropped.concat(staged.dropped);
+  });
+  const stillReplaced = replaced.filter(function (one) {
+    return rotated.some(function (r) {
+      return r.unit === one.unit;
+    });
+  });
+  const held = Number(keys.generations && keys.generations.generation) || 0;
+  if (!rotated.length && !refreshing) {
+    log.debug("Leaving rotateKeySetNow(). Nothing to rotate.");
+    return { ok: true, why: '', rotated: [], dropped: [], replaced: [],
+             refresh: p.refresh && old ? { from: refreshFrom,
+                                           to: old.secretKid,
+                                           skipped: true } : null,
+             generation: held };
+  }
+  const answer = await replaceGenerationAgreed(id, copy, p.why ||
+    ((p.emergency ? 'an EMERGENCY rotation' : 'a rotation') + ' of ' +
+     (refreshing ? ['the refresh-token keys'] : []).concat(
+       rotated.map(function (one) {
+         return one.unit;
+       })).join(', ')));
+  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
+    log.debug("Leaving rotateKeySetNow(). Lost; asking again.");
+    // The refresh-token set made for the lost offer was never installed,
+    // so the same one is offered again.
+    return rotateKeySetNow(id, p, { attempt: attempt + 1,
+                                    fromKids: fromKids,
+                                    refreshFrom: refreshFrom,
+                                    madeRefresh: made });
+  }
+  if (!answer.ok) {
+    log.debug("Leaving rotateKeySetNow(). Refused: " + answer.reason);
+    return { ok: false, why: answer.reason, rotated: [], dropped: [],
+             replaced: [], refresh: null, generation: held };
+  }
+  // AND ONE ROTATION AHEAD AGAIN: a `next` for every unit just rotated, a
+  // generation of its own. The mint itself: this runs inside the queue
+  // `ensureNextGenerations()` would wait on.
+  let generation = answer.generation;
+  if (rotated.length) {
+    try {
+      const again = await ensureNextGenerationsNow(id, {
+        units: rotated.map(function (one) {
+          return one.unit;
+        }) });
+      generation = again.generation || generation;
+    } catch (e) {
+      log.error(errorCodes.tag('STS-KEYS-0298') + 'The "' + id + '" ' +
+                'realm\'s next signing key could not be minted after a ' +
+                'rotation (' + rotated.map(function (one) {
+                  return one.unit;
+                }).join(', ') + '): ' + ((e && e.message) || e) + '. The ' +
+                'rotation stands; the next scheduled run mints it.');
+    }
+  }
+  log.debug("Leaving rotateKeySetNow(). " + rotated.length + " rotated" +
+            (refreshing ? ", and the refresh-token keys." : "."));
+  return { ok: true, why: '', rotated: rotated, dropped: dropped,
+           replaced: stillReplaced,
+           refresh: refreshing ? { from: old.secretKid, to: made.secretKid }
+                               : (p.refresh && old
+                                 ? { from: refreshFrom, to: old.secretKid,
+                                     skipped: true } : null),
+           generation: generation };
+}
+
+// One grace group's promotions, applied to `copy` (#2781): for each row,
+// its `next` (or the fresh key minted for it) becomes current, and the key
+// that was current is retired for `graceMs` — or, with `emergency`,
+// dropped, and every other key of the unit with it (#48). Answers `{
+// rotated, dropped }`; the caller offers the copy.
+function stagePromotion(copy, rows, fresh, opts) {
+  log.debug("Entering stagePromotion(). " + rows.length + " unit(s).");
+  const o = opts || {};
+  const now = Number(o.now) || Date.now();
+  const graceMs = Math.max(0, Number(o.graceMs) || 0);
   const rotated = [];
   const dropped = [];
   let standby = copy.generations.standby;
-  signingUnitsOf(keys).filter(function (row) {
-    return rows.some(function (want) {
-      return want.unit === row.unit;
-    });
-  }).forEach(function (row) {
+  rows.forEach(function (row) {
     const minted = fresh[row.unit] ? standbyEntriesOf(fresh[row.unit]) : [];
     const nextEntry = minted[0] || standby.filter(function (one) {
       return one.unit === row.unit && one.role === 'next' &&
@@ -8024,45 +8273,8 @@ async function promoteGenerationsNow(realmId, options) {
     rotated.push({ unit: row.unit, from: row.kid, to: nextEntry.kid });
   });
   copy.generations.standby = standby;
-  if (!rotated.length) {
-    log.debug("Leaving promoteGenerationsNow(). Nothing rotated.");
-    return { ok: true, rotated: [], dropped: [],
-             generation: Number(keys.generations &&
-                                keys.generations.generation) || 0 };
-  }
-  // AGREED BEFORE IT IS USED (#1392's review). Installed here and then
-  // published, a promotion in a request worker could reach the front
-  // process after another worker's next-key mint (a lazy unit's first key,
-  // a new set's next key) had taken the same generation there: the front
-  // refused it as a roll-back, and this run had already said `rotated` —
-  // the revoked key stayed current, or the other worker's key was lost.
-  // Offered first, a promotion that lost is built again on the set the
-  // winner made, and `rotated` is said only of the one that was taken.
-  const answer = await replaceGenerationAgreed(id, copy, (o.emergency
-    ? 'an EMERGENCY rotation' : 'a rotation') + ' of ' +
-    rotated.map(function (one) {
-      return one.unit;
-    }).join(', '));
-  if (lostTheOffer(answer) &&
-      (Number(o.attempt) || 0) < KEY_GENERATION_RETRIES) {
-    log.debug("Leaving promoteGenerationsNow(). Lost; asking again.");
-    return promoteGenerationsNow(id, Object.assign({}, o, {
-      attempt: (Number(o.attempt) || 0) + 1, fromKids: fromKids }));
-  }
-  if (!answer.ok) {
-    log.debug("Leaving promoteGenerationsNow(). Refused: " + answer.reason);
-    return { ok: false, why: answer.reason, rotated: [], dropped: [] };
-  }
-  // AND ONE ROTATION AHEAD AGAIN: a `next` for every unit just rotated.
-  // The mint itself: this runs inside the queue `ensureNextGenerations()`
-  // would wait on.
-  const again = await ensureNextGenerationsNow(id, { units: rotated.map(
-    function (one) {
-      return one.unit;
-    }) });
-  log.debug("Leaving promoteGenerationsNow(). " + rotated.length + " rotated.");
-  return { ok: true, rotated: rotated, dropped: dropped,
-           generation: again.generation || answer.generation };
+  log.debug("Leaving stagePromotion(). " + rotated.length + " rotated.");
+  return { rotated: rotated, dropped: dropped };
 }
 
 // ---------------------------------------------------------------------------
@@ -8319,8 +8531,7 @@ async function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
   // On the mint's queue, as a promotion is (#1392's review).
   try {
     const answer = await afterNextMint(realmKeyId(realmId), function () {
-      return rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys,
-                                       null);
+      return rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys);
     });
     log.debug("Leaving rotateRefreshTokenKeys().");
     return answer;
@@ -8332,49 +8543,28 @@ async function rotateRefreshTokenKeys(realmId, graceMs, why, madeKeys) {
   }
 }
 
-// Agreed before it is used, as a promotion is (#1392's review). `retry` is
-// this function's own: the attempt, and the key set's kid it was moving on
-// from at the first one. A rotation that lost is built again on the set the
-// winner made, unless that set has already moved on from that kid — then
+// One generation (#2781): `rotateKeySetNow()` with the refresh-token keys
+// and no unit. Agreed before it is used, as a promotion is (#1392's review);
+// a rotation that lost is built again on the set the winner made, unless
+// that set has already moved on from the kid this one started from — then
 // nothing is rotated here (`skipped`), and the caller says nothing rotated.
-async function rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys,
-                                         retry) {
+async function rotateRefreshTokenKeysNow(realmId, graceMs, why, madeKeys) {
   log.debug("Entering rotateRefreshTokenKeysNow(). realm=" + realmId);
-  const id = realmKeyId(realmId);
-  const keys = stsKeysFor.of(id);
-  const old = refreshTokenKeysFor(keys);
-  if (retry && retry.from !== old.secretKid) {
+  const done = await rotateKeySetNow(realmKeyId(realmId), {
+    refresh: { graceMs: graceMs, madeKeys: madeKeys }, groups: [],
+    why: why || 'a rotation of the refresh-token keys' }, null);
+  /** @type {{ from?: string, to?: string, skipped?: boolean }} */
+  const r = done.refresh || {};
+  if (r.skipped) {
     log.debug("Leaving rotateRefreshTokenKeysNow(). Already rotated by " +
               "the set that won.");
-    return { ok: true, skipped: true, generation: Number(keys.generations &&
-             keys.generations.generation) || 0, from: retry.from,
-             to: old.secretKid };
+    return { ok: true, skipped: true, generation: done.generation,
+             from: r.from, to: r.to };
   }
-  const realm = realms.get(id) || realms.get(realms.DEFAULT_ID);
-  // `madeKeys`, when given, is the set `makeRefreshTokenEncryptionKeysAsync()`
-  // made off the event loop (#704); a caller that has none gets one made here.
-  const made = madeKeys || realms.run(realm, function () {
-    return makeRefreshTokenEncryptionKeys();
-  });
-  const now = Date.now();
-  const copy = plainCopyOf(keys, { refreshTokenEncKeys: made });
-  copy.generations.retiredRefresh = copy.generations.retiredRefresh.concat([
-    { kid: old.secretKid, retiredAt: now,
-      retiredUntil: now + Math.max(0, Number(graceMs) || 0), keys: old }]);
-  copy.generations.rotated['refresh:enc'] = now;
-  const answer = await replaceGenerationAgreed(id, copy, why ||
-    'a rotation of the refresh-token keys');
-  const attempt = (retry && Number(retry.attempt)) || 0;
-  if (lostTheOffer(answer) && attempt < KEY_GENERATION_RETRIES) {
-    log.debug("Leaving rotateRefreshTokenKeysNow(). Lost; asking again.");
-    // The keys made for the lost offer were never installed, so the same
-    // ones are offered again.
-    return rotateRefreshTokenKeysNow(id, graceMs, why, made, {
-      attempt: attempt + 1, from: old.secretKid });
-  }
-  log.debug("Leaving rotateRefreshTokenKeysNow(). " + JSON.stringify(answer));
-  return { ok: answer.ok, why: answer.reason, generation: answer.generation,
-           from: old.secretKid, to: made.secretKid };
+  log.debug("Leaving rotateRefreshTokenKeysNow(). " +
+            (done.ok ? "Rotated." : "Refused: " + done.why));
+  return { ok: done.ok, why: done.why, generation: done.generation,
+           from: r.from, to: r.to };
 }
 
 // The retired refresh-token key sets still within their grace, newest first.
@@ -8485,13 +8675,19 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   log.debug("Entering rotateEncryptionKeys(). realm=" + realmId + " " +
             (kinds || []).join(','));
   const id = realmKeyId(realmId);
+  // THE KEYS IT MOVES ON FROM, read when it is asked (#2781): two rotations
+  // asked of the same keys at once replace them once — the second, behind
+  // the first on the queue, finds them already replaced and replaces
+  // nothing.
+  const fromKids = encryptionKidsOf(stsKeysFor.of(id));
   // On the mint's queue, and the set is read inside it. A next-key mint
   // and this rotation both replace the generation; the one that copied
   // the set first is refused as not newer (#1392).
   let answer;
   try {
     answer = await afterNextMint(id, async function () {
-      return rotateEncryptionKeysNow(id, kinds, overlapMs, why);
+      return rotateEncryptionKeysNow(id, kinds, overlapMs, why,
+                                     { attempt: 0, fromKids: fromKids });
     });
   } catch (e) {
     log.debug("Caught in rotateEncryptionKeys(): " +
@@ -8501,6 +8697,17 @@ async function rotateEncryptionKeys(realmId, kinds, overlapMs, why) {
   }
   log.debug("Leaving rotateEncryptionKeys(). " + JSON.stringify(answer));
   return answer;
+}
+
+// The request-decryption keys of a set by kind: kind -> every kid it holds.
+function encryptionKidsOf(keys) {
+  log.debug("Entering encryptionKidsOf().");
+  const out = {};
+  encryptionKeysHeld(keys).forEach(function (one) {
+    (out[one.kind] = out[one.kind] || []).push(String(one.kid));
+  });
+  log.debug("Leaving encryptionKidsOf().");
+  return out;
 }
 
 // `retry` is this function's own, when a rotation that lost is built again
@@ -8516,16 +8723,14 @@ async function rotateEncryptionKeysNow(realmId, kinds, overlapMs, why,
     return ENCRYPTION_KEY_KINDS.indexOf(one) >= 0;
   });
   const keys = stsKeysFor.of(id);
-  const fromKids = (retry && retry.fromKids) || {};
+  // BY KIND, EVERY KID: the KEM keys are one per algorithm, and a map of
+  // one kid per kind matched only one of them, so the others were replaced
+  // without being retired (#2781).
+  const fromKids = (retry && retry.fromKids) || encryptionKidsOf(keys);
   const held = encryptionKeysHeld(keys).filter(function (one) {
     return wanted.indexOf(one.kind) >= 0 &&
-           (!retry || fromKids[one.kind] === one.kid);
+           (fromKids[one.kind] || []).indexOf(one.kid) >= 0;
   });
-  if (!retry) {
-    held.forEach(function (one) {
-      fromKids[one.kind] = one.kid;
-    });
-  }
   if (!held.length) {
     log.debug("Leaving rotateEncryptionKeysNow(). Nothing held to replace.");
     return { ok: true, rotated: [], generation: 0, why: 'none held' };
@@ -11938,6 +12143,8 @@ module.exports = {
   // A realm's signing keys in the HSM (#1955 P8): which are, and which not.
   hsmKeyReport: hsmKeyReport,
   promoteGenerations: promoteGenerations,
+  // One rotation, one generation (#2781).
+  rotateKeySet: rotateKeySet,
   retireExpiredGenerations: retireExpiredGenerations,
   endRetiredGrace: endRetiredGrace,
   keySetIfMade: keySetIfMade,

@@ -12357,14 +12357,15 @@ the reason (`crlReason`, from `pki_admin.ts`'s `rotationAfterRevoke()`).
 
 **A clean next key is promoted; a revoked one is replaced too (rcbj's
 decision on #2750, 2026-12-17).** A next key whose certificate is on its
-CA's list is not clean, whatever the reason: `rotate()` replaces it first
-(`revokedNextUnits()`) and promotes the fresh key, so a compromise of both
+CA's list is not clean, whatever the reason: `rotate()` drops it and
+promotes a fresh key in its place, in the rotation's one generation
+(`revokedNextUnits()`, `replaceNext`, #2781), so a compromise of both
 leaves a new current key and a new next key, neither old kid published,
 both serials on the CRL. A revoked next key alone is replaced and the
 current key keeps signing. **One compromise is one rotation**: the run asks
 the promotion FROM the revoked kid (`fromKids`, through `rotate()` to
-`promoteGenerations()`) and replaces a revoked next key BY kid (`onlyKids`,
-`replaceNextGenerations()`). Each is a generation agreed with the store, so
+`rotateKeySet()`) and replaces a revoked next key BY kid (`replaceNext`
+inside a rotation, `onlyKids` in `replaceNextGenerations()` alone). Each is a generation agreed with the store, so
 a second run of the same revoke, on this node or another, rebuilt on the
 winner's set, finds the key no longer current and its next already gone,
 and changes nothing. `tests/signing_rotation.js` K18–K21b.
@@ -12457,7 +12458,36 @@ taken. A promotion that never wins fails the run (`STS-KEYS-0063`), which
 writes no audit row. A retirement that lost is worked out again on the
 winner's set and supersedes only what was dropped there; a refresh-token
 rotation the winner already made is `skipped` and not reported.
-`tests/signing_rotation.js` K12–K12e. `replaceGeneration()` (install, then
+`tests/signing_rotation.js` K12–K12e.
+
+**ONE ROTATION IS ONE GENERATION (#2781, found in the review of #2766).** A
+signing rotation was several generations — a revoked next key's
+replacement, the refresh-token keys, one promotion per distinct grace —
+each offered and put in use by itself, so a refusal part way left the
+earlier keys moved. `helpers.rotateKeySet()` makes every key first (the
+fresh next keys, the refresh-token set), reads the set once, applies every
+step to one `plainCopyOf()` (`stagePromotion()` per grace group) and offers
+it ONCE; `promoteGenerations()` and `rotateRefreshTokenKeys()` are that
+function with one step. A refusal at any step offers nothing, so the realm
+keeps the set it had on every node. **The keys a rotation moves on FROM are
+fixed when it is asked** (`fromKids`, `refreshFrom`; `rotate()` reads them
+before it queues): a rotation built again on a set another process
+installed meanwhile, or a second rotation asked at once, moves only what
+has not moved, so each key moves once. The next-key mint after the
+generation is taken is a generation of its own and not the rotation: its
+failure is logged (`STS-KEYS-0298`) and the rotation stands. **An
+emergency's revocations and ended sessions stand when the set is refused**:
+the sessions end either way, and the refusal is recorded as a
+`keys.rotate.emergency` failure naming what was revoked. The
+request-decryption keys were already one offer; they now fix the keys they
+move on from as well, every KEM kid by kind (a map of one kid per kind
+retired only one of several KEM keys on a retry). The credential signers
+are not a generation: `credential_signer.js`'s `rotateFamiliesAsync()`
+makes every family's next key first, under its claim, and joins them in
+ONE `keystore.remember()`; a family that cannot be made joins nothing and
+gives its claims back. `tests/key_set_staged_rotation.js`.
+
+`replaceGeneration()` (install, then
 publish) had no caller left, and is gone; the lazy units
 (post-quantum, BBS, signer groups, request-decryption keys, a credential
 signer's member) add members to the SAME generation through
@@ -19637,7 +19667,9 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
   A re-key stays an on-demand act, in `admin-core/dual_control.ts`'s table.
 * **`keys.credential-signer-rotate`** (realm, hourly, product) moves a
   dedicated credential signer family to its next generation
-  (`credential_signer.js`'s `rotateFamilyAsync()`, the distrust path's door);
+  (`credential_signer.js`'s `rotateFamiliesAsync()`: every family due made
+  first and joined in one write, #2781; the distrust path keeps
+  `memberForAsync()`);
   the old generation stays in `trustedMembersOf()` and is never dropped.
 * **`keys.encryption-key-rotate`** (realm, hourly, product) calls
   `helpers.rotateEncryptionKeys()`: a new generation of the key set whose
