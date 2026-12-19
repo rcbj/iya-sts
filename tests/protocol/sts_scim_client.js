@@ -36,6 +36,10 @@
 //      CustomAttributes extension and its /Schemas defines the member at
 //      whichever node reads the discovery; a value set in the source
 //      arrives at the target as a number, and a changed value replaces it;
+//      and before those (#1590 P6), a REFUSED field-grid save carrying a
+//      new title — refused whole for two values of an attribute that
+//      holds one — never reaches the target: each costCenter delivery after it
+//      finds the title step 3 set;
 //   4. a disable propagates as `active: false` (#552: a disabled account is
 //      always active false there, whatever deprovisioning says);
 //   5. the client's queue drains: nothing queued or retrying, no dead letter;
@@ -452,6 +456,74 @@ async function test() {
               custom.sent.indexOf("costCenter") >= 0 &&
               custom.notDefined.length === 0,
               JSON.stringify(view && view.discovery));
+  });
+  // A REFUSED SAVE SENDS NOTHING (#1590 P6, rcbj 2026-12-14). A tab save
+  // that sets a new title and two values of an attribute that holds one is
+  // refused whole; the title it set first is rolled back, and so is
+  // anything that change queued for this client. The costCenter deliveries
+  // below come after it, and each holds the target's title to step 3's —
+  // so the refused title never reached the other party.
+  const editorRows = ((await call("GET", sourceApi + "/users?user=" +
+                                  encodeURIComponent(PERSON))).json || {})
+    .attributeEditor;
+  const single = ((editorRows && editorRows.attributes) || [])
+    .filter(function (one) {
+      return one.editable === true && one.multi === false &&
+        ["title", "mail", "uid", "cn", "sn", "givenName", "costCenter"]
+          .indexOf(one.name) < 0;
+    })[0];
+  assert.ok(single, "the editor lists no attribute that holds one value: " +
+            JSON.stringify(editorRows).slice(0, 2000));
+  // THE TARGET IS NOT WRITTEN AT ALL (the review of #2930): the queue is
+  // drained, a second passes (meta.lastModified has a resolution of one),
+  // and after the refused save and a delivery asked for at once the
+  // resource's lastModified is the one before. WHAT THIS CANNOT TELL
+  // APART: a build without P7's savepoints. Its by-hand put-back (#1555)
+  // writes the entry twice in the one request, but the client delivers
+  // the entry's STATE, which is unchanged, so nothing reaches the target
+  // there either (tried on 2026-12-18: green with P7 taken out on both
+  // nodes). What it holds is a refused save whose value, or a send of
+  // it, would reach the other party; `sts_unit_atomicity.js` section B
+  // is the check that goes red without P7 (the entry's modifyTimestamp).
+  const queueDrained = async function (what) {
+    return waitFor("the client's queue to drain " + what, async function () {
+      const view = await clientView();
+      const counts = view && view.queues && view.queues.counts;
+      return counts && counts.queued === 0 && counts.retrying === 0
+        ? counts : null;
+    });
+  };
+  await queueDrained("before the refused save");
+  const lastModified = async function () {
+    const one = await theUser(token, uuid);
+    return String((one && one.meta && one.meta.lastModified) || "");
+  };
+  const modifiedBefore = await lastModified();
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 1100);
+  });
+  const refusedFields = { title: "Refused " + title };
+  refusedFields[single.name] = ["refused-1-" + TAG, "refused-2-" + TAG];
+  const refusedSave = await call("POST", sourceApi + "/users/update-fields",
+                                 { json: { user: PERSON,
+                                           fields: refusedFields } });
+  check("a save setting title and two values of " + single.name +
+        " is refused with nothing changed", function () {
+    assert.strictEqual(refusedSave.status, HttpStatus.BAD_REQUEST,
+                       refusedSave.text.slice(0, 600));
+    assert.ok(refusedSave.json && refusedSave.json.ok === false &&
+              (refusedSave.json.changed || []).length === 0,
+              refusedSave.text.slice(0, 600));
+  });
+  await ok(sourceApi + "/scim/clients/deliver-now", { id: CLIENT },
+           "asked for delivery now, after the refused save");
+  await queueDrained("after the refused save");
+  const modifiedAfter = await lastModified();
+  check("the refused save sent nothing: the target's resource was not " +
+        "written (meta.lastModified unchanged)", function () {
+    assert.ok(modifiedBefore && modifiedAfter === modifiedBefore,
+              JSON.stringify({ before: modifiedBefore,
+                               after: modifiedAfter }));
   });
   for (const value of [4711, 815]) {
     await ok(sourceApi + "/users/set-attribute", { user: PERSON,

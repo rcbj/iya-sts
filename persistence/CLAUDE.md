@@ -1489,10 +1489,16 @@ kept going.
 **Until #1590 the bisect above, `isolateDirectory()` (#1391) and the realm and
 settings backstop below (#1463) dropped the value and the request that wrote
 it was answered 200**, partly applied by design. #1590's smaller option
-(rcbj, 2026-12-01) kept that isolation and refused the request. #2454 is the
-rest of the control: one request's rows in a save are written together or
-put back, in memory and in the store. `write_scope.js` is the mechanism and
-its header the argument:
+(rcbj, 2026-12-01) kept that isolation and refused the request, and #2454
+made one request's rows in a save stand or fall together. **That was the
+first step, and it is no longer the whole of it** (#1590 P8, 2026-12-18):
+the record below is a UNIT since P1, its rows are held out of the store
+until it ends (P4a), its realm, setting and directory rows go in one
+transaction with the rest of the flush (P4a part 2, #2904 and P4b, #2912;
+key rows and the minted batch join it only when they can, #2928), and a
+failed operation is rolled back whole, store included (*ONE BUSINESS OPERATION IS ONE UNIT OF WORK*, below). What this
+section keeps is how a value the store can never hold is found and who it
+refuses; `write_scope.js` is the mechanism and its header the argument:
 
 * **A REQUEST CARRIES A RECORD OF ITS OWN KEYS.** The barrier makes one per
   held HTTP request, LDAP operation and KDC exchange and runs the work inside
@@ -1528,11 +1534,14 @@ its header the argument:
   A transient store failure is still 503 with `Retry-After`, LDAP 52
   (`STS-STORE-0067`), KDC 29 (`STS-KRB-0259`).
 
-**A REQUEST'S ROWS IN ONE SAVE STAND OR FALL TOGETHER (#2454)** — one save,
-not the request: a request that awaits between writes may be split across
-saves, a crash or a worker's death leaves an earlier save's rows stored, a
-transient failure is retried (503), and the audit ring and outbound side
-effects are never undone; #1590 is the transaction. The image is
+**A REQUEST'S ROWS IN ONE SAVE STAND OR FALL TOGETHER (#2454)**. That was
+written as one save, not the request; with `persistence.atomicUnits` on the
+request is one unit and its rows are not in any save before it ends, so the
+save IS the request's (P4a). With it off, the #2454 limits are back: a
+request that awaits between writes may be split across saves, and a crash
+or a worker's death leaves an earlier save's rows stored. In both, a
+transient failure is retried (503) and the audit ring is never undone;
+outbound side effects are sent after the commit since P6. The image is
 taken before the request's first write of a key (`remember`), and only while
 a record is active. A permanent data error on a key that record still owns
 writes none of that record's rows in the save and applies the image:
@@ -1591,9 +1600,9 @@ shadow is behind the value the write left.
 job's, a background sweep's — is isolated exactly as before and refuses
 nobody, which keeps *No lost revocations*: only the row that fails alone is
 lost. A key an earlier flush of the same request already released is not put
-back. The image was dropped with the key, and holding every key until the
-request returns would also hold a PKI rebuild. That wait is what #1590 is
-still about. The audit ring is a segmented array (`realms.segmentedArr`,
+back: with `persistence.atomicUnits` off, that is. With it on, an open
+unit's frames are not freed by a save (`releaseKey()`) and its rows are
+not in one (P4a), so there is no earlier flush to have released them. The audit ring is a segmented array (`realms.segmentedArr`,
 shape `'arr'`). Its restore rebuilds the ring from the restored map, so a
 numeric key is not snapshotted and a dropped append is not put back. An
 ordinary array is snapshotted whole before a mutation.
@@ -1648,14 +1657,20 @@ skips such a key (`STS-STORE-0188`, counted as `skipped`) and leaves its frame
 for that save to release; the failing save's own keys (`own`) are always put
 back. The request is still refused.
 
-**A READ-MODIFY-WRITE IS ONLY PARTLY UNDONE, AND CANNOT BE MORE.** A counter
-or a list appended to is put back to the image the refused request took only
-while it still owns the key. Once a later request or a job has written the
-key, that write read the refused request's result: the refused frame is
-spliced out and its image handed to the next frame, so a later refusal
-restores the value before both, but a later write that stands keeps whatever
-it read. Nothing short of a transaction around the request (#1590) can do
-better, and the user documentation says so.
+**A READ-MODIFY-WRITE IS UNDONE WHOLE, EXCEPT UNDER A JOB** (rewritten for
+#1590 P8; until P1 it read *only partly undone, and cannot be more*). A
+counter or a list appended to is put back to the image the refused
+operation took while it still owns the key. **A later OPERATION that writes
+the key is a dependency** (P1): it waits for the first, and when the first
+is rolled back it is rolled back with it, in the same pass, and answered
+503 (STS-STORE-0194), so nothing that read the refused result commits. **A
+later JOB's write (writer 0) pins the key**: the job read the refused
+result and its value stands (STS-STORE-0197). A counter that must not be
+taken back at all is declared independent (P2) and never had an image.
+With `persistence.atomicUnits` off the old rule is back: the refused frame
+is spliced out and its image handed to the next frame, so a later refusal
+restores the value before both, and a later write that stands keeps
+whatever it read. `docs/v1.2.x/persistence.md` says both.
 
 **A directory undo keeps the derived indexes.** `restoreLocal()` calls
 `touchDirectory()` (the group reverse index, the subtree clocks, the
@@ -1664,8 +1679,42 @@ and `applyDirectoryUndo()` holds `restoring` around it, as the change-log
 applier does, so the undo is not journalled as a new write.
 `tests/write_scope_bounds.js` holds all of #2483.
 
-**The per-operation compensations** (an earlier step undone when a later one
-fails) are the operations' own, beside the restore above: SCIM's create, the
+**The per-operation compensations ask the unit first (#1590 P8).** An
+operation that REFUSES after it has written answers a 4xx, and a 4xx
+commits its unit, so the unit did not undo it unasked and each such
+operation undid its own earlier step by hand. Each now calls
+`writeScope.undoOperation(why, keys, tags)` first: when the open unit holds
+a before-image of every key named and still owns it, and holds every
+compensation named (`compensate(fn, tag)`; a realm's creation tags its
+removal with `realms.createdTag(id)`), the unit is doomed as `abort()`
+dooms it, the answer stands, and its end undoes EVERYTHING the operation
+wrote, telling no account observer (a restore to absent touches only the
+indexes), sending nothing queued for after the commit, and writing the
+`persistence.unit-rolled-back` row with the reason. The hand undo only
+ever put back the one thing it remembered. **Otherwise it answers false
+and changes nothing, and the hand undo below runs**: no unit, units off, a
+degraded unit, memory mode's directory (no image), a key a job has written
+since, and a unit marked as carrying several operations
+(`writeScope.carriesSeveral()`: a SCIM Bulk, whose every write runs as a
+savepoint of it, so a refused create undoes itself and not the creates
+answered 201 beside it; the review of #2933). The five that ask: SCIM's
+create (`undoCreate()`), a registration
+that did not finish (`Registration.compensate()`, whose hand delete still
+tells observers), a service account that cannot be flagged, the LDIF
+import, and a product realm whose administrator got no password.
+`tests/unit_retires_compensations.js` runs each refusal inside a unit on
+the ldif store (with `undoOperation()` answering false, the five sections'
+second checks go red); the hand path's tests call the actions with no unit
+and still pass through it. **What the operation writes AFTER asking is undone with it**, so a
+count that must stand is written as writer 0: a registration's failed
+attempt (`registration_signups.ts` `failed()`, `writeScope.independent()`),
+which otherwise went with the undo and let a link be tried for ever.
+**A new operation that refuses after writing
+asks the unit the same way**, and keeps a hand undo only for the cases the
+unit cannot cover.
+
+**The hand undos, the fallback** (an earlier step undone when a later one
+fails), beside the restore above: SCIM's create, the
 dynamic registration, a reused realm id, and the LDIF application import
 (`STS-REG-0352`: the entry deleted again, its fine-grained policy REMOVED
 rather than retired, `FgaPolicies.discard()`, and the delete row marked as
@@ -1717,7 +1766,36 @@ node is the store's business, as before.
   the rest back (STS-STORE-0197, not 0188: the key was not in a save in
   flight, a job read the value).
 * **A WRITE AFTER ITS UNIT ENDED** is writer 0's and said once per call
-  site (STS-STORE-0193); it is what `afterCommit()` is for.
+  site (STS-STORE-0193); it is what `afterCommit()` is for. **Except after
+  a SAVEPOINT (#2934)**: a write's consequence runs in a promise job that
+  inherits the savepoint's context and often runs after it ended, so it is
+  given to the open unit around it (`writerRec()`, `lateHome()`) — kept or
+  undone with that unit when the savepoint committed, and undone in the
+  next turn (or at that unit's end, first) when the savepoint was rolled
+  back. Before it, an `account_review.activity` filing outlived a failed
+  SCIM request, which is why single SCIM writes were not savepoints until
+  then. A write after a TOP-LEVEL unit ended is still writer 0's, so an
+  observer that awaits I/O before it files can still outlive a rollback
+  (it can ask `writeScope.rolledBack()` first; not done yet).
+  **What it costs, and what goes with it** (the review of #2937):
+  * the doomed savepoint is not one of its operation's own: it is left out
+    of `children` (so `outside()` does not refuse the operation as inside a
+    savepoint, STS-STORE-0211) and out of `unitStats()`'s `begun` and
+    `rolledBack`; `lateKept` and `lateUndone` count the late WRITES;
+  * `compensate()` and `insideUnit()` ask `currentOrLate()`, the same walk,
+    so a late job's compensation is registered with the unit its writes go
+    to, and a direct send from it is refused as inside an operation;
+  * a savepoint that was an operation of its own — doomed by
+    `undoOperation()`, or one operation of a unit that `carriesSeveral()`
+    — is audited when rolled back (`persistence.unit-rolled-back`, named
+    `<operation> (<savepoint>)`), as a refused SCIM create was when it was
+    its request's whole unit;
+  * **a one-turn window of refusals**: an unrelated request that writes the
+    same non-independent row in the same turn as the doomed savepoint's
+    late write (`account_review`'s hint rows, a counter) depends on it, and
+    is refused 503 `STS-STORE-0194` when it is undone, where before it
+    would at most have waited. It is rare, and the refusal carries a
+    `Retry-After`.
 * **THE AUDIT ROW AND THE CALL METRICS ARE INDEPENDENT** (`audit.record()`,
   `app.js`'s call log): an attempt is a fact, and its sequence number and
   chain head would be reused by a rollback. **So are an accepted
@@ -2318,7 +2396,13 @@ storm, which is what opened #1590, was these key rows.
   directory, minted. The waiting key rows count as a part, so a flush with
   only a directory write and key rows waiting goes as one transaction. A
   flush that fails gives its key rows back to the queue, whose own
-  transaction writes them.
+  transaction writes them — one whose COMMIT went through and whose
+  lost-insert merges after it failed included, so a key row can be written
+  twice (a merge: the same row), and a data-key row then reserves a second
+  block of its encryption count. **Key rows join a flush only when they are
+  waiting as it starts**: a unit's key rows are not promised its
+  transaction, so this is a cost measure, not a part of the unit's
+  atomicity.
 * **THE MINTED BATCH JOINS WHEN IT CAN BE HANDED STRAIGHT OVER**
   (`minted.joinable()`, `minted.flush({ via })`): nothing else of it is in
   flight or waiting in an open batch, so the take neither waits for a slot
@@ -2489,20 +2573,24 @@ a rejection, so the job goes on to its next item.
 | krbtgt rotation | `rotateKrbtgt()`: an entry made and then a key it could not store |
 | Kerberos service keys | each `rotateServicePrincipal()` |
 | CA renewal | each `renewCaCertificate()`, tier by tier |
-| credential signers | each family's `rotateFamilyAsync()` |
-| request-decryption keys | `rotateEncryptionKeys()`, the kinds together |
+
+**A ROTATION OF A REALM'S KEY SET IS NOT AN ITEM** (the #2766 review, no.
+2): the signing rotation, the credential signers and the request-decryption
+keys. `keystore.replaceKeySet()` puts a set in use, queues its row and
+publishes its keys at once, and none of it is a unit's write, so an item
+round it undid nothing while this file said it did. A signing rotation
+refused half way leaves what had moved moved: the keys it retired stay on
+standby for their grace, and the next run rotates the rest. Building the new
+set whole and replacing it once at the end is #2781, after #2750's keystore
+changes.
 
 **The service-account rotation is not an item.** It pushes the new password
 to its destination first and commits it second (3cd/3ce). Undoing the
 commit after the push would leave the destination holding a password the
 directory does not, and its own `failed()` records are what must stand.
-**Nor is the signing rotation** (the review of #2766): its promotions go
-through `keystore.replaceKeySet()`, which publishes the new generation as
-confirmed and records nothing a unit can put back, so an item would claim a
-rollback it cannot do. Each move stands once made, and a refusal leaves the
-earlier ones for the next rotation. Making `replaceKeySet()` unit-aware is
-the way to make it one, after #2750's keystore changes.
-`tests/unit_job_items.js` holds the item semantics and these sites.
+`tests/unit_job_items.js` holds the item semantics, these sites, and a real
+krbtgt and a real signing rotation refused; `unit_held_directory.js` (N)
+three service keys rotated as items with one beaten by another node.
 
 **Not yet here: cells across tiers** (rcbj's Q5, a compensating rollback of
 the cell half). It needs one transaction per tier's flush, which is P4a's

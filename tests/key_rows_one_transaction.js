@@ -472,6 +472,47 @@ async function sectionG(t) {
   log.debug("Leaving sectionG().");
 }
 
+async function sectionH(t) {
+  log.debug("Entering sectionH().");
+  t.log.info('=== H. a flush that throws before its transaction ===');
+  // The #2928 review: a synchronous throw after the key rows were taken
+  // skipped `failed()`, so they were never given back to the queue.
+  const state = {};
+  const driver = driverWith(state);
+  state.release();
+  driver.saveDirectory = function () {
+    throw new Error('thrown before any statement');
+  };
+  const key = settled(driver.mergeKeys('h-1', 'cipher', function () {
+    return 'written';
+  }));
+  // In the same turn as the merge, before the queue's own drain takes it.
+  let thrown = null;
+  let flushing = null;
+  try {
+    flushing = driver.saveTogether({ directory: { realms: [] } });
+  } catch (e) {
+    log.debug("Caught in sectionH(): " + ((e && e.message) || e));
+    thrown = e;
+  }
+  const flush = thrown ? { ok: false, error: thrown, sync: true }
+    : await settled(flushing);
+  // Bounded: a key row nobody gives back is never answered.
+  const answer = await Promise.race([key, new Promise(function (resolve) {
+    setTimeout(function () {
+      resolve({ ok: false, error: 'never answered in 3 s' });
+    }, 3000);
+  })]);
+  t.check(!flush.ok && !flush.sync && /thrown before any statement/.test(
+    String(flush.error && flush.error.message)),
+          'H1. the flush\'s caller gets the throw as a rejection, not ' +
+          'thrown', JSON.stringify({ ok: flush.ok, sync: !!flush.sync }));
+  t.check(answer.ok && answer.value.written,
+          'H2. the key row it had taken was written by the queue\'s own ' +
+          'transaction', JSON.stringify(answer));
+  log.debug("Leaving sectionH().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await sectionA(t);
@@ -481,6 +522,7 @@ async function run(t) {
   await sectionE(t);
   await sectionF(t);
   await sectionG(t);
+  await sectionH(t);
   log.debug("Leaving run().");
 }
 

@@ -260,6 +260,8 @@ import fedLinks = require('../federation/federation_links');
 // Every SCIM error this module sends carries an STS-SCIM-* code on the
 // response — see common/error_codes.js. A leaf.
 import errorCodes = require('../common/error_codes');
+// The unit a refused create is rolled back by (#1590 P8).
+import writeScope = require('../persistence/write_scope');
 // The mode (common/mode.js): which of the two warnings `GET /scim` draws is
 // true in this realm (#543 round 2).
 import mode = require('../common/mode');
@@ -2269,9 +2271,26 @@ class Scim {
     // Q1). An exception half-way through a create is not that: answered
     // 500, its unit of work is rolled back.
     const claimed = this.claimedIngress(type, handler);
+    // EACH WRITE IS A SAVEPOINT OF THE REQUEST'S UNIT (#1590 P8, the review
+    // of #2933). A Bulk's operations are answered one by one (RFC 7644
+    // section 3.7), so one refused after it wrote must take back only its
+    // own writes: `undoCreate()`'s `undoOperation()` dooms `current()`,
+    // which is this savepoint. A single write is one too since #2934, which
+    // gave a consequence run after the savepoint ended (an
+    // `account_review.activity` filing) to the request's unit; before it,
+    // that write outlived the request's rollback (`unit_atomicity.js` B).
+    // Outside a unit, or with units off, it runs as it always did.
+    const inSavepoint = (resource, data, ctx) => {
+      if (!writeScope.current()) {
+        return claimed(resource, data, ctx);
+      }
+      return writeScope.unit('a SCIM ' + type + ' write', () => {
+        return claimed(resource, data, ctx);
+      });
+    };
     return async (resource, data, ctx) => {
       try {
-        return await claimed(resource, data, ctx);
+        return await inSavepoint(resource, data, ctx);
       } catch (e) {
         log.debug("Caught in the SCIM " + type + " ingress: " +
                   ((e && e.message) || e));
@@ -2701,6 +2720,14 @@ class Scim {
         // through undoCreate(), which deletes what this request made.
         let createdHere = '';
         const undoCreate = (err: any): any => {
+          // THE UNIT FIRST (#1590 P8): where it holds the entry's image it
+          // undoes everything this request wrote, the entry with the rest;
+          // the delete below is for where it cannot (memory mode, units
+          // off).
+          if (createdHere && writeScope.undoOperation(
+            'a SCIM create that was refused', [['d', createdHere]])) {
+            createdHere = '';
+          }
           if (createdHere) {
             // `undo`: a person who never stood is told nothing, and no
             // observer hears of an account removed (#1590 P1, as a service
@@ -4121,6 +4148,11 @@ class Scim {
         // read and ended for the batch together, not one person at a time.
         const bulk = new SCIMMY.Messages.BulkRequest(body,
                                                      this.bulkMaxOperations());
+        // SEVERAL OPERATIONS IN ONE UNIT (#1590 P8): never doomed whole by
+        // one operation's undo; each write is a savepoint of it.
+        writeScope.carriesSeveral('a SCIM Bulk of ' +
+          (Array.isArray(body && body.Operations) ? body.Operations.length
+            : 0) + ' operation(s)');
         const result = await directory.inPersonBatch(() => {
           return bulk.apply([SCIMMY.Resources.User, SCIMMY.Resources.Group],
                             { req: req });

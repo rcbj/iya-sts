@@ -3704,11 +3704,69 @@ function attributeMapProblem(value) {
 // ---------------------------------------------------------------------------
 const UNMAPPED_CAP = FederationProperties.UNMAPPED_CAP;
 const UNMAPPED_REFRESH_MS = FederationProperties.UNMAPPED_REFRESH_MS;
+// TWO NODES recording names for one relationship each wrote the list they
+// read, so one node's new names could vanish until a sign-in brought them
+// again (#2903). The rows merge (`mergeUnmapped()`): the union of the
+// names, each the copy seen later, the earlier `first` kept, and the cap
+// applied by `last` as `recordUnmapped()` applies it. Display only.
 const unmappedSeen = realms.map({ persist: 'federation.unmapped',
                                  retain: 'age',
+                                 mergeRow: function (mine, theirs) {
+                                   return mergeUnmapped(mine, theirs);
+                                 },
+                                 mergeOnApply: true,
                                  // One row every sign-in through the
                                  // relationship writes (#1590).
                                  independent: 'what a partner sent was sent' });
+
+/**
+ * Two nodes' copies of one relationship's unmapped names, merged (#2903):
+ * the store's `mergeRow`. Pure, and the same whichever side is `mine`.
+ *
+ * @param mine - this node's copy, or null
+ * @param theirs - the stored copy, or null
+ * @returns `{ names }`, at most UNMAPPED_CAP of them
+ */
+function mergeUnmapped(mine, theirs) {
+  log.debug('Entering mergeUnmapped().');
+  if (!mine || !theirs) {
+    log.debug('Leaving mergeUnmapped(). One side.');
+    return mine || theirs;
+  }
+  const names = {};
+  [mine, theirs].forEach(function (row) {
+    const held = (row && row.names) || {};
+    Object.keys(held).forEach(function (key) {
+      const one = held[key];
+      const was = names[key];
+      if (!one) {
+        return;
+      }
+      if (!was) {
+        names[key] = Object.assign({}, one);
+        return;
+      }
+      const later = (one.last || 0) > (was.last || 0) ||
+        ((one.last || 0) === (was.last || 0) &&
+         JSON.stringify(one) > JSON.stringify(was)) ? one : was;
+      const firsts = [Number(one.first) || 0, Number(was.first) || 0]
+        .filter(function (at) {
+          return at > 0;
+        });
+      names[key] = Object.assign({}, later, {
+        first: firsts.length ? Math.min.apply(null, firsts) : later.first });
+    });
+  });
+  const kept = Object.keys(names).sort(function (a, b) {
+    return (names[b].last - names[a].last) || (a < b ? -1 : 1);
+  }).slice(0, UNMAPPED_CAP);
+  const out = {};
+  kept.forEach(function (key) {
+    out[key] = names[key];
+  });
+  log.debug('Leaving mergeUnmapped(). ' + kept.length + ' name(s).');
+  return { names: out };
+}
 
 /**
  * Records the names a partner sent that were not written, for the console.
@@ -4799,6 +4857,7 @@ module.exports = {
   // and by nothing else.
   releaseFilterFor: releaseFilterFor,
   recordUnmapped: recordUnmapped,
+  mergeUnmapped: mergeUnmapped,
   unmappedOf: unmappedOf,
   create: create,
   update: update,

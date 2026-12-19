@@ -335,6 +335,9 @@ const GLOBAL_MINTED = {
   // the two administrators and the operation's body; no resident's data.
   'dualControl.requests': 'administrator acts held for a second ' +
     'administrator',
+  // The request worker threads a front reaped (#2825), read by the
+  // dual-control job wherever it runs: global, as the requests are.
+  'dualControl.goneThreads': 'the request worker threads that have gone',
   'mail.templates': 'a realm\'s wording of its messages',
   'oauth2.commandIssuer': 'the issuer a realm\'s provider commands use',
   'oauth2.commandMetadata': 'what each client says it supports',

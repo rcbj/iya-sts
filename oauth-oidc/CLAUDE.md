@@ -92,6 +92,26 @@ so must `admin-ui/admin.ts`.
    opaque, and an outstanding handle keeps resolving after a flip back to
    `jwt`, because `lookup()` does not read the setting.
 
+   **The miss limit is counted where every node counts it at the doors that
+   can wait (#2903)**: introspection, revocation and the `/admin-api` gate
+   call `noteMissShared()`, which is `websecurity.attemptShared()`, so a
+   guesser spreading misses over N nodes no longer has N budgets there.
+   **The resource doors count there too since #2935** (rcbj, 2026-12-18):
+   `presentedAccessToken()` (`dpop.ts`) is synchronous and has some eighty
+   callers, so `noteMiss()` still ANSWERS from this process's bucket, and
+   `websecurity.attemptAndShare()` counts the same miss in the shared window
+   beside it, raising the local bucket to the cluster's count once that is
+   past the limit. The bound is per PROCESS (each request worker has its own
+   gap until the replicated bucket reaches it), K of them: about the limit N
+   plus K against a guesser one attempt at a time, and N plus K times min(N,
+   the attempts each process answers before its first count past the limit
+   comes back) against a burst, which sent to every process at once can
+   still get K times N. What it asks of the store is bounded
+   (`common/CLAUDE.md`, *The limiter counts in the store every node
+   shares*). Exactness is not bought with an await at eighty call sites
+   because a miss is answered 401 either way and the handle is 256 bits: the
+   limit is defence in depth.
+
    **There is no new scheduler job.** Expiry is `expiresAt` on the row (so
    `persistence.minted-expiry-purge` takes it), a delete when the row is
    read past `exp`, the cap at insert, and
@@ -5647,6 +5667,12 @@ rcbj's answers were every recommendation:
     resumed with Last-Event-ID up to `oauth2.commandStreamResumes`.
   * The register `oauth2.commandAccounts` records what each relying party
     SAID, keyed by the `sub` that client knows (pairwise aware).
+  * It and `oauth2.commandMetadata` are written whole by whichever node
+    recorded a delivery's answer, so both MERGE to the later recorded copy
+    (`ProviderCommands.laterRow()`, `updatedAt` and `learnedAt`, a tie on
+    the row's text; #2903): two answers committing out of order no longer
+    leave the older standing. Whether two deliveries for one account can
+    overlap at all was not shown; the merge holds either way.
   * An ephemeral-subject client (#149) is sent no account command.
 * **The issuer** comes from the request that started a command, and is
   remembered per realm. An automatic command uses a pinned `oauth2.issuer` or

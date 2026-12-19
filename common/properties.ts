@@ -387,6 +387,8 @@ class CommonProperties {
   static readonly LINGER_IDLE_MS = 5000;
   // common/loop_slices.js
   static readonly SLICE = 500;
+  // common/mail_factor.ts: the shared window of emailed-factor failures
+  static readonly MAIL_FAILURE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
   // common/mail.ts
   static readonly AMBIGUITY_CLAIM_MS = 24 * 60 * 60 * 1000;
   // common/mail.ts
@@ -813,6 +815,11 @@ class CommonProperties {
   static readonly FAILURE_QUIET_MS = 900000;
   // common/websecurity.ts
   static readonly MAX_BUCKETS = 20000;
+  // common/websecurity.ts: how many buckets one process counts in the
+  // shared window at once from attemptAndShare() (#2935); past it a miss
+  // is counted here only, so a flood cannot queue the store's few
+  // connections in front of every other door's count
+  static readonly SHARED_COUNTS_IN_FLIGHT = 16;
   // common/xml_rsa_grandfathered.js
   static readonly CLAIM_MS = 10 * 60 * 1000;
   // common/xml_rsa_grandfathered.js
