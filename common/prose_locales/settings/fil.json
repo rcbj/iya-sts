@@ -14159,6 +14159,14 @@
     "en": "807b209cdd2761ef",
     "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Ipakita ang Self-service"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Naka-on, ang default, maaaring ipakita ng user portal ang pahinang ito. Naka-off, wala ang pahina sa column at ang direktang pagbisita ay walang iginuguhit mula rito. Ang naka-off ang mananaig sa isang kredensyal na hawak na ng tao. Ang naka-on ay hindi ibinabalik ang pahinang pinatay ng isang protocol switch."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Ipakita ang Mga role na pag-aari mo"

@@ -14159,6 +14159,14 @@
     "en": "807b209cdd2761ef",
     "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
   },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Mostrar Autoservicio"
+  },
+  "portalPages.selfService|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activado, el valor predeterminado, el portal de usuario puede mostrar esta página. Desactivado, la página queda fuera de la columna y una visita directa no dibuja nada de ella. Desactivado prevalece sobre una credencial que la persona ya posee. Activado no devuelve una página que un interruptor de protocolo haya desactivado."
+  },
   "portalPages.ownedRoles|label": {
     "en": "66ac0bc1b4e61507",
     "text": "Mostrar Roles de los que es propietario"

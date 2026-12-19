@@ -2784,6 +2784,38 @@ person is encrypted to decides who can read their reset links. The username
 is always the token's subject. The logic is `common/openpgp_keys.ts`
 (`common/CLAUDE.md`); the words are `portalOpenpgp`'s, every base catalog.
 
+## `/portal/self-service`: THE HOSTED SELF-SERVICE PAGE (#1395 phase 3, 2026-12-19)
+
+`portal_registration.ts` held `/account-api/self-service` from PR #2754,
+an API only; phase 3 of #1395 asks for a hosted page as well, and this is
+it. `GET /account-api/self-service` (`selfServiceView()`) is the page's
+view and `web_self_service.ts` draws it. The page holds no rule: what is
+offered is `RegistrationPolicy.allowed()` over the realm's switches, and
+every refusal is the operation's.
+
+* **The master switch off is a 200 that offers nothing**, not the 403 the
+  acts answer, because the column already hides the page then
+  (`PortalOffers`' `selfService`, `selfService.enabled` AND
+  `portalPages.selfService`), and `tests/account_api.js` draws every page
+  for a person who is signed in.
+* **A section that is off reads nothing.** The view reads a store only for
+  a section its switch offers; a section that cannot be read says
+  `readable: false` and the rest is drawn.
+* **One form per profile attribute**, so a save writes that attribute and
+  no other (a whole-profile form would write every value back), and a
+  value held several times is one line each. The runtime's
+  `typedFields()` gained `data-lines`, `data-boolean` and
+  `data-object="attributes"` for it; `tests/account_api.js` 2d reads a
+  dotted name's head as the member.
+* **The export is a POST twin** (`postSelfServiceExport`) answering
+  `files`, because the runtime saves an act's files and a GET answer is a
+  page's view. It changes nothing and records the GET's audit row.
+* **A deletion request answers `signedOut: true`**: the account is
+  disabled, and the next page would be refused.
+* **The view asks for a recent sign-in**, as the GETs it draws from do.
+
+`tests/self_service_portal.js` holds all of it.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on

@@ -524,7 +524,14 @@ const NAV = [
       // names: a language of a name or address, not a credential. Drawn
       // by `portal_claim_locales.ts`.
       { path: BASE + '/claim-languages', label: 'Claim languages',
-        heading: 'Names and addresses in another language' }
+        heading: 'Names and addresses in another language' },
+      // SELF-SERVICE (#1395). Under *Your account*, last: the realm's
+      // optional self-service — the profile, mechanisms, linked providers,
+      // sessions, export and deletion — on one page over
+      // `/account-api/self-service`, shown only while the realm's master
+      // switch is on. Drawn by `web_self_service.ts`.
+      { path: BASE + '/self-service', label: 'Self-service',
+        heading: 'Manage your account' }
     ] },
   // RESOURCES I OWN (#604, rcbj): what the owner fields on roles, groups,
   // service accounts and applications name this person — or a group they are

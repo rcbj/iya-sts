@@ -2655,6 +2655,7 @@ definition already lets them edit stays editable either way. See
 | `portalPages.email` | `STS_PORTAL_PAGES_EMAIL` | `true` | yes | Whether the user portal shows Email. |
 | `portalPages.pseudonyms` | `STS_PORTAL_PAGES_PSEUDONYMS` | `true` | yes | Whether the user portal shows Sign-in names. |
 | `portalPages.claimLanguages` | `STS_PORTAL_PAGES_CLAIM_LANGUAGES` | `true` | yes | Whether the user portal shows Claim languages. |
+| `portalPages.selfService` | `STS_PORTAL_PAGES_SELF_SERVICE` | `true` | yes | Whether the user portal shows Self-service. |
 | `portalPages.ownedRoles` | `STS_PORTAL_PAGES_OWNED_ROLES` | `true` | yes | Whether the user portal shows Roles you own. |
 | `portalPages.ownedGroups` | `STS_PORTAL_PAGES_OWNED_GROUPS` | `true` | yes | Whether the user portal shows Groups you own. |
 | `portalPages.ownedServiceAccounts` | `STS_PORTAL_PAGES_OWNED_SERVICE_ACCOUNTS` | `true` | yes | Whether the user portal shows Service accounts you own. |
