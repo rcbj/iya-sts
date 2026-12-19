@@ -1405,6 +1405,34 @@ async function child() {
                 unknownFold.json.errors),
               createdWhileUnknown: false, known: knownFold.status };
 
+  // #3024: THE MARK IS ASKED BEFORE A MISS IS JUDGED. A process that had
+  // never read the fold backfill's done mark answered its first step 2
+  // "not known" on a store whose keys were long complete. Here the fold is
+  // "not known" until the mark's read has answered, as `personFoldTaken()`
+  // is in such a process; step 2 must await that read and then pass.
+  const backfill = require('../persistence/fold_index_backfill');
+  const realPrime = backfill.primeAsync;
+  let markSeen = false;
+  let primed = 0;
+  backfill.primeAsync = function () {
+    primed += 1;
+    return new Promise(function (resolve) {
+      setImmediate(function () {
+        markSeen = true;
+        resolve(true);
+      });
+    });
+  };
+  const realFoldMark = ldap.personFoldTaken;
+  ldap.personFoldTaken = function () {
+    return markSeen ? realFoldMark.apply(this, arguments) : null;
+  };
+  const markToken = signups.mint('foldmark@x.example').token;
+  const afterMark = await nat(body('foldmark'), null, markToken);
+  ldap.personFoldTaken = realFoldMark;
+  backfill.primeAsync = realPrime;
+  out.mark3024 = { status: afterMark.status, primed: primed };
+
   // R8-1: THE TIME TO THE ANSWER AT THE CLIENT, over HTTP to this
   // listener: step 1 for a held and a free address, the resend for a
   // pending registration and an unknown address. Each sample has its own
@@ -2123,6 +2151,11 @@ async function run(t) {
           'yet known is refused six times with a sentence to try again, ' +
           'none counted against the link, which works once it is known',
           say(got.r78));
+  t.check(got.mark3024 && got.mark3024.status === HttpStatus.CREATED &&
+          got.mark3024.primed >= 1, '#3024. step 2 reads the fold ' +
+          'backfill\'s done mark before it judges a miss, so a process ' +
+          'that had not yet seen the mark does not refuse 503',
+          say(got.mark3024));
   // THE AUC'S BOUNDS. An answer that waits for its branch's work reads
   // 1.0 here (the resend's hash: 74 ms against 2 ms); a clean run reads
   // 0.40 to 0.51, with a bias of a tenth of a millisecond that the
