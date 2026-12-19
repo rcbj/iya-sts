@@ -2,6 +2,7 @@
 title: "A SAML 1.1 federation sends the plain assertion consumer URL as its shire"
 kind: fixed
 issue: 2979
+pr: 2983
 ---
 
 A sign-in this service starts at a SAML 1.1 partner now sends `shire` as
