@@ -213,6 +213,10 @@ import deviceRecognition = require('../common/device_recognition');
 // it requires `persistence.js` lazily and registers nothing. See
 // sessionEndOnce() below.
 import clusterClaims = require('../cluster/cluster_claims');
+// WHAT THE CLUSTER BARRIER DID FOR A REQUEST (#2101), said on
+// STS-AUTHN-0346's line. A LIBRARY (rule 3) that `common/app.js` has
+// already loaded at #2; it requires persistence lazily and nothing here.
+import clusterBarrier = require('../cluster/cluster_barrier');
 // THE SCHEDULER (#49), for the session-expiry job registered at the foot of
 // this file. A LIBRARY (rule 3) that requires nothing of this one.
 import scheduler = require('../cluster/scheduler');
@@ -1302,6 +1306,7 @@ interface AuthnDeps {
   bcp: typeof bcp;
   audit: typeof audit;
   clusterClaims: typeof clusterClaims;
+  clusterBarrier: typeof clusterBarrier;
   errorCodes: typeof errorCodes;
   accountState: typeof accountState;
   webauthnVerifier: typeof webauthnVerifier;
@@ -1430,6 +1435,7 @@ class Authn {
       bcp: bcp,
       audit: audit,
       clusterClaims: clusterClaims,
+      clusterBarrier: clusterBarrier,
       errorCodes: errorCodes,
       accountState: accountState,
       webauthnVerifier: webauthnVerifier,
@@ -2936,6 +2942,35 @@ class Authn {
   }
 
   // ---------------------------------------------------------------------------
+  // WHAT THE CLUSTER BARRIER HAD DONE FOR THIS REQUEST WHEN A SELECTION
+  // TICKET WAS IGNORED (#2101). Seen once in the cluster mode: a sign-in
+  // on node A, and 36 ms later node B still held the arrival copy of the
+  // session. The line names the session only by a digest
+  // (`clusterBarrier.keyTag()`, the same one a replication row's debug
+  // line uses), and says the node, the pool's ticket, the request's pass
+  // through rule 1 or that it had none, and where this process's change
+  // log stands now. Never decides anything.
+  // ---------------------------------------------------------------------------
+  private barrierEvidence(req, row) {
+    const { log, clusterBarrier } = this.deps;
+    log.debug("Entering Authn.barrierEvidence().");
+    let out = '';
+    try {
+      out = 'Session ' + (row && row.sid
+        ? clusterBarrier.keyTag(row.sid) : '(none)') + '; ' +
+        clusterBarrier.describePass(req);
+    } catch (e) {
+      // Evidence for a log line must not fail the request it describes.
+      log.debug("Caught in Authn.barrierEvidence(): " +
+                ((e && e.message) || e));
+      out = 'cluster barrier: not described (' +
+        ((e && e.message) || e) + ')';
+    }
+    log.debug("Leaving Authn.barrierEvidence().");
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
   // A SELECTION TICKET ON THIS REQUEST (the plan's section 2, step 1),
   // taken off before any route reads the query and spent at once: a later
   // request carrying it finds nothing. It counts only where it was minted
@@ -3027,7 +3062,8 @@ class Authn {
       log.info(errorCodes.tag('STS-AUTHN-0346') + 'authn: an account ' +
                'selection ticket on ' + path + ' was ignored: ' + why +
                (ended ? '; the request acts as nobody, and the flow signs ' +
-                        'in again as that account' : '') + '.');
+                        'in again as that account' : '') + '. ' +
+               this.barrierEvidence(req, row) + '.');
       log.debug("Leaving Authn.spendAccountTicket(). Ignored.");
       return;
     }

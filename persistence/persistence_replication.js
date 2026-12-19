@@ -138,6 +138,11 @@ function createReplication(label) {
   const tierLabel = String(label || '');
   const log = bunyan.createLogger({ name: 'sts-persistence-replication' +
                                           (tierLabel ? '-' + tierLabel : '') });
+  // REGISTERED SINCE #2101 (2026-12-19), so `global.logLevel` reaches it:
+  // it kept the level bunyan gave it (info) whatever the setting said, and
+  // the per-row "applied seq" line below, which a stale read across nodes
+  // is told by, could never be written.
+  config.registerLogger(log);
   log.debug("Entering createReplication(). " + (tierLabel || 'main'));
 
   // The driver, and the appliers `persistence.js` hands over — one per kind.
@@ -250,6 +255,10 @@ function createReplication(label) {
   // its target.
   let pullsStarted = 0;
   let lastCompletedStartNo = 0;
+  // WHEN THAT NEWEST FINISHED PULL STARTED (#2101), for the barrier's line:
+  // a request whose barrier was met by a pull that started before the
+  // request arrived was met too early, and only the instant can show it.
+  let lastCompletedStartedAt = 0;
 
   // Holes older than HOLE_EXPIRE_MS, and the oldest beyond MAX_HOLES, are given
   // up on. ONE log line per pass however many went, with the count, because a
@@ -707,6 +716,15 @@ function createReplication(label) {
     // proves nothing either, so the loop below starts another, up to a bound.
     // -------------------------------------------------------------------------
     const needNo = pullsStarted;
+    // WHICH PULL ANSWERED, said on the answer for the cluster barrier's
+    // line (#2101): the pull this call needed to be passed (`needPull`;
+    // any pull numbered above it will do), the one that did (`byPull`) and
+    // when that one started. Read by nothing that decides.
+    const askedAt = Date.now();
+    function which() {
+      return { needPull: needNo, byPull: lastCompletedStartNo,
+               byPullStartedAt: lastCompletedStartedAt, askedAt: askedAt };
+    }
 
     // THE PULL IN FLIGHT, OR THE DEADLINE, WHICHEVER COMES FIRST
     // (2026-10-07). This waited for the pull alone, and the deadline was read
@@ -756,8 +774,11 @@ function createReplication(label) {
       log.debug("Entering step().");
       if (lastCompletedStartNo > needNo) {
         log.debug("Leaving step(). Caught up.");
-        return Promise.resolve({ caughtUp: true, applied: applied,
-                                 target: highest, coordinating: true });
+        return Promise.resolve(Object.assign({ caughtUp: true,
+                                               applied: applied,
+                                               target: highest,
+                                               coordinating: true },
+                                             which()));
       }
       if (Date.now() >= deadline) {
         // A BOUND rather than a spin. Reaching it means something is wrong with
@@ -772,8 +793,11 @@ function createReplication(label) {
                  'workers.readBarrierTimeoutMs has passed).' +
                  pullCostText());
         log.debug("Leaving step(). Gave up.");
-        return Promise.resolve({ caughtUp: false, applied: applied,
-                                 target: highest, coordinating: true });
+        return Promise.resolve(Object.assign({ caughtUp: false,
+                                               applied: applied,
+                                               target: highest,
+                                               coordinating: true },
+                                             which()));
       }
       log.debug("Leaving step().");
       // WAITED OUT RATHER THAN POLLED. This slept 5ms per turn while a pull
@@ -924,8 +948,9 @@ function createReplication(label) {
     // accounted for 508 ms of it by kind, and the line could not say where
     // the other eighteen seconds went; pullCostText() now says, and what is
     // still unaccounted is named as such.
-    const cost = { startedAt: Date.now(), queryMs: 0, applyMs: 0, rows: 0,
-                   kinds: {}, kindMs: {}, applyingSince: 0, current: null,
+    const cost = { startNo: startNo, startedAt: Date.now(), queryMs: 0,
+                   applyMs: 0, rows: 0, kinds: {}, kindMs: {},
+                   applyingSince: 0, current: null,
                    prepareMs: {}, preparing: null, turns: 0, turnMs: 0,
                    turnMaxMs: 0, turning: 0, holesMs: 0, holing: 0 };
     pullCost = cost;
@@ -1185,7 +1210,10 @@ function createReplication(label) {
       });
     }).then(function () {
       pulls++;
-      lastCompletedStartNo = Math.max(lastCompletedStartNo, startNo);
+      if (startNo > lastCompletedStartNo) {
+        lastCompletedStartNo = startNo;
+        lastCompletedStartedAt = cost.startedAt;
+      }
       lastPullAt = new Date().toISOString();
       lastError = '';
       running = false;
@@ -1428,6 +1456,22 @@ function createReplication(label) {
           cost.kindMs[row.kind] = (cost.kindMs[row.kind] || 0) +
             (Date.now() - began);
           cost.current = null;
+        }
+        // EACH ROW, BESIDE THE CLUSTER BARRIER'S PASSES (#2101): under
+        // STS_LOG_LEVEL=debug a request's pass and the rows its pull
+        // applied are in one stream, so a stale read can be told from a
+        // row that never arrived. The key is a digest, never the key: a
+        // minted change's key can name a credential's stored name.
+        // A minted change's key leads with its store's handle
+        // (`authn.sessions`), which is said; any other key is only digested.
+        if (log.debug()) {
+          const parts = String(row.key || '').split('\u0000');
+          log.debug('replication: applied seq ' + row.seq + ' ' + row.kind +
+                    ' "' + (parts.length > 1 ? parts[0] : '') +
+                    '" realm "' + (row.realm || '') + '" key ' +
+                    require('../cluster/cluster_barrier')
+                      .keyTag(row.key) + ' from ' + row.origin +
+                    ' in pull ' + (cost ? cost.startNo : '?') + '.');
         }
         return out;
       };
@@ -2624,6 +2668,7 @@ function createReplication(label) {
     holesAbandoned = 0;
     pullsStarted = 0;
     lastCompletedStartNo = 0;
+    lastCompletedStartedAt = 0;
     groupsExtended = 0;
     stopped = false;
     running = false;
