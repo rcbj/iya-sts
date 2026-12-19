@@ -267,6 +267,7 @@ SCIM 2.0. See [SCIM](scim.md#what-is-not-built-yet-and-why).
 | HTTP Digest `qop=auth-int` and `userhash`; HOBA algorithm 1 | The body has passed through the service's parser; there is no user list to search by hash; RSA-SHA1. | Not planned |
 | As a client: Bulk, choosing a scheme from `authenticationSchemes`, pushing a nested group, deleting what was pushed when a client is removed | Every change is its own request, authenticated as configured. | Not scheduled |
 | As a client, in cells: sweeping a provider for users no cell knows | A resource no cell knows may belong to another system (rcbj, 2026-10-13). | Not planned |
+| A person changing their own `userName` or `name` through `/Me` (RFC 7644 section 3.11) | They are [protected fields](ldap.md#protected-fields): only a caller holding ADMIN_WRITE changes them, so a person's name is changed by an administrator or by provisioning (rcbj, 2026-12-19, #2971). The person's other attributes stay writable through `/Me`. | Not planned |
 
 ## Shared Signals
 

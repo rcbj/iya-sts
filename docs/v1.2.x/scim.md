@@ -392,6 +392,9 @@ The record of each item below, with why it is missing and whether it is coming, 
 * The RFC 7643 members listed under *Discovery* above that the directory has
   no place for, and `primary` on a multi-valued member.
 * **`changePassword`**. SCIM carries no password here.
+* A person changing their own `userName` or `name` through **`/Me`**: they are
+  [protected fields](ldap.md#protected-fields), changed only by a caller
+  holding ADMIN_WRITE.
 * A scheme that RFC 7644 section 2 does not name, such as an API key header.
 
 ## Development and product mode
