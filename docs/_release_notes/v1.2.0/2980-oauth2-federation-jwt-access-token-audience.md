@@ -2,6 +2,7 @@
 title: "A plain OAuth 2.0 partner's JWT access token is held to its type and audience"
 kind: security
 issue: 2980
+pr: 2984
 backport: "1.1.x"
 ---
 A plain OAuth 2.0 federation relationship that reads the person off a JWT
