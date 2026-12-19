@@ -243,7 +243,7 @@ const PRS = [
   // The line's form, `## 1.1.x release note` (#2908).
   { number: 10, title: 'A 1.1.x fix', mergedAt: '2026-12-10T00:00:00Z',
     url: 'u', files: [{ path: 'fix.txt' }],
-    body: 'Fixes it.\n\n## 1.1.x release note\n\n### A thing is fixed\n\n' +
+    body: 'Fixes it.\n\n## 1.1.x release note\n\n### Fixed: A thing is fixed\n\n' +
       'Text of the fix.\n\n🤖 Generated with [Claude Code](x)\n' },
   { number: 11, title: 'CI only', mergedAt: '2026-12-11T00:00:00Z',
     url: 'u', files: [],
@@ -635,10 +635,11 @@ function run(t) {
   const devOut = r.out.indexOf(DEV) >= 0 ?
     r.out.slice(r.out.indexOf(DEV)) : '';
   const added = lineOut.split('\n').filter(function (l) {
-    return /^\+### /.test(l);
+    return /^\+#{3,4} /.test(l);
   });
-  t.equal(added.join(' | '), '+### A thing is fixed | ' +
-          '+### Security: An approval covers what was shown',
+  t.equal(added.join(' | '), '+### Security | +#### An approval covers ' +
+          'what was shown ([#12](u)) | +### Fixes | +#### A thing is fixed ' +
+          '([#10](u))',
   'the section holds the note merged after the tag and the develop note ' +
   'whose port carried none; not the `None` note, not the one before the ' +
   'tag, not develop\'s notes for other lines', r.out);
@@ -653,11 +654,12 @@ function run(t) {
     'develop pull request, `ports: #2801` (#2908)', r.out);
   // #2908: the same section on develop's page of the line, a prerelease.
   const devAdded = devOut.split('\n').filter(function (l) {
-    return /^\+(## |### |\*Prerelease)/.test(l);
+    return /^\+(## |#{3,4} |\*Prerelease)/.test(l);
   });
   t.equal(devAdded.join(' | '), '+## 1.1.1 | +' +
-          notes.PRERELEASE_MARKER + ' | +### A thing is fixed | ' +
-          '+### Security: An approval covers what was shown',
+          notes.PRERELEASE_MARKER + ' | +### Security | +#### An approval ' +
+          'covers what was shown ([#12](u)) | +### Fixes | +#### A thing is ' +
+          'fixed ([#10](u))',
   'the develop pull request carries the section, under the prerelease ' +
   'marker (#2908)', devOut);
   t.check(/^\+\+\+ b\/docs\/v1\.1\.x\/release-notes\.md$/m.test(devOut) &&
@@ -712,11 +714,11 @@ function run(t) {
   t.check(/^-1\.1\.0\n\+1\.2\.0$/m.test(m.out) || /the merge of develop/
     .test(m.out), 'VERSION is develop\'s 1.2.0 (by the merge)');
   const mh = m.out.split('\n').filter(function (l) {
-    return /^\+### /.test(l);
+    return /^\+#{3,4} /.test(l);
   });
-  t.equal(mh.join(' | '), '+### Behaviour change: A default changed | ' +
-          '+### Security: An approval covers what was shown | ' +
-          '+### New: A new thing',
+  t.equal(mh.join(' | '), '+### Security | +#### An approval covers what ' +
+          'was shown | +### Behaviour changes | +#### A default changed | ' +
+          '+### New features | +#### A new thing',
   'the loop is folded into the notes, by kind', m.out);
   t.check(/^\+\+\+ b\/docs\/v1\.2\.x\/release-notes\.md$/m.test(m.out),
           'develop\'s page is its docs/v1.2.x/ (#2897)', m.out);
@@ -786,7 +788,7 @@ function run(t) {
       url: 'u', files: [], body: '## 1.1.1 release note\n\n### Late\n\nL.' },
     { number: 21, title: 'Written for the line',
       mergedAt: '2026-12-15T00:00:00Z', url: 'u', files: [],
-      body: '## 1.1.x release note\n\n### On time\n\nO.' }
+      body: '## 1.1.x release note\n\n### Fixed: On time\n\nO.' }
   ];
   const before3 = refs(later);
   const lateR = prepare(later, ['1.1.x', '--dry-run'], late);
@@ -797,7 +799,7 @@ function run(t) {
   'and names the pull request and the line\'s form (#2908)', lateR.err);
   const lineOnly = prepare(later, ['1.1.x', '--dry-run'], [early, late[2]]);
   t.check(lineOnly.status === 0 && /^\+## 1\.1\.2$/m.test(lineOnly.out) &&
-          /^\+### On time$/m.test(lineOnly.out),
+          /^\+#### On time \(\[#21\]/m.test(lineOnly.out),
   'and the line\'s form alone prepares 1.1.2 with it', lineOnly.err);
   t.check(/2799-approval-shown\.md[^\n]*ported in #12, before the last release tag/
     .test(lineOnly.out) && !/^\+### Security: An approval/m.test(lineOnly.out),
