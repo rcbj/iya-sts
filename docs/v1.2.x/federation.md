@@ -95,9 +95,15 @@ The five protocols, and where each differs:
   says so, because that binding signs the query string, a construction this
   service does not build.
 * **SAML 1.1** — there is no request message. The browser goes to the
-  partner's inter-site transfer service with a `TARGET`, and unsolicited
-  responses are forced on for the relationship because there is nothing to be
-  `InResponseTo`.
+  partner's inter-site transfer service with a `TARGET`, a `shire` and a
+  `providerId`, and unsolicited responses are forced on for the relationship
+  because there is nothing to be `InResponseTo`. The `shire` is the plain
+  assertion consumer service URL, `/federation/acs/{id}`, so a partner that
+  compares it exactly against the address it registered accepts it; the
+  sign-in's state rides only in `TARGET` (that address with a `fedctx` query),
+  which the partner posts back unchanged beside the `SAMLResponse`. A
+  `TARGET` that is not that address — a partner-initiated sign-in's — names
+  no sign-in here, and the response is treated as unsolicited.
 * **WS-Federation** — `wa=wsignin1.0` with this service's `wtrealm`; the
   `wresult` carries a SAML 1.1 or SAML 2.0 assertion inside an RSTR.
 * **OpenID Connect** — the authorization code flow by default.
