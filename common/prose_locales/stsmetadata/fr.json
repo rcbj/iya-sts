@@ -3431,6 +3431,14 @@
     "en": "fc2116e31d3ead37",
     "text": "demande quels rôles dynamiques sélectionnables utiliser pour cette connexion, puis établit la session qu’elle avait suspendue avec ce choix"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "DEMANDÉ À NOUVEAU QUAND LES CONDITIONS CHANGENT (#1395). Avec selfService.reacceptance activé (désactivé par défaut), une connexion à l’écran de connexion par une personne dont l’acceptation enregistrée nomme une version des conditions ou de l’avis de confidentialité plus ancienne que celle exigée maintenant est SUSPENDUE après l’étape des rôles et avant toute activité après la connexion, et cette page nomme chaque nouvelle version avec un lien vers elle. Accepter (/authn-api/mfa/{id}/terms) enregistre les versions affichées et démarre la session ; Refuser n’enregistre rien, ne démarre aucune session et revient à l’écran de connexion. Une personne sans acceptation enregistrée n’est pas interrogée, et une entrée qui ne peut pas afficher cette page (fédération, un portefeuille, SPNEGO, un certificat) n’est pas refusée : la personne est interrogée lors de sa prochaine connexion à l’écran. Nécessite un identifiant ?mfa= émis par la connexion suspendue ; le suivre seul répond donc 400."
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "demande à une personne d’accepter de nouvelles conditions ou un nouvel avis de confidentialité, puis établit la session de connexion qu’elle suspendait"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "LE SECOND SECOND FACTEUR (2026-09-10). Une étape de mot de passe réussie pour quelqu’un ayant une application d’authentification enrôlée aboutit ici, et ce point de terminaison demande les six chiffres qu’affiche son application. En cas de succès, la session enregistre amr [\"pwd\",\"otp\"] — la valeur de la RFC 8176, dont l’entrée de registre nomme la RFC 4226 et la RFC 6238 — et acr \"mfa\", le seul cas où ce service peut honnêtement parler de deux facteurs. **LE CODE EST RÉELLEMENT VÉRIFIÉ DANS LES DEUX MODES**, contrairement au mot de passe qui le précède : un vérificateur de mot de passe à usage unique qui accepterait n’importe quels six chiffres ne serait pas permissif, il serait cassé, et c’est l’argument de SPNEGO lu une seconde fois. Débit limité par identité ET par adresse, car six chiffres représentent un million de valeurs et c’est le plus petit espace de recherche du service. LE GET EST LE LIEN *utiliser plutôt un code* de l’écran de clé de sécurité et ne crée rien — il affiche la page pour une étape qui existe déjà, et la refuse à quelqu’un qui ne détient aucun enrôlement. **IL N’ENRÔLE PERSONNE**, ce qui fait toute la différence avec /authn/webauthn à côté : enrôler signifie se voir montrer un secret partagé, cela se fait donc sur /portal/mfa ou lors de l’utilisation d’un lien d’activation, et jamais sur un écran de connexion. Une page de la surface de connexion depuis #572 : le code est envoyé à /authn-api/mfa/{id}/totp."
@@ -3658,6 +3666,10 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
     "en": "26fc9f7a66659a20",
     "text": "HORS SPÉCIFICATION (#1072). Le choix de l’étape des rôles, confronté à l’offre de l’étape et à la politique d’éligibilité de chaque rôle ; la session suspendue démarre avec ce choix."
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "NON SPÉCIFIÉ (#1395). La réponse de l’étape des conditions : acceptées, les versions que l’étape a affichées sont enregistrées sous le verrou d’inscription de la personne (une version relevée entre-temps réaffiche l’étape) et la session suspendue démarre ; refusées, rien n’est enregistré et aucune session ne démarre."
   },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",

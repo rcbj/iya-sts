@@ -3431,6 +3431,14 @@
     "en": "fc2116e31d3ead37",
     "text": "pregunta qué roles dinámicos seleccionables usar en este inicio de sesión y luego establece la sesión retenida con esa elección"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "SE PREGUNTA DE NUEVO CUANDO CAMBIAN LAS CONDICIONES (#1395). Con selfService.reacceptance activado (desactivado de forma predeterminada), un inicio de sesión en la pantalla de inicio de sesión de una persona cuya aceptación registrada nombra una versión de las condiciones o del aviso de privacidad anterior a la exigida ahora queda RETENIDO tras el paso de roles y antes de cualquier actividad posterior al inicio de sesión, y esta página nombra cada nueva versión con un enlace a ella. Aceptar (/authn-api/mfa/{id}/terms) registra las versiones mostradas e inicia la sesión; Rechazar no registra nada, no inicia ninguna sesión y vuelve a la pantalla de inicio de sesión. A una persona sin aceptación registrada no se le pregunta, y una vía que no puede dibujar esta página (federación, una cartera, SPNEGO, un certificado) no se rechaza: a la persona se le pregunta en su próximo inicio de sesión en la pantalla. Necesita un identificador ?mfa= emitido por el inicio de sesión retenido, así que seguirlo sin él responde 400."
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "pide a una persona que acepte nuevas condiciones o un nuevo aviso de privacidad y luego establece la sesión de inicio de sesión que retenía"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "EL SEGUNDO SEGUNDO FACTOR (2026-09-10). Un paso de contraseña que tuvo éxito para alguien con una aplicación de autenticación registrada llega aquí, y este endpoint pide los seis dígitos que muestra su aplicación. Si tiene éxito, la sesión registra amr [\"pwd\",\"otp\"] (el valor de RFC 8176, cuya entrada en el registro nombra RFC 4226 y RFC 6238) y acr \"mfa\", que es el único caso en que este servicio puede decir dos factores con honestidad. **EL CÓDIGO SE COMPRUEBA DE VERDAD EN AMBOS MODOS**, a diferencia de la contraseña que lo precede: un verificador de contraseñas de un solo uso que aceptara cualesquiera seis dígitos no sería permisivo, estaría roto, y es el argumento de SPNEGO leído por segunda vez. Con límite de frecuencia por identidad Y por dirección, porque seis dígitos son un millón de valores y este es el espacio de búsqueda más pequeño del servicio. EL GET ES EL ENLACE *usar un código en su lugar* de la pantalla de llave de seguridad y no crea nada: dibuja la página para un paso que ya existe, y la rechaza para alguien que no tiene ningún registro. **NO REGISTRA A NADIE**, que es toda la diferencia con /authn/webauthn a su lado: registrarse significa que se le muestre a uno un secreto compartido, así que ocurre en /portal/mfa o mientras se gasta un enlace de activación, y nunca en una pantalla de inicio de sesión. Una página de la superficie de inicio de sesión desde #572: el código va a /authn-api/mfa/{id}/totp."
@@ -3658,6 +3666,10 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
     "en": "26fc9f7a66659a20",
     "text": "NO ESPECIFICADO (#1072). La elección del paso de roles, contrastada con la oferta del paso y con la política de elegibilidad de cada rol; la sesión retenida se inicia con ella."
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "NO ESPECIFICADO (#1395). La respuesta del paso de condiciones: si se acepta, las versiones que mostró el paso se registran bajo el bloqueo de registro de la persona (una versión elevada entretanto vuelve a dibujar el paso) y la sesión retenida se inicia; si se rechaza, no se registra nada y no se inicia ninguna sesión."
   },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",

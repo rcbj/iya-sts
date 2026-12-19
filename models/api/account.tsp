@@ -7655,6 +7655,7 @@ model SelfServiceView {
   `marketing`: {
     `offered`: boolean;
     `accepted`: boolean;
+    `canAccept`: boolean;
   };
 }
 
@@ -7684,7 +7685,7 @@ model SelfServiceDeleted {
     `operationId`: "getSelfService",
     `tags`: #["Self-service"],
     `summary`: "What self-service offers you, for the hosted page",
-    `description`: "Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export and a marketing withdrawal are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.\n\nThe door of the portal's `GET /portal/self-service`.",
+    `description`: "Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export, a marketing withdrawal and a marketing opt-in are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.\n\nThe door of the portal's `GET /portal/self-service`.",
     `responses`: #{
       `200`: #{`description`: "The view, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
       `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
@@ -7944,12 +7945,12 @@ op `postSelfServiceDeletion`(
     `operationId`: "postSelfServiceMarketingWithdraw",
     `tags`: #["Self-service"],
     `summary`: "Withdraw marketing consent",
-    `description`: "Appends a marketing-withdrawn line (#1395). It does not delete the earlier acceptance. Allowed when the master is on.",
+    `description`: "Appends a marketing-withdrawn line (#1395). It does not delete the earlier acceptance. Allowed when the master is on. Under the person's registration lock: withdrawing what is already withdrawn appends nothing and answers the same success; a lock that cannot be taken is 409.",
     `responses`: #{
       `200`: #{`description`: "The withdrawal was recorded.", `content`: #{`application/json`: #{`schema`: null}}},
       `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
       `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
-      `409`: #{`description`: "The directory did not store the line.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the line, or another change to the account held its lock.", `content`: #{`application/json`: #{`schema`: null}}},
       `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
     },
     `security`: #[#{`portal`: #["account:manage"]}],
@@ -7958,6 +7959,43 @@ op `postSelfServiceDeletion`(
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`version`: "2026-01"}}}}
   })
 op `postSelfServiceMarketingWithdraw`(
+  `requestBody/content/application~1json/schema`: {
+    `version`?: string;
+  },
+  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/self-service/marketing/accept",
+  "post",
+  #{
+    `operationId`: "postSelfServiceMarketingAccept",
+    `tags`: #["Self-service"],
+    `summary`: "Give marketing consent",
+    `description`: "Appends a marketing line naming `version` (`1` where none is named), the opt-in a person who did not accept at registration, or withdrew since, gives later (#1395). It does not delete an earlier withdrawal. Allowed while the master switch and `selfService.marketingConsent` are on. Under the person's registration lock: accepting what is already accepted appends nothing and answers the same success, so two tabs at once write one line; a lock that cannot be taken is 409.",
+    `responses`: #{
+      `200`: #{`description`: "The consent was recorded.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service or marketing consent is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory did not store the line, or another change to the account held its lock.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/marketing/accept",
+    `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`version`: "2026-01"}}}}
+  })
+op `postSelfServiceMarketingAccept`(
   `requestBody/content/application~1json/schema`: {
     `version`?: string;
   },

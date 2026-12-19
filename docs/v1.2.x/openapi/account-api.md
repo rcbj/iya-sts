@@ -11709,7 +11709,7 @@ Scope: `account:manage`.
 
 **What self-service offers you, for the hosted page**
 
-Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export and a marketing withdrawal are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.
+Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export, a marketing withdrawal and a marketing opt-in are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.
 
 The door of the portal's `GET /portal/self-service`.
 
@@ -11743,6 +11743,7 @@ Scope: `account:manage`.
 | `(shape 1).links.unlink` | boolean | yes |  |
 | `(shape 1).marketing` | object | yes |  |
 | `(shape 1).marketing.accepted` | boolean | yes |  |
+| `(shape 1).marketing.canAccept` | boolean | yes |  |
 | `(shape 1).marketing.offered` | boolean | yes |  |
 | `(shape 1).mechanisms` | object | yes |  |
 | `(shape 1).mechanisms.keys` | list | yes |  |
@@ -12425,13 +12426,124 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## POST /account-api/self-service/marketing/accept
+
+`postSelfServiceMarketingAccept`
+
+**Give marketing consent**
+
+Appends a marketing line naming `version` (`1` where none is named), the opt-in a person who did not accept at registration, or withdrew since, gives later (#1395). It does not delete an earlier withdrawal. Allowed while the master switch and `selfService.marketingConsent` are on. Under the person's registration lock: accepting what is already accepted appends nothing and answers the same success, so two tabs at once write one line; a lock that cannot be taken is 409.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `version` | string |  |  |
+
+**200**: The consent was recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
+
+**401**: No access token.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: Self-service or marketing consent is off.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: The directory did not store the line, or another change to the account held its lock.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**Any other status**: A refusal or a failure.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## POST /account-api/self-service/marketing/withdraw
 
 `postSelfServiceMarketingWithdraw`
 
 **Withdraw marketing consent**
 
-Appends a marketing-withdrawn line (#1395). It does not delete the earlier acceptance. Allowed when the master is on.
+Appends a marketing-withdrawn line (#1395). It does not delete the earlier acceptance. Allowed when the master is on. Under the person's registration lock: withdrawing what is already withdrawn appends nothing and answers the same success; a lock that cannot be taken is 409.
 
 Scope: `account:manage`.
 
@@ -12500,7 +12612,7 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
-**409**: The directory did not store the line.
+**409**: The directory did not store the line, or another change to the account held its lock.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|

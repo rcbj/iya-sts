@@ -32,7 +32,16 @@
 //   7. the runtime types the page's fields: `data-lines`, `data-boolean`
 //      and `data-object` reach the operation as it takes them;
 //   8. the page is in the bundle and the column, and its offer key is
-//      `selfService`.
+//      `selfService`;
+//   9. marketing both ways (rcbj, 2026-12-19): the opt-in appends a
+//      versioned line, a change to what is already the choice appends
+//      nothing, two at once append one line, the withdrawal its twin, the
+//      opt-in refused while `selfService.marketingConsent` is off;
+//  10. a marketing change whose person's lock is held is 409
+//      STS-SREG-0047 and writes nothing;
+//  11. every answer is the translator's: no fixed English sentence is
+//      left in a refusal or a message, and each `say` key is in every
+//      base catalog.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -145,7 +154,12 @@ function stubs(state) {
           reads.directory += 1;
           return { stored: { attributes: attributes } };
         },
-        setRegistrationFacts: function () {
+        setRegistrationFacts: function (who, facts) {
+          // The directory's append, so a later read sees the line.
+          (facts && facts.consent || []).forEach(function (line) {
+            attributes.stsregistrationconsent =
+              attributes.stsregistrationconsent.concat([String(line)]);
+          });
           return { ok: true };
         }
       };
@@ -203,7 +217,8 @@ function stubs(state) {
     }
   };
   log.debug("Leaving stubs().");
-  return { deps: deps, reads: reads, audits: audits };
+  return { deps: deps, reads: reads, audits: audits,
+           attributes: attributes };
 }
 
 module.exports = {
@@ -280,12 +295,27 @@ module.exports = {
     const wSaid = [];
     new portal.PortalRegistration(withdrawn.deps)
       .selfServiceView(fakeCtx(wSaid), {}, caller);
-    t.check(wSaid[0].body.marketing.offered === false &&
+    t.check(wSaid[0].body.marketing.accepted === false &&
+            wSaid[0].body.marketing.canAccept === true &&
             portal.PortalRegistration.marketingAccepted([]) === false &&
             portal.PortalRegistration.marketingAccepted([
-              'a marketing-withdrawn x', 'b marketing 1']) === true,
-            '2. no withdrawal is offered once the latest line withdrew',
+              'a marketing-withdrawn x', 'b marketing 1']) === true &&
+            portal.PortalRegistration.marketingAccepted([
+              'a marketing 2026-01']) === true &&
+            portal.PortalRegistration.marketingAccepted([
+              'a marketing 0']) === false,
+            '2. no withdrawal once the latest line withdrew: the opt-in ' +
+            'instead; any version but 0 is a yes',
             JSON.stringify(wSaid[0].body.marketing));
+    const noOffer = stubs({ switches: Object.assign({}, ALL_ON,
+      { marketingConsent: false }) });
+    const nSaid = [];
+    new portal.PortalRegistration(noOffer.deps)
+      .selfServiceView(fakeCtx(nSaid), {}, caller);
+    t.check(nSaid[0].body.marketing.offered === false &&
+            nSaid[0].body.marketing.canAccept === false,
+            '2. no opt-in while the realm does not offer marketing consent',
+            JSON.stringify(nSaid[0].body.marketing));
     const unlinkOff = stubs({ switches: Object.assign({}, ALL_ON,
       { authenticationManagement: false }) });
     const uSaid = [];
@@ -428,6 +458,115 @@ module.exports = {
             PortalShell.offerKeyOf('/portal/self-service') === 'selfService',
             '8. the page, its column entry and its offer key',
             JSON.stringify(row || null));
+
+    t.log.info('=== 9. marketing both ways ===');
+    const linesOf = function (k) {
+      return k.attributes.stsregistrationconsent.filter(function (line) {
+        return /^\S+ marketing(-withdrawn)? /.test(line);
+      });
+    };
+    const mk = stubs({ switches: ALL_ON, consent: ['x terms 1'] });
+    const mkSaid = [];
+    const reg = new portal.PortalRegistration(mk.deps);
+    await reg.acceptMarketing(fakeCtx(mkSaid), {}, caller,
+                              { version: '2026-01' });
+    await reg.acceptMarketing(fakeCtx(mkSaid), {}, caller, {});
+    t.check(mkSaid.length === 2 && mkSaid[0].status === 200 &&
+            mkSaid[1].status === 200 &&
+            mkSaid[0].body.message ===
+              'portalSelfService.say.marketingAccepted' &&
+            linesOf(mk).join('|') ===
+              '20261219120000Z marketing 2026-01',
+            '9. the opt-in appends one versioned line, and asking again ' +
+            'appends nothing', JSON.stringify([mkSaid, linesOf(mk)]));
+    t.check(mk.audits.filter(function (row) {
+      return row.action === 'registration.consent';
+    }).length === 1, '9. one audit row, for the line written');
+    const two = stubs({ switches: ALL_ON, consent: [] });
+    const twoSaid = [];
+    const twoReg = new portal.PortalRegistration(two.deps);
+    await Promise.all([
+      twoReg.acceptMarketing(fakeCtx(twoSaid), {}, caller, {}),
+      twoReg.acceptMarketing(fakeCtx(twoSaid), {}, caller, {})]);
+    t.check(linesOf(two).length === 1 && twoSaid.every(function (one) {
+      return one.status === 200 || one.status === 409;
+    }), '9. two tabs agreeing at once write one line',
+            JSON.stringify([twoSaid, linesOf(two)]));
+    const wd = [];
+    await reg.withdrawMarketing(fakeCtx(wd), {}, caller, {});
+    await reg.withdrawMarketing(fakeCtx(wd), {}, caller, {});
+    t.check(wd[0].status === 200 && wd[1].status === 200 &&
+            wd[0].body.message ===
+              'portalSelfService.say.marketingWithdrawn' &&
+            linesOf(mk).join('|') === '20261219120000Z marketing ' +
+              '2026-01|20261219120000Z marketing-withdrawn withdrawn',
+            '9. the withdrawal is the twin: one line, and once only',
+            JSON.stringify([wd, linesOf(mk)]));
+    const offM = stubs({ switches: Object.assign({}, ALL_ON,
+      { marketingConsent: false }), consent: ['x marketing 1'] });
+    const offMSaid = [];
+    const offReg = new portal.PortalRegistration(offM.deps);
+    await offReg.acceptMarketing(fakeCtx(offMSaid), {}, caller, {});
+    await offReg.withdrawMarketing(fakeCtx(offMSaid), {}, caller, {});
+    t.check(offMSaid[0].status === 403 &&
+            offMSaid[0].code === 'STS-SREG-0001' &&
+            offMSaid[0].message === 'portalSelfService.say.unavailable' &&
+            offMSaid[1].status === 200,
+            '9. the opt-in is refused while the realm does not offer ' +
+            'marketing consent, and the withdrawal still answers',
+            JSON.stringify(offMSaid));
+    const page = Page.render(wSaid[0].body, { t: T });
+    t.check(page.indexOf('action="/portal/self-service/marketing/accept"')
+              >= 0 &&
+            page.indexOf('/portal/self-service/marketing/withdraw') < 0,
+            '9. the page draws the opt-in where the withdrawal is not');
+
+    t.log.info('=== 10. the lock ===');
+    const RegistrationLock = require('../common/registration_lock');
+    const busy = stubs({ switches: ALL_ON, consent: [] });
+    const held = await RegistrationLock.acquire('erin');
+    const bSaid2 = [];
+    try {
+      await new portal.PortalRegistration(busy.deps)
+        .acceptMarketing(fakeCtx(bSaid2), {}, caller, {});
+    } finally {
+      await RegistrationLock.release(held);
+    }
+    t.check(held.ok === true && bSaid2.length === 1 &&
+            bSaid2[0].status === 409 && bSaid2[0].code === 'STS-SREG-0047' &&
+            linesOf(busy).length === 0,
+            '10. a held lock is 409 STS-SREG-0047, and nothing is written',
+            JSON.stringify([held.ok, bSaid2, linesOf(busy)]));
+
+    t.log.info('=== 11. in the person\'s language ===');
+    const fs = require('fs');
+    const path = require('path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'portal',
+      'portal_registration.ts'), 'utf8');
+    const fixed =
+      /(ctx\.refuse\([^;]*?|message: )'[A-Z][^']*\.'/g;
+    const english = source.match(fixed) || [];
+    const keys = (source.match(/say\(ctx, caller,\s*'([A-Za-z]+)'/g) || [])
+      .map(function (one) {
+        return /'([A-Za-z]+)'/.exec(one)[1];
+      });
+    const dir = path.join(__dirname, '..', 'common', 'locales',
+                          'portalSelfService');
+    const missing = [];
+    fs.readdirSync(dir).forEach(function (file) {
+      const catalog = JSON.parse(fs.readFileSync(path.join(dir, file),
+                                                 'utf8'));
+      keys.concat(['marketingAccepted', 'marketingWithdrawn'])
+        .forEach(function (key) {
+          if (!catalog['say.' + key]) {
+            missing.push(file + ':' + key);
+          }
+        });
+    });
+    t.check(english.length === 0 && keys.length >= 20 &&
+            missing.length === 0,
+            '11. no fixed English sentence is answered, and every say key ' +
+            'is in every catalog', JSON.stringify([english, missing]));
     log.debug('Leaving run().');
   }
 };

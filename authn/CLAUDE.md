@@ -4370,6 +4370,40 @@ one click from skipped.
 
 **An app password at a password-only door needs no second factor, deliberately (rcbj, 2026-11-09).** Those doors cannot ask for one. `mode.requiresSecondFactorOfEveryone()` (#1490) refuses a person's own password there and leaves the app password working; do not extend the requirement to it.
 
+## THE TERMS STEP (#1395, rcbj 2026-12-19)
+
+A person whose recorded acceptance names an older terms or privacy-notice
+version than the one required now is asked to accept the new one, on the
+role step's pattern (`startSessionHere()`), after the roles and before a
+post-login activity. `terms_reacceptance.ts` decides who is due and writes
+the lines; this file holds the step.
+
+* **Off by default**: `selfService.reacceptance`, under `selfService.enabled`,
+  and each version only while its own requirement is on. A person with NO
+  recorded acceptance of a kind is not asked: re-acceptance, not a first
+  ask of everybody.
+* **Held at the screen's doors only** (`postLoginHold`), `extra.termsAcceptance`
+  → `refusedSession()` → `termsStep()` (`factor: 'terms'`, `/authn/terms`).
+  **A door that cannot draw it is not refused** (STS-SREG-0046, logged):
+  a person who only ever federates would otherwise be shut out for as long
+  as the versions differ. That is the opposite of a required post-login
+  activity and of a required role, deliberately.
+* **The step holds the versions it showed**, and `termsAct()` records them
+  through `TermsReacceptance.record()` under the person's
+  `RegistrationLock`, re-reading the configuration and the lines: a version
+  raised while the page was open writes nothing and redraws the step
+  (STS-SREG-0044); one accepted meanwhile in another tab is not written
+  twice; a lock not taken or a store refusal keeps the step (409,
+  STS-SREG-0045). Decline spends the step, puts the pending sign-in back
+  and draws the screen's refusal (STS-SREG-0043).
+* **`termsSettled`** rides `finishTerms()`'s session and a post-login
+  step's `held`, so the session the step starts is not held for it again;
+  `finishTerms()` also carries `rolesSettled` and the role step's choice.
+* **`mfaStepFor()` answers a terms step only to `terms` and `any`**, for
+  the role step's reason.
+
+`tests/terms_reacceptance.js` drives it over HTTP in a child process.
+
 ## THE ROLE STEP (#1072, 2026-11-20; rule 3dg)
 
 A dynamic selectable role is chosen HERE, after every factor and before a

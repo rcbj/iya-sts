@@ -26187,6 +26187,18 @@ const SETTINGS = [
     description: 'Registration may offer an optional marketing checkbox. ' +
                  'It does not deny registration. Withdrawal stays available ' +
                  'after this is turned off, while Self-service stays on.' },
+  // #1395 (rcbj, 2026-12-19): asking a person who signs in to accept a
+  // terms or privacy-notice version newer than the one they accepted.
+  { key: 'selfService.reacceptance', group: 'Self-service',
+    label: 'Ask again when terms change',
+    env: 'STS_SELF_SERVICE_REACCEPTANCE', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person whose recorded acceptance names an older terms ' +
+                 'or privacy-notice version than the one required now is ' +
+                 'asked to accept the new one after signing in at the ' +
+                 'sign-in screen, before the session starts. Declining ' +
+                 'starts no session. A person with no recorded acceptance ' +
+                 'is not asked. Needs Self-service on.' },
   { key: 'selfService.botProtection', group: 'Self-service',
     label: 'Bot protection',
     env: 'STS_SELF_SERVICE_BOT_PROTECTION', type: 'bool', dflt: false,

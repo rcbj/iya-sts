@@ -14527,6 +14527,14 @@
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
   },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Fråga igen när villkoren ändras"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "En person vars registrerade godkännande anger en äldre version av villkoren eller integritetsmeddelandet än den som krävs nu ombeds godkänna den nya efter inloggningen på inloggningsskärmen, innan sessionen startar. Att avböja startar ingen session. En person utan registrerat godkännande tillfrågas inte. Kräver att självbetjäning är på."
+  },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",
     "text": "Bot protection"

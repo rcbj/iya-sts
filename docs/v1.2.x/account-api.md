@@ -46,7 +46,10 @@ The realm's optional self-service operations are under
 parts the realm's switches offer and what each draws; the portal page
 `/portal/self-service` is drawn from it, and each of its forms posts to the
 operation that mirrors it. `POST /account-api/self-service/export` answers
-the same record as `GET /account-api/self-service/export` as a file. See
+the same record as `GET /account-api/self-service/export` as a file.
+`POST /account-api/self-service/marketing/accept` is the marketing opt-in,
+beside the withdrawal. Their answers are in the person's language, like the
+rest of this API's. See
 [Self-registration](self-registration.md#the-hosted-self-service-page).
 
 ## Getting a token

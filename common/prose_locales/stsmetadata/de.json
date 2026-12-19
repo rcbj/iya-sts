@@ -3431,6 +3431,14 @@
     "en": "fc2116e31d3ead37",
     "text": "fragt, welche dynamisch auswählbaren Rollen für diese Anmeldung verwendet werden sollen, und startet dann die angehaltene Sitzung mit dieser Wahl"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "ERNEUT GEFRAGT, WENN SICH DIE BEDINGUNGEN ÄNDERN (#1395). Mit eingeschaltetem selfService.reacceptance (standardmäßig aus) wird eine Anmeldung am Anmeldebildschirm durch eine Person, deren aufgezeichnete Zustimmung eine ältere Version der Nutzungsbedingungen oder des Datenschutzhinweises nennt als die jetzt verlangte, nach dem Rollenschritt und vor jeder Aktivität nach der Anmeldung ANGEHALTEN, und diese Seite nennt jede neue Version mit einem Link dorthin. Annehmen (/authn-api/mfa/{id}/terms) zeichnet die gezeigten Versionen auf und startet die Sitzung; Ablehnen zeichnet nichts auf, startet keine Sitzung und kehrt zum Anmeldebildschirm zurück. Eine Person ohne aufgezeichnete Zustimmung wird nicht gefragt, und ein Zugang, der diese Seite nicht zeichnen kann (Föderation, eine Wallet, SPNEGO, ein Zertifikat), wird nicht abgewiesen: Die Person wird bei ihrer nächsten Anmeldung am Bildschirm gefragt. Braucht eine von der angehaltenen Anmeldung erzeugte ?mfa=-Kennung, daher antwortet ein bloßer Aufruf mit 400."
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "bittet eine Person, neue Nutzungsbedingungen oder einen neuen Datenschutzhinweis anzunehmen, und richtet dann die angehaltene Anmeldesitzung ein"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "DER ZWEITE ZWEITE FAKTOR (2026-09-10). Ein Passwortschritt, der für jemanden mit einer registrierten Authenticator-App gelungen ist, landet hier, und dieser Endpunkt fragt nach den sechs Ziffern, die die App anzeigt. Bei Erfolg zeichnet die Sitzung amr [\"pwd\",\"otp\"] auf — den Wert aus RFC 8176, dessen Registry-Eintrag RFC 4226 und RFC 6238 nennt — und acr \"mfa\", der eine Fall, in dem dieser Dienst ehrlich von zwei Faktoren sprechen kann. **DER CODE WIRD IN BEIDEN MODI WIRKLICH GEPRÜFT**, anders als das Passwort davor: Ein Prüfer für Einmalpasswörter, der beliebige sechs Ziffern akzeptierte, wäre nicht permissiv, er wäre defekt, und es ist das SPNEGO-Argument, zum zweiten Mal gelesen. In der Rate begrenzt nach Identität UND nach Adresse, weil sechs Ziffern eine Million Werte sind und dies der kleinste Suchraum im Dienst ist. DAS GET IST DER *stattdessen einen Code verwenden*-LINK vom Bildschirm des Sicherheitsschlüssels und erzeugt nichts — es zeichnet die Seite für einen Schritt, der bereits existiert, und lehnt einen für jemanden ab, der keine Registrierung besitzt. **ES REGISTRIERT NIEMANDEN**, und das ist der ganze Unterschied zu /authn/webauthn daneben: Registrieren heißt, ein gemeinsames Geheimnis gezeigt zu bekommen, daher geschieht es unter /portal/mfa oder während ein Aktivierungslink verbraucht wird, und niemals auf einem Anmeldebildschirm. Eine Seite der Anmeldeoberfläche seit #572: Der Code geht an /authn-api/mfa/{id}/totp."
@@ -3658,6 +3666,10 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
     "en": "26fc9f7a66659a20",
     "text": "NICHT SPEZIFIZIERT (#1072). Die Wahl im Rollenschritt, geprüft gegen das Angebot des Schritts und die Berechtigungsrichtlinie jeder Rolle; die angehaltene Sitzung startet damit."
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "NICHT SPEZIFIZIERT (#1395). Die Antwort des Bedingungsschritts: angenommen, werden die gezeigten Versionen unter der Registrierungssperre der Person aufgezeichnet (eine inzwischen erhöhte Version zeichnet den Schritt erneut) und die angehaltene Sitzung startet; abgelehnt, wird nichts aufgezeichnet und keine Sitzung gestartet."
   },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",

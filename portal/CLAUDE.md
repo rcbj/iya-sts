@@ -2813,8 +2813,22 @@ every refusal is the operation's.
 * **A deletion request answers `signedOut: true`**: the account is
   disabled, and the next page would be refused.
 * **The view asks for a recent sign-in**, as the GETs it draws from do.
+* **Marketing goes both ways (rcbj, 2026-12-19)**: `acceptMarketing()` is the
+  withdrawal's twin, offered (`canAccept`) to a person who has not agreed
+  while `selfService.marketingConsent` is on (`RegistrationPolicy`'s
+  `acceptMarketing`). Each is a versioned line appended under the person's
+  `RegistrationLock`, and a change to what is already their choice writes
+  nothing — two tabs agreeing at once write one line; a lock not taken is
+  `STS-SREG-0047`. `marketingAccepted()` reads any `marketing <version>` but
+  `0` as yes.
+* **Every answer is in the person's language (rcbj, 2026-12-19)**:
+  `say()` reads `portalSelfService.say.*` through `ctx.translatorFor()`,
+  as the other providers do. Audit notes stay English, and an attribute
+  value's refusal is the editor library's sentence, as on the other
+  portal forms.
 
-`tests/self_service_portal.js` holds all of it.
+`tests/self_service_portal.js` holds all of it, and
+`tests/terms_reacceptance.js` the marketing lock and the languages.
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

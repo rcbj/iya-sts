@@ -14527,6 +14527,14 @@
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
   },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "शर्तें बदलने पर फिर से पूछें"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "जिस व्यक्ति की दर्ज स्वीकृति में शर्तों या गोपनीयता सूचना का वह संस्करण है जो अभी आवश्यक संस्करण से पुराना है, उससे साइन-इन स्क्रीन पर साइन इन करने के बाद, सत्र शुरू होने से पहले, नया संस्करण स्वीकार करने को कहा जाता है। अस्वीकार करने पर कोई सत्र शुरू नहीं होता। जिस व्यक्ति की कोई स्वीकृति दर्ज नहीं है, उससे नहीं पूछा जाता। इसके लिए सेल्फ़-सर्विस चालू होना चाहिए।"
+  },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",
     "text": "Bot protection"

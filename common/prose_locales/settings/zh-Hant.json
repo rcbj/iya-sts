@@ -14527,6 +14527,14 @@
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
   },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "條款變更時再次詢問"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "如果某人記錄的接受所指的條款或隱私權聲明版本早於現在要求的版本，則在登入畫面登入後、工作階段開始之前，會請其接受新版本。拒絕則不會開始任何工作階段。沒有接受記錄的人不會被詢問。需要開啟自助服務。"
+  },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",
     "text": "Bot protection"

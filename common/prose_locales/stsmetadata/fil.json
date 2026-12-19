@@ -3431,6 +3431,14 @@
     "en": "fc2116e31d3ead37",
     "text": "nagtatanong kung aling mga dynamic na mapipiling tungkulin ang gagamitin sa pag-sign in na ito, saka sinisimulan ang pinahintong session kasama ang pinili"
   },
+  "stsmetadata.endpoints./authn/terms.what": {
+    "en": "28bc9f1c0fd9f965",
+    "text": "TINATANONG MULI KAPAG NAGBAGO ANG MGA TUNTUNIN (#1395). Kapag naka-on ang selfService.reacceptance (naka-off bilang default), ang pag-sign in sa sign-in screen ng isang tao na ang naitalang pagtanggap ay nagsasaad ng mas lumang bersyon ng mga tuntunin o ng abiso sa privacy kaysa sa hinihingi ngayon ay PINIPIGIL pagkatapos ng hakbang ng mga tungkulin at bago ang anumang aktibidad pagkatapos mag-sign in, at pinangangalanan ng pahinang ito ang bawat bagong bersyon na may link dito. Ang Tanggapin (/authn-api/mfa/{id}/terms) ay nagtatala ng mga ipinakitang bersyon at sinisimulan ang session; ang Tanggihan ay walang itinatala, walang sinisimulang session at bumabalik sa sign-in screen. Hindi tinatanong ang taong walang naitalang pagtanggap, at hindi tinatanggihan ang daan na hindi makaguguhit ng pahinang ito (federation, isang wallet, SPNEGO, isang sertipiko): tatanungin ang tao sa susunod niyang pag-sign in sa screen. Kailangan ng ?mfa= id na ginawa ng pinigil na pag-sign in, kaya ang pagsunod dito nang wala nito ay sumasagot ng 400."
+  },
+  "stsmetadata.endpoints./authn/terms.effect": {
+    "en": "f931528facb5c749",
+    "text": "hinihiling sa isang tao na tanggapin ang bagong mga tuntunin o bagong abiso sa privacy, pagkatapos ay itinatatag ang sign-on session na pinigil nito"
+  },
   "stsmetadata.endpoints./authn/totp.what": {
     "en": "b62d7bad9442ea5c",
     "text": "ANG IKALAWANG SECOND FACTOR (2026-09-10). Ang password step na nagtagumpay para sa taong may naka-enrol na authenticator app ay bumabagsak dito, at humihingi ang endpoint na ito ng anim na digit na ipinapakita ng kanilang app. Kapag nagtagumpay, nire-record ng session ang amr [\"pwd\",\"otp\"] — ang value ng RFC 8176, na ang registry entry ay nagpapangalan sa RFC 4226 at RFC 6238 — at acr \"mfa\", na siyang nag-iisang kaso kung saan tapat na masasabi ng serbisyong ito na dalawang factor. **TUNAY NA SINUSURI ANG CODE SA PAREHONG MODE**, hindi tulad ng password sa harap nito: ang one-time password verifier na tumatanggap ng anumang anim na digit ay hindi permissive, kundi sira, at ito ang argumento ng SPNEGO na binasa sa ikalawang pagkakataon. Naka-rate limit ayon sa identity AT ayon sa address, dahil isang milyong value ang anim na digit at ito ang pinakamaliit na search space sa serbisyo. ANG GET AY ANG *use a code instead* NA LINK mula sa security-key screen at walang ginagawa — iginuguhit nito ang page para sa step na umiiral na, at tinatanggihan ito para sa taong walang enrolment. **WALA ITONG INIEENROL**, na siyang buong pagkakaiba sa /authn/webauthn sa tabi nito: ang pag-enrol ay nangangahulugang ipinapakita ang shared secret, kaya nangyayari ito sa /portal/mfa o habang ginagamit ang activation link, at hindi kailanman sa sign-in screen. Isang page ng sign-in surface mula noong #572: pumupunta ang code sa /authn-api/mfa/{id}/totp."
@@ -3658,6 +3666,10 @@
   "stsmetadata.endpoints./authn-api/mfa/:id/roles.what": {
     "en": "26fc9f7a66659a20",
     "text": "HINDI SPEC (#1072). Ang pinili sa hakbang ng tungkulin, sinuri laban sa alok ng hakbang at sa patakaran ng bawat tungkulin; nagsisimula ang pinahintong session kasama ito."
+  },
+  "stsmetadata.endpoints./authn-api/mfa/:id/terms.what": {
+    "en": "e283856042711402",
+    "text": "HINDI SPEC (#1395). Ang sagot ng hakbang ng mga tuntunin: kapag tinanggap, itinatala ang mga bersyong ipinakita ng hakbang sa ilalim ng registration lock ng tao (iginuguhit muli ang hakbang kung itinaas ang bersyon samantala) at nagsisimula ang pinigil na session; kapag tinanggihan, walang itinatala at walang session na nagsisimula."
   },
   "stsmetadata.endpoints./authn-api/mfa/:id/email/send.what": {
     "en": "7b9faf3a24fd710d",

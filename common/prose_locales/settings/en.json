@@ -3631,6 +3631,8 @@
   "selfService.privacyConsentRequired|description": "Registration must carry the current privacy-notice version.",
   "selfService.marketingConsent|label": "Offer marketing consent",
   "selfService.marketingConsent|description": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on.",
+  "selfService.reacceptance|label": "Ask again when terms change",
+  "selfService.reacceptance|description": "A person whose recorded acceptance names an older terms or privacy-notice version than the one required now is asked to accept the new one after signing in at the sign-in screen, before the session starts. Declining starts no session. A person with no recorded acceptance is not asked. Needs Self-service on.",
   "selfService.botProtection|label": "Bot protection",
   "selfService.botProtection|description": "Anonymous registration requires the bot verifier. The shipped verifier is empty, so turning this on refuses registration until a verifier is configured.",
   "selfService.accountDeletion|label": "Account deletion",
