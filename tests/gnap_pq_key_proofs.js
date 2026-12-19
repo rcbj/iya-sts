@@ -18,6 +18,9 @@
 //   1. every post-quantum JOSE algorithm (ML-DSA-44/65/87, both SLH-DSAs, the
 //      seven composites) proves a grant request by `httpsig`, `jwsd` and
 //      `jws`, each through `GnapProof.verifyRequest()`;
+//   1d. each of them as a `cert` key: a certificate holding the key, read
+//      into its AKP JWK by `describe()`; a cert whose key is not the
+//      proof's, an ML-KEM certificate (STS-GNAP-0015), and the switch off;
 //   2. an ML-DSA-65 key proved by `mtls`: the certificate carrying it is
 //      accepted, and another ML-DSA-65 certificate is STS-GNAP-0278;
 //   3. the refusals: a `pub` of the wrong length and an AKP key under a
@@ -35,7 +38,13 @@ const errorCodes = require('../common/error_codes');
 const stsCrypto = require('../common/crypto');
 const pqJose = require('../common/pq_jose');
 const keys = require('../gnap/gnap_keys');
+const algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 const gnapProof = require('../gnap/gnap_proof');
+const asn1js = require('asn1js');
+const pkijs = require('pkijs');
+
+pkijs.setEngine('gnap-pq-key-proofs', new pkijs.CryptoEngine({
+  name: 'gnap-pq-key-proofs', crypto: crypto.webcrypto }));
 
 const log = require('bunyan').createLogger({ name: 'gnap_pq_key_proofs',
   level: process.env.LOG_LEVEL || 'info' });
@@ -96,12 +105,20 @@ function pqKey(alg) {
 }
 
 // The grant request a client sends, naming `key` with `method`.
+// What the request names the key by: its `jwk`, or the `cert` it was given
+// as (section 7.1).
+function presented(key) {
+  log.debug("Entering presented().");
+  log.debug("Leaving presented().");
+  return key.cert ? { cert: key.cert } : { jwk: key.jwk };
+}
+
 function grantBody(key, method) {
   log.debug("Entering grantBody().");
   log.debug("Leaving grantBody().");
   return JSON.stringify({
     access_token: { access: ['photos'] },
-    client: { key: { proof: method, jwk: key.jwk } }
+    client: { key: Object.assign({ proof: method }, presented(key)) }
   });
 }
 
@@ -158,7 +175,8 @@ function provedRequest(method, key, signer, alg) {
 // Describe the key, read the request, verify it: the code, or 'ok'.
 function outcome(instance, req, key, method) {
   log.debug("Entering outcome().");
-  const descriptor = keys.describe({ proof: method, jwk: key.jwk });
+  const descriptor = keys.describe(Object.assign({ proof: method },
+                                                presented(key)));
   if (!descriptor.ok) {
     log.debug("Leaving outcome(). describe() refused.");
     return codeOf(descriptor);
@@ -172,6 +190,67 @@ function outcome(instance, req, key, method) {
                                      { mtlsTrust: 'pki' });
   log.debug("Leaving outcome().");
   return out.ok ? 'ok' : codeOf(out) + ' ' + String(out.why).slice(0, 160);
+}
+
+// An ArrayBuffer of exactly a Buffer's bytes, for asn1js.
+function asView(buf) {
+  log.debug("Entering asView().");
+  const b = Buffer.from(buf);
+  log.debug("Leaving asView().");
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+}
+
+// A PEM certificate whose subject key is the SubjectPublicKeyInfo `spkiDer`,
+// signed by a throwaway ECDSA P-256 issuer: the subject key need not sign
+// anything for the certificate to carry it, and a post-quantum signature on
+// the certificate is no part of what describe() reads.
+async function certificateOver(spkiDer, cn) {
+  log.debug("Entering certificateOver(). " + cn);
+  const issuer = await crypto.webcrypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const cert = new pkijs.Certificate();
+  cert.version = 2;
+  cert.serialNumber = new asn1js.Integer({
+    valueHex: asView(Buffer.concat([Buffer.from([1]),
+                                    crypto.randomBytes(8)])) });
+  const name = function (value) {
+    return new pkijs.RelativeDistinguishedNames({ typesAndValues: [
+      new pkijs.AttributeTypeAndValue({ type: '2.5.4.3',
+        value: new asn1js.Utf8String({ value: value }) })] });
+  };
+  cert.subject = name(cn);
+  cert.issuer = name('gnap-pq-test-issuer');
+  cert.notBefore.value = new Date(Date.now() - 3600000);
+  cert.notAfter.value = new Date(Date.now() + 86400000);
+  cert.subjectPublicKeyInfo = new pkijs.PublicKeyInfo({
+    schema: asn1js.fromBER(asView(spkiDer)).result });
+  await cert.sign(issuer.privateKey, 'SHA-256');
+  const der = Buffer.from(cert.toSchema(true).toBER(false));
+  log.debug("Leaving certificateOver().");
+  return '-----BEGIN CERTIFICATE-----\n' + der.toString('base64') +
+    '\n-----END CERTIFICATE-----\n';
+}
+
+// The SubjectPublicKeyInfo DER of a post-quantum key under an algorithm's
+// X.509 name (the `pqc_x509.js` id).
+function spkiOf(x509Name, pub) {
+  log.debug("Entering spkiOf(). " + x509Name);
+  const pem = String(stsCrypto.pqcX509PublicPem(x509Name, pub));
+  log.debug("Leaving spkiOf().");
+  return Buffer.from(pem.replace(/-----[^-]+-----/g, '')
+    .replace(/\s+/g, ''), 'base64');
+}
+
+// A post-quantum key given as a certificate holding it.
+async function pqCertKey(alg) {
+  log.debug("Entering pqCertKey(). " + alg);
+  const key = pqKey(alg);
+  key.cert = await certificateOver(spkiOf(
+    String(algorithmRegistry.spelling(alg, 'x509')), Buffer.from(key.jwk.pub,
+                                                     'base64url')),
+    'gnap-pq-' + alg);
+  log.debug("Leaving pqCertKey().");
+  return key;
 }
 
 // The public AKP JWK of an ML-DSA-65 certificate's key: the last 1952
@@ -226,6 +305,66 @@ async function body(t) {
           '1b. a composite key is described by its AKP JWK and its RFC 7638 ' +
           'thumbprint', JSON.stringify(described.ok ? described.identity
                                                     : codeOf(described)));
+
+  t.log.info('=== 1d. every post-quantum algorithm as a cert key ===');
+  const certFailed = [];
+  for (const alg of PQ_ALGS) {
+    const key = await pqCertKey(alg);
+    const asCert = keys.describe({ proof: 'httpsig', cert: key.cert });
+    if (!asCert.ok || asCert.format !== 'cert' || asCert.alg !== alg ||
+        asCert.publicKey.pub !== key.jwk.pub) {
+      certFailed.push(alg + '/describe: ' + JSON.stringify(
+        asCert.ok ? [asCert.format, asCert.alg] : codeOf(asCert)));
+      continue;
+    }
+    ['httpsig', 'jwsd', 'jws'].forEach(function (method) {
+      const got = outcome(instance, provedRequest(method, key, key, alg), key,
+                          method);
+      if (got !== 'ok') {
+        certFailed.push(alg + '/' + method + ': ' + got);
+      }
+    });
+  }
+  t.check(certFailed.length === 0,
+          '1d. each of the ' + PQ_ALGS.length + ' post-quantum algorithms, ' +
+          'given as a cert key, is read into its AKP JWK and proves a ' +
+          'request by httpsig, jwsd and jws', JSON.stringify(certFailed));
+  const certKey = await pqCertKey('ML-DSA-65');
+  const notItsKey = pqKey('ML-DSA-65');
+  const wrongCert = ['httpsig', 'jwsd', 'jws'].map(function (method) {
+    return outcome(instance, provedRequest(method, certKey, notItsKey,
+                                           'ML-DSA-65'), certKey, method);
+  });
+  t.check(/^STS-(KEYS|GNAP)-\d{4} /.test(wrongCert[0]) &&
+          /^STS-GNAP-0270/.test(wrongCert[1]) &&
+          /^STS-GNAP-0270/.test(wrongCert[2]),
+          '1e. a proof by a key the cert does not hold is refused, by any ' +
+          'method', JSON.stringify(wrongCert));
+  const kemCert = await certificateOver(spkiOf('ML-KEM-768',
+    crypto.randomBytes(1184)), 'gnap-pq-ml-kem');
+  const kem = keys.describe({ proof: 'httpsig', cert: kemCert });
+  t.check(!kem.ok && codeOf(kem) === 'STS-GNAP-0015',
+          '1f. a certificate holding an ML-KEM key, which no JWS algorithm ' +
+          'names, is STS-GNAP-0015', JSON.stringify(codeOf(kem)));
+  const certSignedOn = ['httpsig', 'jwsd', 'jws'].map(function (method) {
+    return { method: method,
+             req: provedRequest(method, certKey, certKey, 'ML-DSA-65') };
+  });
+  config.setOverride('keys.postQuantumSigning', false);
+  let certOff;
+  try {
+    certOff = certSignedOn.map(function (one) {
+      return outcome(instance, one.req, certKey, one.method);
+    });
+  } finally {
+    config.setOverride('keys.postQuantumSigning', true);
+  }
+  t.check(/^STS-KEYS-0176/.test(certOff[0]) &&
+          /^STS-KEYS-0157/.test(certOff[1]) &&
+          /^STS-KEYS-0157/.test(certOff[2]),
+          '1g. with keys.postQuantumSigning off a cert key\'s post-quantum ' +
+          'proof is refused by the policy\'s own code',
+          JSON.stringify(certOff));
 
   t.log.info('=== 2. mutual TLS with an ML-DSA-65 certificate ===');
   const cert = stsCrypto.selfSignedMlDsaCertificate({

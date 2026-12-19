@@ -69,6 +69,7 @@ import stsCrypto = require('../common/crypto');
 import pki = require('../common/pki');
 import errorCodes = require('../common/error_codes');
 import GnapModel = require('./gnap_model');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 
 // A result in the one shape every GNAP library returns: `ok`, and either the
 // refusal's members or the descriptor's (see the header).
@@ -89,6 +90,8 @@ interface GnapKeysDeps {
     jwkThumbprint(jwk: any): string;
     publicKeyFromJwk(jwk: any): any;
     akpPublicKeyProblem(jwk: any): string;
+    certificateSpkiDer(certificate: any): Buffer;
+    pqcX509DecodeSpki(der: any): any;
   };
   pki: { certificateFromDer(der: any): any };
   errorCodes: { mark<T>(res: T, code: string): T };
@@ -413,6 +416,28 @@ class GnapKeys {
         return this.refusal(heldCert.code, 'the key\'s "cert" member is ' +
                             'refused: ' + heldCert.why, 'invalid_client');
       }
+      // A POST-QUANTUM CERTIFICATE (#2709, rcbj 2026-12-19): its key is read
+      // into the AKP JWK of the JOSE algorithm whose X.509 spelling its
+      // SubjectPublicKeyInfo names, and that JWK is the key every proof
+      // verifies with, as for a key given as a `jwk`. Read before node's
+      // `publicKey`, which throws for a key node cannot load (a composite).
+      const pq = this.akpOfCertificate(certificate);
+      if (pq && !pq.ok) {
+        log.debug("Leaving GnapKeys.describe(). Post-quantum certificate " +
+                  "refused.");
+        return pq;
+      }
+      if (pq) {
+        log.debug("Leaving GnapKeys.describe(). Post-quantum certificate.");
+        return { ok: true, proof: proof, format: 'cert', jwk: null,
+                 certificate: certificate,
+                 thumbprint: stsCrypto.certificateThumbprint(certificate),
+                 identity: 'x5t:' +
+                   stsCrypto.certificateThumbprint(certificate),
+                 publicKey: pq.jwk,
+                 alg: pq.jwk.alg,
+                 reference: null, secret: null, value: key };
+      }
       const publicKey = certificate.publicKey;
       log.debug("Leaving GnapKeys.describe(). Certificate.");
       return { ok: true, proof: proof, format: 'cert', jwk: null,
@@ -444,6 +469,53 @@ class GnapKeys {
              thumbprint: thumbprint, identity: 'x5t:' + thumbprint,
              publicKey: null,
              alg: null, reference: null, secret: null, value: key };
+  }
+
+  // The AKP JWK (RFC 9964) of a certificate's post-quantum key: null for a
+  // classical key, a refusal (STS-GNAP-0015) for a post-quantum one no
+  // post-quantum JOSE algorithm names (an ML-KEM key, an RSA composite) or
+  // whose bytes are not a key of it, else `{ ok, jwk }`. The SubjectPublicKeyInfo
+  // is read as the issuer signed it, because node cannot load most of these
+  // keys; the JOSE name is the one whose X.509 spelling the key's algorithm
+  // is, the mapping `gnap_proof.ts`'s `akpSpki()` makes the other way.
+  private akpOfCertificate(certificate: any): KeyResult | null {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering GnapKeys.akpOfCertificate().");
+    let decoded: any = null;
+    try {
+      decoded = stsCrypto.pqcX509DecodeSpki(stsCrypto.certificateSpkiDer(
+        Buffer.from(certificate.raw).toString('base64')));
+    } catch (e) {
+      log.debug("Caught in GnapKeys.akpOfCertificate(): " +
+                ((e && e.message) || e));
+      // Not a SubjectPublicKeyInfo this reads: a classical key, or none,
+      // which the classical path below answers.
+      decoded = null;
+    }
+    if (!decoded || !decoded.alg) {
+      log.debug("Leaving GnapKeys.akpOfCertificate(). Not post-quantum.");
+      return null;
+    }
+    const wanted = String(decoded.alg).toLowerCase();
+    const alg = algorithmRegistry.postQuantumJoseNames().filter(
+      function (name) {
+        return String(algorithmRegistry.spelling(name, 'x509') || '')
+          .toLowerCase() === wanted;
+      })[0];
+    const jwk = alg ? { kty: 'AKP', alg: alg,
+                        pub: Buffer.from(decoded.pub).toString('base64url') }
+                    : null;
+    const problem = jwk ? stsCrypto.akpPublicKeyProblem(jwk)
+                        : 'a ' + decoded.alg + ' key, which no post-quantum ' +
+                          'JWS algorithm names';
+    if (problem) {
+      log.debug("Leaving GnapKeys.akpOfCertificate(). " + problem);
+      return this.refusal('STS-GNAP-0015', 'the key\'s "cert" member ' +
+                          'carries ' + problem + ', so it cannot prove a ' +
+                          'request (RFC 9964).', 'invalid_client');
+    }
+    log.debug("Leaving GnapKeys.akpOfCertificate(). " + alg);
+    return { ok: true, jwk: jwk };
   }
 
   private describeJwk(key: any, proof: KeyResult): KeyResult {

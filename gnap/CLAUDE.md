@@ -1787,9 +1787,18 @@ post-quantum JOSE algorithms was refused by every proofing method, although
   `checkJwsLayer()` asks the JOSE accept policy before verifying. This gives
   STS-KEYS-0157, not the STS-GNAP-0270 that `verifyJwsBytes()` returns for
   anything that throws. `httpsig` already returned STS-KEYS-0176.
-* **Not done**: a `cert` key with a post-quantum certificate.
-  `jwsAlgForKeyObject()` names no algorithm for one, so the key is not
-  usable for a signature method.
+* **A `cert` key with a post-quantum certificate is the same AKP JWK**
+  (rcbj, 2026-12-19). `akpOfCertificate()` reads the SubjectPublicKeyInfo as
+  the issuer signed it (`certificateSpkiDer()`, `pqcX509DecodeSpki()`). It
+  names the key with the JOSE algorithm whose registry X.509 spelling is the
+  key's algorithm, the reverse of `akpSpki()`. It holds the `pub` to that
+  algorithm with `akpPublicKeyProblem()`. This runs before node's
+  `certificate.publicKey`, which throws for a composite. A post-quantum key
+  that no JOSE algorithm names (an ML-KEM key, an RSA composite), or whose
+  bytes are not a key of it, is STS-GNAP-0015. The descriptor keeps
+  `format: 'cert'` and its `x5t:` identity. `gnap_revocation.ts` matches its
+  key to a device's `jwk` by the JWK thumbprint, since it is no KeyObject.
 
 `tests/gnap_pq_key_proofs.js` holds all three signature methods for every
-algorithm, ML-DSA-65 over `mtls`, and the refusals.
+algorithm, both as a `jwk` and as a `cert`, ML-DSA-65 over `mtls`, and the
+refusals.
