@@ -488,8 +488,10 @@ class CaepRegister {
         claims[row.name] = now.length === 0 ? null
           : (row.multi ? now : now[0]);
       });
-      // A person's own `memberOf` is read live as their groups, so writing it
-      // moves the groups claim exactly as a group's `member` does.
+      // A projection's `memberOf` is read live as its groups (its home cell
+      // writes it), so a change of it moves the groups claim exactly as a
+      // group's `member` does. Anybody else's grants nothing since #1622 and
+      // no client may write it.
       // The groups are DirectoryEntry's memberOf (#1579).
       const groupsAt = function (map: Record<string, any>): string[] {
         return Classes.DirectoryEntry.fromEntry(map).memberOf || [];

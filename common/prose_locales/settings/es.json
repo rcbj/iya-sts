@@ -9392,12 +9392,12 @@
     "text": "Si cada valor es el nombre común del grupo (`developers`) o su DN completo (`cn=developers,ou=groups,dc=example,dc=com`). Ambos son lo que hace el proveedor de identidad real de alguien — un proveedor OIDC suele enviar nombres y Active Directory envía DN — y un cliente que solo ha analizado uno de ellos nunca ha ejecutado la otra ruta."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Creer el propio memberOf de una entrada"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Creer el propio memberOf de una entrada (retirado, se ignora)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Si un grupo nombrado por el propio `memberOf` de la PERSONA cuenta como pertenencia cuando la entrada del grupo no la incluye a su vez. Nada en este directorio mantiene memberOf — ni siquiera es un atributo estándar —, así que un cliente que lo escribe crea exactamente esa discrepancia, y /admin/groups existe en parte para MOSTRARLA. Este ajuste es de qué lado de ella se pone un token. Activado por defecto, porque a un cliente que escribió memberOf y no obtuvo ningún claim no se le ha dicho nada sobre por qué; desactivado es como la entrada del grupo sigue siendo la única autoridad. En cualquier caso el grupo tiene que EXISTIR aquí — un memberOf que no nombra nada no inventa un grupo para ponerlo en un token."
+    "en": "6e45c5d28251c4a3",
+    "text": "RETIRADO EL 2026-12-19 Y SE IGNORA. Nunca se cree el propio memberOf de una persona: ningún cliente puede escribirlo y un claim de grupos lleva los grupos que incluyen a la persona y nada más. El ajuste se sigue aceptando, de modo que una configuración que lo nombra sigue arrancando; activado, no cambia nada y se registra una vez por proceso (STS-REG-0381). Elimínelo."
   },
   "roles.claim|label": {
     "en": "0cccb2ed17abf5e3",

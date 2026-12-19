@@ -321,6 +321,18 @@ with a group object class wherever it sits. `member` and `uniqueMember` hold DNs
 and `memberUid` holds a bare name. Nesting is shown and never expanded, and
 nothing maintains `memberOf`.
 
+**A person's own `memberOf` grants nothing** (since 1.1.1). Until then a
+`memberOf` value on a person's entry naming a group that did not list them
+counted as membership, for a console role and for the groups claim. Group
+membership is what the group lists, and nothing else. No client may write
+`memberOf` (`STS-LDAP-0076`, in every mode), and the scheduler job
+`ldap.memberof-drop` (daily, and **Run now** on `/admin/scheduler`) takes out
+every value already stored. Each value whose group did not list the person is
+recorded in the audit log as `directory.memberof-dropped` (the entry and the
+group it named), with the count logged as `STS-LDAP-0307`. Where a dropped
+value was a real membership, add the person to the group. Nothing has to be
+run by hand, and the upgrade needs no script.
+
 **A group grants nothing by being a group.** The exceptions are the groups a
 role or roster names: the console's `cn=admin-read` and `cn=admin-write`, the
 XACML `REMOTE_PEPS` and `XACML_USER` groups, and a configured role's members.
@@ -441,7 +453,7 @@ provisioning client must.
 | `groups.claim` | `STS_GROUPS_CLAIM` | `true` | yes | Puts the person's directory groups in every access token, ID Token and SAML assertion, omitted for somebody in no group. |
 | `groups.claimName` | `STS_GROUPS_CLAIM_NAME` | `groups` | yes | The claim or SAML attribute name the groups are carried under. |
 | `groups.claimValue` | `STS_GROUPS_CLAIM_VALUE` | `cn` | yes | Whether each group is named by its common name or its whole DN. |
-| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `true` | yes | Whether a group named in the person's own `memberOf` counts when the group does not list them back. |
+| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `false` | yes | **Retired in 1.1.1 and ignored**: a person's own `memberOf` never counts. Still accepted; on, it logs `STS-REG-0381` once per process. |
 | `credentials.factorScanLimit` | `STS_CREDENTIALS_FACTOR_SCAN_LIMIT` | `5000` | yes | How many entries the second-factor columns on `/admin/users` and `GET /admin-api/mfa` read before they stop. |
 | `logout.ldapDisconnect` | `LOGOUT_LDAP_DISCONNECT` | `true` | yes | Whether a sign-out closes the directory connections bound as that person. |
 | `global.domain` | `STS_DOMAIN` | `example.com` | restart | The default realm's DNS domain, whose RFC 2247 mapping is its directory base. |
@@ -515,8 +527,8 @@ changes one, and a runtime setting can be set per trust realm. See
   and SCIM already decide who may change what this service holds. A second
   roster for the socket would drift from the first.
 * **Self-service writes use an allowlist.** The directory is schemaless, and the
-  attributes that matter look ordinary. `memberOf` grants console roles,
-  `employeeType` feeds the seeded XACML policy, and `mail` and `cn` are asserted
+  attributes that matter look ordinary. `memberOf` granted console roles
+  until 1.1.1, `employeeType` feeds the seeded XACML policy, and `mail` and `cn` are asserted
   in tokens.
 * **Credentials never leave on the wire in product mode, even to an
   administrator.** Every reader that needs a secret goes through the service's

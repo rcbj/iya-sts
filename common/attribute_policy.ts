@@ -39,7 +39,7 @@
 //
 // **NEVER OFFERED**: `userPassword` (a person may be created with an
 // activation link and no password — the credential is the password policy's
-// question), the binary rows, `memberOf` (it grants console roles) and every
+// question), the binary rows, `memberOf` (no client may write it) and every
 // `sts*` attribute (credentials and this service's own records). They are not
 // in the person editor's universe, which is where the offered list comes from.
 //
@@ -1826,7 +1826,7 @@ class AttributePolicy {
             'attribute under one would be read as one of them.'
           : lower === 'memberof'
             ? 'memberOf is the directory\'s record of group membership, ' +
-              'which grants the console roles; it is never an attribute an ' +
+              'which no client may write; it is never an attribute an ' +
               'editor offers.'
             : 'The directory already knows ' + known + ' (a schema, ' +
               'catalogue or service attribute), so it cannot be defined ' +

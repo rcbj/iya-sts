@@ -431,8 +431,7 @@ async function createTheFiveApplications() {
         oauthRevokeRefreshOnLogout: "TRUE",
         appGroupsClaim: "TRUE",
         appGroupsClaimName: "groups",
-        appGroupsClaimValue: "cn",
-        appGroupsClaimFromMemberOf: "TRUE"
+        appGroupsClaimValue: "cn"
       }
     }, "created " + app.id);
   }

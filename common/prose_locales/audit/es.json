@@ -579,6 +579,10 @@
     "en": "df3057c73cc1b56c",
     "text": "Un bind"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "La actualización de memberOf eliminó un valor que una entrada había escrito para sí misma y que su grupo no listaba"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "Se vio una aplicación por primera vez"

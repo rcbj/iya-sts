@@ -138,7 +138,6 @@ interface GroupRow {
   dn?: string;
   cn?: string;
   via: string[];
-  viaMemberOf?: boolean;
   [member: string]: unknown;
 }
 
@@ -198,6 +197,10 @@ class GroupClaims {
   // answer is.
   // -------------------------------------------------------------------------
   private directory: DirectoryHooks | null = null;
+
+  // Whether the retired `groups.claimFromMemberOf` has been reported on
+  // (STS-REG-0381): once per process, not once per token.
+  private retiredNoted = false;
 
   /**
    * Creates the groups claim.
@@ -325,18 +328,32 @@ class GroupClaims {
   }
 
   /**
-   * Tells whether a group named only by the person's own `memberOf` counts, for
-   * an application (`groups.claimFromMemberOf`).
+   * Notes, once per process, that the retired `groups.claimFromMemberOf`
+   * (or an application's `appGroupsClaimFromMemberOf`) is on: it changes
+   * nothing since #1622 (rcbj's decision of 2026-12-19, ported to 1.1.x),
+   * because a person's own `memberOf` is never believed. The row stays, so a
+   * configuration that names it keeps starting.
    *
    * @param app - the application; empty for the service-wide value
-   * @returns true when `memberOf` counts
    */
-  memberOfCounts(app?: unknown): boolean {
-    const { log, applications, config } = this.deps;
-    log.debug("Entering GroupClaims.memberOfCounts().");
-    log.debug("Leaving GroupClaims.memberOfCounts().");
-    return !!applications.settingFor((app || '') as string,
-                                     'groups.claimFromMemberOf', config);
+  noteRetiredMemberOf(app?: unknown): void {
+    const { log, applications, config, errorCodes } = this.deps;
+    log.debug("Entering GroupClaims.noteRetiredMemberOf().");
+    if (this.retiredNoted) {
+      log.debug("Leaving GroupClaims.noteRetiredMemberOf(). Said already.");
+      return;
+    }
+    if (!applications.settingFor((app || '') as string,
+                                 'groups.claimFromMemberOf', config)) {
+      log.debug("Leaving GroupClaims.noteRetiredMemberOf(). Off.");
+      return;
+    }
+    this.retiredNoted = true;
+    log.warn(errorCodes.tag('STS-REG-0381') + 'groups.claimFromMemberOf ' +
+             '(or appGroupsClaimFromMemberOf) is on and is ignored: it was ' +
+             'retired with #1622, and a groups claim carries only the ' +
+             'groups that list a person. Remove the setting.');
+    log.debug("Leaving GroupClaims.noteRetiredMemberOf(). Said.");
   }
 
   // WHICH APPLICATION A CLAIM IS BEING BUILT FOR, out of the context both
@@ -450,13 +467,11 @@ class GroupClaims {
   // -------------------------------------------------------------------------
   // THE VALUES.
   //
-  // `via` and `viaMemberOf` come back per group from ldap_server.js and the
-  // choice between them is made HERE, because it is a policy
-  // (`groups.claimFromMemberOf`) and that module reports facts. See its
-  // groupsOfUser() header for why both answers exist at all: nothing in this
-  // directory maintains `memberOf` from the group's member list or the other
-  // way round, so a client can create a disagreement in one operation and
-  // /admin/groups exists partly to show it.
+  // Every row `groupsOfUser()` answers counts: since #1622 it answers only
+  // the groups that LIST the person (or, for a projection, the groups its
+  // home cell listed them in), because their own `memberOf` is never
+  // believed (rcbj's decision of 2026-12-19). `groups.claimFromMemberOf`,
+  // which chose whether such a value counted, is retired and ignored.
   //
   // Deduplicated on the VALUE and not on the DN, because two entries can share
   // a `cn` — a `groupOfNames` somebody added under `ou=users` and a real one
@@ -465,16 +480,13 @@ class GroupClaims {
   // order is the directory's own (DN order), so the same directory produces
   // the same claim every time rather than one that reshuffles between tokens.
   // -------------------------------------------------------------------------
-  private valuesFrom(rows: GroupRow[] | null | undefined, form: string,
-                     useMemberOf: boolean): string[] {
+  private valuesFrom(rows: GroupRow[] | null | undefined,
+                     form: string): string[] {
     const { log } = this.deps;
     log.debug("Entering GroupClaims.valuesFrom().");
     const seen = new Set<string>();
     const out: string[] = [];
     (rows || []).forEach(function (row) {
-      if (!row.via.length && !useMemberOf) {
-        return;
-      }
       const value = form === 'dn' ? String(row.dn || '') :
         String(row.cn || '');
       if (!value || seen.has(value)) {
@@ -522,7 +534,6 @@ class GroupClaims {
       loaded: this.directoryLoaded(),
       claim: this.claimName(app),
       valueForm: this.valueForm(app),
-      memberOfCounts: this.memberOfCounts(app),
       reason: '',
       dn: '',
       entryFound: false,
@@ -561,18 +572,14 @@ class GroupClaims {
     out.dn = read.dn;
     out.entryFound = !!read.entryFound;
     out.groups = read.groups;
-    out.values = this.valuesFrom(read.groups, out.valueForm,
-                                 out.memberOfCounts);
+    this.noteRetiredMemberOf(app);
+    out.values = this.valuesFrom(read.groups, out.valueForm);
     if (!out.values.length) {
       // Not an error and phrased as one of the two ordinary answers, because
       // it is BY FAR the common one and a reader who sees "reason" filled in
       // assumes something is broken otherwise.
-      out.reason = read.groups.length
-        ? 'This person is named by ' + read.groups.length + ' group(s), but ' +
-          'only through their own memberOf, and groups.claimFromMemberOf is ' +
-          'off.'
-        : 'This person is in no group here, so the claim is omitted ' +
-          'entirely rather than sent as an empty list.';
+      out.reason = 'This person is in no group here, so the claim is ' +
+                   'omitted entirely rather than sent as an empty list.';
     }
     log.debug("Leaving GroupClaims.groupsOf(). " + out.values.length +
               " group(s) for " + out.dn + ".");
@@ -691,7 +698,6 @@ class GroupClaims {
       loaded: this.directoryLoaded(),
       claim: this.claimName(),
       valueForm: this.valueForm(),
-      memberOfCounts: this.memberOfCounts(),
       sets: stats.CLAIM_SET_IDS.slice(0),
       problem: this.enabled() ? this.nameProblem() : '',
       // Said in the reply and not only on the page, because it is the
@@ -706,8 +712,7 @@ class GroupClaims {
               'token without it cannot.',
       precedence: 'A typed claim and a directory attribute of the same name ' +
                   'both win over the groups claim.',
-      settings: ['groups.claim', 'groups.claimName', 'groups.claimValue',
-                 'groups.claimFromMemberOf']
+      settings: ['groups.claim', 'groups.claimName', 'groups.claimValue']
     };
     log.debug("Leaving GroupClaims.state(). enabled=" + out.enabled);
     return out;
@@ -778,7 +783,6 @@ export = {
   enabled: slot.forward('enabled'),
   claimName: slot.forward('claimName'),
   valueForm: slot.forward('valueForm'),
-  memberOfCounts: slot.forward('memberOfCounts'),
   groupsOf: slot.forward('groupsOf'),
   jwtClaimsFor: slot.forward('jwtClaimsFor'),
   samlAttributesFor: slot.forward('samlAttributesFor'),

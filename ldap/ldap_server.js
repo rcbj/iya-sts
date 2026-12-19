@@ -10021,130 +10021,6 @@ function memberPresenceOf(stored) {
            danglingCount: keys.length - present };
 }
 
-// ---------------------------------------------------------------------------
-// WHO CLAIMS EACH GROUP THROUGH THEIR OWN `memberOf`, ONE WALK FOR ALL OF THEM
-// (#352, 2026-09-29).
-//
-// `claimedMembersOf()` walked the whole realm to answer about ONE group, and
-// `/admin/groups` asked it once per group (for the count) and `/admin/rbac`
-// once per role — on testidp a walk of 29,267 entries, normalising every
-// `memberOf` value on each, per group on the page. The question has an
-// inverse that one walk answers for every group at once: for each group DN,
-// the entries whose `memberOf` names it, in the order the walk met them.
-//
-// **KEPT UNTIL THE DIRECTORY NEXT CHANGES**, on `directoryVersion`, which
-// every write moves — a replicated one included, since the appliers go
-// through `touchDirectory()` — and which is the right clock rather than a
-// subtree's because a `memberOf` can be on any entry in the realm, the base
-// entry itself included, which no container's clock covers. The rows hold the
-// live stored entries, which is safe for the same reason: nothing can change
-// one without moving the clock that throws the index away.
-//
-// **IN #349's WINDOW** it visits the holders of a `memberof` only
-// (`eachHolderOfAny()`, the store's `withAttribute` question, paged), and
-// holds those — never every person.
-// ---------------------------------------------------------------------------
-const claimsIndexes = realms.keyed(function () {
-  return { version: -1, byGroup: null };
-});
-const claimsIndexCount = cacheRegistry.counter('ldap.memberof-claims');
-
-function memberOfClaims() {
-  log.debug('Entering memberOfClaims().');
-  const held = claimsIndexes();
-  if (held.byGroup && held.version === directoryVersion) {
-    claimsIndexCount.hit();
-    log.debug('Leaving memberOfClaims(). Kept.');
-    return held.byGroup;
-  }
-  claimsIndexCount.miss();
-  const byGroup = new Map();
-  // Only the entries holding a `memberof`, which in a windowed worker are
-  // asked of the store (#349); elsewhere the walk it always was.
-  eachHolderOfAny(['memberof'], function (entry) {
-    const values = entry.attributes.memberof || [];
-    if (!values.length) {
-      return;
-    }
-    const key = normalizeDn(entry.dn);
-    const named = new Set();
-    values.forEach(function (value) {
-      const groupKey = normalizeDn(value);
-      if (named.has(groupKey)) {
-        return;
-      }
-      named.add(groupKey);
-      if (!byGroup.has(groupKey)) {
-        byGroup.set(groupKey, []);
-      }
-      byGroup.get(groupKey).push({ key: key, entry: entry });
-    });
-  });
-  held.byGroup = byGroup;
-  held.version = directoryVersion;
-  log.debug('Leaving memberOfClaims(). ' + byGroup.size + ' group(s) ' +
-            'claimed.');
-  return byGroup;
-}
-
-// The claimants of one group that the group does not list back, as index rows.
-function unlistedClaimsOf(groupDn) {
-  log.debug('Entering unlistedClaimsOf().');
-  const key = normalizeDn(groupDn);
-  const claims = memberOfClaims().get(key) || [];
-  if (!claims.length) {
-    log.debug('Leaving unlistedClaimsOf(). None.');
-    return [];
-  }
-  const listed = new Set();
-  const stored = getEntry(groupDn);
-  if (stored) {
-    memberKeysOf(stored).forEach(function (one) {
-      listed.add(one);
-    });
-  }
-  const out = claims.filter(function (row) {
-    return !listed.has(row.key);
-  });
-  log.debug('Leaving unlistedClaimsOf(). ' + out.length + '.');
-  return out;
-}
-
-// The OTHER answer to "who is in this group": entries elsewhere in the tree
-// whose own `memberOf` names it and which the group's member attributes do NOT
-// list back.
-//
-// This is not a nicety. `memberOf` is maintained by the SERVER in every
-// directory that has it (it is not even a standard attribute — it is
-// Microsoft's and OpenLDAP's, through an overlay), and this one maintains
-// nothing: a client that writes `memberOf: cn=developers,...` onto a user
-// creates exactly this disagreement, and it is one of the two or three things a
-// person would come to a mock directory to try. Listing them separately, under
-// their own heading, says which side of the disagreement each name came from —
-// merging them into the member list would manufacture a consistency this
-// directory never claimed.
-//
-// Read off `memberOfClaims()` since #352 rather than by a walk of its own.
-function claimedMembersOf(groupDn) {
-  log.debug('Entering claimedMembersOf().');
-  const rows = unlistedClaimsOf(groupDn).slice(0);
-  // The walk's order, then the same comparison on keys computed once.
-  rows.sort(function (a, b) {
-    return a.key < b.key ? -1 : 1;
-  });
-  const out = rows.map(function (row) {
-    const entry = row.entry;
-    return {
-      dn: entry.dn,
-      userKey: consoleKeyFor(entry.dn, entry),
-      cn: (entry.attributes.cn || [])[0] || '',
-      mail: (entry.attributes.mail || [])[0] || ''
-    };
-  });
-  log.debug('Leaving claimedMembersOf().');
-  return out;
-}
-
 // The directory-level facts every one of the console's LDAP sections needs. The
 // same six objectFor() reports, out of one function so that the two pages
 // cannot come to disagree about whether a socket is up.
@@ -10216,8 +10092,6 @@ function groupsFor(dn) {
       // members" with nothing wrong.
       presentCount: presence.presentCount,
       danglingCount: presence.danglingCount,
-      // Off the one claims index (#352), not a walk of the realm per group.
-      claimedCount: unlistedClaimsOf(entry.dn).length,
       // How many `owner` values it names (#603); who they are is the
       // drill-down's.
       ownerCount: (entry.attributes.owner || []).length,
@@ -10291,7 +10165,6 @@ function groupsFor(dn) {
     memberCount: members.length,
     presentCount: members.filter(function (m) { return m.present; }).length,
     danglingCount: members.filter(function (m) { return !m.present; }).length,
-    claimed: claimedMembersOf(stored.dn),
     // Its owners (#603), each resolved, and the most it may name.
     owners: groupOwnersOf(stored),
     maxOwners: MAX_GROUP_OWNERS
@@ -10335,15 +10208,25 @@ function groupsFor(dn) {
 // and a token is minted in the same breath. Requiring the entry would make the
 // claim depend on the order of two things that happen together.
 //
-// **BOTH ANSWERS COME BACK AND NEITHER IS APPLIED HERE.** A group can name this
-// person, or this person's own `memberOf` can name the group, and this
-// directory maintains neither from the other — that disagreement is a thing
-// /admin/groups exists to display and not a defect to paper over. So each row
-// says HOW it was found, `via` for the group's own member attributes and
-// `viaMemberOf` for the person's claim, and group_claims.js applies
-// groups.claimFromMemberOf to decide which of them a token believes. A memberOf
+// **THE GROUP IS THE ONLY AUTHORITY (#1622, rcbj's decision of
+// 2026-12-19).** A person's own `memberOf` is never believed: until then a
+// value naming a group that did not list them back came back here as a row of
+// its own (`viaMemberOf`) and `admin_rbac.ts` granted that group's console
+// role on it. Membership is what the group's member attributes say, written
+// only by a session holding admin:write / ADMIN_WRITE. On 1.1.x nothing
+// derives `memberOf` from it: no client may write one (it is in
+// ALWAYS_PROTECTED_OPERATIONAL since the port of #2963), and the scheduler
+// job `ldap.memberof-drop` (MEMBEROF_DROP_JOB, below) takes out every value
+// an entry carries that its home cell did not write.
+//
+// **THE ONE EXCEPTION IS A PROJECTION** (origin `projection:<home>`,
+// `common/cell_sessions.ts`): a person homed in another cell, whose
+// `memberOf` is the groups their HOME directory listed them in, written by
+// home's `projectionOf()` and by nobody else (no client may write it, and a
+// write to a projection is sent home with `memberof` stripped). Here those
+// values are the membership, each row's `via` saying `memberOf`. A value
 // naming something that is not a group here is dropped: it would otherwise
-// invent a group out of a string somebody typed.
+// invent a group out of a string.
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // THE MEMBERSHIP, INVERTED — and why this is the one thing here with an index.
@@ -10370,16 +10253,14 @@ function groupsFor(dn) {
 // moved clock rebuilds on the next read, before it answers. What was rejected was a cache with a TTL, which would have bought
 // the same speed and broken exactly that.
 //
-// Two maps, because the membership is asserted from two ends and this service
-// deliberately does not reconcile them (see claimedMembersOf()):
+// Two maps:
 //
 //   byMember  a normalised member DN -> the groups whose OWN member attributes
 //             name it, each with the attribute names that did the naming.
 //   byDn      a normalised group DN -> enough of the group to build a row.
-//             This is what answers the other direction: a person's `memberOf`
-//             is looked up here, and a value naming an entry that is not a
-//             group finds nothing and is skipped — which is what the old walk
-//             did by returning early on an empty rule.
+//             A projection's home-written `memberOf` is looked up here, and a
+//             value naming an entry that is not a group finds nothing and is
+//             skipped.
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // THE INDEX IS PER REALM, AND IT HAS TO BE.
@@ -10762,10 +10643,8 @@ function groupsOfUser(key) {
   const personDn = normalizeDn(located.dn);
 
   const index = groupIndexNow();
-  // Keyed on the normalised group DN so that the two directions below meet on
-  // the same row: a group that both lists the person AND is named by their own
-  // memberOf is one group with both facts on it, which is what the old walk
-  // produced by computing `via` and `viaMemberOf` on a single pass.
+  // Keyed on the normalised group DN, so a projection's group that a group
+  // here also lists is one row.
   const hits = new Map();
 
   (index.byMember.get(personDn) || NO_GROUPS).forEach(function (via, groupKey) {
@@ -10777,32 +10656,25 @@ function groupsOfUser(key) {
       // COPIED, not handed out: this array lives in the index and a caller that
       // sorted or spliced it would be editing the directory's own answer for
       // every token after it.
-      via: via.slice(0),
-      viaMemberOf: false
+      via: via.slice(0)
     });
   });
 
-  // The other end of the disagreement: what the PERSON's entry claims. A value
-  // naming something that is not a group finds nothing in byDn and is skipped,
-  // which is what the old walk's empty rule did.
-  if (located.stored) {
+  // A PROJECTION's groups, which its home cell wrote (see the header). Any
+  // other entry's `memberOf` grants nothing, whatever it names.
+  if (located.stored &&
+      String(located.stored.origin || '').indexOf('projection') === 0) {
     (located.stored.attributes.memberof || []).forEach(function (value) {
       const groupKey = normalizeDn(value);
       const group = index.byDn.get(groupKey);
-      if (!group) {
-        return;
-      }
-      const already = hits.get(groupKey);
-      if (already) {
-        already.viaMemberOf = true;
+      if (!group || hits.has(groupKey)) {
         return;
       }
       hits.set(groupKey, {
         dn: group.dn,
         cn: group.cn,
         rule: group.rule,
-        via: [],
-        viaMemberOf: true
+        via: ['memberOf']
       });
     });
   }
@@ -11993,10 +11865,10 @@ function passwordWriteRefusal(dn, attributes, previous, touched, written,
 //
 // **THE ALLOWLIST IS AN ALLOWLIST** because this directory is schemaless — a
 // client can write any attribute name at all — and the names that matter look
-// ordinary: `memberOf` grants the console roles, `employeeType` is what the
-// seeded XACML policy decides on, `mail` and `cn` are asserted in every token
-// as facts this service vouches for, and every `sts*` attribute is a
-// credential. A list of what is refused would be complete on the day it was
+// ordinary: `memberOf` granted the console roles until #1622,
+// `employeeType` is what the seeded XACML policy decides on, `mail` and `cn`
+// are asserted in every token as facts this service vouches for, and every
+// `sts*` attribute is a credential. A list of what is refused would be complete on the day it was
 // written. `userPassword` is on the default list and still meets the password
 // policy in `passwordWriteRefusal()`, exactly as at every other door.
 //
@@ -12106,18 +11978,20 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //   * a policy REFERENCE attribute (an application's, a group's or a
 //     person's) on an add or a modify — an LDAP modify is an explicit change,
 //     so the console grids' "posted but unchanged" case does not arise;
-//   * a `memberOf` value naming that group, on any entry: `admin_rbac.ts`
-//     honours both directions of membership, so this is a grant;
 //   * the entry of a person who HOLDS the role, unless it is the bound DN's
 //     own (which the self-write rule below already narrows).
 //
 // A bound DN holding the role passes — Admin Write or not — and one that
 // does not is refused (STS-LDAP-0203), whatever else it holds. Product mode
 // only, as everything here: development binds any DN with any password.
-// `changedValues` is the add's or modify's attribute values by lower-cased
-// type; a delete and a rename have none.
+// `_changedValues` is the add's or modify's attribute values by lower-cased
+// type; a delete and a rename have none. Nothing reads them since #1622: the
+// one value they were read for, a `memberOf` naming the role's group, is one
+// no client may write (ALWAYS_PROTECTED_OPERATIONAL), and a self-written one
+// grants nothing anywhere.
 // ---------------------------------------------------------------------------
-function securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) {
+function securityNeedOf(operation, dn, changedTypes, _changedValues,
+                        boundDn) {
   log.debug('Entering securityNeedOf(). ' + operation + ' ' + dn);
   const target = normalizeDn(dn);
   const rdns = target.split(',');
@@ -12147,17 +12021,6 @@ function securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) {
   if (named.length) {
     log.debug('Leaving securityNeedOf(). A policy reference.');
     return 'it writes ' + named.join(', ') + ', which names a policy';
-  }
-  const memberOf = ((changedValues || {}).memberof || []).some(
-    function (value) {
-      const text = String(value || '').trim();
-      return !!securityDn && (normalizeDn(text) === securityDn ||
-                              text.toLowerCase() === securityCn.toLowerCase());
-    });
-  if (memberOf) {
-    log.debug('Leaving securityNeedOf(). memberOf names the role\'s group.');
-    return 'it writes a memberOf naming ' + securityCn + ', which grants ' +
-           'the Security Administrator\'s role';
   }
   if (operation !== 'add' && boundDn && normalizeDn(boundDn) !== target) {
     const stored = getEntry(dn);
@@ -12314,7 +12177,7 @@ const SECRET_ATTRIBUTES = DirectorySecrets.SECRET_ATTRIBUTES;
 
 const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
                                     'entrydn', 'entryuuid', ENTRY_UUID_ALIAS,
-                                    PROVISIONED_BY];
+                                    PROVISIONED_BY, 'memberof'];
 
 // The operational attributes refused in EVERY mode (2026-09-14). `entryUUID`
 // is a person's `sub`; a client that could write one could make their entry
@@ -12323,8 +12186,15 @@ const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
 // (2026-10-20) for the same kind of reason: whoever could write or remove it
 // could make a partner's person native here, or a native one a partner's —
 // and the native ones are who a person may find on /portal/delegate.
+// And `memberOf` since the 1.1.x port of #2963 (#1622, rcbj's decision of
+// 2026-12-19): until then a value written on one's own entry naming a role
+// group held that console role, and `memberOf: cn=admin-write,…` on one's own
+// entry was an administrator in development mode. It grants nothing now, and
+// nothing on this line maintains it from the groups, so the only values an
+// entry may carry are the ones a home cell writes onto a projection
+// (`common/cell_sessions.ts`); `ldap.memberof-drop` takes out the rest.
 const ALWAYS_PROTECTED_OPERATIONAL = ['entryuuid', ENTRY_UUID_ALIAS,
-                                      PROVISIONED_BY];
+                                      PROVISIONED_BY, 'memberof'];
 
 function isSecretAttribute(name) {
   log.debug("Entering isSecretAttribute().");
@@ -17662,14 +17532,6 @@ function rosterViewFor(realm) {
     allPersons: inRealm(allPersons),
     // DNs only (#352), for the candidates list: no entry is copied.
     personDns: inRealm(personDns),
-    // THE OTHER DIRECTION OF MEMBERSHIP. `readGroupEntry()` answers what the
-    // GROUP lists; this answers who CLAIMS the group through their own
-    // `memberOf` while the group does not list them back. `groupsOfUser()`
-    // already honours both directions, so somebody added that way really holds
-    // the role — and without this the roster page would have shown a console
-    // they could use and a list they were not on, which is the one thing a
-    // permissions page must never do.
-    claimedMembersOf: inRealm(claimedMembersOf),
     // THE BOOTSTRAP ADMINISTRATOR (2026-09-13): its entry made if absent, and
     // its flags read and written — see readPersonFlags(). Optional members,
     // checked where they are used, so an older admin_rbac.js still installs.
@@ -32192,38 +32054,6 @@ function describeDirectoryCaches() {
       return out;
     }
   });
-  cacheRegistry.register({
-    name: 'ldap.memberof-claims',
-    title: 'memberOf claims, by group',
-    description: 'For each group, the entries whose own memberOf names it, ' +
-      'so the groups and roster pages do not walk the realm once per group ' +
-      '(#352).',
-    owner: 'ldap/ldap_server.js',
-    scope: 'realm',
-    maxEntries: function () {
-      return 1;
-    },
-    bound: 'Structural: one index per realm, one row per memberOf value.',
-    lifetime: function () {
-      return 'Until the directory is next written, anywhere.';
-    },
-    entries: function () {
-      const out = [];
-      claimsIndexes.existing().forEach(function (held, id) {
-        if (!held.byGroup) {
-          return;
-        }
-        out.push({
-          realm: id,
-          key: held.byGroup.size + ' group(s) claimed',
-          validUntil: null,
-          valid: held.version === directoryVersion,
-          basis: 'directory version'
-        });
-      });
-      return out;
-    }
-  });
   log.debug("Leaving describeDirectoryCaches().");
 }
 
@@ -32302,6 +32132,178 @@ function prose() {
   });
   log.debug("Leaving prose(). " + Object.keys(out).length);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// THE memberOf DROP (the 1.1.x port of #2963; #1622, rcbj's decision of
+// 2026-12-19). A SCHEDULER JOB, `ldap.memberof-drop` (root CLAUDE.md,
+// *Anything periodic is a scheduler job*): one run a realm a day, on one
+// node, and Run now on `/admin/scheduler`.
+//
+// Until the port, a `memberOf` value on an entry's own entry naming a group
+// that did not list it back counted as membership — `groupsOfUser()` answered
+// it as a `viaMemberOf` row, `admin_rbac.ts` granted that group's console
+// role on it, and `groups.claimFromMemberOf` put it in the groups claim — and
+// in development mode any bound connection could write one onto its own
+// entry. It grants nothing now (`groupsOfUser()`), and no client may write
+// one (ALWAYS_PROTECTED_OPERATIONAL). What is left is the values already
+// stored, and they are taken out here rather than kept:
+//
+//   * **NOTHING ON 1.1.x MAINTAINS `memberOf`** (develop's back-links,
+//     `ldap/back_links.ts`, are a feature and are not ported), so a value
+//     the group lists today is stale the day the group lets the entry go,
+//     and an XACML or UMA rule reading the raw attribute
+//     (`uma.requestingPartyAttributes` carries it by default) would believe
+//     it. Every value is dropped, whatever it names; the only values kept
+//     are a projection's, which its home cell writes
+//     (`common/cell_sessions.ts`) and which `groupsOfUser()` still reads.
+//   * **A value the group did not list is recorded**, one audit row
+//     (`directory.memberof-dropped`: the entry and the group) per value and
+//     STS-LDAP-0307 for the count, so an administrator can add back,
+//     through the group, a membership that was real. A value the group did
+//     list loses nothing — the group still says so — and is counted only.
+//   * **NO UPGRADE SCRIPT** (a patch release never needs one,
+//     `docs/v1.2.x/branching.md`): the job runs on every store mode, and the
+//     first run after the upgrade does the whole of it. Until then a stored
+//     value is in the store and grants nothing.
+//   * **SEVERAL NODES**: a cluster job runs on one node at a time, and the
+//     edit is the `getEntry()` / `touchDirectory()` write every other
+//     directory change makes, so it replicates as one. A node still on 1.1.0
+//     during a rolling upgrade may accept one more client write; the next
+//     day's run takes it out.
+//
+// Registered at this file's load, so every process lists it (cluster/CLAUDE.md,
+// *Every process must register the same jobs*); the scheduler is required
+// here rather than at the top for `ldap_cluster_connections.ts`'s reason.
+// ---------------------------------------------------------------------------
+const MEMBEROF_DROP_JOB = 'ldap.memberof-drop';
+const MEMBEROF_DROP_EVERY_MS = 24 * 60 * 60 * 1000;
+
+// Drops every `memberOf` value in the ambient realm that a home cell did not
+// write, and records each value the group did not list. Answers
+// `{ realm, dropped, recorded, entriesChanged }`: `dropped` every value
+// taken out, `recorded` those the group did not list (one audit row each).
+function dropSelfWrittenMemberOf() {
+  log.debug('Entering dropSelfWrittenMemberOf().');
+  const report = { realm: realms.currentId(), dropped: 0, recorded: 0,
+                   entriesChanged: 0 };
+  // The DNs first, then each entry read and written on its own: in a
+  // windowed worker the walk hands rows the window may not hold, and the
+  // write has to land on the entry the directory keeps.
+  const holders = [];
+  // `memberof` IS SPELT AS A LITERAL ON PURPOSE: it is in
+  // `persistence/directory_queries.js`'s ASKED_ATTRIBUTES, and
+  // `tests/directory_asked_names.js` reads the `eachHolderOfAny([...])`
+  // literals to hold that every indexed name is still asked.
+  eachHolderOfAny(['memberof'], function (entry) {
+    if (entry && entry.attributes &&
+        (entry.attributes.memberof || []).length &&
+        String(entry.origin || '').indexOf('projection') !== 0) {
+      holders.push(entry.dn);
+    }
+  });
+  if (!holders.length) {
+    log.debug('Leaving dropSelfWrittenMemberOf(). None held.');
+    return report;
+  }
+  const index = groupIndexNow();
+  const recorded = [];
+  holders.forEach(function (dn) {
+    const stored = getEntry(dn);
+    if (!stored || String(stored.origin || '').indexOf('projection') === 0) {
+      return;
+    }
+    const values = stored.attributes.memberof || [];
+    if (!values.length) {
+      return;
+    }
+    const listedBy = index.byMember.get(normalizeDn(stored.dn)) || NO_GROUPS;
+    values.forEach(function (value) {
+      if (!listedBy.has(normalizeDn(String(value)))) {
+        recorded.push({ entry: stored.dn, group: String(value) });
+      }
+    });
+    report.dropped += values.length;
+    report.entriesChanged++;
+    delete stored.attributes.memberof;
+    touchDirectory(stored.dn);
+  });
+  // Recorded once the values are gone, so a row never names a value that is
+  // still there.
+  recorded.forEach(function (one) {
+    audit.recordDirectory({
+      action: 'directory.memberof-dropped',
+      actor: 'directory',
+      target: one.entry,
+      protocol: '',
+      channel: 'internal',
+      summary: one.entry + ' named ' + one.group + ' in its own memberOf ' +
+               'and the group did not list it; the value was dropped (#1622)',
+      detail: { entry: one.entry, group: one.group }
+    });
+  });
+  report.recorded = recorded.length;
+  if (recorded.length) {
+    log.warn(errorCodes.tag('STS-LDAP-0307') + 'ldap: dropped ' +
+             recorded.length + ' memberOf value(s) in the "' + report.realm +
+             '" realm that no group\'s member list backed; each is an audit ' +
+             'row (directory.memberof-dropped) naming the entry and the ' +
+             'group.');
+  }
+  log.info('ldap: memberOf dropped in the "' + report.realm + '" realm: ' +
+           report.dropped + ' value(s) on ' + report.entriesChanged +
+           ' entry/entries, ' + report.recorded + ' of them not listed by ' +
+           'their group.');
+  log.debug('Leaving dropSelfWrittenMemberOf().');
+  return report;
+}
+
+function registerMemberOfDrop() {
+  log.debug('Entering registerMemberOfDrop().');
+  const scheduler = require('../cluster/scheduler');
+  if (scheduler.job(MEMBEROF_DROP_JOB)) {
+    log.debug('Leaving registerMemberOfDrop(). Registered.');
+    return;
+  }
+  scheduler.register({
+    id: MEMBEROF_DROP_JOB,
+    title: 'Self-written memberOf drop',
+    describe: 'Takes out every memberOf value an entry carries that a home ' +
+              'cell did not write: such a value granted its group until ' +
+              '#1622 and grants nothing now, and no client may write one. ' +
+              'Each value the group did not list is recorded in the audit ' +
+              'log so a real membership can be added back.',
+    owner: 'ldap/ldap_server.js',
+    scope: 'realm',
+    manual: true,
+    everyMs: function memberOfDropEvery() {
+      log.debug('Entering memberOfDropEvery().');
+      log.debug('Leaving memberOfDropEvery().');
+      return MEMBEROF_DROP_EVERY_MS;
+    },
+    run: function memberOfDropRun() {
+      log.debug('Entering memberOfDropRun().');
+      return Promise.resolve().then(function () {
+        const report = dropSelfWrittenMemberOf();
+        log.debug('Leaving memberOfDropRun().');
+        return { summary: report.dropped + ' memberOf value(s) dropped, ' +
+                          report.recorded + ' of them not listed by their ' +
+                          'group',
+                 dropped: report.dropped,
+                 recorded: report.recorded,
+                 entriesChanged: report.entriesChanged };
+      }).catch(function (err) {
+        // Recorded with its code, then handed to the scheduler, which marks
+        // the run failed: nothing is swallowed.
+        log.error(errorCodes.tag('STS-LDAP-0306') + 'ldap: the memberOf ' +
+                  'drop failed in the "' + realms.currentId() + '" realm: ' +
+                  ((err && err.message) || err));
+        log.debug('Leaving memberOfDropRun(). Failed.');
+        throw err;
+      });
+    }
+  });
+  log.debug('Leaving registerMemberOfDrop().');
 }
 
 module.exports = {
@@ -32637,9 +32639,14 @@ module.exports = {
     log.debug('Entering openHeldNameWatches().');
     log.debug('Leaving openHeldNameWatches().');
     return heldNameWatches.size;
-  }
+  },
+  // THE memberOf DROP (the 1.1.x port of #2963): the body the scheduler job
+  // runs, in the ambient realm, for the tests that drive it directly.
+  dropSelfWrittenMemberOf: dropSelfWrittenMemberOf,
+  MEMBEROF_DROP_JOB: MEMBEROF_DROP_JOB
 };
 
 // Loaded: from here on a membership note can read what it needs (see
 // `moduleLoaded` above).
 moduleLoaded = true;
+registerMemberOfDrop();

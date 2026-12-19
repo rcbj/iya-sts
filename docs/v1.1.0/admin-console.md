@@ -328,10 +328,11 @@ exists to prevent.
   walk the whole list.
 
 **A drill-down with several lists pages each separately.** `?user=` answers
-with five lists and `?group=` with two, so each list has a page parameter
+with five lists and `?group=` with one (its second, `claimedPage`, is accepted
+and ignored since 1.1.1), so each list has a page parameter
 **named after the array it moves** — `sessionsPage`,
 `tokensOnEndedSessionsPage`, `tokensWithNoSessionPage`, `artifactsPage`,
-`membersPage`, `claimedPage` — while `?per=` stays shared, because *rows per
+`membersPage` — while `?per=` stays shared, because *rows per
 table* is one choice for a page. Moving one list leaves the others where they
 were. A session's own token table is moved by `session-<session id>Page`,
 named after the session rather than numbered, so the link still moves the same
@@ -1092,15 +1093,15 @@ each row.
 `memberUid` holds a bare user name where the other two hold a DN, so it is
 resolved under `ou=users`. Every member names an entry this directory holds:
 a member that names nothing is refused, and a delete or a rename keeps every
-group in step. Two things are shown rather than smoothed over:
+group in step. A member that is itself a **group** is shown rather than
+smoothed over: nesting is shown and never expanded, the row links to that
+group's page and nobody inside it is counted, because nothing in this service
+walks a group tree.
 
-* a member that is itself a **group**. Nesting is shown and never expanded: the
-  row links to that group's page and nobody inside it is counted, because
-  nothing in this service walks a group tree.
-* an entry whose own **`memberOf`** names a group that does not list it back.
-  In directories that have `memberOf` the server keeps it in step with
-  `member`; this one does not keep `memberOf` (#1622). Those entries are listed
-  under their own heading.
+An entry whose own **`memberOf`** names a group that does not list it back is
+not a member and is not listed (since 1.1.1, #1622): such a value grants
+nothing, no client may write one, and the `ldap.memberof-drop` job takes out
+the ones already stored.
 
 **A member links to `/admin/users` only for somebody this service has seen
 authenticate**, and is marked *never here* otherwise. The directory holds an
@@ -1130,12 +1131,11 @@ next identity provider will send DNs — has never run that code.
   always got.
 * **Membership is read per token and never cached**: an `ldapmodify` changes
   the very next token.
-* **Both membership rules are read** — `member`, `uniqueMember` and
-  `memberUid` from the group's side, and the person's own `memberOf`.
-  `groups.claimFromMemberOf` (on by default) decides whether a `memberOf` a
-  group does not return counts; either way the group must exist here, since a
-  `memberOf` naming nothing must not invent a group. A group listing a DN that
-  is not stored still counts from the group's side.
+* **Membership is what the group lists** — `member`, `uniqueMember` and
+  `memberUid`. The person's own `memberOf` grants nothing (1.1.1);
+  `groups.claimFromMemberOf`, which chose whether a `memberOf` the group did
+  not return counted, is retired and ignored. A group listing a DN that is not
+  stored still counts.
 * **`groups.claimValue` chooses `cn` or the whole DN**, because an OIDC
   provider usually sends names and Active Directory sends DNs.
 

@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5787** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5789** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -71,7 +71,7 @@ is an ordinary outcome.
 * [Federation (`STS-FED`)](#sts-fed) — 231
 * [OpenID Federation (`STS-OIDFED`)](#sts-oidfed) — 67
 * [Kerberos and SPNEGO (`STS-KRB`)](#sts-krb) — 260
-* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 179
+* [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
@@ -97,7 +97,7 @@ is an ordinary outcome.
 * [Account API (`STS-ACCOUNT`)](#sts-account) — 23
 * [Sign-out (`STS-LOGOUT`)](#sts-logout) — 15
 * [Identity-provider-initiated sign-in (`STS-LAUNCH`)](#sts-launch) — 7
-* [Registries (`STS-REG`)](#sts-reg) — 191
+* [Registries (`STS-REG`)](#sts-reg) — 192
 * [Protocol debugger (`STS-DBG`)](#sts-dbg) — 29
 * [Reporting (`STS-REPORT`)](#sts-report) — 59
 * [Audit export (`STS-AUDIT`)](#sts-audit) — 16
@@ -3494,7 +3494,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0073` | In product mode, a bind was refused without checking its password because the bind DN or the address has had too many failed binds within the rate-limit window. | LDAP result code 53, unwillingToPerform |
 | `STS-LDAP-0074` | In product mode, a search or compare arrived on a connection that has not bound as anybody; the root DSE is the only read allowed before a bind. | LDAP result code 50, insufficientAccessRights |
 | `STS-LDAP-0075` | In product mode, a compare named a credential attribute (userPassword, a client secret, a private key, a TOTP or recovery code, an activation token or a Kerberos key), which no reader of the socket may test. | LDAP result code 50, insufficientAccessRights |
-| `STS-LDAP-0076` | An add or modify named an attribute the directory maintains itself: entryUUID or stsProvisionedBy in every mode, and in product mode createTimestamp, modifyTimestamp and entryDN as well. | LDAP result code 19, constraintViolation |
+| `STS-LDAP-0076` | An add or modify named an attribute the directory maintains itself: entryUUID, stsProvisionedBy or memberOf (#1622) in every mode, and in product mode createTimestamp, modifyTimestamp and entryDN as well. | LDAP result code 19, constraintViolation |
 | `STS-LDAP-0077` | A delete or rename of a realm's bootstrap administrator (admin.bootstrapUsername, or the name product mode generates) was refused — over LDAP, SCIM or the management API — because that account cannot be removed. | LDAP result code 53, unwillingToPerform; SCIM 403; /admin-api HTTP 400 |
 | `STS-LDAP-0078` | A flag of the bootstrap administrator (pwdReset, stsBootstrapAdministrator or stsConsoleClaimedAt) could not be written because the account has no entry in this realm. | none — logged |
 | `STS-LDAP-0090` | A person was refused creation under a username that is a subject identifier (urn:uuid: or a bare UUID). | action result ok:false (console, /admin-api HTTP 400, SCIM 400) |
@@ -3613,6 +3613,8 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0223` | An LDAP operation's handler threw after the cluster read barrier it waited for (active-active), where the socket's own handling can no longer catch it: the client is answered operationsError (1) rather than left without a result (run #510). | RFC 4511 section 4.1.9 |
 | `STS-LDAP-0226` | An LDAP search was refused before it read any entry: one of its substring assertions held more components (initial, any, final) than the limit of 32 (#2137). | LDAP adminLimitExceeded (11) |
 | `STS-LDAP-0227` | An LDAP connection was closed before its next message was read: the length the message's BER header declared was over ldap.maxMessageBytes (or, before a bind, ldap.maxMessageBytesBeforeBind), or it used the indefinite length LDAP does not allow. None of the message was buffered (#2220). Logged at most once a minute, with a count of the rest. | RFC 4511 section 5.1 — the connection is closed with no result |
+| `STS-LDAP-0306` | The memberOf drop (the ldap.memberof-drop scheduler job, #1622) failed in a realm: the memberOf values an entry wrote for itself are still stored there, and grant nothing. The scheduler records the run as failed; the next run, or Run now on /admin/scheduler, tries again. | none — a scheduler run failure |
+| `STS-LDAP-0307` | The memberOf drop (#1622) took out memberOf values entries had written for themselves that no group's member list backed: such a value granted its group until then and grants nothing now. Each is an audit row, directory.memberof-dropped, naming the entry and the group; add the person to the group where the membership was real. | none — a logged warning |
 
 ## STS-ATTR
 
@@ -5735,7 +5737,7 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-0583` | A console role grant named somebody whose name cannot be a directory entry under ou=users. | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-0584` | A console role revoke named nobody. | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-0585` | The directory refused the group write behind a console role grant or revoke. | HTTP 400 (API) or a 303 with error= |
-| `STS-ADMIN-0586` | A console role revoke was refused because the person holds the role through a memberOf value on their own entry, which this console does not write. | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-0586` *(retired)* | A console role revoke was refused because the person holds the role through a memberOf value on their own entry, which this console does not write. Retired with #1622: a person's own memberOf grants no role, so there is nothing such a revoke could leave behind. | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-0587` | The console roles' directory slot was offered a filler missing required functions and was not installed; the roles read as having no directory. | — |
 | `STS-ADMIN-0588` *(retired)* | A key pair export was refused because the caller does not hold Admin Write. | HTTP 403 |
 | `STS-ADMIN-0589` | A key pair export named a key this realm does not hold. | HTTP 400 (JSON or API) or a 303 with error= |
@@ -6439,6 +6441,7 @@ Raised from: common/applications.js, common/consent.ts, common/app_permissions.t
 | `STS-REG-0371` | An application's WS-Trust decryption private key could not be sealed under the key-encryption key where keys persist, so the key pair was not written: a private key is never stored in the clear there (#1668). | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0372` | The directory refused the write of an application's WS-Trust decryption key pair (the certificate, its chain, the sealed private key and its source, written together). Nothing changed (#1668). | none (a console or management API refusal, HTTP 400) |
 | `STS-REG-0373` | More than one application holds the same WS-Trust decryption certificate, so a request whose EncryptedKey names it is opened by none of them: the key would otherwise decide whose request it was. Logged at the request; remove the certificate from all but one (#1668). | none (logged; the request is then refused STS-WSTRUST-0075) |
+| `STS-REG-0381` | groups.claimFromMemberOf, or an application's appGroupsClaimFromMemberOf, is set on and was ignored: both are retired (#1622). A person's own memberOf is never believed, so a groups claim carries the groups that list them and nothing else. Said once per process; remove the setting. | none — a logged warning |
 
 ## STS-DBG
 

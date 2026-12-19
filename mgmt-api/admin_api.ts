@@ -5460,11 +5460,20 @@ class AdminApi {
                          'counts of the WHOLE list and not of the page — a ' +
                          'group whose seven members resolve to five is the ' +
                          'fact this resource exists to report, and a ' +
-                         'per-page count would not be an answer to it.' },
-          { name: 'claimed',
-            description: 'Entries whose own memberOf names this group while ' +
-                         'it does not list them back.' }
-        ])),
+                         'per-page count would not be an answer to it.' }
+        ])).concat(this.detailPagingParameters([
+          // RETIRED (#1622) AND STILL ACCEPTED, so a caller that sends it is
+          // not refused: the list it paged, the entries whose own memberOf
+          // named the group, went when such a value stopped being a
+          // membership. Its own sentence replaces the drill-down's.
+          { name: 'claimed', description: '' }
+        ]).map(function (parameter) {
+          return Object.assign(parameter, {
+            description: 'Retired and ignored (#1622). It paged the ' +
+                         'entries whose own memberOf named this group ' +
+                         'while it did not list them; such a value grants ' +
+                         'nothing now, so there is no such list.' });
+        })),
         handler: function (req, res) {
           log.debug("Entering the management API groups endpoint.");
           self.sendJson(res, 200, adminViews.groupsJson(req));

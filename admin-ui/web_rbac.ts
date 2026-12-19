@@ -65,18 +65,13 @@ class RbacPage {
 
     const rows = shown.map(function (row) {
       return '<tr><td>' + RbacPage.rbacMemberCell(t, row, knownKeys) +
-             RbacPage.rbacClaimedMark(t, row) +
         '</td><td>' + kit.esc(row.roleLabel) + '</td><td><a ' +
         'href="' + kit.esc('/admin/groups?group=' +
                             encodeURIComponent(row.dn)) + '"><code>' +
           kit.esc(row.dn) + '</code></a></td>' +
         '<td><code>' + kit.esc(row.attribute) + '</code>: <code>' + kit.esc(
             row.value) + '</code></td><td>' +
-          (row.kind === 'claimed'
-            ? '<span class="state-expired" title="' +
-              t.html('consoleRbac.body.claimedTitle') + '">' +
-              t.html('consoleRbac.body.notFromHere') + '</span>'
-            : mayWrite
+          (mayWrite
             ? '<form class="inline" method="post" action="/admin/rbac">' +
               '<input type="hidden" name="action" value="revoke">' +
               '<input type="hidden" name="username" value="' +
@@ -308,10 +303,7 @@ class RbacPage {
           : t.html('consoleRbac.body.nobodyHolds') +
             (info.openToAnyone ? t.html('consoleRbac.body.whyOpen') : '')) +
         '</td></tr>') +
-      '</table>' + nav.foot +
-      (info.roles.some(function (r) { return r.claimedCount; })
-        ? kit.note(t.html('consoleRbac.body.claimedNote'))
-        : '')) + forms +
+      '</table>' + nav.foot) + forms +
       kit.metadataFrame('<h2>' + t.html('consoleRbac.body.rolesHeading') +
       '</h2><table><tr><th>' + t.html('consoleRbac.body.thRole') +
       '</th><th>' + t.html('consoleRbac.body.thGroup') + '</th><th>' +
@@ -326,13 +318,7 @@ class RbacPage {
             '</td><td>' +
             kit.esc(role.what) +
           '</td><td ' +
-          'class="num">' + role.memberCount +
-          (role.claimedCount
-            ? ' <span class="state-expired" title="' +
-              t.html('consoleRbac.body.claimedCountTitle',
-                     { count: role.claimedCount }) + '">(' +
-              role.claimedCount + ')</span>'
-            : '') + '</td></tr>';
+          'class="num">' + role.memberCount + '</td></tr>';
       }).join('') + '</table>' +
       kit.note(t.html('consoleRbac.body.writeImpliesRead', {
         write: info.roles[1] ? info.roles[1].cn : '',
@@ -381,29 +367,6 @@ class RbacPage {
     return name + ' <span class="state-none" title="' +
            t.html('consoleRbac.rbacMemberCell.neverHereTitle') + '">' +
            t.html('consoleRbac.rbacMemberCell.neverHere') + '</span>';
-  }
-
-  // The mark on a row whose membership is on the PERSON'S entry rather than in
-  // the group. It really grants the role — `groupsOfUser()` reads both
-  // directions, so admin_rbac.js merges these in — which is why it is on this
-  // list at all; and it cannot be taken away from here, so the row says that
-  // too rather than offering a button that would report success and change
-  // nothing.
-  /**
-   * Draws the mark on a grant held through the person's own memberOf rather
-   * than the group's member list.
-   *
-   * @param t - the page's translator
-   * @param row - the grant row
-   * @returns the "via their own memberOf" mark as HTML, or an empty string
-   */
-  static rbacClaimedMark(t, row) {
-    if (row.kind !== 'claimed') {
-      return '';
-    }
-    return ' <span class="state-expired" title="' +
-           t.html('consoleRbac.rbacClaimedMark.title') + '">' +
-           t.html('consoleRbac.rbacClaimedMark.mark') + '</span>';
   }
 
   /**

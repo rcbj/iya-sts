@@ -701,6 +701,16 @@ const ACTIONS = [
   { action: 'directory.compare', category: 'directory',
     label: 'An attribute value was compared' },
   { action: 'directory.bind', category: 'directory', label: 'A bind' },
+  // WHAT THE memberOf DROP TOOK OUT (#1622, rcbj's decision of 2026-12-19,
+  // ported to 1.1.x): one row per value an entry carried in its own memberOf
+  // that the group's member list did not back, naming the entry (the target,
+  // and `detail.entry`) and the group (`detail.group`), so an administrator
+  // can add back a membership that was real. Written by `ldap_server.js`'s
+  // `ldap.memberof-drop` job; a value the group did list is dropped without
+  // a row, since the group still says so.
+  { action: 'directory.memberof-dropped', category: 'directory',
+    label: 'The memberOf upgrade dropped a value an entry had written for ' +
+           'itself that its group did not list' },
 
   // Two rather than one, because "this application exists" and "this
   // application did something again" are different facts and a reader filtering

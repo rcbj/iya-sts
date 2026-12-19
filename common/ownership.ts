@@ -20,7 +20,8 @@
 // that rule decides on:
 //
 //   * WHO THE PERSON IS AS AN OWNER — their own DN and every group they are
-//     in, direct and through `memberOf` (`identityOf()`), the policy's
+//     in, as the group lists them (`identityOf()`; their own `memberOf`
+//     grants nothing since #1622), the policy's
 //     `urn:sts:xacml:owner-identity`;
 //   * WHO OWNS AN OBJECT — its owner DNs as stored (`objectOf()`), the
 //     policy's `urn:sts:xacml:object-owner`;
@@ -238,7 +239,8 @@ class Ownership {
   // ---------------------------------------------------------------------------
   /**
    * Who a person is as an owner, in the ambient realm: their own DN and
-   * every group they are in, direct and through `memberOf`.
+   * every group that lists them (their own `memberOf` grants nothing,
+   * #1622).
    *
    * @param username - the person's username (or DN, or `urn:uuid:` subject)
    * @returns `{ username, dn, groups, keys }`; empty keys for nobody

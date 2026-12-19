@@ -207,6 +207,14 @@
     "en": "76f7213ce5e8a506",
     "text": "刪除已不再是成員的節點的鏡像 LDAP 連線，以及已超過有效期限的登出指令。"
   },
+  "sched.jobs.ldap.memberof-drop.title": {
+    "en": "6da9e30886fea250",
+    "text": "移除自行寫入的 memberOf"
+  },
+  "sched.jobs.ldap.memberof-drop.describe": {
+    "en": "7674d0a70121f983",
+    "text": "移除項目所帶、並非由其主儲存格寫入的每個 memberOf 值：這樣的值在 #1622 之前會授予其所指的群組，現在不再授予任何東西，且任何用戶端都不得寫入。群組未列出的每個值都會記錄在稽核記錄中，以便重新加入真實的成員資格。"
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "郵件寄件匣遞送"

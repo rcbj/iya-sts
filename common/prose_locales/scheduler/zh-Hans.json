@@ -207,6 +207,14 @@
     "en": "76f7213ce5e8a506",
     "text": "删除已不再是成员的节点的镜像 LDAP 连接，以及已过有效期的注销指令。"
   },
+  "sched.jobs.ldap.memberof-drop.title": {
+    "en": "6da9e30886fea250",
+    "text": "删除自行写入的 memberOf"
+  },
+  "sched.jobs.ldap.memberof-drop.describe": {
+    "en": "7674d0a70121f983",
+    "text": "删除条目所带的、并非由其主单元写入的每个 memberOf 值：这样的值在 #1622 之前会授予其所指的组，现在不再授予任何东西，且任何客户端都不得写入。组未列出的每个值都会记录在审计日志中，以便重新添加真实的成员关系。"
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "邮件发件箱投递"

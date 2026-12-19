@@ -54,7 +54,7 @@ Scope: `admin:read`.
 | `page` | query | integer |  | Which page of the match to return. CLAMPED rather than refused: a page past the end returns the last one, and the reply says which page it actually is. |
 | `per` | query | integer |  | Rows per page. Defaults to 50 and is capped at 300. On a drill-down it is SHARED by every list in the reply, which each carry a page number of their own. |
 | `membersPage` | query | integer |  | Which page of `members` to return, answered by `membersPaging`. The membership values of the group named by `group`, resolved. `group.memberCount`, `presentCount` and `danglingCount` beside them are counts of the WHOLE list and not of the page — a group whose seven members resolve to five is the fact this resource exists to report, and a per-page count would not be an answer to it. |
-| `claimedPage` | query | integer |  | Which page of `claimed` to return, answered by `claimedPaging`. Entries whose own memberOf names this group while it does not list them back. |
+| `claimedPage` | query | integer |  | Retired and ignored (#1622). It paged the entries whose own memberOf named this group while it did not list them; such a value grants nothing now, so there is no such list. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
@@ -79,7 +79,6 @@ Scope: `admin:read`.
 | `(shape 1).groupCount` | number |  |  |
 | `(shape 1).groups` | list |  |  |
 | `(shape 1).groups[].attributeCount` | number |  |  |
-| `(shape 1).groups[].claimedCount` | number |  |  |
 | `(shape 1).groups[].cn` | string |  |  |
 | `(shape 1).groups[].createdAt` | string, or number, or null |  |  |
 | `(shape 1).groups[].danglingCount` | number |  |  |
@@ -182,32 +181,12 @@ Scope: `admin:read`.
 | `(shape 2).adminGroups.write` | string, or null |  |  |
 | `(shape 2).baseDn` | string |  |  |
 | `(shape 2).canWrite` | boolean |  |  |
-| `(shape 2).claimedPaging` | object |  |  |
-| `(shape 2).claimedPaging.firstRow` | integer |  |  |
-| `(shape 2).claimedPaging.lastRow` | integer |  |  |
-| `(shape 2).claimedPaging.noun` | string |  |  |
-| `(shape 2).claimedPaging.page` | integer |  |  |
-| `(shape 2).claimedPaging.pages` | integer |  |  |
-| `(shape 2).claimedPaging.param` | string |  |  |
-| `(shape 2).claimedPaging.perPage` | integer |  |  |
-| `(shape 2).claimedPaging.total` | integer |  |  |
 | `(shape 2).entryCount` | number |  |  |
 | `(shape 2).found` | boolean |  |  |
 | `(shape 2).group` | object |  |  |
 | `(shape 2).group.attributes` | map |  |  |
 | `(shape 2).group.attributes.{key}` | list, or string |  |  |
 | `(shape 2).group.attributes.{key}[]` | string |  |  |
-| `(shape 2).group.claimed` | list |  |  |
-| `(shape 2).group.claimed[].attribute` | string |  |  |
-| `(shape 2).group.claimed[].cn` | string |  |  |
-| `(shape 2).group.claimed[].displayName` | string |  |  |
-| `(shape 2).group.claimed[].dn` | string |  |  |
-| `(shape 2).group.claimed[].holds` | string |  |  |
-| `(shape 2).group.claimed[].kind` | string |  |  |
-| `(shape 2).group.claimed[].mail` | string |  |  |
-| `(shape 2).group.claimed[].present` | boolean |  |  |
-| `(shape 2).group.claimed[].userKey` | string |  |  |
-| `(shape 2).group.claimed[].value` | string |  |  |
 | `(shape 2).group.cn` | string |  |  |
 | `(shape 2).group.createdAt` | string, or number, or null |  |  |
 | `(shape 2).group.danglingCount` | number |  |  |
@@ -241,7 +220,6 @@ Scope: `admin:read`.
 | `(shape 2).groupCount` | number |  |  |
 | `(shape 2).groups` | list |  |  |
 | `(shape 2).groups[].attributeCount` | number |  |  |
-| `(shape 2).groups[].claimedCount` | number |  |  |
 | `(shape 2).groups[].cn` | string |  |  |
 | `(shape 2).groups[].createdAt` | string, or number, or null |  |  |
 | `(shape 2).groups[].danglingCount` | number |  |  |
@@ -305,7 +283,6 @@ Scope: `admin:read`.
 | `(shape 4).groupCount` | number |  |  |
 | `(shape 4).groups` | list |  |  |
 | `(shape 4).groups[].attributeCount` | number |  |  |
-| `(shape 4).groups[].claimedCount` | number |  |  |
 | `(shape 4).groups[].cn` | string |  |  |
 | `(shape 4).groups[].createdAt` | string, or number, or null |  |  |
 | `(shape 4).groups[].danglingCount` | number |  |  |
@@ -387,7 +364,7 @@ One membership value onto one group. `group` is its `cn` or its whole DN; `membe
 
 **It writes onto `member`** whatever else the entry carries, rather than extending whichever convention the group already uses: this service's groups claim, the console and RFC 4519 all read `member` first, and guessing which of three attributes was meant would be this operation deciding something the caller did not say.
 
-**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. And it writes nothing onto the PERSON: `memberOf` is maintained by nothing here — it is not even a standard attribute — and a value written there is one no other door in this service can take away.
+**It does not create the group as a side effect.** A typo in the name would then be a new group rather than an error. And it writes nothing onto the PERSON: `memberOf` is maintained by nothing here, no client may write it, and it grants nothing (#1622).
 
 **Removing one is not here.** It is an `ldapmodify` or a SCIM `PATCH`, and POST /admin-api/rbac for the two groups that grant the console.
 

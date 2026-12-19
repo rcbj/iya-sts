@@ -207,6 +207,14 @@
     "en": "76f7213ce5e8a506",
     "text": "Elimina las conexiones LDAP reflejadas de los nodos que ya no son miembros y las instrucciones de cierre de sesión que han superado su vigencia."
   },
+  "sched.jobs.ldap.memberof-drop.title": {
+    "en": "6da9e30886fea250",
+    "text": "Eliminación de memberOf escrito por la propia entrada"
+  },
+  "sched.jobs.ldap.memberof-drop.describe": {
+    "en": "7674d0a70121f983",
+    "text": "Quita todo valor de memberOf que lleve una entrada y que no haya escrito una celda de origen: un valor así concedía su grupo hasta #1622 y ahora no concede nada, y ningún cliente puede escribir uno. Cada valor que el grupo no incluía queda registrado en el registro de auditoría para que se pueda volver a añadir una pertenencia real."
+  },
   "sched.jobs.mail.deliver.title": {
     "en": "2bb1b3533e3e44d6",
     "text": "Entrega de la bandeja de salida de correo"

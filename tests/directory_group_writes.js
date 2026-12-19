@@ -282,11 +282,10 @@ function checkIdempotenceAndRefusals(t) {
 // ---------------------------------------------------------------------------
 // 5. NOTHING IS EVER WRITTEN ONTO THE PERSON, AND THE ENTRY KEEPS ITS SHAPE.
 //
-// `memberOf` is maintained by nothing here — it is not even a standard
-// attribute — so a value written there is one no other door in this service can
-// take away, which is why `admin_rbac.ts` REFUSES a revoke of a membership held
-// that way. And `entryDN` is SYNTHESISED by `entryObject()` rather than stored,
-// so writing a read object straight back would turn it into a real attribute:
+// `memberOf` is maintained by nothing here on 1.1.x — it is not even a
+// standard attribute — and since #1622 no client may write it and it grants
+// nothing (`tests/memberof_grants_nothing.js`). And `entryDN` is SYNTHESISED
+// by `entryObject()` rather than stored, so writing a read object straight back would turn it into a real attribute:
 // the one thing every door onto this directory is told never to do.
 // ---------------------------------------------------------------------------
 function checkWhatIsNotWritten(t) {
@@ -298,15 +297,19 @@ function checkWhatIsNotWritten(t) {
     const group = dir.createGroup('dgw-clean', { origin: 'test' });
     dir.addGroupMember('dgw-clean', 'dgw-erin', { origin: 'test' });
 
-    const entry = dir.objectFor('dgw-erin');
+    // `objectFor()` answers the entry under `.entry`; this read `.attributes`
+    // off the answer itself until #1622's port, which held nothing, so the
+    // assertion below could not fail.
+    const view = dir.objectFor('dgw-erin');
+    const entry = (view && view.entry) || null;
     const held = {};
     Object.keys((entry && entry.attributes) || {}).forEach(function (name) {
       held[name.toLowerCase()] = true;
     });
-    t.check(!held.memberof,
-            'the PERSON gained no memberOf — nothing here maintains it, and ' +
-            'a value written there is one no other door can take away',
-            person.dn);
+    t.check(!!entry && !held.memberof,
+            'the PERSON gained no memberOf — nothing here maintains it, no ' +
+            'client may write it, and it grants nothing (#1622)',
+            person.dn + ' ' + JSON.stringify(Object.keys(held)));
 
     // Read the stored group back and look for the synthesised attribute having
     // become a real one. It is asserted after an ADD rather than after a

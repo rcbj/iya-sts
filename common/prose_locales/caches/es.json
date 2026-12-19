@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Hasta que el directorio se escribe de una forma que el índice no puede incorporar; la siguiente búsqueda lo reconstruye entonces. Un índice por dominio."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "Claims memberOf, por grupo"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Para cada grupo, las entradas cuyo propio memberOf lo nombra, para que las páginas de grupos y de relación de administradores no recorran el dominio una vez por grupo (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Estructural: un índice por dominio, una fila por valor de memberOf."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Hasta la próxima escritura en el directorio, en cualquier lugar."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Personas, como claves ordenadas"

@@ -232,8 +232,8 @@
     "text": "full：覆盖 @ldapjs/filter 所实现的内容：存在、相等、子字符串、大于等于、小于等于、近似，以及 and/or/not 组合。匹配对属性描述和值都不区分大小写，因为没有可从中选择匹配规则的架构。扩展匹配不会被求值；这种尝试会被记录到日志，而不是悄无声息地当作不匹配，因为从客户端看来，不受支持的过滤器和空目录看起来完全相同。"
   },
   "stsmetadata.specs.rfc4519.coverage": {
-    "en": "de15f5a667667bdb",
-    "text": "minimal：本文档是本目录所用名称的来源——cn、sn、uid、mail、givenName、member、uniqueMember，以及构建预置树所用的 groupOfNames 和 organizationalUnit 类。其中没有任何内容得到执行，这与 RFC 4512 所记录的缺失相同：member 在 groupOfNames 上是 MUST，但这里接受空组；条目可以携带这些属性中的任何一个，而无需定义它们的 objectClass；也不检查任何语法或匹配规则。memberOf 不来自本文档或任何其他文档——它是 Microsoft 和 OpenLDAP 的，在具备它的目录中由服务器维护，而这里没有任何组件维护它，因此客户端可以把它写到条目上并与组的成员关系不一致。/admin/groups 会报告这种不一致而不是隐藏它。其 applicationProcess 类是 ou=applications 下应用条目所携带的唯一已注册类：它带来 cn 和 description，而任何地方都没有针对 client_id、一组重定向 URI 或服务主体名称的标准，因此该架构的其余部分是此处发明的，并在 /admin/ldap/applications 上公布，而不是默认隐含。"
+    "en": "f18bbca2a9cb59a4",
+    "text": "minimal：本文档是本目录所用名称的来源——cn、sn、uid、mail、givenName、member、uniqueMember，以及构建预置树所用的 groupOfNames 和 organizationalUnit 类。其中没有任何内容得到执行，这与 RFC 4512 所记录的缺失相同：member 在 groupOfNames 上是 MUST，但这里接受空组；条目可以携带这些属性中的任何一个，而无需定义它们的 objectClass；也不检查任何语法或匹配规则。memberOf 不来自本文档或任何其他文档——它是 Microsoft 和 OpenLDAP 的，在具备它的目录中由服务器维护，而这里没有任何组件维护它；自 #1622 起任何客户端都不得写入它，它也不授予任何东西。其 applicationProcess 类是 ou=applications 下应用条目所携带的唯一已注册类：它带来 cn 和 description，而任何地方都没有针对 client_id、一组重定向 URI 或服务主体名称的标准，因此该架构的其余部分是此处发明的，并在 /admin/ldap/applications 上公布，而不是默认隐含。"
   },
   "stsmetadata.specs.rfc8446.coverage": {
     "en": "07ba142c1f4dccd1",
@@ -1784,8 +1784,8 @@
     "text": "非规范。嵌入式 LDAP 目录中的每个组；?group=<dn> 用于深入查看。没有目录的进程以 200 和 directory:false 应答，不存在的组以 found:false 应答，因为两者都是答案而不是错误。这里的组不授予任何东西，只有两个例外：没有任何端点根据组作出任何决定，唯一会这样做的两个是 admin.readGroup 和 admin.writeGroup，它们规定谁可以使用控制台。令牌可以携带组——groups.claim 默认打开——而携带一个事实并不等于据此行事。对应 GET /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.what": {
-    "en": "f33a89c807b5522b",
-    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被写入而不是拒绝：本目录在两个方向上都不维护引用完整性，在这里拒绝将使 /admin/groups 用于报告的悬空状态无法通过此入口产生。不会向此人写入任何内容：memberOf 在这里不由任何东西维护，写在那里的值是其他任何入口都无法移除的。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
+    "en": "3ede767abdaecdd6",
+    "text": "基于嵌入式目录的非规范路径，于 2026-09-06 新增——在此之前，此 API 可以把一个人放入目录，却无法把他们放入组，因此这里通往组的仅有两个入口是原始套接字上的 ldapadd 和 POST /scim/v2/Groups。该模式背后有两个 URL。create 在 cn=<name>,ou=groups 处放置一个 groupOfNames，因此按照 /admin/groups 应用的两条规则它都会被算作组；名称同时成为 cn 和 RDN，因此包含 RFC 4514 第 2.4 节在 DN 中保留的字符的名称会被拒绝而不是转义，与用户名完全相同。可以提供成员，每个成员可以是用户名或任意 DN，因为一个组可以包含另一个组。add-member 向现有组写入一个值，并且是幂等的——已列出的人以 ok 和 changed:false 应答，而不是错误——并且它不会顺带创建组，因为那样的话名称中的拼写错误就会变成一个新组。指向不存在对象的成员会被写入而不是拒绝：本目录在两个方向上都不维护引用完整性，在这里拒绝将使 /admin/groups 用于报告的悬空状态无法通过此入口产生。不会向此人写入任何内容：memberOf 在这里不由任何东西维护，任何客户端都不得写入它，它也不授予任何东西（#1622）。删除成员不在这里——那是通过 ldapmodify、SCIM PATCH，或对授予控制台权限的两个组使用 POST /admin-api/rbac。对应 POST /admin/groups。"
   },
   "stsmetadata.endpoints./admin-api/groups/:action.effect": {
     "en": "0275120b31981f84",

@@ -19,8 +19,8 @@
 // **A PERSON OWNS WHAT NAMES THEM, OR A GROUP THEY ARE IN.** An owner value is
 // a DN of a person or of a group, so a resource whose owner is a group the
 // person is a member of is theirs too; each row says which (`via`). Group
-// membership is the directory's own answer (`groupsOfUser()`), direct and
-// through `memberOf`.
+// membership is the directory's own answer (`groupsOfUser()`): the groups
+// that list the person, never their own `memberOf` (#1622).
 //
 // **IT LISTS; THE CHANGES ARE `/admin-api`'s (#607).** Since #607 an owner
 // may administer what they own, through the management API with the

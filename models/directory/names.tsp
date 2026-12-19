@@ -107,11 +107,12 @@ namespace IyaSts.Directory;
   // group membership as Active Directory and most directories in the wild
   // implement it, and it has never been standardised —
   // draft-ietf-ldapext-memberof expired. It cannot go in this service's own
-  // list either, because this service did not invent it: a client writes it,
-  // and /admin/groups reports the disagreement when an entry's own memberOf
-  // names a group that does not list it back. NOTHING HERE MAINTAINS IT — that
-  // page says so, and the spelling being conventional must not be read as the
-  // attribute being managed.
+  // list either, because this service did not invent it. NOTHING HERE
+  // MAINTAINS IT on 1.1.x, and since #1622 no client may write it either and
+  // it grants nothing: the only values an entry carries are a projection's,
+  // written by its home cell, and the `ldap.memberof-drop` job takes out the
+  // rest. The spelling being conventional must not be read as the attribute
+  // being managed.
   "memberOf",
 
   // SCHAC, the SCHema for ACademia (REFEDS), whose OIDs are under

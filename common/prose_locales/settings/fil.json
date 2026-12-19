@@ -9392,12 +9392,12 @@
     "text": "Kung ang bawat value ay ang common name ng group (`developers`) o ang buong DN nito (`cn=developers,ou=groups,dc=example,dc=com`). Pareho itong ginagawa ng tunay na identity provider ng isang tao — karaniwang nagpapadala ng mga pangalan ang OIDC provider at nagpapadala ng mga DN ang Active Directory — at ang client na isa lang ang na-parse kailanman ay hindi pa napapatakbo ang kabilang path."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Paniwalaan ang sariling memberOf ng entry"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Paniwalaan ang sariling memberOf ng entry (retirado, binabalewala)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Kung ang group na pinapangalanan ng sariling `memberOf` ng TAO ay binibilang na membership kapag hindi siya inililista pabalik ng group entry. Walang anuman sa directory na ito ang nagme-maintain ng memberOf — hindi pa nga ito standard na attribute — kaya ang client na sumusulat nito ay gumagawa mismo ng ganoong hindi pagkakasundo, at umiiral ang /admin/groups bahagyang para IPAKITA ito. Ang setting na ito ang pumipili kung aling panig ang pinaniniwalaan ng token. Naka-on bilang default, dahil ang client na sumulat ng memberOf at walang nakuhang claim ay walang nasabihan kung bakit; ang off ang paraan para manatiling tanging awtoridad ang group entry. Alinman dito, dapat UMIIRAL dito ang group — ang memberOf na walang pinapangalanan ay hindi nag-iimbento ng group na ilalagay sa token."
+    "en": "6e45c5d28251c4a3",
+    "text": "NIRETIRO NOONG 2026-12-19 AT BINABALEWALA. Hindi kailanman pinaniniwalaan ang sariling memberOf ng tao: walang client na maaaring sumulat nito, at ang groups claim ay nagdadala lamang ng mga grupong naglilista sa tao. Tinatanggap pa rin ang setting, kaya patuloy na nagsisimula ang configuration na nagpapangalan dito; kapag naka-on, wala itong binabago at isang beses itong itinatala bawat proseso (STS-REG-0381). Alisin ito."
   },
   "roles.claim|label": {
     "en": "0cccb2ed17abf5e3",

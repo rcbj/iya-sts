@@ -1368,7 +1368,7 @@ service-wide:
 | SAML 2.0 | assertion lifetime, both signature switches, NameID format, artifact lifetime | `saml2AssertionLifetimeMin`, `saml2SignAssertion`, `saml2SignResponse`, `saml2NameIdFormat`, `saml2ArtifactTtlS` |
 | SAML 1.1 | the same five | `saml11*` |
 | WS-Federation | assertion lifetime | `wsfedAssertionLifetimeMin` |
-| the groups claim | whether it is carried, its name, its value form, where it is read from | `appGroupsClaim`, `appGroupsClaimName`, `appGroupsClaimValue`, `appGroupsClaimFromMemberOf` |
+| the groups claim | whether it is carried, its name, its value form (`appGroupsClaimFromMemberOf` is retired and ignored, 1.1.1) | `appGroupsClaim`, `appGroupsClaimName`, `appGroupsClaimValue`, `appGroupsClaimFromMemberOf` |
 
 They are also written with `POST /admin-api/applications/set` or an
 `ldapmodify`. Where one is set, that answer wins for that application alone, and
@@ -2625,7 +2625,7 @@ above.
 | `groups.claim` | `STS_GROUPS_CLAIM` | `true` | yes | When on, every OAuth 2.0 access token, OIDC ID Token, SAML 2.0 assertion and SAML 1.1 assertion this service issues carries a claim naming the directory groups the person is a member of. |
 | `groups.claimName` | `STS_GROUPS_CLAIM_NAME` | `groups` | yes | What the claim is called: the JWT member name, the SAML 2.0 Attribute Name and the SAML 1.1 AttributeName. `groups` is the conventional spelling and what most relying parties look for, but `roles` and a URI are both common and both worth being able to produce. |
 | `groups.claimValue` | `STS_GROUPS_CLAIM_VALUE` | `cn` | yes | Whether each value is the group's common name (`developers`) or its whole DN (`cn=developers,ou=groups,dc=example,dc=com`). |
-| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `true` | yes | Whether a group named by the PERSON'S own `memberOf` counts as membership when the group entry does not list them back. |
+| `groups.claimFromMemberOf` | `STS_GROUPS_CLAIM_FROM_MEMBEROF` | `false` | yes | RETIRED ON 2026-12-19 AND IGNORED. A person's own memberOf is never believed: no client may write it, and a groups claim carries the groups that list a person and nothing else. |
 
 ### Audit log
 

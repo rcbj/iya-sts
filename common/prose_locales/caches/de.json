@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Bis das Verzeichnis so geschrieben wird, dass der Index die Änderung nicht aufnehmen kann; die nächste Suche baut ihn dann neu auf. Ein Index pro Vertrauensbereich."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf-Claims, nach Gruppe"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Für jede Gruppe die Einträge, deren eigenes memberOf sie nennt, sodass die Gruppen- und Listenseiten den Vertrauensbereich nicht einmal je Gruppe durchlaufen (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Strukturell: ein Index pro Vertrauensbereich, eine Zeile je memberOf-Wert."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Bis das Verzeichnis das nächste Mal irgendwo geschrieben wird."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Personen, als sortierte Schlüssel"

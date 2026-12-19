@@ -591,22 +591,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "Hanggang masulatan ang directory sa paraang hindi kayang isama ng index; pagkatapos ay bubuuin itong muli ng susunod na lookup. Isang index bawat realm."
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "Mga memberOf claim, ayon sa group"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "Para sa bawat group, ang mga entry na ang sariling memberOf ay nagpapangalan dito, para hindi dumaan sa realm nang isang beses bawat group ang mga page ng groups at roster (#352)."
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "Istruktural: isang index bawat realm, isang row bawat memberOf value."
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "Hanggang sa susunod na pagsulat sa directory, saanman."
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "Mga tao, bilang naka-sort na key"
