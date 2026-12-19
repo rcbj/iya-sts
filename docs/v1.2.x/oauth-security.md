@@ -614,7 +614,9 @@ answer in the ID Token's `acr`.
   access type's own `acr` is a step-up requirement in the same way; see
   [GNAP → Who must be asked, and how strongly signed in](gnap.md#who-must-be-asked-and-how-strongly-signed-in).
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#oauth).
 
 * `acr_values` on the device and token-exchange grants.
 * The `web_message` response mode (RFC 9700 section 4.17). A request for it is

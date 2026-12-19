@@ -153,7 +153,9 @@ Write), or the **Publish now** button beside each Bitstring Status List on
 Monitoring → Verifiable Credentials (`/admin/vc/monitor`). It used to be `…/bitstring/{purpose}/publish`
 beside the list, which is gone.
 
-## Not built
+## What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#verifiable-credentials-and-dids).
 
 zcap authorization; workflows and exchanges; challenges; storing credentials
 and presentations (`GET` and `DELETE` of `/credentials/{id}`); VCALM's

@@ -1099,6 +1099,9 @@ and the wallet sees the specification's error (`invalid_proof`,
 
 ## Limits and what is not supported
 
+What is not built, with why and whether it is coming, is recorded on [What
+is not built yet](spec-compliance-roadmap.md#verifiable-credentials-and-dids).
+
 * **An mdoc through the Digital Credentials API** is not implemented, and a
   foreign mdoc does not sign anybody in. One this realm issued does.
 * **DIF Presentation Exchange** is not supported; requests are DCQL.

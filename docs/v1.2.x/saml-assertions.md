@@ -347,7 +347,9 @@ changed — the console page, or `POST /admin-api/config/set`.
   widely deployed stacks send base64, and refusing it would send a client
   author to look at their signature code.
 
-## What it still does not do
+## What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#saml-20).
 
 * **Taking the key pair off revokes nothing.** *Take the key pair off* stops
   this service accepting what that key signs, puts nothing on any list, and

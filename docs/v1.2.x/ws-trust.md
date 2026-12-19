@@ -1129,7 +1129,9 @@ RSA-SHA256. A client configures the post-quantum algorithms out of band.
 All the identifiers come from draft-eastlake-rfc9231bis-xmlsec-uris, an
 individual Internet-Draft.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#ws-trust).
 
 A signed request's certificate is found by thumbprint, issuer and serial or
 Subject Key Identifier only among the certificates this realm issued; a

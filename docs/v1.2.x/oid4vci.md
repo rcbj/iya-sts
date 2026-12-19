@@ -484,7 +484,9 @@ either), and the payload permits **no member beyond `iss`, `sub`, `nbf`, `exp`
 and `vc`** — no `iat`. A verifier meeting an LD-proof entry should report it as
 unverifiable, not invalid: it is somebody else's conforming document.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#openid4vci).
 
 * No historical status lists: `?time=` on the status list endpoint answers 501.
 * A key attestation **certificate** with a post-quantum key. (A trusted

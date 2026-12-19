@@ -619,7 +619,9 @@ lists it, a self-issued Verifier Attestation names it in `cnf`, and the Entity
 Configuration's `openid_credential_verifier` metadata carries it in `jwks`. A
 configured Verifier Attestation must name that key too.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#openid4vp).
 
 * The unsigned and multi-signed request forms of the Digital Credentials API
   (Appendix A.3.1, A.3.2.2), and `transaction_data`.

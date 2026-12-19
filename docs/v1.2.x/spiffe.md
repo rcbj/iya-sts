@@ -679,7 +679,9 @@ right in a log:
   registration entry there is refused: it would be an identifier this service
   also mints on its own account.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#spiffe).
 
 * Six SPIRE Server API methods (listed with reasons on `GET /spiffe`) and the
   two Workload API WIT methods. `Bundle.AppendBundle` and

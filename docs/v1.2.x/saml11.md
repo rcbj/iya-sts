@@ -249,7 +249,9 @@ artifact resolution — gets an application entry when
 `saml11.autocreateApplications` is on; product mode creates nothing because
 something named it.
 
-### Not implemented
+### What is not built yet, and why
+
+The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#saml-11).
 
 * **Single Logout** — SAML 1.1 has none; it arrived with SAML 2.0. A signed-in
   relying party is still recorded, so `/admin/saml11` can show who holds an
