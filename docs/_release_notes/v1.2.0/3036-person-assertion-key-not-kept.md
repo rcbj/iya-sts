@@ -2,6 +2,7 @@
 title: "A person's generated assertion key is no longer kept on their entry"
 kind: security
 issue: 3036
+pr: 3058
 backport: "1.1.x"
 ---
 When this service generates an RFC 7523 or RFC 7522 assertion key pair for a
