@@ -41,6 +41,14 @@ Neither operation takes a username: the person is the access token's
 subject. The portal page is `/portal/claim-languages`. See
 [Claims languages](oauth-oidc.md#claims-languages).
 
+The realm's optional self-service operations are under
+`/account-api/self-service`. `GET /account-api/self-service` says which
+parts the realm's switches offer and what each draws; the portal page
+`/portal/self-service` is drawn from it, and each of its forms posts to the
+operation that mirrors it. `POST /account-api/self-service/export` answers
+the same record as `GET /account-api/self-service/export` as a file. See
+[Self-registration](self-registration.md#the-hosted-self-service-page).
+
 ## Getting a token
 
 The portal signs in as the seeded public client **`sts-user-portal`**, in

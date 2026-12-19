@@ -249,6 +249,7 @@ not drawn.
 | Email address and verification | `/portal/email`, `/portal/verify-email` |
 | Sign-in names | `/portal/pseudonyms`, `/portal/verify-pseudonym`. [What one is](people.md#sign-in-names) |
 | Claim languages | `/portal/claim-languages`. [Claims languages](oauth-oidc.md#claims-languages) |
+| Self-service: your profile, how you sign in, linked providers, sessions, your data and deletion, each part shown while its switch is on. [Self-registration](self-registration.md#the-hosted-self-service-page) | `/portal/self-service` |
 | Forgotten password | `/portal/forgot-password`, `/portal/reset-password` |
 | Account activation | `/portal/activate` |
 | Change your password | `/portal/password` |

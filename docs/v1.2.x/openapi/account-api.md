@@ -8217,6 +8217,7 @@ Scope: `account:manage`.
 | `offers.pages.password` | boolean |  |  |
 | `offers.pages.pseudonyms` | boolean |  |  |
 | `offers.pages.selfIssued` | boolean |  |  |
+| `offers.pages.selfService` | boolean |  |  |
 | `offers.pages.shared` | boolean |  |  |
 | `offers.pages.sharedWithMe` | boolean |  |  |
 | `offers.pages.signIns` | boolean |  |  |
@@ -11706,6 +11707,132 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## GET /account-api/self-service
+
+`getSelfService`
+
+**What self-service offers you, for the hosted page**
+
+Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export and a marketing withdrawal are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.
+
+The door of the portal's `GET /portal/self-service`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The view, or a step-up when the sign-in is not recent enough.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).deletion` | object | yes |  |
+| `(shape 1).deletion.offered` | boolean | yes |  |
+| `(shape 1).enabled` | boolean | yes |  |
+| `(shape 1).exportOffered` | boolean | yes |  |
+| `(shape 1).links` | object | yes |  |
+| `(shape 1).links.linked` | list | yes |  |
+| `(shape 1).links.linked[].relationship` | string | yes |  |
+| `(shape 1).links.linked[].subject` | string | yes |  |
+| `(shape 1).links.offered` | boolean | yes |  |
+| `(shape 1).links.providers` | list | yes |  |
+| `(shape 1).links.providers[].id` | string | yes |  |
+| `(shape 1).links.providers[].name` | string | yes |  |
+| `(shape 1).links.unlink` | boolean | yes |  |
+| `(shape 1).marketing` | object | yes |  |
+| `(shape 1).marketing.accepted` | boolean | yes |  |
+| `(shape 1).marketing.offered` | boolean | yes |  |
+| `(shape 1).mechanisms` | object | yes |  |
+| `(shape 1).mechanisms.keys` | list | yes |  |
+| `(shape 1).mechanisms.keys[].id` | string | yes |  |
+| `(shape 1).mechanisms.keys[].name` | string | yes |  |
+| `(shape 1).mechanisms.offered` | boolean | yes |  |
+| `(shape 1).mechanisms.password` | boolean | yes |  |
+| `(shape 1).mechanisms.readable` | boolean | yes |  |
+| `(shape 1).mechanisms.totp` | boolean | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).profile` | object | yes |  |
+| `(shape 1).profile.names` | list | yes |  |
+| `(shape 1).profile.names[]` | string |  |  |
+| `(shape 1).profile.offered` | boolean | yes |  |
+| `(shape 1).profile.values` | map | yes |  |
+| `(shape 1).profile.values.{key}` | list |  |  |
+| `(shape 1).profile.values.{key}[]` | string |  |  |
+| `(shape 1).sessions` | object | yes |  |
+| `(shape 1).sessions.offered` | boolean | yes |  |
+| `(shape 1).sessions.readable` | boolean | yes |  |
+| `(shape 1).sessions.rows` | list | yes |  |
+| `(shape 1).sessions.rows[].current` | boolean | yes |  |
+| `(shape 1).sessions.rows[].id` | string | yes |  |
+| `(shape 1).sessions.rows[].lastSeen` | integer | yes |  |
+| `(shape 1).sessions.rows[].started` | integer | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
+
+**401**: No access token.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token is for another audience, or the access policy refused the person.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**Any other status**: A refusal or a failure.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
 ## POST /account-api/self-service/deletion
 
 `postSelfServiceDeletion`
@@ -11738,6 +11865,7 @@ Scope: `account:manage`.
 | `(shape 1)` | object |  |  |
 | `(shape 1).message` | string | yes |  |
 | `(shape 1).ok` | boolean | yes |  |
+| `(shape 1).signedOut` | boolean |  |  |
 | `(shape 2)` | object |  |  |
 | `(shape 2).ok` | boolean | yes |  |
 | `(shape 2).stepUp` | object | yes |  |
@@ -11871,6 +11999,114 @@ Scope: `account:manage`.
 | `(shape 1).provenance.origin` | string | yes |  |
 | `(shape 1).provenance.provisionedBy` | string | yes |  |
 | `(shape 1).status` | string | yes |  |
+| `(shape 2)` | object |  |  |
+| `(shape 2).ok` | boolean | yes |  |
+| `(shape 2).stepUp` | object | yes |  |
+| `(shape 2).stepUp.acrValues` | string |  |  |
+| `(shape 2).stepUp.maxAge` | number |  |  |
+| `(shape 2).stepUp.prompt` | string |  |  |
+
+**401**: No access token.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: Self-service is off.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**409**: The directory could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**Any other status**: A refusal or a failure.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+## POST /account-api/self-service/export
+
+`postSelfServiceExport`
+
+**Download your registration record**
+
+The same record as `GET /account-api/self-service/export`, as a JSON file in `files` that the portal saves (#1395). It changes nothing and records the same audit row. It takes no body.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: The file, or a step-up when the sign-in is not recent enough.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| (the answer) | one of 2 shapes |  |  |
+| `(shape 1)` | object |  |  |
+| `(shape 1).files` | list | yes |  |
+| `(shape 1).files[].base64` | string | yes |  |
+| `(shape 1).files[].mime` | string | yes |  |
+| `(shape 1).files[].name` | string | yes |  |
+| `(shape 1).message` | string | yes |  |
+| `(shape 1).ok` | boolean | yes |  |
 | `(shape 2)` | object |  |  |
 | `(shape 2).ok` | boolean | yes |  |
 | `(shape 2).stepUp` | object | yes |  |

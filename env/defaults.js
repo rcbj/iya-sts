@@ -1992,6 +1992,7 @@ var config = {
     email: true,                      // Show Email
     pseudonyms: true,                 // Show Sign-in names
     claimLanguages: true,             // Show Claim languages
+    selfService: true,                // Show Self-service
     ownedRoles: true,                 // Show Roles you own
     ownedGroups: true,                // Show Groups you own
     ownedServiceAccounts: true,       // Show Service accounts you own

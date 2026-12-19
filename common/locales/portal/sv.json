@@ -22,6 +22,8 @@
   "nav.pseudonyms.heading": "Namn du kan logga in med",
   "nav.claim-languages.label": "Anspråksspråk",
   "nav.claim-languages.heading": "Namn och adresser på ett annat språk",
+  "nav.self-service.label": "Självbetjäning",
+  "nav.self-service.heading": "Hantera ditt konto",
   "section.owned.title": "Resurser jag äger",
   "section.owned.what": "De roller, grupper, tjänstekonton och applikationer som anger dig, eller en grupp du är med i, som ägare.",
   "nav.owned.roles.label": "Roller",

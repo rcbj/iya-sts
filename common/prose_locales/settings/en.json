@@ -3547,6 +3547,8 @@
   "portalPages.pseudonyms|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.claimLanguages|label": "Show Claim languages",
   "portalPages.claimLanguages|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
+  "portalPages.selfService|label": "Show Self-service",
+  "portalPages.selfService|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.ownedRoles|label": "Show Roles you own",
   "portalPages.ownedRoles|description": "On, the default, the user portal may show this page. Off, the page is left out of the column and a direct visit draws none of it. Off wins over a credential the person already holds. On does not bring back a page a protocol switch has turned off.",
   "portalPages.ownedGroups|label": "Show Groups you own",

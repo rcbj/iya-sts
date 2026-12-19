@@ -1020,6 +1020,13 @@ class PortalRuntime extends SpaClient {
   // has an array or an integer. A form names such fields in `data-array`
   // (a list typed separated by commas or spaces) and `data-integer`; an
   // empty number is left out, as an unset optional member.
+  //
+  // THREE MORE FOR `/portal/self-service` (#1395): `data-lines` is a list
+  // typed one value a line (a postal address holds commas, so the
+  // separators of `data-array` would cut it), `data-boolean` is a box the
+  // operation takes as `true` or `false`, and `data-object="attributes"`
+  // moves every field named `attributes.<name>` into one member,
+  // `attributes: { <name>: … }`, after the other two have typed it.
   /**
    * Turns a form's list and number fields into the types the operation
    * takes, in place.
@@ -1050,6 +1057,29 @@ class PortalRuntime extends SpaClient {
       } else if (/^-?\d+$/.test(text)) {
         fields[name] = Number(text);
       }
+    });
+    names('data-lines').forEach(function (name: string) {
+      if (fields[name] !== undefined) {
+        fields[name] = [].concat(fields[name]).join('\n').split(/\r?\n/)
+          .map(function (one: string): string {
+            return one.trim();
+          }).filter(Boolean);
+      }
+    });
+    names('data-boolean').forEach(function (name: string) {
+      const value = fields[name];
+      fields[name] = value === true || value === 'true' || value === 'on';
+    });
+    names('data-object').forEach(function (prefix: string) {
+      const lead = prefix + '.';
+      const member: Json = {};
+      Object.keys(fields).forEach(function (name: string) {
+        if (name.indexOf(lead) === 0 && name.length > lead.length) {
+          member[name.slice(lead.length)] = fields[name];
+          delete fields[name];
+        }
+      });
+      fields[prefix] = member;
     });
   }
 

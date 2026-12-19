@@ -1829,8 +1829,8 @@ async function run(t) {
           say(['mailone@x.example']) && got.b2.verified !== '',
           'B2. step 2 of a link for a free address creates the person ' +
           'with it, verified', say(got.b2));
-  t.check(got.b3.count === 10 && got.b3.unmarked.length === 0,
-          'B3. all ten self-service operations ask for a recent sign-in',
+  t.check(got.b3.count === 12 && got.b3.unmarked.length === 0,
+          'B3. all twelve self-service operations ask for a recent sign-in',
           say(got.b3));
   t.check(say(got.b3.link) === say(['400 STS-PORTAL-0610',
           '403 STS-PORTAL-0611', '200 stepUp']), 'B3. linkStart refuses ' +
