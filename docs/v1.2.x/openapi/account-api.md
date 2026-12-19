@@ -749,11 +749,12 @@ Scope: `account:manage`.
 | `granted` | list |  |  |
 | `granted[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `granted[].actor` | object |  |  |
+| `granted[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `granted[].actor.chain` | list |  |  |
 | `granted[].actor.chain[].id` | string |  |  |
 | `granted[].actor.chain[].issuer` | string |  |  |
 | `granted[].actor.chain[].type` | string |  |  |
-| `granted[].actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `granted[].actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `granted[].application` | string, or null |  |  |
 | `granted[].approval` | object |  |  |
 | `granted[].approval.approvedAt` | string or number, or null |  |  |
@@ -804,11 +805,12 @@ Scope: `account:manage`.
 | `rows` | list |  |  |
 | `rows[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `rows[].actor` | object |  |  |
+| `rows[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `rows[].actor.chain` | list |  |  |
 | `rows[].actor.chain[].id` | string |  |  |
 | `rows[].actor.chain[].issuer` | string |  |  |
 | `rows[].actor.chain[].type` | string |  |  |
-| `rows[].actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `rows[].actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `rows[].application` | string, or null |  |  |
 | `rows[].approval` | object |  |  |
 | `rows[].approval.approvedAt` | string or number, or null |  |  |
@@ -959,11 +961,12 @@ Scope: `account:manage`.
 | `view.granted` | list |  |  |
 | `view.granted[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `view.granted[].actor` | object |  |  |
+| `view.granted[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `view.granted[].actor.chain` | list |  |  |
 | `view.granted[].actor.chain[].id` | string |  |  |
 | `view.granted[].actor.chain[].issuer` | string |  |  |
 | `view.granted[].actor.chain[].type` | string |  |  |
-| `view.granted[].actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `view.granted[].actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `view.granted[].application` | string, or null |  |  |
 | `view.granted[].approval` | object |  |  |
 | `view.granted[].approval.approvedAt` | string or number, or null |  |  |
@@ -1014,11 +1017,12 @@ Scope: `account:manage`.
 | `view.rows` | list |  |  |
 | `view.rows[].action` | any JSON |  | An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. An AuthZEN Authorization API 1.0 member as the PEP sent it: its `properties` and its context are the caller's to define. |
 | `view.rows[].actor` | object |  |  |
+| `view.rows[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `view.rows[].actor.chain` | list |  |  |
 | `view.rows[].actor.chain[].id` | string |  |  |
 | `view.rows[].actor.chain[].issuer` | string |  |  |
 | `view.rows[].actor.chain[].type` | string |  |  |
-| `view.rows[].actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `view.rows[].actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `view.rows[].application` | string, or null |  |  |
 | `view.rows[].approval` | object |  |  |
 | `view.rows[].approval.approvedAt` | string or number, or null |  |  |

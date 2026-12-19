@@ -6351,8 +6351,16 @@ class AccessRequests {
     // Who acted, and where it came from (#1204, the ACTOR companion).
     if (task.actor) {
       // `local` (#2022) is routing's, not the approver's.
-      form.actor = { chain: task.actor.chain || [],
-                     verifiedBy: task.actor.verifiedBy };
+      // A chain an assertion proved (#2022) is told by its issuer,
+      // `assertedBy`, never by a third `verifiedBy` value: the published
+      // answers' enum stays the two it was, which a client may rely on.
+      form.actor = { chain: task.actor.chain || [] };
+      if (task.actor.verifiedBy === 'assertion') {
+        form.actor.assertedBy = String(task.actor.issuer ||
+          ((task.actor.chain || [])[0] || {}).issuer || '');
+      } else {
+        form.actor.verifiedBy = task.actor.verifiedBy;
+      }
     }
     if (task.source) {
       form.source = task.source;

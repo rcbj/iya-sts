@@ -1272,8 +1272,9 @@ follow it when it does.** `client.actor.assertion` is a compact JWT:
   HMAC algorithms are refused.
 
 `client.actor` must then name the same chain, link for link. Each link is
-recorded with the assertion's `iss` as its issuer, and `verifiedBy` is
-`assertion`. So a chain an assertion proves never names an entry of this
+recorded with the assertion's `iss` as its issuer. In the management API
+and the portal the request's `actor` then carries `assertedBy` (that `iss`)
+instead of `verifiedBy`, whose values stay `caller` and `token`. So a chain an assertion proves never names an entry of this
 directory, and never routes approval by itself. An assertion that does not
 verify, or that has already been spent, is refused `400`. While the setting is off, `assertion`
 is ignored, and a chain only it would prove is refused as before.

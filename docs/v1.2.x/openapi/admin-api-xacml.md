@@ -2235,11 +2235,12 @@ Scope: `admin:read`.
 | `accessRequests.rows` | list |  |  |
 | `accessRequests.rows[].action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `accessRequests.rows[].actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `accessRequests.rows[].actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `accessRequests.rows[].actor.chain` | list |  |  |
 | `accessRequests.rows[].actor.chain[].id` | string |  |  |
 | `accessRequests.rows[].actor.chain[].issuer` | string |  |  |
 | `accessRequests.rows[].actor.chain[].type` | string |  |  |
-| `accessRequests.rows[].actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `accessRequests.rows[].actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `accessRequests.rows[].application` | string, or null |  |  |
 | `accessRequests.rows[].approval` | object |  |  |
 | `accessRequests.rows[].approval.approvedAt` | number |  |  |
@@ -2457,11 +2458,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2522,11 +2524,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2612,11 +2615,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2677,11 +2681,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2767,11 +2772,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2832,11 +2838,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -2990,11 +2997,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |
@@ -3055,11 +3063,12 @@ Scope: `admin:write`.
 | `task` | object |  |  |
 | `task.action` | any JSON |  | What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. What the AuthZEN caller sent at the denial, bound and relayed: the subject, resource and action objects carry properties of the caller's own naming, and this service states only that it kept them. |
 | `task.actor` | object |  | The verified actor chain (#1204, the ACTOR companion): immediate actor first, and whether the caller itself or its token's act chain authorized it. |
+| `task.actor.assertedBy` | string |  | An actor chain an actor assertion proved (#2022): the assertion's issuer, `iss`. Present instead of verifiedBy, whose values stay the caller and its token. |
 | `task.actor.chain` | list |  |  |
 | `task.actor.chain[].id` | string |  |  |
 | `task.actor.chain[].issuer` | string |  |  |
 | `task.actor.chain[].type` | string |  |  |
-| `task.actor.verifiedBy` | one of `caller`, `token`, `assertion` |  |  |
+| `task.actor.verifiedBy` | one of `caller`, `token` |  |  |
 | `task.application` | string, or null |  |  |
 | `task.approval` | object |  |  |
 | `task.approval.approvedAt` | number |  |  |

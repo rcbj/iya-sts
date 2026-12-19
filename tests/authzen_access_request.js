@@ -2869,7 +2869,8 @@ async function childBody() {
     return requests.viewOf(requests.task(String(asTask.id)));
   });
   t.check(r.status === HttpStatus.ACCEPTED && asView.actor &&
-          asView.actor.verifiedBy === 'assertion' &&
+          asView.actor.assertedBy === AGENTS &&
+          !('verifiedBy' in asView.actor) &&
           asView.actor.chain.length === 2 &&
           asView.actor.chain[0].id === 'agent-7' &&
           asView.actor.chain[0].issuer === AGENTS &&

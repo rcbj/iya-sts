@@ -1156,7 +1156,13 @@ header argues each. What a maintainer needs quickly:
   cannot be asked 0168. Only its digest is held. It is kept out of the
   idempotency fingerprint (`withoutAssertion()`), so a retry with a fresh
   assertion is the same request. The asserted chain's links carry the
-  assertion's `iss`, so they are never local and never route.
+  assertion's `iss`, so they are never local and never route. The task
+  records `verifiedBy: 'assertion'`, but `viewOf()` answers it as
+  `assertedBy: <iss>` with no `verifiedBy`: the published enum of
+  `verifiedBy` stays `caller | token`, because every way of widening it
+  (a third value, an open union, `x-extensible-enum`) fails the
+  openapi-breaking gate (`response-property-enum-value-added`,
+  `-any-of-added`/`-type-changed`, `-became-not-enum`).
 * **STANDING SUBSCRIPTIONS (#2022, rcbj 2026-12-19; THIS SERVICE'S OWN
   DESIGN, pending the drafts)**, two switches. (a)
   `authzen.accessRequestStandingCallbacks`: an application's
