@@ -2,6 +2,7 @@
 title: "The ASVS requirements a default product install leaves to the operator, documented"
 kind: added
 issue: 3043
+pr: 3044
 ---
 
 [Security in product mode](product-security.md) now says, in the section each
