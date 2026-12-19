@@ -740,8 +740,8 @@
     "text": "RAPPEL (CALLBACK) D’UNE DEMANDE D’ACCÈS AUTHZEN (#1180) : une URL https que ce client, en tant que PEP AuthZEN, peut nommer comme callback.endpoint d’une demande d’accès — une par valeur, comparée exactement. Une demande qui en nomme une autre est refusée ; ce service n’appelle jamais une URL de rappel tirée d’une seule demande. Défini par un administrateur, jamais par l’appelant."
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "RÉESSAI DU RAPPEL AUTHZEN (#1202) : une URL de rappel enregistrée et les tentatives et le délai qui remplacent authzen.callbackAttempts et authzen.callbackBackoffS pour elle. La valeur est l’URL, puis attempts=N (1 à 20) et backoff=S (60 à 86400), l’un, l’autre ou les deux. L’URL doit aussi être une valeur appAuthzenCallbackUri. Absente, cette URL utilise les paramètres du domaine. Défini par un administrateur, jamais par l’appelant."
+    "en": "7f51a7867c109eda",
+    "text": "RÉESSAI DU RAPPEL AUTHZEN (#1202) : une URL de rappel enregistrée et les tentatives et le délai qui remplacent authzen.callbackAttempts et authzen.callbackBackoffS pour elle. La valeur est l’URL, puis attempts=N (1 à 20), backoff=S (60 à 86400) et subscribe, n’importe lesquels ; subscribe (#2022, une URL au plus) fait de l’URL un abonnement permanent à chaque demande d’accès que l’application soumet sans rappel, tant que authzen.accessRequestStandingCallbacks est activé. L’URL doit aussi être une valeur appAuthzenCallbackUri. Absente, cette URL utilise les paramètres du domaine. Défini par un administrateur, jamais par l’appelant."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -1168,8 +1168,8 @@
     "text": "Indique si la revendication porte le nom de chaque groupe ou son DN complet, en remplaçant groups.claimValue. Les parties de confiance diffèrent réellement : l’une effectue la correspondance sur `cn` et la suivante a été écrite pour un DN LDAP."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "D’où les groupes sont lus pour cette application, en remplaçant groups.claimFromMemberOf — l’attribut memberOf de la personne, ou une recherche dans le conteneur des groupes. Les deux concordent dans cet annuaire ; il vaut la peine de les distinguer, car le memberOf d’un annuaire réel peut accuser un retard."
+    "en": "2b12b14d43e5c22a",
+    "text": "Retiré et ignoré (#1622). Il remplaçait groups.claimFromMemberOf, retiré avec lui : le memberOf propre d’une personne n’est jamais cru, si bien que la revendication de groupes porte les groupes qui la listent, quoi que celui-ci contienne. Une entrée qui le porte se charge toujours ; supprimez-le."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

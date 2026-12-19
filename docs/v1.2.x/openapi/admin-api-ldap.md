@@ -502,6 +502,7 @@ Scope: `admin:read`.
 | `relationships[].entryAttributes.{key}` | list, or string, or null |  |  |
 | `relationships[].entryAttributes.{key}[]` | string |  |  |
 | `relationships[].fedAcceptSignout` | string |  |  |
+| `relationships[].fedAccessTokenAudience` | string |  |  |
 | `relationships[].fedAllowUnencrypted` | string |  |  |
 | `relationships[].fedAllowUnsolicited` | string |  |  |
 | `relationships[].fedAllowedTenants` | list |  |  |

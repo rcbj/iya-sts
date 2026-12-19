@@ -181,6 +181,7 @@ Scope: `admin:read`.
 | `fields.description` | list |  |  |
 | `fields.description[]` | string |  |  |
 | `fields.fedAcceptSignout` | string |  |  |
+| `fields.fedAccessTokenAudience` | string |  |  |
 | `fields.fedAllowUnencrypted` | string |  |  |
 | `fields.fedAllowUnsolicited` | string |  |  |
 | `fields.fedAllowedTenants` | list |  |  |
@@ -724,6 +725,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -842,6 +844,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1060,6 +1063,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1178,6 +1182,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1365,6 +1370,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1483,6 +1489,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1626,6 +1633,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1744,6 +1752,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -1936,6 +1945,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -2054,6 +2064,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -2197,6 +2208,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -2315,6 +2327,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -2442,7 +2455,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `field` | one of `fedName`, `fedPeer`, `fedLocalEntityId`, `fedEnabled`, `fedSsoUrl`, `fedTokenUrl`, `fedUserinfoUrl`, `fedJwksUri`, `fedEmailsUrl`, `fedJwks`, `fedTrustAnchor`, `fedSigningCertificate`, `fedClientId`, `fedClientSecret`, `fedResponseMode`, `fedTeamId`, `fedKeyId`, `fedClientSigningKey`, `fedTokenAuth`, `fedScope`, `fedResponseType`, `fedIdTokenSignedResponseAlg`, `fedUserinfoSignedResponseAlg`, `fedUserinfo`, `fedRefreshTokens`, `fedRefreshEverySeconds`, `fedRegister`, `fedRegisteredIssuer`, `fedRequestObject`, `fedRequestObjectSigningAlg`, `fedWebFinger`, `fedDiscovery`, `fedFapi`, `fedFapiSigningAlg`, `fedDpopAlg`, `fedInitiateLogin`, `fedBinding`, `fedSignRequest`, `fedUsernameSource`, `fedSubjectClaim`, `fedAutocreateUsers`, `fedSelfRegistration`, `fedUpdateUserAttributes`, `fedProvisionGroups`, `fedProvisionCap`, `fedProvisionIdleMinutes`, `fedSubjectPolicy`, `fedSubjectPattern`, `fedMayAssertAdministrators`, `fedSignalEmailMatch`, `fedSignalsEnabled`, `fedSignalsIssuer`, `fedSignalsDelivery`, `fedSignalsTokenUrl`, `fedSignalsClientId`, `fedSignalsClientSecret`, `fedSignalsScope`, `fedSignalsBearer`, `fedSloUrl`, `fedSloBinding`, `fedEndSessionUrl`, `fedAcceptSignout`, `fedRequireSignedLogout`, `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm`, `fedAllowUnencrypted`, `fedAllowUnsolicited`, `fedApplication`, `fedAuthnMechanism`, `fedAuthnRelationship` | yes | The attribute name, e.g. `fedSsoUrl`, `fedSigningCertificate`, `fedClientId`. |
+| `field` | one of `fedName`, `fedPeer`, `fedLocalEntityId`, `fedEnabled`, `fedSsoUrl`, `fedTokenUrl`, `fedUserinfoUrl`, `fedJwksUri`, `fedEmailsUrl`, `fedJwks`, `fedAccessTokenAudience`, `fedTrustAnchor`, `fedSigningCertificate`, `fedClientId`, `fedClientSecret`, `fedResponseMode`, `fedTeamId`, `fedKeyId`, `fedClientSigningKey`, `fedTokenAuth`, `fedScope`, `fedResponseType`, `fedIdTokenSignedResponseAlg`, `fedUserinfoSignedResponseAlg`, `fedUserinfo`, `fedRefreshTokens`, `fedRefreshEverySeconds`, `fedRegister`, `fedRegisteredIssuer`, `fedRequestObject`, `fedRequestObjectSigningAlg`, `fedWebFinger`, `fedDiscovery`, `fedFapi`, `fedFapiSigningAlg`, `fedDpopAlg`, `fedInitiateLogin`, `fedBinding`, `fedSignRequest`, `fedUsernameSource`, `fedSubjectClaim`, `fedAutocreateUsers`, `fedSelfRegistration`, `fedUpdateUserAttributes`, `fedProvisionGroups`, `fedProvisionCap`, `fedProvisionIdleMinutes`, `fedSubjectPolicy`, `fedSubjectPattern`, `fedMayAssertAdministrators`, `fedSignalEmailMatch`, `fedSignalsEnabled`, `fedSignalsIssuer`, `fedSignalsDelivery`, `fedSignalsTokenUrl`, `fedSignalsClientId`, `fedSignalsClientSecret`, `fedSignalsScope`, `fedSignalsBearer`, `fedSloUrl`, `fedSloBinding`, `fedEndSessionUrl`, `fedAcceptSignout`, `fedRequireSignedLogout`, `fedEncryptionKeyType`, `fedKeyManagementAlgorithm`, `fedContentEncryptionAlgorithm`, `fedAllowUnencrypted`, `fedAllowUnsolicited`, `fedApplication`, `fedAuthnMechanism`, `fedAuthnRelationship` | yes | The attribute name, e.g. `fedSsoUrl`, `fedSigningCertificate`, `fedClientId`. |
 | `id` | string | yes | The relationship. |
 | `value` | string | yes | The new value. An empty string clears it. `fedSigningCertificate` is normalised — PEM armour and whitespace are stripped, because what the schema holds is the base64 DER a ds:X509Certificate carries. |
 
@@ -2466,6 +2479,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |
@@ -2584,6 +2598,7 @@ Scope: `admin:write`.
 | `relationship.description[]` | string |  |  |
 | `relationship.dn` | string |  |  |
 | `relationship.fedAcceptSignout` | string |  |  |
+| `relationship.fedAccessTokenAudience` | string |  |  |
 | `relationship.fedAllowUnencrypted` | string |  |  |
 | `relationship.fedAllowUnsolicited` | string |  |  |
 | `relationship.fedAllowedTenants` | list |  |  |

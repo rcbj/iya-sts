@@ -361,6 +361,14 @@ model RequestedAccess {
   @field(#{ deferred: true,
             cite: "AuthZEN Access Request Catalog Profile section 10.3" })
   entitlement?: unknown;
+
+  /**
+   * The dependent catalog's value (#2022, `scope_params`): one of the
+   * items under the entitlement chosen.
+   */
+  @field(#{ deferred: true,
+            cite: "AuthZEN Access Request Catalog Profile section 10.3" })
+  entitlement_scope?: unknown;
 }
 
 /** The CALLBACK companion's request member. */

@@ -1126,10 +1126,9 @@ knowing before calling either:
   its second one. Membership is asked across `member`, `uniqueMember` and
   `memberUid` together, which is how `/admin/groups` and the groups claim ask
   it.
-* **Nothing is ever written onto the PERSON.** `memberOf` is maintained by
-  nothing in this service and is not even a standard attribute; a value written
-  there is one no other door here can take away, which is why `admin_rbac.js`
-  REFUSES a revoke of a membership held that way.
+* **The door writes nothing onto the PERSON itself.** Since #1622 the
+  group's write puts the group's DN in the person's `memberOf`, for every door
+  alike (`ldap/CLAUDE.md`, *The back-links*).
 
 **REMOVING a member and DELETING a group are deliberately not here.** Both doors
 exist — an `ldapmodify` or a SCIM `PATCH` for a membership, an `ldapdelete` or a

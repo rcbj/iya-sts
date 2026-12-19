@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Fortsätt i lämnameddelandet"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Vad XACML-ytan är"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "En åtkomstbegärans katalog över behörigheter"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "En åtkomstbegärans beroende katalog"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -2111,6 +2119,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Steg för dynamiska roller"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Steg för nya villkor"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Steg med engångskod som andra faktor"
@@ -2314,6 +2326,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "Välj den här inloggningens dynamiska roller"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Godkänn eller avböj nya villkor efter inloggning"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

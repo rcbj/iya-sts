@@ -594,6 +594,28 @@ model PepPoliciesChangedEvent {
 }
 
 @event(#{
+  uri: "urn:iya:sts:secevent:event-type:access-request-finished",
+  family: "sts",
+  name: "Access Request Finished",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it.",
+  cite: "this service's own (#2022)"
+})
+model AccessRequestFinishedEvent {
+  @eventMember(#{ what: "The access request's task id, as its Task Handle names it." })
+  task_id: string;
+
+  @eventMember(#{ what: "How it finished." })
+  status: "approved" | "denied" | "expired" | "cancelled" | "failed";
+
+  @eventMember(#{ what: "The task's status endpoint, which the PEP reads with its own credential for the result." })
+  status_endpoint: string;
+
+  @eventMember(#{ what: "When it finished, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
   uri: "urn:iya:sts:secevent:event-type:announcement",
   family: "sts",
   name: "Announcement",

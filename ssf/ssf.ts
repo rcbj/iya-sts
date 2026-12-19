@@ -4365,6 +4365,76 @@ class SharedSignals {
     });
   }
 
+  /**
+   * Sends `access-request-finished` (#2022) to the streams an application
+   * owns: an AuthZEN access request it submitted finished. Never rejects.
+   *
+   * @param notice - `application`, `taskId`, `status`, `statusEndpoint`
+   *   and `finishedAt`
+   * @returns a promise of `{ sent, streams }`, with `why` when nothing was
+   *   sent; it never rejects
+   */
+  accessRequestFinished(notice?: Json): Promise<EmitResult> {
+    const { log, events, streams, subjects, errorCodes } = this.deps;
+    log.debug('Entering SharedSignals.accessRequestFinished().');
+    const n = notice || {};
+    const application = String(n.application || '');
+    if (!this.enabled() || !application || !n.taskId) {
+      log.debug('Leaving SharedSignals.accessRequestFinished(). Off, or ' +
+                'no application or task named.');
+      return Promise.resolve({ sent: 0, streams: 0,
+                               why: 'not sent: off, or nobody named' });
+    }
+    const uri = events.ACCESS_REQUEST_FINISHED;
+    let candidates: Json[] = [];
+    let payload: Json = null;
+    let subject: Json = null;
+    try {
+      payload = events.EVENT_BY_URI[uri].generate({ task_id: n.taskId,
+        status: n.status, status_endpoint: n.statusEndpoint,
+        event_timestamp: n.finishedAt });
+      subject = subjects.applicationSubject(application, '');
+      candidates = streams.listStreams().filter((record: Json) => {
+        return streams.ownerApplication(record) === application &&
+               streams.deliversEvent(record, uri);
+      });
+    } catch (e) {
+      log.debug('Caught in SharedSignals.accessRequestFinished(): ' +
+                ((e && e.message) || e));
+      log.warn(errorCodes.tag('STS-SSF-0169') + 'ssf: ' +
+               'access-request-finished for "' + String(n.taskId) + '" ' +
+               'could not be built: ' + ((e && e.message) || e));
+      return Promise.resolve({ sent: 0, streams: 0,
+                               why: String((e && e.message) || e) });
+    }
+    if (!candidates.length) {
+      log.debug('Leaving SharedSignals.accessRequestFinished(). No stream ' +
+                'of the application takes it.');
+      return Promise.resolve({ sent: 0, streams: 0 });
+    }
+    log.debug('Leaving SharedSignals.accessRequestFinished().');
+    const txn = this.newTxn();
+    return Promise.all(candidates.map((record: Json) => {
+      return this.transmit(record, { txn: txn, uri: uri, payload: payload,
+                                     subject: subject });
+    })).then((reports) => {
+      const sent = reports.filter((one) => {
+        return one.ok;
+      }).length;
+      log.info('ssf: access-request-finished (' + payload.status + ') for ' +
+               payload.task_id + ' went to ' + sent + ' of ' +
+               candidates.length + ' stream(s) of "' + application + '".');
+      return { sent: sent, streams: candidates.length, reports: reports };
+    }).catch((e) => {
+      log.debug('Caught in SharedSignals.accessRequestFinished(): ' +
+                ((e && e.message) || e));
+      log.error(errorCodes.tag('STS-SSF-0169') + 'ssf: ' +
+                'access-request-finished for "' + String(n.taskId) + '" ' +
+                'could not be sent: ' + e.message);
+      return { sent: 0, streams: candidates.length, why: e.message };
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // A CAEP EVENT A PROTOCOL FAMILY OBSERVED ABOUT SOMETHING THAT IS NOT A
   // SIGN-ON SESSION.
@@ -6709,6 +6779,7 @@ export = {
   serviceKeyChanged: slot.forward('serviceKeyChanged'),
   // What an embedded remote PEP pulls moved (#2028).
   pepPoliciesChanged: slot.forward('pepPoliciesChanged'),
+  accessRequestFinished: slot.forward('accessRequestFinished'),
   emitProtocolEvent: slot.forward('emitProtocolEvent'),
   caepReport: slot.forward('caepReport'),
   caepAction: slot.forward('caepAction'),

@@ -228,11 +228,21 @@ class SelfServicePages {
         '</p>' + SelfServicePages.act('/export', {},
           t.html('portalSelfService.export'), false));
     }
-    if (view.marketing && view.marketing.offered) {
+    // MARKETING (#1395): the withdrawal for a person who accepted, and the
+    // opt-in beside it (rcbj, 2026-12-19) for one who did not, while the
+    // realm offers marketing consent.
+    const m = view.marketing || {};
+    if (m.offered && m.accepted) {
       parts.push('<h3>' + t.html('portalSelfService.marketingHeading') +
         '</h3><p class="sub">' + t.html('portalSelfService.marketingSub') +
         '</p>' + SelfServicePages.act('/marketing/withdraw', {},
           t.html('portalSelfService.withdraw'), true));
+    } else if (m.offered && m.canAccept) {
+      parts.push('<h3>' + t.html('portalSelfService.marketingHeading') +
+        '</h3><p class="sub">' +
+        t.html('portalSelfService.marketingAcceptSub') + '</p>' +
+        SelfServicePages.act('/marketing/accept', {},
+          t.html('portalSelfService.marketingAccept'), false));
     }
     if (view.deletion && view.deletion.offered) {
       parts.push('<h3>' + t.html('portalSelfService.deletionHeading') +

@@ -540,6 +540,49 @@ class WebAuthnMfa {
   }
 
   /**
+   * `/authn/terms` (#1395): new terms, a new privacy notice or both to
+   * accept before the session starts. Each names its version and, where
+   * the realm publishes one, links to it; Accept records them and Decline
+   * starts no session.
+   *
+   * @param v - the view
+   * @param ctx - the context
+   * @returns the body
+   */
+  static terms(v: Json, ctx: Json): string {
+    const t = ctx.t;
+    const asked = v.terms || {};
+    const esc = WebAuthnLogin.esc;
+    const doc = function (one: Json, key: string, id: string): string {
+      if (!one) {
+        return '';
+      }
+      const url = String(one.url || '');
+      const safe = /^https?:\/\//i.test(url);
+      return '<li id="terms-' + id + '">' +
+        t.html(key, { version: String(one.version || '') }) +
+        (safe ? ' <a href="' + esc(url) + '" target="_blank" ' +
+                'rel="noopener noreferrer">' + t.html('authn.terms.read') +
+                '</a>' : '') + '</li>';
+    };
+    return '<h1>' + t.html('authn.terms.heading') + '</h1>' +
+      '<p class="sub">' + t.html('authn.terms.sub',
+                                 { name: String(v.username || '') }) +
+      '</p>' + WebAuthnMfa.error(ctx) +
+      '<ul>' + doc(asked.terms, 'authn.terms.termsVersion', 'terms') +
+      doc(asked.privacy, 'authn.terms.privacyVersion', 'privacy') + '</ul>' +
+      '<p>' + t.html('authn.terms.declineNote') + '</p>' +
+      '<form method="post" action="/authn/terms">' +
+      '<div class="row"><button type="submit" id="terms-accept" ' +
+      'name="action" value="accept">' + t.html('authn.terms.accept') +
+      '</button> <button type="submit" id="terms-decline" class="secondary" ' +
+      'name="action" value="decline">' + t.html('authn.terms.decline') +
+      '</button></div></form>' +
+      WebAuthnMfa.startOver(t) + '<div class="meta">' +
+      t.html('authn.mfaSetup.meta') + '</div>';
+  }
+
+  /**
    * `/authn/post-login` (#1096): what the realm asks after signing in —
    * today, a post-quantum passkey (no role since #1135) — with Register,
    * and Skip where the allotted time has not passed.
@@ -809,6 +852,9 @@ class WebAuthnMfa {
     const page = String((v && v.page) || '');
     if (page === 'post-login') {
       return t.text('authn.postLogin.title');
+    }
+    if (page === 'terms') {
+      return t.text('authn.terms.title');
     }
     if (page === 'setup') {
       return t.text('authn.mfaSetup.titleSuffix', {

@@ -615,7 +615,9 @@ const STEP_PAGES = {
   // The post-login activity (#1096).
   "/authn/post-login": "post-login",
   // The role step (#1072).
-  "/authn/roles": "roles"
+  "/authn/roles": "roles",
+  // The terms step (#1395).
+  "/authn/terms": "terms"
 };
 
 /**

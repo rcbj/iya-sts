@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Continuer de l’avis de sortie"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Ce qu’est la surface XACML"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "Le catalogue des droits d’une demande d’accès"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "Le catalogue dépendant d’une demande d’accès"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -2111,6 +2119,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Étape des rôles dynamiques"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Étape des nouvelles conditions"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Étape de second facteur par code à usage unique"
@@ -2314,6 +2326,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "Choisir les rôles dynamiques de cette connexion"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Accepter ou refuser de nouvelles conditions après la connexion"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

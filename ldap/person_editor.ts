@@ -33,8 +33,8 @@
 //
 // **IT IS AN ALLOWLIST FOR `inetorgperson.ts`'s REASON**: an entry here
 // carries whatever anybody put on it, including this service's own `sts*`
-// credentials, `memberOf` (which grants the console roles — see
-// `ldap_server.js`'s write authorization) and the sighting attributes a
+// credentials, `memberOf` (the back-link of group membership the directory
+// keeps itself, #1622) and the sighting attributes a
 // sign-in records. An attribute that is on neither list is not offered and is
 // refused by name, so a new credential attribute cannot become editable by
 // accident.
@@ -873,27 +873,32 @@ class PersonEditor {
   }
 
   // THE ONE CHECK OF A VALUE, and its normal form. Answers `{ value }` or
-  // `{ error }` — the words of a refusal, which the caller codes.
+  // `{ error, why }` — the words of a refusal, which the caller codes, and
+  // which rule refused it (`tooLong`, `control`, `format`), so a caller that
+  // answers in a person's language can say it there (#1395).
   // -------------------------------------------------------------------------
   private normalised(row: EditableRow, raw: unknown):
-      { value?: string; error?: string } {
+      { value?: string; error?: string; why?: string } {
     const { log, alpha3 } = this.deps;
     log.debug("Entering PersonEditor.normalised(). " + row.name);
     const value = String(raw == null ? '' : raw).trim();
     if (value.length > MAX_VALUE_LENGTH) {
       log.debug("Leaving PersonEditor.normalised(). Too long.");
       return { error: 'is ' + value.length + ' characters long, and a value ' +
-                      'here may be at most ' + MAX_VALUE_LENGTH };
+                      'here may be at most ' + MAX_VALUE_LENGTH,
+               why: 'tooLong' };
     }
     if (CONTROL.test(value)) {
       log.debug("Leaving PersonEditor.normalised(). A control character.");
       return { error: 'contains a control character (a line break, a tab); ' +
                       'a multi-line postal address separates its lines ' +
-                      'with $' };
+                      'with $',
+               why: 'control' };
     }
     const shaped = this.shaped(row.format, value, alpha3);
     log.debug("Leaving PersonEditor.normalised().");
-    return shaped;
+    return shaped.error !== undefined
+      ? { error: shaped.error, why: 'format' } : shaped;
   }
 
   // A value against its format, where it has one.
@@ -985,10 +990,15 @@ class PersonEditor {
    * @param name - the attribute, in any case
    * @param values - the values, empty ones already removed
    * @returns null when the editor does not know the attribute; otherwise
-   * `{ name, values }`, or `{ error }` naming what was wrong
+   * `{ name, values }`, or `{ error, reason }`: the English naming what
+   * was wrong, and the same as a catalog key and its parameters
+   * (`reason.key` one of `several`, `tooLong`, `control`, `format.<format>`,
+   * `policy`), which a caller answering in a person's language translates
+   * (#1395, rcbj 2026-12-19). The English is unchanged for every caller.
    */
   checkCreateValues(name: string, values: unknown[]):
-      { name?: string; values?: string[]; error?: string } | null {
+      { name?: string; values?: string[]; error?: string;
+        reason?: { key: string; params: Record<string, string> } } | null {
     const { log } = this.deps;
     log.debug("Entering PersonEditor.checkCreateValues(). " + name);
     const row = this.universe().editable.filter(function (one) {
@@ -1002,15 +1012,25 @@ class PersonEditor {
     if (!row.multi && list.length > 1) {
       log.debug("Leaving PersonEditor.checkCreateValues(). Several values.");
       return { error: row.name + ' holds one value, and ' + list.length +
-                      ' were given.' };
+                      ' were given.',
+               reason: { key: 'several',
+                         params: { name: row.name,
+                                   count: String(list.length) } } };
     }
     const out: string[] = [];
     for (const one of list) {
       const checked = this.normalised(row, one);
       if (checked.error !== undefined) {
         log.debug("Leaving PersonEditor.checkCreateValues(). Refused.");
+        const key = checked.why === 'format'
+          ? 'format.' + row.format : String(checked.why || 'format');
         return { error: 'The value for ' + row.name + ' ' + checked.error +
-                        '.' };
+                        '.',
+                 reason: { key: key,
+                           params: { name: row.name,
+                                     length: String(String(one).trim()
+                                       .length),
+                                     max: String(MAX_VALUE_LENGTH) } } };
       }
       const value = String(checked.value);
       // A POLICY REFERENCE SET AT A CREATE (#1241) names a policy the realm
@@ -1022,7 +1042,12 @@ class PersonEditor {
       if (notHeld) {
         log.debug("Leaving PersonEditor.checkCreateValues(). Not a policy " +
                   "here.");
-        return { error: notHeld };
+        return { error: notHeld,
+                 reason: { key: 'policy',
+                           params: { name: row.name,
+                                     value: value.slice(0, 80),
+                                     choices: [].concat(row.choices || [])
+                                       .join(', ') } } };
       }
       if (value !== '' && !out.some(function (held) {
         return held.toLowerCase() === value.toLowerCase();

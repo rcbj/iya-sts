@@ -1098,7 +1098,7 @@ class WsFederation {
   // redraws it without issuing a token again — it is on screen for an
   // instant.
   private signInResponsePage(wreply, wresult, wctx, realm, tokenType, t,
-                             hold?) {
+                             hold?, req?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering WsFederation.signInResponsePage(). wreply=" + wreply);
     // Cancel sits outside the form so it does not post the response
@@ -1117,7 +1117,9 @@ class WsFederation {
         '<div class="row"><button type="submit">' +
       t.html('handoff.common.continueToRp') +
       '</button></div></form>' +
-      (hold ? RedirectNotice.cancelMarkup(t) : '') +
+      (hold ? RedirectNotice.rememberControl(req, t, String(wreply || ''),
+                                             'wsfed-form') +
+              RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta"><div>wa: ' +
       '<code>' + WA_SIGN_IN + '</code></div><div>' +
       t.html('handoff.wsfed.postingTo', { destination: wreply }) +
@@ -2469,7 +2471,8 @@ class WsFederation {
     this.sendSignInResponse(res,
                             this.signInResponsePage(wreply, wresult,
                                                     params.wctx, realm,
-                                                    tokenType, t, hold),
+                                                    tokenType, t, hold,
+                                                    res.req),
                             t, hold);
     log.debug("Leaving WsFederation.sendSignInResponseFor(). " +
               user.username +

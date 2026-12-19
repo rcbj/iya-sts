@@ -867,6 +867,10 @@
     "en": "bcd2a9278e87d9d7",
     "text": "已繫結的連線未經 Unbind 即被關閉"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "memberOf 升級刪除了一個項目為自己寫入、而其群組並未列出的值"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "首次看見某個應用程式"

@@ -79,9 +79,16 @@ const EXCEPTIONS = {
       'cannot move as they are'
   },
   'common/cell_sessions.ts': {
-    names: ['memberOf'],
-    why: 'writes memberOf onto a projection and refuses it on a write; ' +
-      'neither is a read'
+    names: ['memberOf', 'stsMemberOfRole'],
+    why: 'writes memberOf onto a projection and refuses both back-links on ' +
+      'a write (#1622); neither is a read'
+  },
+  'ldap/back_links.ts': {
+    names: '*',
+    why: 'the store\'s own back-links (#1622): handed entries and member ' +
+      'lists by ldap_server.js, it writes memberOf and stsMemberOfRole by ' +
+      'their stored names and reads a group\'s cn as the name a role holds ' +
+      'it by, on the write path before any concept could be built'
   },
   'scim/scim.ts': {
     names: ['preferredLanguage', 'manager', 'federationLink', 'member'],

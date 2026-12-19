@@ -28,12 +28,19 @@
 //      that stays, a download and a trusted host are not held; the words
 //      come from the page's translator, else English; and `install()`
 //      listens once, in the capture phase.
-//   D. The catalogs: every base locale of `browser` has the six words.
+//   D. The catalogs: every base locale of `browser` has the seven words.
 //   E. As source: the portal, the console, the reports application and the
 //      front page install it, and the sign-in surfaces do not; only those
 //      four shells ask for the notice's facts.
 //   F. /authn/login's shell, drawn by `Authn.signInShell()`, carries
 //      neither attribute with the switch on and a list set.
+//   H. A Continue remembered (#2982): the shell's switch follows
+//      `security.leavingNoticeRemember`; the box is drawn unticked; an
+//      unticked Continue keeps nothing; a ticked one keeps the ORIGIN, so a
+//      later link to it is not held while another origin still is; another
+//      subject, another realm, the switch off and a sign-out (`forget()`)
+//      ask again; Cancel never keeps; the list is bounded; storage that
+//      throws asks; and the runtimes hand their subject in.
 
 const fs = require('fs');
 const path = require('path');
@@ -491,7 +498,8 @@ function checkCatalogs(t) {
   log.debug("Entering checkCatalogs().");
   const dir = path.join(ROOT, 'common', 'locales', 'browser');
   const keys = ['leaving.title', 'leaving.text', 'leaving.address',
-                'leaving.newTab', 'leaving.continue', 'leaving.cancel'];
+                'leaving.newTab', 'leaving.continue', 'leaving.cancel',
+                'leaving.remember'];
   const missing = [];
   fs.readdirSync(dir).filter(function (one) {
     return /^[a-z]{2,3}(-Han[st])?\.json$/.test(one);
@@ -504,7 +512,7 @@ function checkCatalogs(t) {
     });
   });
   t.check(missing.length === 0,
-          'D1. every base catalog of browser has the notice\'s six words',
+          'D1. every base catalog of browser has the notice\'s seven words',
           missing.join(', '));
   log.debug("Leaving checkCatalogs().");
 }
@@ -725,6 +733,198 @@ function checkMarked(t) {
   log.debug("Leaving checkMarked().");
 }
 
+// --- H. a Continue remembered (#2982) -----------------------------------
+// The tab's sessionStorage, as the notice touches it.
+function fakeStorage(throws) {
+  log.debug("Entering fakeStorage().");
+  const items = {};
+  const store = {
+    get length() {
+      return Object.keys(items).length;
+    },
+    key: function (i) {
+      return Object.keys(items)[i] || null;
+    },
+    getItem: function (name) {
+      if (throws) {
+        throw new Error('SecurityError');
+      }
+      return Object.prototype.hasOwnProperty.call(items, name)
+        ? items[name] : null;
+    },
+    setItem: function (name, value) {
+      if (throws) {
+        throw new Error('QuotaExceededError');
+      }
+      items[name] = String(value);
+    },
+    removeItem: function (name) {
+      delete items[name];
+    },
+    items: items
+  };
+  log.debug("Leaving fakeStorage().");
+  return store;
+}
+
+// A page with the switch on, a storage and a subject the runtime names.
+function rememberingEnv(subject, storage, attributes, here) {
+  log.debug("Entering rememberingEnv().");
+  const f = fakeEnv(Object.assign({ 'data-sts-leaving-remember': 'on' },
+                                  attributes || {}));
+  f.env.sessionStorage = storage || fakeStorage(false);
+  if (here) {
+    f.env.location.href = here;
+    f.env.location.pathname = new URL(here).pathname;
+  } else {
+    f.env.location.pathname = new URL(HERE).pathname;
+  }
+  f.env.document.stsLeavingSubject = function () {
+    return subject;
+  };
+  log.debug("Leaving rememberingEnv().");
+  return f;
+}
+
+function checkRemember(t) {
+  log.debug("Entering checkRemember().");
+  const config = require(ROOT + '/common/config');
+  const ShellDocument = require(ROOT + '/common/shell_document');
+  const WebLeaving = require(ROOT + '/common/web_leaving');
+  const ID = WebLeaving.DIALOG_ID;
+  const spec = { title: 'T', stylesheets: ['/x.css'], script: '/x.js',
+                 open: '<div>', close: '</div>', noscript: '<p>N</p>',
+                 loading: '<p>L</p>', footer: false, browserCheck: false,
+                 leavingNotice: true, scripts: ShellDocument.scripts() };
+  t.check(ShellDocument.document(spec)
+    .indexOf('data-sts-leaving-remember="on"') > 0,
+          'H1. by default the shell lets a Continue be remembered');
+  config.setOverride('security.leavingNoticeRemember', 'false');
+  try {
+    t.check(ShellDocument.document(spec)
+      .indexOf('data-sts-leaving-remember') < 0,
+            'H2. with the setting off the shell draws no switch');
+  } finally {
+    config.clearOverride('security.leavingNoticeRemember');
+  }
+  t.check(ShellDocument.document(Object.assign({}, spec,
+    { leavingNotice: false })).indexOf('data-sts-leaving-remember') < 0,
+          'H3. a shell that does not ask for the notice draws no switch');
+
+  const out = 'https://github.com/rcbj/iya-sts?x=1';
+  const sameOrigin = 'https://github.com/other/path#f';
+  const other = 'https://docs.example.org/x';
+  const storage = fakeStorage(false);
+  // An unticked Continue keeps nothing.
+  let f = rememberingEnv('urn:uuid:alice', storage);
+  WebLeaving.onPress(f.env, null, press(link(out)));
+  const box = f.byId[ID + '-remember'];
+  t.check(box && box.type === 'checkbox' && box.checked === false,
+          'H4. the dialog draws the box, not ticked');
+  f.byId[ID + '-continue'].listeners.click();
+  t.equal(Object.keys(storage.items).length, 0,
+          'H5. Continue with the box unticked keeps nothing');
+  f = rememberingEnv('urn:uuid:alice', storage);
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H6. so the next press on the same link asks again');
+  // Cancel, with the box ticked, keeps nothing.
+  f.byId[ID + '-remember'].checked = true;
+  f.byId[ID + '-cancel'].listeners.click();
+  t.equal(Object.keys(storage.items).length, 0,
+          'H7. Cancel keeps nothing, even with the box ticked');
+  // A ticked Continue keeps the origin.
+  f = rememberingEnv('urn:uuid:alice', storage);
+  WebLeaving.onPress(f.env, null, press(link(out)));
+  f.byId[ID + '-remember'].checked = true;
+  f.byId[ID + '-continue'].listeners.click();
+  t.equal(JSON.stringify(f.went), JSON.stringify([new URL(out).href]),
+          'H8. a ticked Continue still goes there');
+  const kept = JSON.parse(storage.items[WebLeaving.STORE_KEY] || 'null');
+  t.equal(JSON.stringify(kept),
+          JSON.stringify({ s: 'urn:uuid:alice', o: ['https://github.com'] }),
+          'H9. and keeps the origin alone, under the subject: no path, ' +
+          'no token');
+  f = rememberingEnv('urn:uuid:alice', storage);
+  let ev = press(link(sameOrigin));
+  t.check(WebLeaving.onPress(f.env, null, ev) === false &&
+          !ev.defaultPrevented && !f.byId[ID],
+          'H10. a later link to that origin, any path, is left to the ' +
+          'browser with no dialog');
+  ev = press(link(other));
+  t.check(WebLeaving.onPress(f.env, null, ev) === true &&
+          ev.defaultPrevented,
+          'H11. another origin still asks');
+  t.equal(WebLeaving.onPress(f.env, null,
+    press(link('http://github.com/rcbj'))), true,
+          'H12. another scheme on the same host is another origin, and asks');
+  // show(), the dialog a JSON hop opens, goes straight there.
+  f = rememberingEnv('urn:uuid:alice', storage);
+  WebLeaving.show(f.env, null, sameOrigin, '');
+  t.check(!f.byId[ID] && f.went[0] === sameOrigin,
+          'H13. show() for a remembered origin goes there with no dialog');
+  // Another person in the same tab.
+  f = rememberingEnv('urn:uuid:bob', storage);
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H14. another subject in the same tab is asked');
+  f = rememberingEnv('', storage);
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H15. a page that knows nobody is asked: the anonymous entry is ' +
+          'its own');
+  // Another realm.
+  f = rememberingEnv('urn:uuid:alice', storage, {},
+                     'https://sts.example.test/realm/acme/portal/x');
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H16. another realm\'s pages are asked');
+  // The switch off: what was kept is not read.
+  f = rememberingEnv('urn:uuid:alice', storage,
+                     { 'data-sts-leaving-remember': '' });
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H17. with the switch off a kept origin asks again');
+  t.check(!f.byId[ID + '-remember'],
+          'H18. and the dialog draws no box');
+  // A sign-out forgets it.
+  WebLeaving.forget({ sessionStorage: storage });
+  t.equal(Object.keys(storage.items).length, 0,
+          'H19. forget() removes every kept entry');
+  f = rememberingEnv('urn:uuid:alice', storage);
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H20. so after a sign-out the link asks again');
+  // The bound.
+  const many = fakeStorage(false);
+  for (let i = 0; i <= WebLeaving.REMEMBER_CAP; i++) {
+    const g = rememberingEnv('urn:uuid:alice', many);
+    WebLeaving.remember(g.env, 'https://h' + i + '.example/');
+  }
+  const bounded = JSON.parse(many.items[WebLeaving.STORE_KEY]).o;
+  t.check(bounded.length === WebLeaving.REMEMBER_CAP &&
+          bounded.indexOf('https://h0.example') < 0 &&
+          bounded[bounded.length - 1] ===
+            'https://h' + WebLeaving.REMEMBER_CAP + '.example',
+          'H21. at most ' + WebLeaving.REMEMBER_CAP + ' origins, the ' +
+          'oldest dropped', String(bounded.length));
+  // Storage that throws.
+  f = rememberingEnv('urn:uuid:alice', fakeStorage(true));
+  t.equal(WebLeaving.onPress(f.env, null, press(link(out))), true,
+          'H22. storage that throws asks');
+  f.byId[ID + '-remember'].checked = true;
+  f.byId[ID + '-continue'].listeners.click();
+  t.equal(f.went.length, 1,
+          'H23. and a ticked Continue still goes there');
+  // As source: the runtimes hand their subject in; a sign-out forgets.
+  const read = function (file) {
+    return fs.readFileSync(path.join(ROOT, file), 'utf8');
+  };
+  ['admin-ui/web_runtime.ts', 'portal/web_portal_runtime.ts',
+   'report/web_report_pages.ts'].forEach(function (file) {
+    t.check(/WebLeaving\.install\(this\.env, function \(\)[^{]*\{\s*return self\.t;\s*\}, function \(\): string \{[\s\S]{0,200}return self\.subject;/
+      .test(read(file)), 'H24. ' + file + ' hands install() its subject');
+  });
+  t.check(/json && json\.ok\)\s*\{\s*WebLeaving\.forget\(this\.env\)/
+    .test(read('logout/web_signout.ts')),
+          'H25. a successful sign-out forgets what the tab kept');
+  log.debug("Leaving checkRemember().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   await checkDecide(t);
@@ -734,6 +934,7 @@ async function run(t) {
   checkInstalled(t);
   checkSignInShell(t);
   checkMarked(t);
+  checkRemember(t);
   log.debug("Leaving run().");
 }
 

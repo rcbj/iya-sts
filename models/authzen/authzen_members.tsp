@@ -372,7 +372,10 @@ model Display {
 /** The CATALOG companion's section 6. */
 @members(#{ id: "catalogs-document", cite: "AuthZEN Access Request Catalog Profile section 6", members: "closed" })
 model CatalogsDocument {
-  /** JSON Pointer → Catalog Reference: here, the one entitlement field. */
+  /**
+   * JSON Pointer → Catalog Reference: the entitlement field, and its
+   * dependent field when the advice gives one (#2022).
+   */
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 6" })
   fields: Record<CatalogReference>;
 }
@@ -385,6 +388,13 @@ model CatalogReference {
 
   @member(#{ cite: "AuthZEN Access Request Catalog Profile section 6" })
   search_param?: string;
+
+  /**
+   * Query parameter → JSON Pointer into the form data (#2022): here only
+   * `entitlement`, the dependent catalog's one scope parameter.
+   */
+  @member(#{ cite: "AuthZEN Access Request Catalog Profile section 6" })
+  scope_params?: Record<string>;
 }
 
 /** The CATALOG companion's section 8. */

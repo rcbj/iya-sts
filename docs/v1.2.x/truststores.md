@@ -133,8 +133,9 @@ only (at most 32), or a `jwks_uri`, which is fetched under the same outbound
 policy and cache as a client's registered `jwks_uri`. A private or symmetric
 key is refused (`STS-PKI-0308`).
 
-Five use cases verify with key sets: `client-jws`, `federation-jwt`,
-`ssf-set`, `claims-provider-jwt` and `oidfed-anchor`. Each defaults to the built-in view
+Six use cases verify with key sets: `client-jws`, `federation-jwt`,
+`ssf-set`, `claims-provider-jwt`, `oidfed-anchor` and
+`authzen-actor-assertion`. Each defaults to the built-in view
 **`registered-keys`**: each party's own registered keys, read exactly as
 before. Assign a use case `registered-keys` and a key set to add keys for
 one party, for example to pin a partner's current keys while its
@@ -151,6 +152,14 @@ anchor's keys are trusted out of band, so its key set is always pasted
 keys, never a `jwks_uri`. Trust Mark issuers are not configured here: a
 Trust Mark is verified with its issuer's keys as established through the
 issuer's own chain to an anchor.
+
+**AuthZEN actor assertions** (#2022) are verified only against key sets
+bound to `actor-issuer:<iss>`, with pasted keys only, that the
+`authzen-actor-assertion` use case names. An actor issuer is not a party
+registered anywhere else, so that use case's default `registered-keys`
+holds no keys, and no assertion verifies until an administrator adds a
+key set. [AuthZEN](authzen.md#acting-parties) has the
+assertion's rules.
 
 ## SSH certificate authorities
 
@@ -294,6 +303,7 @@ presented to this service.
 | `ssf-set` | A Security Event Token an SSF transmitter partner signed | realm | jwks | `registered-keys` |  |
 | `claims-provider-jwt` | Aggregated or distributed claims a claims provider signed | realm | jwks | `registered-keys` |  |
 | `oidfed-anchor` | A Trust Anchor an OpenID Federation trust chain ends at, and its keys | realm | jwks | `registered-keys` |  |
+| `authzen-actor-assertion` | An AuthZEN access request's actor assertion, signed by the issuer vouching for the actor chain | realm | jwks | `registered-keys` |  |
 | `spiffe-sshpop` | An SSH host certificate a SPIFFE sshpop agent presents | realm | ssh | `setting:spiffe.sshpopCertAuthorities` |  |
 | `sigstore-cosign-key` | A cosign public key an image signature is verified with | realm | cosign | `setting:spiffe.dockerSigstorePublicKeyFiles` |  |
 | `sigstore-trusted-root` | A pinned Sigstore trusted root (Fulcio, Rekor and CT log keys), while TUF is off | realm | sigstore-root | `setting:spiffe.dockerSigstoreTrustedRootFile` |  |

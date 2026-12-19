@@ -394,6 +394,29 @@ unless the host sets it.
 A link to another scheme, such as a wallet's
 `openid-credential-offer://`, is left to the browser.
 
+Both notices can remember a **Continue** while
+`security.leavingNoticeRemember` is on, which is the default in every mode.
+The notice offers a box, not ticked: *Don't ask again for* the site *during
+this session*. Continue with it ticked, and later links and protocol
+redirects to that site (its scheme, host and port, never a path) open
+without the notice for the rest of the session. **Cancel** is never
+remembered.
+
+* On the portal, the console, the reports application and the front page,
+  the choice is kept in the browser tab, for the person signed in to that
+  page. Another person in the same tab is asked again. Signing out, or
+  closing the tab, forgets it. Nothing but the site is kept: no token and no
+  session identifier.
+* A protocol redirect's notice keeps the choice on the sign-on session. It
+  is offered only to somebody signed in, and it ends with the session.
+  Where the notice is a partner's form (a SAML or WS-Federation response,
+  `form_post`, a federation hand-off), the page has a second button,
+  **Continue, and don't ask again for** the site, because a box inside that
+  form would be sent to the partner. The partner receives exactly the
+  fields it always did.
+* Turning the setting off asks again at once: no box is drawn, and nothing
+  remembered earlier is honoured.
+
 An unexpected failure is answered without its internal error text: at the
 management API, the OAuth and OpenID Connect endpoints (the sign-out page
 included), WS-Trust and the wallet sign-in. The text is in the log, under the
