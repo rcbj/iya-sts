@@ -57,6 +57,7 @@ their environment variables.
 | `branding.displayName` | *(empty)* | A name beside the logo and at the end of the browser tab's title (`Sign in — Acme`). Plain text, at most 80 characters. |
 | `branding.logoAlt` | *(empty)* | The logo's alternative text. Required while there is a logo. At most 160 characters. |
 | `branding.logoLinkUrl` | *(empty)* | Where the logo leads when followed: an absolute `https` URL, or empty for a logo that is not a link. |
+| `branding.hideProduct` | `false` | `true` says nowhere on this realm's pages which identity provider this is: no page draws its footer (no Documentation, Contact or About links, no social media icons, no copyright line and no version), and the front page at `/` is a blank white page answered with `200`. Off in every mode until it is set. |
 | `branding.logoMaxBytes` | `262144` | The largest logo an upload may carry, for every realm (1 KiB to 2 MiB). |
 
 Colours are written `#rgb` or `#rrggbb` and kept as lower-case `#rrggbb`.

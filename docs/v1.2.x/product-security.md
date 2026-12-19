@@ -114,6 +114,12 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   request to a partner is `sts (<component>)`. The console and the management
   API still show the build. `security.publishBuildInfo` set to `on` shows it
   everywhere again (ASVS 5.0.0 13.4.6).
+* **The product's name.** Every page's footer names this service, links its
+  documentation and repository and carries its copyright. A realm that would
+  rather not say which identity provider it runs sets
+  `branding.hideProduct`: its pages carry no footer, and its front page at
+  `/` is a blank white page. It is off by default, in product mode too. See
+  [Sign-in appearance](sign-in-appearance.md#the-settings).
 * **HSTS.** Every response over TLS carries
   `Strict-Transport-Security: max-age=31536000; includeSubDomains`. Turn off
   `security.hstsIncludeSubDomains` if a subdomain of the host name must still

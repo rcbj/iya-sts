@@ -1972,6 +1972,7 @@ than set. [Sign-in appearance](sign-in-appearance.md) is the whole story.
 | `branding.displayName` | `STS_BRANDING_DISPLAY_NAME` | *(empty)* | yes | A name shown beside the logo and at the end of the browser tab's title, as plain text and never translated. At most 80 characters. |
 | `branding.logoAlt` | `STS_BRANDING_LOGO_ALT` | *(empty)* | yes | What a screen reader reads in place of the logo. Required while the realm has a logo (`STS-AUTHN-0548`). At most 160 characters. |
 | `branding.logoLinkUrl` | `STS_BRANDING_LOGO_LINK_URL` | *(empty)* | yes | Where the logo leads, an absolute https URL (`STS-AUTHN-0551` otherwise). Empty, the default, the logo is not a link. |
+| `branding.hideProduct` | `STS_BRANDING_HIDE_PRODUCT` | `false` | yes | Says nowhere on this realm's pages which identity provider this is: every page is drawn without its footer (no Documentation, Contact or About links, no social media icons, no copyright line and no version), and the front page at `/` answers a blank white page with `200`. Off by default in every mode. |
 | `branding.logoMaxBytes` | `STS_BRANDING_LOGO_MAX_BYTES` | `262144` | yes — this process, not one realm | The largest logo an upload may carry, for every realm (1024–2097152). A larger one is refused (`STS-AUTHN-0546`). |
 
 ### Profile photos

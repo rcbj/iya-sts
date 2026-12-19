@@ -264,6 +264,11 @@ const LOGO_HEIGHT = HomeProperties.LOGO_HEIGHT;
 // ---------------------------------------------------------------------------
 const API_BASE = '/home-api';
 
+// The front page of a realm that hides the product (#3010): white, empty,
+// and nothing in it to read.
+const BLANK_PAGE = '<!doctype html><html><head><meta charset="utf-8">' +
+  '<title></title></head><body></body></html>';
+
 const FRONT_OPERATION = API_BASE + '/front';
 
 const SCRIPT_ROUTE = '/home.js';
@@ -412,6 +417,29 @@ class Home {
    *
    * @param app - the shared express application
    */
+  /**
+   * Whether the ambient realm hides the product (`branding.hideProduct`,
+   * #3010): then `/` is a blank page and the front door's other pieces are
+   * not there. A setting that cannot be read hides nothing, the default.
+   *
+   * @returns whether the product is hidden
+   */
+  productHidden(): boolean {
+    const { config } = this.deps;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Home.productHidden().");
+    let hidden = false;
+    try {
+      hidden = config.value('branding.hideProduct') === true;
+    } catch (e) {
+      log.debug("Caught in Home.productHidden(): " +
+                ((e && (e as Error).message) || e));
+      hidden = false;
+    }
+    log.debug("Leaving Home.productHidden(). " + hidden);
+    return hidden;
+  }
+
   registerRoutes(app: typeof import('../common/app')): void {
     const { config, errorCodes, realms } = this.deps;
     const { baseUrlOf, log } = this.deps.helpers;
@@ -421,6 +449,16 @@ class Home {
     // its stylesheet, and the API its one page is drawn from.
     app.get('/', function (req, res) {
       log.debug('Entering the front page endpoint.');
+      // A REALM THAT HIDES THE PRODUCT (rcbj, 2026-12-19, #3010): a blank
+      // white page and a 200 — no title, no script, no stylesheet, nothing
+      // that says which identity provider answers here.
+      if (self.productHidden()) {
+        res.status(HttpStatus.OK).set('Cache-Control', 'no-store')
+          .type('html').send(BLANK_PAGE);
+        log.debug('Leaving the front page endpoint. Blank: the realm hides ' +
+                  'the product.');
+        return;
+      }
       const authnAt = self.authnElsewhere(req);
       // The policy through `app.contentSecurityPolicy()` (frame-ancestors
       // and base-uri re-added whatever is asked), `no-store`, and the
@@ -441,8 +479,30 @@ class Home {
     ScriptIntegrity.register(SCRIPT_ROUTE, function () {
       return self.bundle().raw;
     });
-    app.get(SCRIPT_ROUTE, function (req, res) {
+    // THE FRONT DOOR'S OTHER PIECES ANSWER NOTHING where the realm hides
+    // the product (#3010): each names it — the view carries the project's
+    // links, the logo is its mark — so each handler below hands the request
+    // to the router's own 404 (`hidden()`), the answer of an address that
+    // is not there. In each handler rather than a route of its own, so the
+    // router — which `/admin/sts-metadata` reads — is unchanged.
+    const hidden = function (req: any, next: (how?: string) => void):
+      boolean {
+      log.debug("Entering hidden().");
+      if (!self.productHidden()) {
+        log.debug("Leaving hidden(). Shown.");
+        return false;
+      }
+      next('router');
+      log.debug("Leaving hidden(). " + req.path + ' is not there (#3010).');
+      return true;
+    };
+
+    app.get(SCRIPT_ROUTE, function (req, res, next) {
       log.debug("Entering the front door's script.");
+      if (hidden(req, next)) {
+        log.debug("Leaving the front door's script. Hidden.");
+        return;
+      }
       // Brotli, gzip or neither, by the request's Accept-Encoding, from the
       // build's precompressed files (`ShellDocument.sendFile()`, #570).
       ShellDocument.sendFile(req, res, self.bundle(),
@@ -450,8 +510,12 @@ class Home {
       log.debug("Leaving the front door's script.");
     });
 
-    app.get(STYLE_ROUTE, function (req, res) {
+    app.get(STYLE_ROUTE, function (req, res, next) {
       log.debug("Entering the front door's stylesheet.");
+      if (hidden(req, next)) {
+        log.debug("Leaving the front door's stylesheet. Hidden.");
+        return;
+      }
       res.set('Cache-Control', 'no-cache').type('text/css').send(HOME_CSS);
       log.debug("Leaving the front door's stylesheet.");
     });
@@ -459,15 +523,23 @@ class Home {
     // THE API: its index — `/account-api`'s convention, which the surface's
     // runtime reads to find the operation a form mirrors; the front door
     // has no form, so nothing it lists is a POST — and the page's view.
-    app.get(API_BASE, function (req, res) {
+    app.get(API_BASE, function (req, res, next) {
       log.debug('Entering the front door API index.');
+      if (hidden(req, next)) {
+        log.debug('Leaving the front door API index. Hidden.');
+        return;
+      }
       res.set('Cache-Control', 'no-store').type('application/json')
          .send(JSON.stringify(self.apiIndex(), null, 2));
       log.debug('Leaving the front door API index.');
     });
 
-    app.get(FRONT_OPERATION, function (req, res) {
+    app.get(FRONT_OPERATION, function (req, res, next) {
       log.debug('Entering the front page view.');
+      if (hidden(req, next)) {
+        log.debug('Leaving the front page view. Hidden.');
+        return;
+      }
       // `no-store`: the mode and the listeners can change while the process
       // runs, and the page is drawn from what is true now.
       res.set('Cache-Control', 'no-store').type('application/json')
@@ -553,8 +625,12 @@ class Home {
                 body.realms.length + ' realm(s).');
     });
 
-    app.get(LOGO_ROUTE, function (req, res) {
+    app.get(LOGO_ROUTE, function (req, res, next) {
       log.debug('Entering the logo endpoint.');
+      if (hidden(req, next)) {
+        log.debug('Leaving the logo endpoint. Hidden.');
+        return;
+      }
       if (!logoBytes) {
         // 404 in this service's own words rather than Express's. The difference
         // is load-bearing for the link check in the parent project's

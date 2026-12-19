@@ -227,6 +227,25 @@ stays coherent:
 theme and its view with the image, a realm's shell with the theme after the
 card and its view and card without the image.
 
+## A realm that hides the product: a blank page (#3010, 2026-12-19)
+
+**rcbj: with `branding.hideProduct` on, `/` returns "a blank white screen,
+and a 200".** The front door is the product's page through and through —
+its logo, its name, the project's GitHub, issues and documentation links —
+so there is no unbranded version of it to draw, and a page that is not
+there would still be a 404 that tells a prober something. `GET /` answers
+`BLANK_PAGE` (an empty document, no title, no script, no stylesheet,
+`no-store`), and the front door's other pieces — `/home.js`, `/home.css`,
+`/home-api`, `/home-api/front` and `/logo.png` — each hand the request to
+the router's own 404 (`next('router')`), the answer any address that is
+not there gets. The check is at the top of each existing handler, not a
+route of its own, so the router `/admin/sts-metadata` reads is unchanged.
+
+**`/realms` is not hidden**: it names no product, and a client pointed at a
+realm needs it. The flag is per realm and off by default in every mode
+(rcbj); the footer half is `common/page_footer.ts`'s. `tests/page_footer.js`
+section F holds both.
+
 ## properties.ts: the fixed bounds (2026-12-13)
 
 The numeric bounds this directory spells in source live on

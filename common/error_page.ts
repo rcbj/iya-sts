@@ -269,11 +269,15 @@ class ErrorPage {
   static document(spec: ErrorPageSpec, incident: number, now: Date): string {
     log.debug("Entering ErrorPage.document().");
     const t = spec.t;
+    // The footer first, so its rules are inlined only beside it: a realm
+    // that leaves the product out of the footer (#3010) gets neither.
+    const footer = PageFooter.html(t);
     const out = '<!doctype html><html' + PageLocale.htmlAttributes(t) +
       '><head><meta charset="utf-8"><meta name="viewport" ' +
       'content="width=device-width, initial-scale=1">' +
       (spec.extraHead || '') + '<title>' + Html.esc(spec.title) +
-      '</title><style>' + PAGE_CSS + PageLocale.ROW_CSS + WebFooter.CSS +
+      '</title><style>' + PAGE_CSS + PageLocale.ROW_CSS +
+      (footer ? WebFooter.CSS : '') +
       '</style></head><body>' +
       (spec.chooser || '') +
       '<h1>' + Html.esc(spec.title) + '</h1>' +
@@ -292,7 +296,7 @@ class ErrorPage {
       // service's links, the copyright and the version, in the page's
       // language and as markup — this page runs no script
       // (`common/page_footer.ts`).
-      PageFooter.html(t) +
+      footer +
       '</body></html>';
     log.debug("Leaving ErrorPage.document().");
     return out;

@@ -345,7 +345,7 @@ An empty object.
 
 **Change this realm's sign-in appearance**
 
-Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these twelve is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.
+Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these thirteen is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.
 
 **Mirrors** `POST /admin/sign-in-appearance` on the admin console.
 
@@ -369,6 +369,7 @@ Scope: `admin:write`.
 | `branding.darkPageColor` | string |  | The page behind the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
 | `branding.darkTextColor` | string |  | The text on the card in a dark colour scheme, `#rgb` or `#rrggbb`; stored as six lower-case digits. |
 | `branding.displayName` | string |  | Shown beside the logo and in the document title. Text, never markup, and never translated. Empty for none. |
+| `branding.hideProduct` | boolean |  | true: this realm's pages draw no footer and / is a blank page, so none names the product (#3010). |
 | `branding.layout` | one of `centered`, `split`, `banner` |  | centered (the card alone), split (a brand panel beside the card) or banner (a band above it). |
 | `branding.logoAlt` | string |  | The logo's alternative text. Required while a logo is set. |
 | `branding.logoLinkUrl` | string |  | An absolute https URL the logo links to, or empty for no link. |

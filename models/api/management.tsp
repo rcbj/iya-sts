@@ -50297,7 +50297,7 @@ op `uploadBrandingLogo`(@js(#{`maxLength`:160,`examples`:#["Our company logo"]})
   #{
     `operationId`:"saveBranding",
     `summary`:"Change this realm's sign-in appearance",
-    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these twelve is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
+    `description`:"Writes the `branding.*` settings named, in this realm: the default realm's are the process's overrides, a realm's are its own, as `POST /admin-api/config/set` would write them. They are judged TOGETHER, so a text colour and a card colour that pass only as a pair are taken as a pair, and nothing is written when any is refused: a colour that is not one, text or links below WCAG 2.2 AA (4.5:1) against the card of the same palette, a link that is not https, an empty alternative text while a logo is set. The light palette is judged against the light card and the dark palette against the dark card. A key that is not one of these thirteen is refused by name. branding.logoMaxBytes is the process's, set with `/config/set`.\n\n**Mirrors** `POST /admin/sign-in-appearance` on the admin console.",
     `tags`:#["Configuration"],
     `responses`:#{
       `200`:#{
@@ -50371,7 +50371,10 @@ op `saveBranding`(@js(#{
     @js(#{
       `maxLength`:2048,
       `description`:"An absolute https URL the logo links to, or empty for no link."
-    }) `branding.logoLinkUrl`?: string
+    }) `branding.logoLinkUrl`?: string;
+    @js(#{
+      `description`:"true: this realm's pages draw no footer and / is a blank page, so none names the product (#3010)."
+    }) `branding.hideProduct`?: boolean
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors190`,
   `responses/400/content/application~1json/schema`: `WithOkMessageErrors190`,

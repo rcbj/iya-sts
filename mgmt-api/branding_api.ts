@@ -86,7 +86,8 @@ const SAVED_KEYS = ['branding.layout', 'branding.accentColor',
                     'branding.textColor', 'branding.darkAccentColor',
                     'branding.darkPageColor', 'branding.darkCardColor',
                     'branding.darkTextColor', 'branding.displayName',
-                    'branding.logoAlt', 'branding.logoLinkUrl'];
+                    'branding.logoAlt', 'branding.logoLinkUrl',
+                    'branding.hideProduct'];
 
 /**
  * The `/admin-api/branding` operations: a realm's sign-in appearance.
@@ -292,7 +293,12 @@ class BrandingApi {
                               'Required while a logo is set.' },
       'branding.logoLinkUrl': { type: 'string', maxLength: 2048,
                                 description: 'An absolute https URL the ' +
-                                  'logo links to, or empty for no link.' }
+                                  'logo links to, or empty for no link.' },
+      'branding.hideProduct': { type: 'boolean',
+                                      description: 'true: this realm\'s ' +
+                                        'pages draw no footer and / is a ' +
+                                        'blank page, so none names the ' +
+                                        'product (#3010).' }
     };
     helpers.log.debug("Leaving BrandingApi.saveSchema().");
     return {
