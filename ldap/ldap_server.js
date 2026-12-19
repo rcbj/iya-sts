@@ -3595,9 +3595,20 @@ function backLinkLocate(name) {
   return (located && located.stored) || null;
 }
 
+// `memberOf` IS SPELT AS A LITERAL HERE ON PURPOSE: it is in
+// `persistence/directory_queries.js`'s ASKED_ATTRIBUTES (the store indexes
+// who holds it), and `tests/directory_asked_names.js` reads the
+// `eachHolderOfAny([...])` literals to hold that every indexed name is still
+// asked. The repair and #1622's upgrade drop are what ask it now, since the
+// claims index that used to was removed; passed through a variable, the
+// question would be invisible to that test.
 function backLinkHolders(attribute, fn) {
   log.debug('Entering backLinkHolders(). ' + attribute);
-  eachHolderOfAny([attribute], fn);
+  if (String(attribute).toLowerCase() === 'memberof') {
+    eachHolderOfAny(['memberof'], fn);
+  } else {
+    eachHolderOfAny([attribute], fn);
+  }
   log.debug('Leaving backLinkHolders().');
 }
 
