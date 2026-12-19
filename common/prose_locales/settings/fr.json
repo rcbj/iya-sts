@@ -11184,8 +11184,8 @@
     "text": "Croire le memberOf propre d’une entrée"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Indique si un groupe nommé par le `memberOf` propre de la PERSONNE compte comme appartenance lorsque l’entrée du groupe ne la liste pas en retour. Rien dans cet annuaire ne maintient memberOf — ce n’est même pas un attribut standard — si bien qu’un client qui l’écrit crée exactement ce désaccord, et /admin/groups existe en partie pour le MONTRER. Ce paramètre détermine quel côté un jeton croit. Activé par défaut, car un client qui a écrit memberOf et n’a obtenu aucune revendication n’a reçu aucune explication ; désactivé, l’entrée du groupe reste la seule autorité. Dans les deux cas, le groupe doit EXISTER ici — un memberOf qui ne nomme rien n’invente pas de groupe à placer dans un jeton."
+    "en": "dffae829c558396c",
+    "text": "Indique si un groupe nommé par le propre `memberOf` de la PERSONNE compte comme une appartenance lorsque l'entrée du groupe ne la liste pas en retour. Depuis #1622 l'annuaire maintient memberOf à partir des groupes et aucun client ne l'écrit, donc les deux ne divergent que pour une valeur antérieure que la réparation des liens inverses n'a pas pu transformer en appartenance, ou un instant pendant que deux nœuds se rattrapent ; /admin/groups le montre. Ce paramètre détermine quel côté un jeton croit. Activé par défaut, pour qu'une telle valeur garde l'accès qu'elle donnait jusqu'à ce qu'elle soit réglée ; désactivé, l'entrée du groupe reste la seule autorité. Dans les deux cas le groupe doit EXISTER ici — un memberOf qui ne nomme rien n'invente pas de groupe à mettre dans un jeton."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

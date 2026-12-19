@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "It is under ou=groups but carries no group objectClass. This directory is schemaless, so nothing refused the add — it is listed here because of where it sits.",
   "groupRules.objectClass": "objectClass only",
   "groupRules.objectClassTitle": "It carries a group objectClass but sits outside ou=groups. Nothing here requires a group to live under the groups container.",
-  "body.claimedTitle": "Entries whose own memberOf names this group and which this group does not list back. Nothing here maintains memberOf, so a client that writes it creates exactly this disagreement.",
+  "body.claimedTitle": "Entries whose own memberOf names this group and which this group does not list back. Since #1622 the directory keeps memberOf from the groups, so an entry here holds a value from before then that the back-link repair could not make a membership.",
   "body.tileGroups": "Groups",
   "body.tileValues": "Membership values",
   "body.tileEntries": "Entries in the directory",

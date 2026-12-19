@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "Den ligger under ou=groups men har ingen grupp-objectClass. Katalogen saknar schema, så inget nekade tillägget — den listas här på grund av var den ligger.",
   "groupRules.objectClass": "endast objectClass",
   "groupRules.objectClassTitle": "Den har en grupp-objectClass men ligger utanför ou=groups. Inget här kräver att en grupp ligger under gruppbehållaren.",
-  "body.claimedTitle": "Poster vars egen memberOf pekar på den här gruppen och som gruppen inte listar tillbaka. Inget här underhåller memberOf, så en klient som skriver det skapar precis den här oenigheten.",
+  "body.claimedTitle": "Poster vars eget memberOf namnger den här gruppen och som gruppen inte listar tillbaka. Sedan #1622 håller katalogen memberOf utifrån grupperna, så en post här har ett värde från tiden före som reparationen av bakåtlänkar inte kunde göra till ett medlemskap.",
   "body.tileGroups": "Grupper",
   "body.tileValues": "Medlemskapsvärden",
   "body.tileEntries": "Poster i katalogen",

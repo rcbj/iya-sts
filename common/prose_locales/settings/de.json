@@ -11184,8 +11184,8 @@
     "text": "Dem eigenen memberOf eines Eintrags glauben"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Ob eine Gruppe, die das eigene `memberOf` der PERSON nennt, als Mitgliedschaft zählt, wenn der Gruppeneintrag die Person nicht seinerseits aufführt. Nichts in diesem Verzeichnis pflegt memberOf — es ist nicht einmal ein Standardattribut —, daher erzeugt ein Client, der es schreibt, genau diese Abweichung, und /admin/groups existiert zum Teil, um sie zu ZEIGEN. Diese Einstellung legt fest, welcher Seite davon ein Token glaubt. Standardmäßig ein, weil einem Client, der memberOf geschrieben und keinen Claim erhalten hat, nichts darüber gesagt wurde, warum; aus ist der Weg, auf dem der Gruppeneintrag die einzige Autorität bleibt. So oder so muss die Gruppe hier EXISTIEREN — ein memberOf, das nichts nennt, erfindet keine Gruppe, die in ein Token gesetzt wird."
+    "en": "dffae829c558396c",
+    "text": "Ob eine Gruppe, die das eigene `memberOf` der PERSON nennt, als Mitgliedschaft zählt, wenn der Gruppeneintrag die Person nicht zurück aufführt. Seit #1622 pflegt das Verzeichnis memberOf aus den Gruppen und kein Client schreibt es, daher weichen beide nur bei einem Wert aus der Zeit davor ab, den die Reparatur der Rückverweise nicht zu einer Mitgliedschaft machen konnte, oder für einen Moment, während zwei Knoten aufholen; /admin/groups zeigt es. Diese Einstellung bestimmt, welcher Seite ein Token glaubt. Standardmäßig an, damit ein solcher Wert den Zugriff behält, den er gab, bis er bereinigt ist; aus ist der Weg, den Gruppeneintrag zur einzigen Autorität zu machen. So oder so muss die Gruppe hier EXISTIEREN — ein memberOf, das nichts nennt, erfindet keine Gruppe für ein Token."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

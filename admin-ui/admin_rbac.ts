@@ -1837,13 +1837,18 @@ class AdminRbac {
                                        '(' + target.dn + ') rather than ' +
                                        'through a member value ' +
                                        'on ' + dn + ', so there is nothing ' +
-                                       'in the group to remove. Nothing ' +
-                                       'here maintains memberOf — a client ' +
-                                       'wrote it — and this console writes ' +
-                                       'only to groups, deliberately. ' +
-                                       'Delete that value with an ' +
-                                       'ldapmodify or a SCIM PATCH of the ' +
-                                       'person and the role goes with it.'] });
+                                       'in the group to remove. It is a ' +
+                                       'value from before #1622, when a ' +
+                                       'client wrote memberOf, that the ' +
+                                       'back-link repair could not make a ' +
+                                       'membership, and this console ' +
+                                       'writes only to groups, ' +
+                                       'deliberately. Settle what the ' +
+                                       'group refused (the repair logs it) ' +
+                                       'and run ' +
+                                       'ldap.back-link-repair on ' +
+                                       '/admin/scheduler, which makes it a ' +
+                                       'membership; then revoke it here.'] });
       }
       log.debug("Leaving AdminRbac.revoke(). Not a member.");
       return { ok: true, changed: false, role: role.id, username: name, dn: dn,

@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Remplace la clé que ce service a créée pour son propre accepteur par une nouvelle clé aléatoire au kvno suivant dès qu’elle a krb5.serviceKeyRotationIntervalDays, en conservant celle qu’elle remplace aussi longtemps qu’un ticket émis sous elle peut vivre, et jamais tant que cette fenêtre est ouverte. Une clé dont le keytab a été remis est signalée comme due au lieu d’être renouvelée : son service doit installer le nouveau keytab."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Réparation des liens inverses de l'annuaire"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "92d7c9f5fb9e5cae",
+    "text": "Aligne memberOf et stsMemberOfRole de chaque entrée sur les groupes qui la listent et les rôles qui la nomment, et retire ce qu'une écriture échouée ou deux nœuds simultanés ont laissé. La première exécution d'un domaine après #1622 transforme d'abord chaque memberOf qu'une entrée a écrit pour elle-même en appartenance à ce groupe, de sorte que personne ne perd ni ne gagne d'accès."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Maintenance du miroir des connexions LDAP"

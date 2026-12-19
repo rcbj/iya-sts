@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Pinapalitan ang key na ginawa ng serbisyong ito para sa sarili nitong acceptor ng bagong random key sa susunod na kvno kapag krb5.serviceKeyRotationIntervalDays na ang tanda nito, itinatabi ang pinalitan hangga't maaaring mabuhay ang ticket sa ilalim nito, at hindi kailanman habang bukas ang window na iyon. Ang key na naibigay na ang keytab ay iniuulat na due sa halip na i-rotate: kailangang ma-install ng serbisyo nito ang bagong keytab."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Pag-aayos ng mga back-link ng direktoryo"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "92d7c9f5fb9e5cae",
+    "text": "Itinatakda ang memberOf at stsMemberOfRole ng bawat entry sa mga grupong naglilista nito at sa mga papel na nagpapangalan dito, at inaalis ang naiwan ng isang nabigong pagsulat o ng dalawang node nang sabay. Ang unang takbo ng isang realm pagkatapos ng #1622 ay ginagawa munang membership sa grupong iyon ang bawat memberOf na isinulat ng isang entry para sa sarili nito, kaya walang nawawalan o nadaragdagan ng access."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Pagpapanatili ng salamin ng mga koneksiyong LDAP"

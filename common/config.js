@@ -21488,16 +21488,17 @@ const SETTINGS = [
     runtime: true,
     description: 'Whether a group named by the PERSON\'S own `memberOf` ' +
                  'counts as membership when the group entry does not list ' +
-                 'them back. Nothing in this directory maintains memberOf — ' +
-                 'it is not even a standard attribute — so a client that ' +
-                 'writes it creates exactly that disagreement, and ' +
-                 '/admin/groups exists partly to SHOW it. This setting is ' +
-                 'which side of it a token believes. On by default, because ' +
-                 'a client that wrote memberOf and got no claim has been ' +
-                 'told nothing about why; off is how the group entry stays ' +
-                 'the only authority. Either way the group has to EXIST here ' +
-                 '— a memberOf naming nothing does not invent a group to put ' +
-                 'in a token.' },
+                 'them back. Since #1622 the directory keeps memberOf from ' +
+                 'the groups and no client writes it, so the two disagree ' +
+                 'only for a value from before then that the back-link ' +
+                 'repair could not make a membership, or for a moment while ' +
+                 'two nodes catch up; /admin/groups shows it. This setting ' +
+                 'is which side of it a token believes. On by default, so ' +
+                 'such a value keeps the access it gave until it is ' +
+                 'settled; off is how the group entry stays the only ' +
+                 'authority. Either way the group has to EXIST here — a ' +
+                 'memberOf naming nothing does not invent a group to put in ' +
+                 'a token.' },
 
   // THE CAP (#2247, ASVS 5.0.0 4.2.5): the groups claim's share of an access
   // token or ID Token, past which it is an OpenID Connect Core section 5.6.2

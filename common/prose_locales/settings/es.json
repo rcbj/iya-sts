@@ -11184,8 +11184,8 @@
     "text": "Creer el propio memberOf de una entrada"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Si un grupo nombrado por el propio `memberOf` de la PERSONA cuenta como pertenencia cuando la entrada del grupo no la incluye a su vez. Nada en este directorio mantiene memberOf — ni siquiera es un atributo estándar —, así que un cliente que lo escribe crea exactamente esa discrepancia, y /admin/groups existe en parte para MOSTRARLA. Este ajuste es de qué lado de ella se pone un token. Activado por defecto, porque a un cliente que escribió memberOf y no obtuvo ningún claim no se le ha dicho nada sobre por qué; desactivado es como la entrada del grupo sigue siendo la única autoridad. En cualquier caso el grupo tiene que EXISTIR aquí — un memberOf que no nombra nada no inventa un grupo para ponerlo en un token."
+    "en": "dffae829c558396c",
+    "text": "Si un grupo nombrado por el propio `memberOf` de la PERSONA cuenta como pertenencia cuando la entrada del grupo no la incluye de vuelta. Desde #1622 el directorio mantiene memberOf a partir de los grupos y ningún cliente lo escribe, así que ambos solo discrepan en un valor de antes que la reparación de vínculos inversos no pudo convertir en pertenencia, o durante un momento mientras dos nodos se ponen al día; /admin/groups lo muestra. Este ajuste es qué lado cree un token. Activado por defecto, para que ese valor conserve el acceso que daba hasta que se resuelva; desactivado es como la entrada del grupo sigue siendo la única autoridad. En cualquier caso el grupo tiene que EXISTIR aquí: un memberOf que no nombra nada no inventa un grupo para ponerlo en un token."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "Er liegt unter ou=groups, trägt aber keine Gruppen-objectClass. Dieses Verzeichnis ist schemafrei, daher hat nichts das Hinzufügen abgelehnt — er wird hier aufgeführt, weil er dort liegt.",
   "groupRules.objectClass": "nur objectClass",
   "groupRules.objectClassTitle": "Er trägt eine Gruppen-objectClass, liegt aber außerhalb von ou=groups. Nichts hier verlangt, dass eine Gruppe unter dem Gruppencontainer liegt.",
-  "body.claimedTitle": "Einträge, deren eigenes memberOf diese Gruppe nennt und die diese Gruppe nicht zurück aufführt. Nichts hier pflegt memberOf, daher erzeugt ein Client, der es schreibt, genau diese Abweichung.",
+  "body.claimedTitle": "Einträge, deren eigenes memberOf diese Gruppe nennt und die diese Gruppe nicht zurück aufführt. Seit #1622 pflegt das Verzeichnis memberOf aus den Gruppen, daher trägt ein Eintrag hier einen Wert aus der Zeit davor, den die Reparatur der Rückverweise nicht zu einer Mitgliedschaft machen konnte.",
   "body.tileGroups": "Gruppen",
   "body.tileValues": "Mitgliedschaftswerte",
   "body.tileEntries": "Einträge im Verzeichnis",

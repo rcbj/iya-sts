@@ -11184,8 +11184,8 @@
     "text": "Paniwalaan ang sariling memberOf ng entry"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Kung ang group na pinapangalanan ng sariling `memberOf` ng TAO ay binibilang na membership kapag hindi siya inililista pabalik ng group entry. Walang anuman sa directory na ito ang nagme-maintain ng memberOf — hindi pa nga ito standard na attribute — kaya ang client na sumusulat nito ay gumagawa mismo ng ganoong hindi pagkakasundo, at umiiral ang /admin/groups bahagyang para IPAKITA ito. Ang setting na ito ang pumipili kung aling panig ang pinaniniwalaan ng token. Naka-on bilang default, dahil ang client na sumulat ng memberOf at walang nakuhang claim ay walang nasabihan kung bakit; ang off ang paraan para manatiling tanging awtoridad ang group entry. Alinman dito, dapat UMIIRAL dito ang group — ang memberOf na walang pinapangalanan ay hindi nag-iimbento ng group na ilalagay sa token."
+    "en": "dffae829c558396c",
+    "text": "Kung ang grupong pinangalanan ng sariling `memberOf` ng TAO ay ituturing na membership kapag hindi siya inililista pabalik ng entry ng grupo. Mula #1622 pinananatili ng direktoryo ang memberOf mula sa mga grupo at walang client na sumusulat nito, kaya nagkakaiba lamang ang dalawa sa isang value mula noon pa na hindi nagawang membership ng pag-aayos ng back-link, o sandali habang humahabol ang dalawang node; ipinapakita ito ng /admin/groups. Ang setting na ito ang nagpapasya kung aling panig ang paniniwalaan ng token. Naka-on bilang default, kaya pinananatili ng ganitong value ang access na ibinigay nito hanggang maayos; ang off ang paraan para manatiling iisang awtoridad ang entry ng grupo. Alinman dito, kailangang UMIRAL dito ang grupo — ang memberOf na walang pinapangalanan ay hindi gumagawa ng grupo para ilagay sa token."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

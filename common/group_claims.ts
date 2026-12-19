@@ -579,10 +579,11 @@ class GroupClaims {
   // `via` and `viaMemberOf` come back per group from ldap_server.js and the
   // choice between them is made HERE, because it is a policy
   // (`groups.claimFromMemberOf`) and that module reports facts. See its
-  // groupsOfUser() header for why both answers exist at all: nothing in this
-  // directory maintains `memberOf` from the group's member list or the other
-  // way round, so a client can create a disagreement in one operation and
-  // /admin/groups exists partly to show it.
+  // groupsOfUser() header for why both answers exist at all. Since #1622 the
+  // directory keeps `memberOf` from the groups' lists, so the two disagree
+  // only for a value from before then that the back-link upgrade could not
+  // make a membership (`ldap/CLAUDE.md`, *The back-links*), which
+  // /admin/groups shows.
   //
   // Deduplicated on the VALUE and not on the DN, because two entries can share
   // a `cn` — a `groupOfNames` somebody added under `ou=users` and a real one

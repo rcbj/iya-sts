@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "Está bajo ou=groups pero no tiene ninguna objectClass de grupo. Este directorio no tiene esquema, así que nada rechazó el alta; aparece aquí por dónde está.",
   "groupRules.objectClass": "solo objectClass",
   "groupRules.objectClassTitle": "Tiene una objectClass de grupo pero está fuera de ou=groups. Nada aquí exige que un grupo esté bajo el contenedor de grupos.",
-  "body.claimedTitle": "Entradas cuyo propio memberOf nombra este grupo y que este grupo no lista. Nada aquí mantiene memberOf, así que un cliente que lo escribe crea exactamente este desacuerdo.",
+  "body.claimedTitle": "Entradas cuyo propio memberOf nombra este grupo y que este grupo no incluye de vuelta. Desde #1622 el directorio mantiene memberOf a partir de los grupos, así que una entrada aquí tiene un valor de antes que la reparación de vínculos inversos no pudo convertir en pertenencia.",
   "body.tileGroups": "Grupos",
   "body.tileValues": "Valores de pertenencia",
   "body.tileEntries": "Entradas en el directorio",

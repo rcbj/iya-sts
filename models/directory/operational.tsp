@@ -32,6 +32,10 @@ model Operational {
   entryDN?: string;
   @attr(#{kind: "multi", what: "The losing entryUUID of a two-process create race."})
   stsEntryUuidAlias?: (string)[];
-  @attr(#{kind: "multi", what: "A person's groups, as written on the person by a client. Nothing maintains it from member, so it can disagree with the groups."})
+  @attr(#{kind: "multi", what: "The groups that list this entry (#1622): the DN of every group whose member, uniqueMember or memberUid names it, directly; nested groups are not expanded. Kept by the directory from the groups' own lists on every membership write, and read-only to clients: an LDAP add or modify naming it is refused in every mode."})
   memberOf?: (DirectoryDn)[];
+  @attr(#{kind: "multi", what: "The roles that name this entry (#1622): the DN of every role under ou=roles whose roleMemberUser names this person, whose roleMemberApplication names this application, or whose roleMemberGroup names this group. Direct only: a person holding a role through a group carries no value for it. Kept by the directory, read-only to clients."})
+  stsMemberOfRole?: (DirectoryDn)[];
+  @attr(#{kind: "single", what: "On a realm's base entry: the back-link scheme its directory has been brought to (#1622). Absent is before #1622, when memberOf was written by clients; the realm's first back-link repair makes each such value a membership of its group and sets 1."})
+  stsBackLinkVersion?: string;
 }

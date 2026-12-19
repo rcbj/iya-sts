@@ -1,5 +1,5 @@
 {
-  "body.claimedTitle": "其自身 memberOf 指向此群組、但此群組並未反向列出的項目。此處沒有任何機制維護 memberOf，因此寫入它的客戶端恰好會造成這種不一致。",
+  "body.claimedTitle": "自身 memberOf 指名此群組、但此群組並未反向列出的項目。自 #1622 起，目錄依據群組維護 memberOf，因此這裏的項目帶有此前的值，反向連結修復未能將其變成成員資格。",
   "body.whatAGroupIs": "群組是位於 <code>{groupsDn}</code> 之下的項目，或者無論位於何處都帶有某個群組物件類別（<code>groupOfNames</code>、<code>groupOfUniqueNames</code>、<code>posixGroup</code>、<code>groupOfURLs</code>）的項目 &mdash; 符合任一規則即可，上方的欄位會說明每個項目是由哪條規則識別的。之所以兩條規則都適用，是因為此目錄<strong>沒有結構描述</strong>：沒有任何東西能阻止客戶端在 <code>{usersDn}</code> 之下新增 <code>groupOfNames</code>，或在群組容器之下新增完全沒有 <code>objectClass</code> 的項目，只套用一條規則的頁面只能涵蓋其中一種情況，並悄悄漏掉另一種。",
   "body.counts": "<strong>成員</strong>合計 <code>member</code>、<code>uniqueMember</code> 和 <code>memberUid</code> 的值，每一個都指向本目錄中存在的項目：不指向任何對象的成員會被拒絕，刪除項目會將它從每個列出它的群組中移除。<strong>被宣告</strong>是反方向的不一致：其自身 <code>memberOf</code> 指向該群組、而該群組並未反向列出的項目。",
   "body.createNote": "它會以 <code>groupOfNames</code> 的形式建立在 <code>cn=&lt;what you typed&gt;,{groupsDn}</code>，因此在這裡會同時被<em>兩條</em>規則計入。<strong>成員每行一個，或以逗號分隔</strong>，每個都可以是用戶名稱或任意 DN——群組可以包含另一個群組，而用戶名稱不會指向群組。背後沒有項目的名稱會被拒絕：群組只列出存在的人員、群組與應用程式。將此方塊留空會建立一個沒有成員的群組，依照 RFC 4519，真正的目錄會拒絕，而這個沒有結構描述的目錄不會。",

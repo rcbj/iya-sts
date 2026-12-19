@@ -11184,8 +11184,8 @@
     "text": "Tro på en posts egen memberOf"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Om en grupp som anges av PERSONENS egen `memberOf` räknas som medlemskap när gruppposten inte listar personen tillbaka. Inget i den här katalogen underhåller memberOf — det är inte ens ett standardattribut — så en klient som skriver det skapar precis den oenigheten, och /admin/groups finns delvis för att VISA den. Den här inställningen avgör vilken sida av den en token tror på. På som standard, eftersom en klient som skrev memberOf och inte fick något anspråk inte har fått veta något om varför; av är hur gruppposten förblir den enda auktoriteten. I båda fallen måste gruppen FINNAS här — en memberOf som inte anger någonting hittar inte på en grupp att lägga i en token."
+    "en": "dffae829c558396c",
+    "text": "Om en grupp som namnges av PERSONENS eget `memberOf` räknas som medlemskap när gruppens post inte listar personen tillbaka. Sedan #1622 håller katalogen memberOf utifrån grupperna och ingen klient skriver det, så de två skiljer sig bara för ett värde från tiden före som reparationen av bakåtlänkar inte kunde göra till ett medlemskap, eller en kort stund medan två noder kommer ikapp; /admin/groups visar det. Den här inställningen avgör vilken sida en token tror på. På som standard, så att ett sådant värde behåller den åtkomst det gav tills det är löst; av är hur gruppens post förblir den enda auktoriteten. Hur som helst måste gruppen FINNAS här — ett memberOf som inte namnger något hittar inte på en grupp att lägga i en token."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",

@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "它位于 ou=groups 之下，但没有任何组 objectClass。此目录没有模式，因此没有任何东西拒绝该添加——它因所在位置而被列在这里。",
   "groupRules.objectClass": "仅 objectClass",
   "groupRules.objectClassTitle": "它带有组 objectClass，但位于 ou=groups 之外。这里没有任何规则要求组必须位于组容器之下。",
-  "body.claimedTitle": "其自身 memberOf 指向此组、但此组并未反向列出的条目。此处没有任何机制维护 memberOf，因此写入它的客户端恰好会造成这种不一致。",
+  "body.claimedTitle": "自身 memberOf 指名此组、但此组并未反向列出的条目。自 #1622 起，目录根据组来维护 memberOf，因此这里的条目带有此前的值，反向链接修复未能将其变为成员资格。",
   "body.tileGroups": "组",
   "body.tileValues": "成员值",
   "body.tileEntries": "目录中的条目",

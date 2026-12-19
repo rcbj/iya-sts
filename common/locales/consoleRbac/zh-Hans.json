@@ -57,7 +57,7 @@
   "body.renaming": "<strong>重命名角色组不会移动任何人。</strong>成员仍留在原来的组中，而该组在名称更改的那一刻就不再授予任何权限——新名称在有人加入之前也不授予任何权限。<code>/admin-api</code> 有意不受这四项设置中任何一项的控制：当没有角色持有者能登录时，它是重新进入的途径，这也是开启访问控制不会破坏驱动管理 API 的测试套件的原因。",
   "rbacMemberCell.neverHereTitle": "此人在目录中有条目，但此处还没有人以其身份完成过身份验证，因此 Users 中没有关于此人的页面。",
   "rbacMemberCell.neverHere": "从未来过",
-  "rbacClaimedMark.title": "其自身条目的 memberOf 指向此组，而该组并未反向列出此人。此处没有任何机制维护 memberOf——是某个客户端写入的——但它同样授予该角色，因此出现在此列表中。“撤销”按钮无法移除它：该值位于人员条目上，而此控制台只写入组。",
+  "rbacClaimedMark.title": "其自身条目的 memberOf 指名此组，而该组并未反向列出他们：这是 #1622 之前客户端写入 memberOf 时留下的值，反向链接修复未能将其变为成员资格。它仍然授予该角色，因此出现在此列表中。撤销按钮无法删除它：该值在此人身上，而此控制台只写入组。",
   "rbacClaimedMark.mark": "通过其自身的 memberOf",
   "rbacCaveat.before": "<strong>这两个组是本服务中唯一会授予权限的组，而它们授予的就是此控制台。</strong>此处的其他所有组仍然不授予任何权限——请参阅",
   "rbacCaveat.link": "组",

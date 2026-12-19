@@ -83,6 +83,8 @@
   "sched.jobs.krb5.s2k-grace.describe": "Per realm, records once when the grace for Kerberos keys derived below krb5.s2kIterations began, and counts once a day who still holds one; after krb5.s2kIterationsGraceDays a product KDC refuses those keys (#2618).",
   "sched.jobs.krb5.service-key-rotate.title": "Kerberos service key rotation",
   "sched.jobs.krb5.service-key-rotate.describe": "Replaces the key this service made for its own acceptor with a new random one at the next kvno once it is krb5.serviceKeyRotationIntervalDays old, keeping the one it replaces for the longest a ticket under it can live, and never while that window is open. A key whose keytab was handed out is reported as due rather than rotated: its service needs the new keytab installed.",
+  "sched.jobs.ldap.back-link-repair.title": "Directory back-link repair",
+  "sched.jobs.ldap.back-link-repair.describe": "Sets every entry's memberOf and stsMemberOfRole to the groups that list it and the roles that name it, taking out what a failed write or two nodes at once left behind. A realm's first run after #1622 first makes each memberOf an entry wrote for itself a membership of that group, so nobody loses or gains access.",
   "sched.jobs.ldap.connection-mirror-maintenance.title": "LDAP connection mirror maintenance",
   "sched.jobs.ldap.connection-mirror-maintenance.describe": "Deletes the mirrored LDAP connections of nodes that are no longer members, and sign-out instructions past their lifetime.",
   "sched.jobs.mail.credential-expiry.title": "Credential expiry reminders",

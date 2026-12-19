@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Ersetzt den Schlüssel, den dieser Dienst für seinen eigenen Akzeptor erzeugt hat, durch einen neuen Zufallsschlüssel mit der nächsten kvno, sobald er krb5.serviceKeyRotationIntervalDays alt ist; der ersetzte bleibt so lange erhalten, wie ein Ticket unter ihm gültig sein kann, und nie wird rotiert, solange dieses Fenster offen ist. Ein Schlüssel, dessen Keytab ausgegeben wurde, wird als fällig gemeldet statt rotiert: sein Dienst braucht die neue Keytab installiert."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparatur der Verzeichnis-Rückverweise"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "92d7c9f5fb9e5cae",
+    "text": "Setzt memberOf und stsMemberOfRole jedes Eintrags auf die Gruppen, die ihn aufführen, und die Rollen, die ihn nennen, und entfernt, was ein fehlgeschlagener Schreibvorgang oder zwei gleichzeitig arbeitende Knoten hinterlassen haben. Der erste Lauf eines Realms nach #1622 macht zuerst jedes memberOf, das ein Eintrag für sich selbst geschrieben hat, zu einer Mitgliedschaft in dieser Gruppe, sodass niemand Zugriff verliert oder gewinnt."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Wartung des LDAP-Verbindungsspiegels"

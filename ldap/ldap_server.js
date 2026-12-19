@@ -211,6 +211,9 @@ const LdapMessageGuard = require('./ldap_message_guard');
 // by the console long before this one) and so is handed the two functions it
 // needs through its setDirectory(), filled below.
 const personEditor = require('./person_editor');
+// EVERY MEMBER'S `memberOf` AND `stsMemberOfRole` (#1622): a LIBRARY, handed
+// the directory functions it needs at construction (`backLinks`, below).
+const BackLinks = require('./back_links');
 // THE AUTHZEN TAB'S DIRECTORY (#563), the same arrangement: a library the
 // management API loads at 19, handed what it needs through setDirectory(),
 // filled below. It requires only the engine's model and the helpers.
@@ -3535,6 +3538,191 @@ let serviceAccountsCount = { hit: function () {}, miss: function () {} };
 // this file.
 let moduleLoaded = false;
 
+// ---------------------------------------------------------------------------
+// THE BACK-LINKS (#1622): every member's `memberOf` and `stsMemberOfRole`,
+// kept by `ldap/back_links.ts` beside the three notes every membership write
+// already passes — `putEntry()` (`place()`), `noteMembershipChange()`
+// (`groupWritten()`) and `noteRoleChange()` (`roleWritten()`) — and repaired
+// by the scheduler job `ldap.back-link-repair`. That file's header is the
+// design. Built HERE, before the seed, because `putEntry()` asks it on every
+// write; it derives nothing until `moduleLoaded` (the seed's links are
+// derived once at the foot of this file).
+// ---------------------------------------------------------------------------
+// The wrappers it is handed where a directory function does not already
+// take what it asks; the rest are the functions themselves.
+function backLinkMemberKeys(attributes) {
+  log.debug('Entering backLinkMemberKeys().');
+  log.debug('Leaving backLinkMemberKeys().');
+  return memberKeysOf({ attributes: attributes || {} });
+}
+
+function backLinkIsGroup(stored) {
+  log.debug('Entering backLinkIsGroup().');
+  log.debug('Leaving backLinkIsGroup().');
+  return !!groupRuleFor(stored);
+}
+
+function backLinkApplicationId(stored) {
+  log.debug('Entering backLinkApplicationId().');
+  const under = isUnder(stored.dn, applicationsDn()) &&
+                normalizeDn(stored.dn) !== normalizeDn(applicationsDn());
+  log.debug('Leaving backLinkApplicationId(). ' + under);
+  return under ? applicationIdentifierOf(stored) : '';
+}
+
+function backLinkRoleEntries() {
+  log.debug('Entering backLinkRoleEntries().');
+  log.debug('Leaving backLinkRoleEntries().');
+  return entriesUnder(rolesDn());
+}
+
+function backLinkRolesVersion() {
+  log.debug('Entering backLinkRolesVersion().');
+  log.debug('Leaving backLinkRolesVersion().');
+  return subtreeVersion(rolesDn());
+}
+
+function backLinkRealmId() {
+  log.debug('Entering backLinkRealmId().');
+  log.debug('Leaving backLinkRealmId().');
+  return realms.currentId();
+}
+
+function backLinkLocate(name) {
+  log.debug('Entering backLinkLocate().');
+  const located = locateEntry(name);
+  log.debug('Leaving backLinkLocate().');
+  return (located && located.stored) || null;
+}
+
+function backLinkHolders(attribute, fn) {
+  log.debug('Entering backLinkHolders(). ' + attribute);
+  eachHolderOfAny([attribute], fn);
+  log.debug('Leaving backLinkHolders().');
+}
+
+function backLinkBase() {
+  log.debug('Entering backLinkBase().');
+  log.debug('Leaving backLinkBase().');
+  return getEntry(baseDn());
+}
+
+// The upgrade's one write (`BackLinks.repair()`'s `promote`): a claim made a
+// membership through addGroupMember(), so it is audited as every other add
+// (`group.add-member`, the origin naming the upgrade).
+function backLinkPromote(groupDn, memberDn) {
+  log.debug('Entering backLinkPromote(). ' + memberDn + ' into ' + groupDn);
+  const done = addGroupMember(groupDn, memberDn,
+    { actor: 'directory', channel: 'internal', protocol: '',
+      origin: 'the memberOf upgrade (#1622)' });
+  const ok = !!(done && done.ok);
+  log.debug('Leaving backLinkPromote(). ' + ok);
+  return { ok: ok, changed: done && done.changed,
+           reason: ok ? '' : (((done && done.errors) || []).join(' ') ||
+                             errorCodes.codeOf(done) || 'refused') };
+}
+
+function backLinkTag(code) {
+  log.debug('Entering backLinkTag().');
+  log.debug('Leaving backLinkTag().');
+  return errorCodes.tag(code);
+}
+
+const backLinks = new BackLinks({
+  getEntry: getEntry,
+  normalizeDn: normalizeDn,
+  // The one entry it changed: the flush and every listing outside its
+  // container are spared, as addValues() does (#754).
+  touch: touchDirectory,
+  memberKeysOf: backLinkMemberKeys,
+  isGroup: backLinkIsGroup,
+  isPerson: isPersonEntry,
+  nameKeysOf: usernameKeysOf,
+  applicationIdOf: backLinkApplicationId,
+  groupIndex: groupIndexNow,
+  groupIndexCurrent: groupIndexIsCurrent,
+  roleEntries: backLinkRoleEntries,
+  rolesVersion: backLinkRolesVersion,
+  realmId: backLinkRealmId,
+  locateName: backLinkLocate,
+  applicationEntry: applicationEntry,
+  holdersOf: backLinkHolders,
+  baseEntry: backLinkBase,
+  promote: backLinkPromote,
+  errorTag: backLinkTag
+});
+
+// ---------------------------------------------------------------------------
+// THE REPAIR, A SCHEDULER JOB (#1622; root CLAUDE.md, *Anything periodic is a
+// scheduler job*). One run a realm a day, on one node, and Run now on
+// `/admin/scheduler`. It does two things `BackLinks.repair()` describes:
+// the realm's first run after the upgrade makes every `memberOf` claim a
+// membership and brings the realm to `stsBackLinkVersion` 1; every run sets
+// each link to what the groups and roles say, which takes out what a race
+// between nodes or a failed write left (a link to a group deleted on one
+// node while another added the member). It reads every holder of a link, so
+// it is daily and not more often.
+//
+// Registered at this file's load, so every process lists it (cluster/CLAUDE.md,
+// *Every process must register the same jobs*); the scheduler is required here
+// rather than at the top for `ldap_cluster_connections.ts`'s reason.
+// ---------------------------------------------------------------------------
+const BACK_LINK_JOB = 'ldap.back-link-repair';
+
+// The groups and roles `putEntry()` wrote while this file was loading (the
+// default realm's seed), followed onto their members at its foot.
+const seededBeforeLoad = [];
+
+function registerBackLinkRepair() {
+  log.debug('Entering registerBackLinkRepair().');
+  const scheduler = require('../cluster/scheduler');
+  if (scheduler.job(BACK_LINK_JOB)) {
+    log.debug('Leaving registerBackLinkRepair(). Registered.');
+    return;
+  }
+  scheduler.register({
+    id: BACK_LINK_JOB,
+    title: 'Directory back-link repair',
+    describe: 'Sets every entry\'s memberOf and stsMemberOfRole to the ' +
+              'groups that list it and the roles that name it, taking out ' +
+              'what a failed write or two nodes at once left behind. A ' +
+              'realm\'s first run after #1622 first makes each memberOf an ' +
+              'entry wrote for itself a membership of that group, so nobody ' +
+              'loses or gains access.',
+    owner: 'ldap/ldap_server.js',
+    scope: 'realm',
+    manual: true,
+    everyMs: function backLinkRepairEvery() {
+      log.debug('Entering backLinkRepairEvery().');
+      log.debug('Leaving backLinkRepairEvery().');
+      return LdapProperties.BACK_LINK_REPAIR_EVERY_MS;
+    },
+    run: function backLinkRepairRun() {
+      log.debug('Entering backLinkRepairRun().');
+      return Promise.resolve().then(function () {
+        const report = backLinks.repair();
+        log.debug('Leaving backLinkRepairRun().');
+        return { summary: report.promoted + ' claim(s) made memberships, ' +
+                          report.entriesChanged + ' entry/entries changed' +
+                          (report.upgraded ? ', the realm upgraded' : ''),
+                 promoted: report.promoted,
+                 promotionsFailed: report.promotionsFailed,
+                 entriesChanged: report.entriesChanged,
+                 version: report.version };
+      }).catch(function (err) {
+        // Recorded with its code, then handed to the scheduler, which marks
+        // the run failed: nothing is swallowed.
+        log.error(errorCodes.tag('STS-LDAP-0306') + 'ldap: the back-link ' +
+                  'repair failed in the "' + realms.currentId() + '" realm: ' +
+                  ((err && err.message) || err));
+        log.debug('Leaving backLinkRepairRun(). Failed.');
+        throw err;
+      });
+    }
+  });
+  log.debug('Leaving registerBackLinkRepair().');
+}
+
 function groupIndexIsCurrent() {
   log.debug("Entering groupIndexIsCurrent().");
   const cache = groupIndexes();
@@ -5323,6 +5511,15 @@ function putEntry(dn, attributes, options) {
   } else if (!previous && opts.provisionedBy) {
     stored.attributes[PROVISIONED_BY] = [String(opts.provisionedBy)];
   }
+  // AND ITS BACK-LINKS (#1622), the same way once more: an overwrite keeps
+  // the entry's `memberOf` and `stsMemberOfRole` whatever the caller handed
+  // in, so a door that read the entry, awaited, and wrote it back cannot undo
+  // a membership written meanwhile; a create starts with the roles already
+  // naming it. `ldap/back_links.ts`.
+  backLinks.place(stored, previous || null, moduleLoaded);
+  if (!moduleLoaded && (isUnder(dn, groupsDn()) || isUnder(dn, rolesDn()))) {
+    seededBeforeLoad.push({ realm: realms.currentId(), dn: String(dn) });
+  }
   noteFederationCertificateOverwrite(dn, previous, stored, opts);
   entries.set(normalizeDn(dn), stored);
   // A counter sighting of an entry that already existed (#878). A create is
@@ -5345,6 +5542,14 @@ function putEntry(dn, attributes, options) {
       (isRoleEntry(stored) || (previous && isRoleEntry(previous)))) {
     noteRoleChange(stored.dn, previous ? previous.attributes : {},
                    stored.attributes);
+  }
+  // A role names a person, an application or a group by a NAME (#1622): an
+  // overwrite that moved one (an application's new identifier) moves the
+  // entry's role links. A group's own were followed by the note above.
+  if (moduleLoaded && previous && !groupRuleFor(stored) &&
+      !isRoleEntry(stored) &&
+      backLinkNamesMoved(previous.attributes, stored.attributes)) {
+    backLinks.refresh(stored.dn);
   }
   // A policy's document or its owner changed (#2321): the live tokens it
   // governs are decided again. `xacml_store.ts`, a stamp and an `ldapadd`
@@ -5521,7 +5726,12 @@ function seedTree() {
       ? 'The STS directory. A simple bind is verified against the entry\'s ' +
         'userPassword.'
       : 'IYA STS directory. Every bind succeeds; nothing here ' +
-        'is a real account.'
+        'is a real account.',
+    // A directory seeded since #1622 has never held a memberOf a client
+    // wrote, so there is nothing for the back-link upgrade to make a
+    // membership of; a store restored from before #1622 replaces this entry
+    // with one that does not say so, and is upgraded (`ldap/back_links.ts`).
+    stsBackLinkVersion: BackLinks.VERSION
   }, { origin: 'seed' });
   putEntry(usersDn(), {
     objectClass: ['top', 'organizationalUnit'],
@@ -10762,15 +10972,16 @@ function unlistedClaimsOf(groupDn) {
 // whose own `memberOf` names it and which the group's member attributes do NOT
 // list back.
 //
-// This is not a nicety. `memberOf` is maintained by the SERVER in every
-// directory that has it (it is not even a standard attribute — it is
-// Microsoft's and OpenLDAP's, through an overlay), and this one maintains
-// nothing: a client that writes `memberOf: cn=developers,...` onto a user
-// creates exactly this disagreement, and it is one of the two or three things a
-// person would come to a mock directory to try. Listing them separately, under
-// their own heading, says which side of the disagreement each name came from —
-// merging them into the member list would manufacture a consistency this
-// directory never claimed.
+// `memberOf` is maintained by the SERVER in every directory that has it (it
+// is not even a standard attribute — it is Microsoft's and OpenLDAP's,
+// through an overlay), and since #1622 this one maintains it too
+// (`ldap/back_links.ts`), so no client writes it and the two sides agree. What
+// can still be listed here is a value from before #1622, when a client wrote
+// `memberOf: cn=developers,...` onto a user, that the back-link repair could
+// not make a membership (STS-LDAP-0307), or for a moment a link two nodes are
+// still settling. Listing them separately, under their own heading, says which
+// side of the disagreement each name came from — merging them into the member
+// list would manufacture a consistency the store does not hold.
 //
 // Read off `memberOfClaims()` since #352 rather than by a walk of its own.
 function claimedMembersOf(groupDn) {
@@ -13057,7 +13268,8 @@ const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
                                     'stsregistrationstatus',
                                     'stsregistrationapprovedat',
                                     'stsregistrationconsent',
-                                    'stsdeletionrequestedat'];
+                                    'stsdeletionrequestedat']
+  .concat(BackLinks.MAINTAINED);
 
 // The operational attributes refused in EVERY mode (2026-09-14). `entryUUID`
 // is a person's `sub`; a client that could write one could make their entry
@@ -13068,12 +13280,18 @@ const CLIENT_WRITTEN_OPERATIONAL = ['createtimestamp', 'modifytimestamp',
 // and the native ones are who a person may find on /portal/delegate.
 // The four registration attributes (#1395) are the same kind of fact:
 // setRegistrationFacts is their door, and an LDAP add or modify is not.
+// And since #1622 the back-links, `memberOf` and `stsMemberOfRole`, with the
+// realm's `stsBackLinkVersion`: the directory keeps them from the groups and
+// roles (`ldap/back_links.ts`), so a value a client wrote would be a
+// membership no group records — and `memberOf: cn=admin-write,…` on one's
+// own entry was a console role until 2026-09-12.
 const ALWAYS_PROTECTED_OPERATIONAL = ['entryuuid', ENTRY_UUID_ALIAS,
                                       PROVISIONED_BY,
                                       'stsregistrationstatus',
                                       'stsregistrationapprovedat',
                                       'stsregistrationconsent',
-                                      'stsdeletionrequestedat'];
+                                      'stsdeletionrequestedat']
+  .concat(BackLinks.MAINTAINED);
 
 function isSecretAttribute(name) {
   log.debug("Entering isSecretAttribute().");
@@ -23740,6 +23958,24 @@ server.del('', function (req, res, next) {
   return next();
 });
 
+// Whether a modify moved a name a role holds an entry by (#1622): a
+// person's `uid` or `stsPseudonym`, an application's `appIdentifier`, a
+// `cn`. Compared as sets of lower-cased values.
+function backLinkNamesMoved(before, after) {
+  log.debug('Entering backLinkNamesMoved().');
+  const moved = ['uid', 'stspseudonym', 'appidentifier', 'cn'].some(
+    function (name) {
+      const lower = function (map) {
+        return ((map || {})[name] || []).map(function (value) {
+          return String(value).trim().toLowerCase();
+        }).sort().join('\n');
+      };
+      return lower(before) !== lower(after);
+    });
+  log.debug('Leaving backLinkNamesMoved(). ' + moved);
+  return moved;
+}
+
 // --- modify ----------------------------------------------------------------
 function ldapModifyNow(req, res, next) {
   log.debug('Entering the LDAP modify handler.');
@@ -24092,6 +24328,13 @@ function ldapModifyNow(req, res, next) {
     notePolicyWrite(stored.dn, beforeModify, stored.attributes,
                     { actor: 'ldap:' + boundDnOf(req) });
   }
+  // A ROLE NAMES A PERSON, AN APPLICATION OR A GROUP BY A NAME (#1622): a
+  // modify that moved one of those names moves the entry's role links. A
+  // group's own were followed by noteMembershipChange() above.
+  if (!groupRuleFor(stored) && !isRoleEntry(stored) &&
+      backLinkNamesMoved(beforeModify, stored.attributes)) {
+    backLinks.refresh(stored.dn);
+  }
   log.info('ldap: modified ' + dn + '.');
   // Recorded AFTER the working copy has replaced the stored one, and that is
   // not incidental: a modify is atomic (RFC 4511 section 4.6, which is why the
@@ -24302,12 +24545,16 @@ server.modifyDN('', function (req, res, next) {
   } else if (groupRuleFor(stored)) {
     // A group renamed: every member's claim names it by the name that moved.
     noteMembershipChange(stored.dn, before, stored.attributes,
-                         { everyMember: true });
+                         { everyMember: true, renamedFrom: dn });
   } else if (isRoleEntry(stored) || isRoleEntry({ dn: dn })) {
     // A role renamed (#238): every holder's claim names it by the new name.
     noteRoleChange(stored.dn, before, stored.attributes,
-                   { everyMember: true });
+                   { everyMember: true, renamedFrom: dn });
   }
+  // AND ITS OWN BACK-LINKS (#1622): the groups listing it were moved above,
+  // and a role names a person, an application or a group by a name the
+  // rename may have changed, so they are worked out again at the new DN.
+  backLinks.refresh(stored.dn);
   // The kind is taken from the NEW DN, because that is what the entry is now —
   // and a rename can move an entry between containers, which is exactly the
   // case where the two DNs would disagree. Both are on the row, so a rename out
@@ -31025,6 +31272,13 @@ function noteMembershipNarrowed(groupDn, before, after, options) {
 
 function noteMembershipChange(groupDn, before, after, options) {
   log.debug('Entering noteMembershipChange(). ' + groupDn);
+  // THE MEMBERS' `memberOf` FIRST (#1622), in this turn, so it is in the
+  // write's unit of work; `renamedFrom` is a modifyDN's old DN. An entry that
+  // stopped being a group lists nobody now.
+  const stillGroup = !!after && Object.keys(after).length > 0 &&
+    !!groupRuleFor({ dn: String(groupDn), attributes: after });
+  backLinks.groupWritten((options && options.renamedFrom) || groupDn,
+                         groupDn, before, stillGroup ? after : {});
   designateJoinedRemotePeps(groupDn, before, after, options);
   noteMembershipNarrowed(groupDn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
@@ -31240,6 +31494,10 @@ function noteRoleNarrowed(dn, before, after, options) {
 
 function noteRoleChange(dn, before, after, options) {
   log.debug('Entering noteRoleChange(). ' + dn);
+  // THE HOLDERS' `stsMemberOfRole` FIRST (#1622), as noteMembershipChange()
+  // does for a group's members.
+  backLinks.roleWritten((options && options.renamedFrom) || dn, dn, before,
+                        isRoleEntry({ dn: String(dn) }) ? after : {});
   noteRoleNarrowed(dn, before, after, options);
   if (!accountObserver && !accountListeners.length) {
     log.debug('Leaving noteRoleChange(). Nobody is observing.');
@@ -33270,11 +33528,10 @@ function memberDnFor(nameOrDn) {
 //   * (IT REFUSES A MEMBER THAT NAMES NOTHING since 2026-11-10, rcbj: a group
 //     lists only what is there, as membersNamingNothing() argues. Until then
 //     it accepted one, so the state /admin/groups reports could be produced.)
-//   * **IT DOES NOT WRITE `memberOf` ONTO THE PERSON.** Nothing in this service
-//     maintains that attribute — it is not even standard — and `admin_rbac.js`
-//     refuses a revoke of a membership held that way for exactly this reason.
-//     Writing it here would make this the one door that creates a fact no other
-//     door can undo.
+//   * **IT DOES NOT WRITE `memberOf` ONTO THE PERSON ITSELF.** Since #1622 the
+//     group's write does, through `putEntry()`'s membership note and
+//     `ldap/back_links.ts`, for every door alike; a door that wrote it as well
+//     would be a second definition of the same fact.
 //   * **IT DOES NOT NEST-EXPAND.** A member that is itself a group is stored as
 //     one value and nobody inside it is counted; /admin/groups says so on the
 //     page. Nothing here walks a group tree, and a function that flattened on
@@ -35748,9 +36005,44 @@ module.exports = {
     log.debug('Entering openHeldNameWatches().');
     log.debug('Leaving openHeldNameWatches().');
     return heldNameWatches.size;
-  }
+  },
+  // THE BACK-LINKS (#1622): the repair the scheduler job runs, in the
+  // ambient realm (`{ promote: true | false | 'auto' }`), and one entry's
+  // links worked out again. `ldap/back_links.ts`.
+  repairBackLinks: function repairBackLinks(options) {
+    log.debug('Entering repairBackLinks().');
+    const report = backLinks.repair(options);
+    log.debug('Leaving repairBackLinks().');
+    return report;
+  },
+  refreshBackLinks: function refreshBackLinks(dn) {
+    log.debug('Entering refreshBackLinks(). ' + dn);
+    const changed = backLinks.refresh(dn);
+    log.debug('Leaving refreshBackLinks(). ' + changed);
+    return changed;
+  },
+  BACK_LINK_JOB: BACK_LINK_JOB
 };
 
 // Loaded: from here on a membership note can read what it needs (see
 // `moduleLoaded` above).
 moduleLoaded = true;
+
+// THE SEED'S BACK-LINKS (#1622). The default realm's seed ran while this file
+// was loading, when no membership note could run, so the groups and roles it
+// wrote are followed onto their members here, once; a realm created later is
+// seeded with the notes running. Only those entries: a walk of the store is
+// not something a process does while it loads, and a restore replaces all
+// of it in a persistent mode anyway.
+seededBeforeLoad.forEach(function (seeded) {
+  realms.run(realms.get(seeded.realm) || realms.DEFAULT_REALM, function () {
+    const stored = getEntry(seeded.dn);
+    if (stored && groupRuleFor(stored)) {
+      backLinks.groupWritten(seeded.dn, seeded.dn, {}, stored.attributes);
+    } else if (stored && isRoleEntry(stored)) {
+      backLinks.roleWritten(seeded.dn, seeded.dn, {}, stored.attributes);
+    }
+  });
+});
+seededBeforeLoad.length = 0;
+registerBackLinkRepair();

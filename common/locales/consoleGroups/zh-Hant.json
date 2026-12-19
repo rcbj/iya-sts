@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "它位於 ou=groups 之下，但沒有任何群組 objectClass。此目錄沒有結構描述，因此沒有任何東西拒絕這次新增——它因所在位置而列在這裡。",
   "groupRules.objectClass": "僅 objectClass",
   "groupRules.objectClassTitle": "它帶有群組 objectClass，但位於 ou=groups 之外。這裡沒有任何規則要求群組必須位於群組容器之下。",
-  "body.claimedTitle": "其自身 memberOf 指向此群組、但此群組並未反向列出的項目。此處沒有任何機制維護 memberOf，因此寫入它的用戶端恰好會造成這種不一致。",
+  "body.claimedTitle": "自身 memberOf 指名此群組、但此群組並未反向列出的項目。自 #1622 起，目錄依據群組維護 memberOf，因此這裡的項目帶有此前的值，反向連結修復未能將其變成成員資格。",
   "body.tileGroups": "群組",
   "body.tileValues": "成員值",
   "body.tileEntries": "目錄中的項目",

@@ -34,7 +34,7 @@ Do not edit it by hand.
 | [Group](#group) | `Group` | ou=groups | 15 |
 | [Kerberos trust](#kerberos-trust) | `KerberosTrust` | ou=kerberosTrusts | 8 |
 | [OpenID Federation entry](#openid-federation-entry) | `Oidfed` | ou=oidfed | 5 |
-| [Operational attributes](#operational-attributes) | `Operational` |  | 6 |
+| [Operational attributes](#operational-attributes) | `Operational` |  | 8 |
 | [Person](#person) | `Person` | ou=users | 145 |
 | [Attribute policy](#attribute-policy) | `PolicyAttributes` | ou=attributePolicies | 9 |
 | [Attribute policy on a person](#attribute-policy-on-a-person) | `PolicyAttributesOnPerson` | on the person | 1 |
@@ -745,9 +745,11 @@ Returned or computed for an entry. Not a container.
 | `createTimestamp` | one | RFC | `2.5.18.1` | RFC 4512 generalized time. |
 | `entryDN` | one | RFC | `1.3.6.1.1.20` | RFC 5020. Computed at search time. |
 | `entryUUID` | one | RFC | `1.3.6.1.1.16.4` | RFC 4530. Assigned at creation and kept through a rename. |
-| `memberOf` | several | not stated |  | A person's groups, as written on the person by a client. Nothing maintains it from member, so it can disagree with the groups. |
+| `memberOf` | several | not stated |  | The groups that list this entry (#1622): the DN of every group whose member, uniqueMember or memberUid names it, directly; nested groups are not expanded. Kept by the directory from the groups' own lists on every membership write, and read-only to clients: an LDAP add or modify naming it is refused in every mode. |
 | `modifyTimestamp` | one | RFC | `2.5.18.2` | RFC 4512 generalized time. |
+| `stsBackLinkVersion` | one | this service | `1.3.6.1.4.1.67607.1.1.1622` | On a realm's base entry: the back-link scheme its directory has been brought to (#1622). Absent is before #1622, when memberOf was written by clients; the realm's first back-link repair makes each such value a membership of its group and sets 1. |
 | `stsEntryUuidAlias` | several | this service | `1.3.6.1.4.1.67607.1.1.566` | The losing entryUUID of a two-process create race. |
+| `stsMemberOfRole` | several | this service | `1.3.6.1.4.1.67607.1.1.1623` | The roles that name this entry (#1622): the DN of every role under ou=roles whose roleMemberUser names this person, whose roleMemberApplication names this application, or whose roleMemberGroup names this group. Direct only: a person holding a role through a group carries no value for it. Kept by the directory, read-only to clients. |
 
 ## Person
 

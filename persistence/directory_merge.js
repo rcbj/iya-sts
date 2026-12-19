@@ -99,7 +99,12 @@ const SINGLE = ['userpassword', 'pwdhistory', 'pwdchangedtime',
  * Lists this service appends to itself, such as a group's `member`: theirs,
  * minus what mine removed, plus what mine added.
  */
-const MULTI = ['member', 'uniquemember', 'memberof', 'objectclass',
+const MULTI = ['member', 'uniquemember',
+               // The back-links (#1622): each is written by whichever node
+               // changed a membership, so two nodes adding one entry to two
+               // groups at once must leave both.
+               'memberof', 'stsmemberofrole',
+               'objectclass',
                'description', 'oauthconsent', 'oauthconsentapplied',
                'stswebauthncredential',
                // The Android marker (#615), derived from the keys above on

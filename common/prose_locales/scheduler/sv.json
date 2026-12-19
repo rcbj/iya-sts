@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "Ersätter nyckeln som den här tjänsten skapade för sin egen mottagare med en ny slumpnyckel på nästa kvno när den är krb5.serviceKeyRotationIntervalDays gammal, behåller den den ersätter så länge en biljett under den kan leva, och aldrig medan det fönstret är öppet. En nyckel vars keytab har lämnats ut rapporteras som förfallen i stället för att roteras: dess tjänst behöver den nya keytab-filen installerad."
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "Reparation av katalogens bakåtlänkar"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "92d7c9f5fb9e5cae",
+    "text": "Sätter varje posts memberOf och stsMemberOfRole till de grupper som listar den och de roller som namnger den, och tar bort det som en misslyckad skrivning eller två noder samtidigt lämnade efter sig. En realms första körning efter #1622 gör först varje memberOf som en post skrev för sig själv till ett medlemskap i den gruppen, så att ingen förlorar eller får åtkomst."
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "Underhåll av LDAP-anslutningsspegeln"

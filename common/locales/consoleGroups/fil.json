@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "Nasa ilalim ito ng ou=groups pero walang group objectClass. Walang schema ang directory na ito, kaya walang tumanggi sa add — nakalista ito rito dahil sa kinalalagyan nito.",
   "groupRules.objectClass": "objectClass lang",
   "groupRules.objectClassTitle": "May group objectClass ito pero nasa labas ng ou=groups. Walang patakaran dito na kailangang nasa ilalim ng groups container ang isang grupo.",
-  "body.claimedTitle": "Mga entry na ang sarili nilang memberOf ay tumutukoy sa grupong ito at hindi sila inililista pabalik ng grupo. Walang nagpapanatili ng memberOf dito, kaya eksaktong ganitong hindi pagkakatugma ang nalilikha ng client na sumusulat nito.",
+  "body.claimedTitle": "Mga entry na ang sariling memberOf ay nagpapangalan sa grupong ito at hindi inililista pabalik ng grupong ito. Mula #1622 pinananatili ng direktoryo ang memberOf mula sa mga grupo, kaya ang isang entry dito ay may value mula noon pa na hindi nagawang membership ng pag-aayos ng back-link.",
   "body.tileGroups": "Mga grupo",
   "body.tileValues": "Mga membership value",
   "body.tileEntries": "Mga entry sa directory",

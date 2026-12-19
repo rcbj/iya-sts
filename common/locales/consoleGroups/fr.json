@@ -5,7 +5,7 @@
   "groupRules.placementTitle": "Elle est sous ou=groups mais ne porte aucune objectClass de groupe. Cet annuaire est sans schéma, donc rien n’a refusé l’ajout — elle est listée ici en raison de son emplacement.",
   "groupRules.objectClass": "objectClass seulement",
   "groupRules.objectClassTitle": "Elle porte une objectClass de groupe mais se trouve hors de ou=groups. Rien ici n’exige qu’un groupe se trouve sous le conteneur des groupes.",
-  "body.claimedTitle": "Entrées dont le propre memberOf désigne ce groupe et que ce groupe ne liste pas en retour. Rien ici ne gère memberOf ; un client qui l’écrit crée donc exactement ce désaccord.",
+  "body.claimedTitle": "Entrées dont le propre memberOf nomme ce groupe et que ce groupe ne liste pas en retour. Depuis #1622 l'annuaire maintient memberOf à partir des groupes, donc une entrée ici porte une valeur antérieure que la réparation des liens inverses n'a pas pu transformer en appartenance.",
   "body.tileGroups": "Groupes",
   "body.tileValues": "Valeurs d’appartenance",
   "body.tileEntries": "Entrées dans l’annuaire",

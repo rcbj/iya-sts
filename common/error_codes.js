@@ -18084,8 +18084,9 @@ const CODES = [
     spec: 'LDAP result code 50, insufficientAccessRights' },
   { code: 'STS-LDAP-0076',
     summary: 'An add or modify named an attribute the directory maintains ' +
-      'itself: entryUUID or stsProvisionedBy in every mode, and in product ' +
-      'mode createTimestamp, modifyTimestamp and entryDN as well.',
+      'itself: entryUUID, stsProvisionedBy, memberOf, stsMemberOfRole or ' +
+      'stsBackLinkVersion (#1622) in every mode, and in product mode ' +
+      'createTimestamp, modifyTimestamp and entryDN as well.',
     spec: 'LDAP result code 19, constraintViolation' },
   { code: 'STS-LDAP-0077',
     summary: 'A delete or rename of a realm\'s bootstrap administrator ' +
@@ -18847,6 +18848,21 @@ const CODES = [
       'that wrote; the write stands. Evidence for #2615, where a ' +
       'relationship presented a certificate no logged issuance made.',
     spec: 'none — a warning' },
+  { code: 'STS-LDAP-0306',
+    summary: 'The back-link repair (the ldap.back-link-repair scheduler job, ' +
+      '#1622) failed in a realm: memberOf and stsMemberOfRole there are as ' +
+      'the membership writes left them, and the realm keeps the back-link ' +
+      'version it had. The scheduler records the run as failed; the next ' +
+      'run, or Run now on /admin/scheduler, tries again.',
+    spec: 'none — a scheduler run failure' },
+  { code: 'STS-LDAP-0307',
+    summary: 'The back-link upgrade (#1622) could not make a memberOf value ' +
+      'an entry wrote for itself a membership of the group it names: the ' +
+      'group refused the member (its membership rule, or the group is ' +
+      'read-only here). The entry and its memberOf are left as they were, ' +
+      'the realm is not marked upgraded, and the next repair tries again; ' +
+      'add the member to the group, or remove the value, to settle it.',
+    spec: 'none — a logged warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +

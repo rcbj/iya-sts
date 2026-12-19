@@ -335,6 +335,14 @@
     "en": "11521ab3fb58060c",
     "text": "當本服務為其自身接受方產生的金鑰使用達到 krb5.serviceKeyRotationIntervalDays 時，以下一個 kvno 的新隨機金鑰取代它，並在其下簽發的票證最長存活期間保留被取代的金鑰，且該視窗開啟期間絕不輪替。已交出 keytab 的金鑰會被回報為到期而不是被輪替：其服務需要安裝新的 keytab。"
   },
+  "sched.jobs.ldap.back-link-repair.title": {
+    "en": "f963931ce55b7c9f",
+    "text": "目錄反向連結修復"
+  },
+  "sched.jobs.ldap.back-link-repair.describe": {
+    "en": "92d7c9f5fb9e5cae",
+    "text": "將每個項目的 memberOf 與 stsMemberOfRole 設為列出它的群組與指名它的角色，並清除寫入失敗或兩個節點同時操作所留下的內容。#1622 之後某個領域的首次執行會先把項目為自己寫入的每個 memberOf 變成該群組的成員資格，因此沒有人失去或獲得存取權。"
+  },
   "sched.jobs.ldap.connection-mirror-maintenance.title": {
     "en": "053ed0f531573935",
     "text": "LDAP 連線鏡像維護"
