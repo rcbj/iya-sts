@@ -2,6 +2,7 @@
 title: "A blocked event loop's report says how long it waited on the database"
 kind: added
 issue: 2614
+pr: 2948
 ---
 
 The warning that lists what a blocked thread was running (`STS-STORE-0192`)
