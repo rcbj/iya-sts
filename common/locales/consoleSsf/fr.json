@@ -76,5 +76,13 @@
   "card.payloadPlaceholder": "la charge utile de l’événement, en JSON",
   "card.subjectPlaceholder": "sub_id, en JSON — facultatif",
   "card.transmit": "Transmettre",
-  "card.delete": "Supprimer ce flux"
+  "card.delete": "Supprimer ce flux",
+  "list.note": "Chaque flux s’ouvre sur une page qui lui est propre, avec ses sujets, sa file d’attente, ses lettres mortes, son historique et les commandes qui agissent sur lui.",
+  "list.stream": "Flux",
+  "list.eventTypes": "Types d’événement",
+  "list.waiting": "En attente",
+  "list.deadLetters": "Lettres mortes",
+  "stream.missing": "Il n’y a aucun flux <code>{id}</code> dans ce domaine. Il a peut-être été supprimé.",
+  "overview.intro": "Ce qu’a fait l’émetteur Shared Signals de ce domaine, en chiffres. Les flux eux-mêmes, leurs commandes et les réglages se trouvent sous",
+  "overview.configure": "Protocoles &rarr; Shared Signals"
 }

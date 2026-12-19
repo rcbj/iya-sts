@@ -1800,6 +1800,72 @@ function childMain() {
            '/admin-api/risc/emit',
          'D-SSF-actions. forms retain each vocabulary API operation');
 
+    // THE COUNTERS ARE MONITORING'S AND THE STREAMS ARE A LIST (rcbj,
+    // 2026-12-19): no tile on any Protocols tab, the three sets of tiles on
+    // Monitoring → Shared Signals → Overview, each stream a row linking to
+    // its own page, and that page the stream's card with its forms.
+    note(ssfTabIds.every(function (id) {
+      return ssfTabs[id] && ssfTabs[id][1].indexOf('class="tiles"') < 0;
+    }), 'D-SSF-no-tiles. no Protocols tab draws counters',
+    ssfTabIds.filter(function (id) {
+      return !ssfTabs[id] || ssfTabs[id][1].indexOf('class="tiles"') >= 0;
+    }).join(', '));
+    const ssfOverviewPage = WebPages.pageFor('/admin/ssf/overview');
+    const ssfOverviewHtml = ssfOverviewPage
+      ? WebPages.render('/admin/ssf/overview',
+                        await viewOf(ssfOverviewPage, {}),
+                        WebKit.context({}, true))
+      : '';
+    note((ssfOverviewHtml.match(/class="tiles"/g) || []).length === 3 &&
+         ssfOverviewHtml.indexOf('href="/admin/ssf"') >= 0 &&
+         ssfOverviewHtml.indexOf('data-copy=') < 0,
+         'D-SSF-overview. Monitoring\'s overview draws the streams\', ' +
+         'CAEP\'s and RISC\'s counters, links to the controls and ' +
+         'draws no endpoints',
+         'tiles=' + (ssfOverviewHtml.match(/class="tiles"/g) || []).length);
+    const SsfPageW = require(ROOT_DIR + '/ssf/web_ssf');
+    const sampleStream = {
+      stream_id: 'st<1>', status: 'enabled', dead: false,
+      iss: 'https://sts.example', aud: 'https://rp.example',
+      delivery: { method: 'urn:ietf:rfc:8936' },
+      events_delivered: ['urn:a', 'urn:b'], createdAt: 'then',
+      counters: { queued: 3, delivered: 2, failed: 0, acknowledged: 2,
+                  receiverErrors: 0 },
+      subjects: [], log: [], deadLetters: [{ jti: 'd', reason: 'x' }],
+      queue: [{ jti: 'q1', summary: { name: 'A' }, queuedAt: 'x' },
+              { jti: 'q2', summary: { name: 'B' }, queuedAt: 'x',
+                deliveredAt: 'y' }] };
+    const sampleView = { installed: true, enabled: true,
+      streamDetail: [sampleStream], statuses: ['enabled', 'paused'],
+      eventTypes: [], paging: null, settings: [] };
+    const listHtml = SsfPageW.body(WebKit.context({}, true), sampleView, []);
+    const rowCells = (/<tr><td><a href="([^"]*)">[\s\S]*?<\/tr>/.exec(
+      listHtml) || ['', ''])[0].split('</td><td>');
+    note(listHtml.indexOf(
+           'href="/admin/ssf/stream?stream=st%3C1%3E"') >= 0 &&
+         listHtml.indexOf('name="action" value="status"') < 0 &&
+         rowCells.length === 8 && rowCells[4] === '2' &&
+         rowCells[5] === '2' && rowCells[6] === '2' &&
+         /^1</.test(rowCells[7]),
+         'D-SSF-list. each stream is a row linking to its own page, with ' +
+         'no forms on the list', rowCells.join(' | '));
+    const streamPage = WebPages.pageFor('/admin/ssf/stream');
+    const streamHtml = streamPage
+      ? WebPages.render('/admin/ssf/stream',
+                        Object.assign({}, sampleView,
+                                      { streamFilter: 'st<1>' }),
+                        WebKit.context({ stream: 'st<1>' }, true))
+      : '';
+    const goneHtml = SsfPageW.streamBody(WebKit.context({}, true),
+      { streamDetail: [], streamFilter: 'gone<x>' });
+    note(streamHtml.indexOf('name="action" value="status"') >= 0 &&
+         streamHtml.indexOf('name="action" value="delete"') >= 0 &&
+         streamHtml.indexOf('href="/admin/ssf#ssf-tab-ssf"') >= 0 &&
+         goneHtml.indexOf('gone&lt;x&gt;') >= 0 &&
+         goneHtml.indexOf('gone<x>') < 0,
+         'D-SSF-stream. a stream\'s page carries its card and its forms, ' +
+         'and an unknown id says so, escaped', '');
+
     const kerberosPage = WebPages.pageFor('/admin/kerberos');
     const kerberosView = kerberosPage
       ? await viewOf(kerberosPage, {}) : null;

@@ -164,5 +164,7 @@
   "title.devices-new": "註冊裝置",
   "title.attribute-sources-new": "新增屬性來源",
   "title.secret-destinations-new": "新增密鑰推送目標",
-  "title.policies-new": "新增原則"
+  "title.policies-new": "新增原則",
+  "title.ssf-overview": "Shared Signals 概覽",
+  "title.ssf-stream": "Shared Signals 串流"
 }

@@ -1397,7 +1397,8 @@ HTTP status, event type, time and stream — and the letters searched
 for it as a new section of Monitoring → SSF; Monitoring had no such group, so
 the three Shared Signals pages already there became one (`admin-ui/CLAUDE.md`).
 rcbj chose: the group, all four sets of numbers, read-only with the controls a
-link away on each stream's card, and the ambient realm only.
+link away on each stream's card (its own page since 2026-12-19,
+`/admin/ssf/stream`), and the ambient realm only.
 
 **`ssf_dead_letter_report.ts` IS THE ONE PLACE THE NUMBERS ARE COMPUTED**, a
 library registering nothing, reached through a `deadLetters` member of

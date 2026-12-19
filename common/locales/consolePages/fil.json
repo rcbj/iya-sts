@@ -164,5 +164,7 @@
   "title.devices-new": "Magrehistro ng device",
   "title.attribute-sources-new": "Magdagdag ng attribute source",
   "title.secret-destinations-new": "Magdagdag ng secret destination",
-  "title.policies-new": "Bagong patakaran"
+  "title.policies-new": "Bagong patakaran",
+  "title.ssf-overview": "Pangkalahatang-tanaw ng Shared Signals",
+  "title.ssf-stream": "Stream ng Shared Signals"
 }

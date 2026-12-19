@@ -6721,11 +6721,24 @@ is untouched: Protocols → Shared Signals is what the streams are configured to
 do and holds every control; the group is what happened.
 
 **`/admin/ssf/dead-letters` IS READ-ONLY** (rcbj's choice). Revive and Drop its
-dead letters act on one stream and stay on that stream's card, which every
-stream row links to at `/admin/ssf#stream-<id>` — the card's `<h3>` carries that
-id now, and its dead-letter note links back filtered to the stream. Rule 7 is
+dead letters act on one stream and stay on that stream's own page,
+`/admin/ssf/stream?stream=<id>`, which every stream row links to; its
+dead-letter note links back filtered to the stream. Rule 7 is
 `GET /admin-api/ssf/dead-letters` with no POST beside it. `ssf/CLAUDE.md` argues
 the numbers.
+
+**THE STREAMS ARE A LIST AND THE COUNTERS ARE MONITORING'S (rcbj,
+2026-12-19).** Protocols → Shared Signals' tab drew every stream as a whole
+card, each with its five forms, so a page of streams could not be read as a
+list. It is a paged table now (`SsfPage.streamTable()`), each row a link to
+`/admin/ssf/stream`, a drill-down on the same operation asked with `stream`
+(`SsfPage.streamBody()`, the card it used to draw in full). The tiles that
+counted the streams, and CAEP's and RISC's four each, left the three tabs for
+**Monitoring → Shared Signals → Overview**, `/admin/ssf/overview`
+(`SsfPage.overviewBody()`), which composes `/admin-api/caep` and
+`/admin-api/risc` as `/admin/ssf` does. The filing rule above is why: a
+count is what happened. `tests/console_web_bundle.js` D-SSF-no-tiles,
+D-SSF-overview, D-SSF-list and D-SSF-stream hold it.
 
 **IT DRAWS THE FIRST CHART IN THIS CONSOLE**, and three choices were made rather
 than inherited:

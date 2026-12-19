@@ -1902,6 +1902,21 @@ const SECTIONS = [
               'its own console has been told, and what it could not deliver ' +
               '— in the realm being read.',
         items: [
+          // FIRST IN THE GROUP (rcbj, 2026-12-19): the counters that were on
+          // the three tabs of Protocols → Shared Signals, which is where
+          // somebody changes what is sent rather than reads what was.
+          { path: '/admin/ssf/overview', label: 'Overview',
+            blurb: 'What this realm\'s Shared Signals transmitter has done, ' +
+                   'counted: its streams, how many are enabled, the events ' +
+                   'they delivered and the deliveries refused, what is ' +
+                   'waiting, the dead streams and dead letters &mdash; and ' +
+                   'for each vocabulary, CAEP and RISC, what it tracks, its ' +
+                   'event types, the events it sent and the acts that send ' +
+                   'one on their own. The streams themselves, their ' +
+                   'controls and the settings are at ' +
+                   '<a href="/admin/ssf">Protocols &rarr; Shared ' +
+                   'Signals</a>.' },
+
           // Beside Delegation and for the reason Delegation is beside the
           // tokens it points at: this is an OBSERVATION and not a
           // configuration. The CAEP settings are at /admin/caep under
@@ -2000,12 +2015,12 @@ const SECTIONS = [
           // LAST IN THE GROUP, because it is what the others cannot show:
           // every one of them is full and correct while a SET is failing to
           // reach its receiver. Its own page rather than a table on
-          // /admin/ssf, which already draws each stream's letters in that
-          // stream's card: the questions somebody arrives with during an
+          // /admin/ssf, whose stream pages already draw each stream's
+          // letters: the questions somebody arrives with during an
           // incident — how many, since when, why, which streams, still
           // happening? — are counts over every stream at once. Read-only; the
-          // Revive and Drop controls stay on the stream's card, linked from
-          // each row. `ssf/ssf_dead_letter_report.ts` computes it.
+          // Revive and Drop controls stay on the stream's own page, linked
+          // from each row. `ssf/ssf_dead_letter_report.ts` computes it.
           { path: '/admin/ssf/dead-letters', label: 'Dead letters',
             blurb: 'Every Security Event Token this realm\'s transmitter ' +
                    'could not deliver and is still holding, counted: how ' +

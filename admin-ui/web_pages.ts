@@ -1186,6 +1186,39 @@ const PAGES: WebPage[] = [
     render: function (view: Json, ctx?: Json): string {
       return SsfDeadLettersPage.body(ctx || WebKit.context(), view);
     } },
+  // MONITORING → SHARED SIGNALS → OVERVIEW (rcbj, 2026-12-19): the counters
+  // that were on the three tabs of Protocols → Shared Signals, read from the
+  // same three operations that page composes.
+  { path: '/admin/ssf/overview', title: 'Shared Signals overview',
+    operation: '/admin-api/ssf',
+    compose: {
+      caep: '/admin-api/caep',
+      risc: '/admin-api/risc'
+    },
+    composeAlways: ['caep', 'risc'],
+    render: function (view: Json, ctx?: Json): string {
+      return SsfPage.overviewBody(ctx || WebKit.context(), view);
+    } },
+  // ONE STREAM (rcbj, 2026-12-19), reached from a row of the Shared Signals
+  // tab's table: the same operation asked with `stream`, which narrows its
+  // streams to that one exactly. Its forms post to `/admin/ssf`'s acts, and
+  // the console draws this page again with the notice.
+  { path: '/admin/ssf/stream', title: 'Shared Signals stream',
+    operation: '/admin-api/ssf',
+    upTo: { path: '/admin/ssf', fragment: 'ssf-tab-ssf' },
+    drill: {
+      param: 'stream',
+      sample: function (list: Json): string | null {
+        const rows = list.streamDetail || [];
+        return rows[0] ? rows[0].stream_id : null;
+      },
+      render: function (view: Json, ctx?: Json): string {
+        return SsfPage.streamBody(ctx || WebKit.context(), view);
+      }
+    },
+    render: function (view: Json, ctx?: Json): string {
+      return SsfPage.streamBody(ctx || WebKit.context(), view);
+    } },
   { path: '/admin/ssf/transmitters', title: 'Signals from partners',
     operation: '/admin-api/ssf/transmitters',
     render: SsfTransmittersPage.render },
@@ -2520,7 +2553,10 @@ class WebPages {
       }
       return page.render(view, context);
     }
-    if (page.path === '/admin/ssf') {
+    // `/admin/ssf/overview` reads the same answer, whose
+    // `protocolEndpoints` are Protocols' to draw: a Monitoring page goes
+    // without them (rcbj, 2026-12-19).
+    if (page.path === '/admin/ssf' || page.path === '/admin/ssf/overview') {
       return page.render(view, context);
     }
     if (page.path === CERT_PAGE) {
