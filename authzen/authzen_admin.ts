@@ -802,6 +802,14 @@ class AuthzenAdmin {
         fields[name] = String(body[name]).trim();
       }
     });
+    // Before the grammar, whose sentences can quote a member, and before
+    // the replaced row is removed: `updateApplication()`'s add refuses it
+    // too, but only after this act has taken the old row away (#3020).
+    const coded = catalogue.operatorCodeProblem(fields);
+    if (coded) {
+      log.debug("Leaving AuthzenAdmin.setAttribute(). An operator code.");
+      return self.refused('STS-AUTHZEN-0172', coded);
+    }
     const parsed = catalogue.parse(fields);
     if (!parsed.row) {
       log.debug("Leaving AuthzenAdmin.setAttribute(). " + parsed.code);

@@ -540,9 +540,11 @@ in lower case. The list is SecLists' `10k-most-common.txt`, under the MIT
 licence (see [Datasets](#datasets)).
 
 Every door that sets a password is checked: the portal's password change,
-activation link and reset link, the forced change at sign-in, the console and
-`/admin-api`, and an LDAP add or modify of `userPassword`. A password the
-service generates is not checked.
+activation link and reset link, the forced change at sign-in, native
+self-registration, the console and `/admin-api`, and an LDAP add or modify of
+`userPassword`. A password the service generates is not checked, and nor is
+`admin.bootstrapPassword`, which is set before anybody can sign in and must
+be changed at the first sign-in, where the change is checked.
 
 With `risk.breachCheckAtSignIn` on, a correct password typed at the sign-in
 screen is checked too. One that has appeared in a breach must be changed

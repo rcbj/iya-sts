@@ -149,7 +149,10 @@ with no store of its own. **Every write goes through `authzen_catalogue.ts`'s
 `parse()`** — `applications.js`'s `authzenAttributeProblem()` requires it
 LAZILY at the write, so a reserved row is refused where it is written
 (`STS-AUTHZEN-0010`–`0012`), and the request reads rows through the same
-function. A value that is somehow not a row (written by hand) is left out of
+function. **A row naming an operator error code is refused at both write
+doors** (`operatorCodeProblem()`, `STS-AUTHZEN-0172`, #3020, #1426's rule):
+the row is sent back on every read of the catalogue. Not in `parse()`, which
+the remote PEP's port mirrors; a row stored by hand is still read. A value that is somehow not a row (written by hand) is left out of
 the reading and named, never thrown: a catalogue is read on every request.
 
 **That lazy require is not owed to the parent project's Kerberos COPY
@@ -1368,7 +1371,8 @@ callback's first-attempt claim that could not be asked for (#2022);
 listed entitlement, 0164 it off, 0165 a submission's scope, 0166 an actor
 assertion that does not verify, 0167 one already spent, 0168 one that
 could not be spent, 0169 two `subscribe` URLs, 0170 a standing callback's
-claim, 0171 a Shared Signals event's claim.
+claim, 0171 a Shared Signals event's claim; 0172 a catalogue row
+whose text names an operator error code, refused at the write (#3020).
 
 ## properties.ts: the fixed bounds (2026-12-13)
 

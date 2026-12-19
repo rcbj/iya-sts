@@ -29915,6 +29915,12 @@ const CODES = [
       'process.',
     spec: 'logged; the event is not sent now and is tried again by the ' +
       'job' },
+  { code: 'STS-AUTHZEN-0172',
+    summary: 'An AuthZEN attribute catalogue row was refused because one of ' +
+      'its members contains an operator error code. The row is returned on ' +
+      'every page and answer that lists the catalogue, and a code is ' +
+      'recorded rather than sent (#3020).',
+    spec: 'the write is refused; the sentence does not quote the value' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
