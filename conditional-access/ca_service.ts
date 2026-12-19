@@ -663,8 +663,13 @@ class CaService {
     } else if (name === 'clear') {
       result = this.clearPerson(body, actor);
     } else {
+      // THE SHARED SENTENCE (#3023): `Unknown action "x". The seven are:
+      // …` — tests/protocol/sts_admin_api_operations.js reads exactly this
+      // shape to hold the list to the OpenAPI document's actions.
       result = this.refused('STS-CA-0013', [
-        'The action is not one of ' + ACTIONS.join(', ') + '.'
+        'Unknown action "' + name.slice(0, 60) + '". The ' +
+        helpers.numberWord(ACTIONS.length) + ' are: ' +
+        ACTIONS.join(', ') + '.'
       ]);
     }
     log.debug('Leaving CaService.act().');

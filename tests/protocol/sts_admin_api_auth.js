@@ -106,6 +106,17 @@ base = String(base).replace(/\/+$/, "");
 // what it does is send something else.
 const RUN_TOKEN = process.env.STS_ADMIN_API_TOKEN || "";
 
+// THE MANAGEMENT POSTS THAT ONLY READ (#2447, #1396), each marked `readsOnly`
+// in its route table, so the gate asks admin:read of it. A copy of
+// `mgmt-api/admin_api_spec.ts`'s READS_ONLY_POSTS: this job runs against a
+// service anywhere and cannot require the compiled module.
+const READS_ONLY_POSTS = [
+  "/admin-api/transactions/status",
+  "/admin-api/conditional-access/export",
+  "/admin-api/conditional-access/simulate",
+  "/admin-api/conditional-access/history"
+];
+
 var checks = 0;
 function check(what, fn) {
   log.debug("Entering check().");
@@ -570,10 +581,12 @@ async function theDocumentDescribesTheGate() {
         const post = method.toUpperCase() === "POST";
         const feed = post && path === "/admin-api/device-compliance";
         const pepFeed = post && path === "/admin-api/pep-audit";
-        // AND A POST THAT ONLY READS (#2447): the transaction status is
-        // asked for admin:read, the route table's `readsOnly` the gate
-        // reads, because the question redeems nothing.
-        const readingPost = post && path === "/admin-api/transactions/status";
+        // AND A POST THAT ONLY READS (#2447, #1396): the transaction status
+        // and conditional access's export, simulate and history are asked
+        // for admin:read, the route table's `readsOnly` the gate reads,
+        // because none of them changes anything. The list is
+        // READS_ONLY_POSTS, above.
+        const readingPost = post && READS_ONLY_POSTS.indexOf(path) >= 0;
         const wanted = feed ? "device:compliance"
           : pepFeed ? "xacml:pep-audit"
           : (method.toUpperCase() === "GET" || readingPost ? "admin:read"
@@ -590,8 +603,9 @@ async function theDocumentDescribesTheGate() {
       wrong.length + " operation(s) declare a scope the gate would not ask " +
       "for. A GET needs admin:read and everything else needs admin:write " +
       "(but the MDM feed, which needs device:compliance, and a remote " +
-      "PEP's decision records, xacml:pep-audit, and the transaction " +
-      "status, a read: admin:read), which is the " +
+      "PEP's decision records, xacml:pep-audit, and the POSTs that only " +
+      "read — the transaction status and conditional access's export, " +
+      "simulate and history: admin:read), which is the " +
       "rule in the middleware this file drives:\n  " +
       wrong.slice(0, 5).join("\n  "));
   });
