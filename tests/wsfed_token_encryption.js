@@ -48,7 +48,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
-const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({ name: 'wsfed_token_encryption',
   level: process.env.LOG_LEVEL || 'info' });
@@ -127,6 +126,7 @@ function childMain() {
     const actions = require(ROOT + '/admin-core/admin_actions');
     const ldap = require(ROOT + '/ldap/ldap_server');
     const credentials = require(ROOT + '/common/credentials');
+    const HttpStatus = require(ROOT + '/common/http_status');
 
     // A PRODUCT REALM SEALS WHAT IT STORES, and an in-process stack has no
     // key-encryption key: an ephemeral one is offered while the process is
