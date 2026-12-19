@@ -2,6 +2,7 @@
 title: AuthZEN access requests gain a dependent catalog, standing subscriptions and actor assertions
 kind: added
 issue: 2022
+pr: 2970
 ---
 
 Four more optional parts of AuthZEN access requests, each behind its own
