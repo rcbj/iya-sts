@@ -25,11 +25,21 @@
 //   5. LDAP: an internal directory is refused in product before a client is
 //      built, and `security.outboundAllowedHosts` now holds for ldap too.
 //   6. `pki.revocationInternalHosts` refuses a whole top-level domain.
+//   7. A VERIFIED CHAIN'S OWN REVOCATION HOSTS (#3009): in product, a
+//      public name the outbound list does not hold is refused, and dialled
+//      (pinned) when the fetch runs as `verdictFor()`'s `admitChainHosts`
+//      runs it; a concurrent fetch outside is still refused, and an IP
+//      literal is never admitted that way; and the hosts are read from a
+//      certificate's CRL distribution points even where product has sorted
+//      an unlisted one out of the dialable addresses.
 // ===========================================================================
 
 const path = require('path');
 const http = require('http');
 const dns = require('dns');
+const fs = require('fs');
+const os = require('os');
+const childProcess = require('child_process');
 const HttpStatus = require('../common/http_status');
 
 delete process.env.CONFIG_FILE;
@@ -196,6 +206,91 @@ async function run(t) {
     t.equal(/outboundAllowedHosts/.test(emptyList.why || ''), true,
             '5: an empty security.outboundAllowedHosts blocks an LDAP ' +
             'address');
+
+    // 7. A verified chain's own revocation hosts (#3009).
+    dns.lookup = function (host, options, callback) {
+      const cb = typeof options === 'function' ? options : callback;
+      if (options && options.all) {
+        cb(null, [{ address: '93.184.216.34', family: 4 }]);
+        return;
+      }
+      cb(null, '93.184.216.34', 4);
+    };
+    const chainDials = [];
+    http.request = function (options) {
+      chainDials.push(options && options.hostname);
+      throw new Error('captured by the test');
+    };
+    config.setOverride('security.outboundAllowedHosts', 'idp.example.test');
+    const crl = 'http://crl.chain.example/ca.crl';
+    try {
+      const outside = await inProduct(function () {
+        return revocation.fetchBytes(crl);
+      });
+      t.equal(chainDials.length === 0 &&
+              /outboundAllowedHosts|not permitted|is not in/.test(
+                outside.why || ''), true,
+              '7a: product refuses an unlisted public name (' +
+              outside.why + ')');
+      const inside = await inProduct(function () {
+        return revocation.withChainHosts(['crl.chain.example'], function () {
+          return revocation.fetchBytes(crl);
+        });
+      });
+      t.equal(/captured by the test/.test(inside.why || '') &&
+              chainDials.join() === 'crl.chain.example', true,
+              '7b: the same name is dialled when the verified chain names ' +
+              'it (' + inside.why + ')');
+      chainDials.length = 0;
+      const both = await inProduct(function () {
+        return Promise.all([
+          revocation.withChainHosts(['crl.chain.example'], function () {
+            return revocation.fetchBytes(crl);
+          }),
+          revocation.fetchBytes(crl)]);
+      });
+      t.equal(/captured by the test/.test(both[0].why || '') &&
+              !/captured by the test/.test(both[1].why || '') &&
+              chainDials.length === 1, true,
+              '7c: concurrently, only the fetch run for that chain is ' +
+              'dialled (' + both[1].why + ')');
+      chainDials.length = 0;
+      const literal = await inProduct(function () {
+        return revocation.withChainHosts(['93.184.216.34'], function () {
+          return revocation.fetchBytes('http://93.184.216.34/ca.crl');
+        });
+      });
+      t.equal(chainDials.length === 0 && literal.ok === false, true,
+              '7d: an IP literal is never admitted as a chain\'s host (' +
+              literal.why + ')');
+      // 7e. The hosts a certificate names, read in product.
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rfv-'));
+      try {
+        childProcess.execFileSync('openssl', ['req', '-x509', '-newkey',
+          'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes',
+          '-keyout', path.join(dir, 'k.pem'), '-out',
+          path.join(dir, 'c.pem'), '-days', '2', '-subj', '/CN=rfv',
+          '-addext', 'crlDistributionPoints=URI:' + crl,
+          '-addext', 'authorityInfoAccess=OCSP;URI:http://ocsp.chain.example/',
+          '-addext', 'subjectAltName=DNS:unused.example'],
+        { stdio: 'ignore' });
+        const pem = fs.readFileSync(path.join(dir, 'c.pem'), 'utf8');
+        const named = await inProduct(function () {
+          return [...revocation.chainRevocationHosts({ leaf: pem,
+                                                       chain: [] })]
+            .sort().join(',');
+        });
+        t.equal(named, 'crl.chain.example,ocsp.chain.example',
+                '7e: in product, both the unlisted CRL host and the OCSP ' +
+                'host a certificate names are read');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } finally {
+      config.clearOverride('security.outboundAllowedHosts');
+      http.request = realRequest;
+      dns.lookup = realLookup;
+    }
 
     // 6. A whole top-level domain cannot be exempted.
     const bare = config.setOverride('pki.revocationInternalHosts',
