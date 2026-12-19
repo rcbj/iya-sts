@@ -193,6 +193,9 @@ const SLO_PATH = federation.PATHS.slo;
 const BACKCHANNEL_PATH = federation.PATHS.backchannelLogout;
 const FRONTCHANNEL_PATH = federation.PATHS.frontchannelLogout;
 
+// The id of the sign-out's form to a partner, which the leaving notice's
+// "do not ask again" button submits through its own route (#2982).
+const SLO_FORM_ID = 'federation-slo-form';
 const NS_SAMLP = 'urn:oasis:names:tc:SAML:2.0:protocol';
 const NS_SAML = 'urn:oasis:names:tc:SAML:2.0:assertion';
 const STATUS_SUCCESS = 'urn:oasis:names:tc:SAML:2.0:status:Success';
@@ -1447,15 +1450,19 @@ class FederationSlo {
          '<h2>' + t.html('handoff.federation.slo.backTo',
                          { partner: record.fedName || record.fedId }) +
          '</h2>' + this.continueControl(target,
-           t.text('handoff.federation.slo.continueToPartner')) +
-         (hold ? RedirectNotice.cancelMarkup(t, cancel) : '') +
+           t.text('handoff.federation.slo.continueToPartner'), SLO_FORM_ID) +
+         (hold ? RedirectNotice.rememberControl(res.req, t, away,
+           target.kind === 'link' ? undefined : SLO_FORM_ID) +
+           RedirectNotice.cancelMarkup(t, cancel) : '') +
          '<p class="note">' + t.html('handoff.federation.slo.noScript') +
          '</p>', t));
     log.debug("Leaving FederationSlo.sendLogoutResponse(). Drew the page.");
   }
 
   // A link or a form, with a real button and no script.
-  private continueControl(target, label) {
+  // `formId` names the form a held page's "do not ask again" button
+  // submits (#2982); a table of several partners draws none.
+  private continueControl(target, label, formId?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSlo.continueControl(). " + target.kind);
     if (target.kind === 'link') {
@@ -1464,7 +1471,8 @@ class FederationSlo {
              '</a></p>';
     }
     log.debug("Leaving FederationSlo.continueControl().");
-    return '<form method="post" action="' + xmlEscape(target.action) + '">' +
+    return '<form method="post" action="' + xmlEscape(target.action) +
+      '"' + (formId ? ' id="' + xmlEscape(formId) + '"' : '') + '>' +
       Object.keys(target.fields).map(function (name) {
         return '<input type="hidden" name="' + xmlEscape(name) + '" value="' +
                xmlEscape(String(target.fields[name])) + '">';

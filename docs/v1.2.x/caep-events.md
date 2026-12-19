@@ -513,8 +513,8 @@ somebody left the group that authorises them.
   - an attribute the claim catalogue maps (`mail` is `email`, `l` is
     `address.locality`, and so on): the claim, with its new value, or `null`
     for one now empty;
-  - a group joined or left, or a group renamed, and a person's own `memberOf`:
-    the groups claim, with the whole list as it is now.
+  - a group joined or left, or a group renamed (which moves the person's
+    `memberOf` with it): the groups claim, with the whole list as it is now.
   - a **role** given or taken away (`/admin/roles`, `/admin-api/roles`, or an
     `ldapadd`, `ldapmodify`, `ldapdelete` or rename under `ou=roles`), for
     each person it named or whose group it named: the roles claim as it is
@@ -830,6 +830,25 @@ container gets.
 
 It is a hint. A PEP that misses it, or whose stream excludes it, still
 converges on its fallback poll.
+
+## This service's own event for an access request: `access-request-finished`
+
+Not a CAEP event either ([#2022](https://github.com/rcbj/iya-sts/issues/2022)).
+`urn:iya:sts:secevent:event-type:access-request-finished` is this
+service's own design for a deployment-level subscription to AuthZEN access
+requests. The drafts do not define one yet.
+
+| | |
+|---|---|
+| **Fires when** | `authzen.accessRequestSignals` is on and an access request an application submitted finishes: approved, denied, expired, cancelled or failed |
+| **Does not fire** | for a request a person or a service account submitted, or while the setting is off |
+| **Sent to** | every stream the application owns that delivers the type, once per status across the cluster |
+| **Subject** | the application: `{ "format": "complex", "application": { "format": "opaque", "id": "<identifier>" } }` |
+| **Payload** | `task_id`, `status`, `status_endpoint` and `event_timestamp`. Never the result: the PEP fetches the task with its own credential |
+| **Allowed by** | the application entry's `ssfAllowedEvents`, as for `pep-policies-changed` |
+
+It is a hint. The task's status endpoint is the record a PEP enforces
+from.
 
 ## What never produces a CAEP event
 

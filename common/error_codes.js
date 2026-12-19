@@ -9979,6 +9979,24 @@ const CODES = [
       'is not honoured for that request and is not ended.',
     spec: 'none — the door gives its own disabled refusal (STS-AUTHN-0200, ' +
       'STS-AUTHN-0201)' },
+  { code: 'STS-AUTHN-0643',
+    summary: 'A Continue on a held protocol hop\'s leaving notice was ' +
+      'posted to /authn/leaving from a page of another site (its Origin ' +
+      'or Sec-Fetch-Site). The notice is this service\'s own page, so ' +
+      'nothing is remembered and the browser is not sent anywhere (#2982).',
+    spec: 'HTTP 403, plain text' },
+  { code: 'STS-AUTHN-0644',
+    summary: 'A Continue was posted to /authn/leaving by a browser with no ' +
+      'signed-in session in this realm: it ended, was signed out, or the ' +
+      'cookie was not sent. A Continue ticket belongs to one session ' +
+      '(#2982).',
+    spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0645',
+    summary: 'A Continue posted to /authn/leaving carried no ticket, or one ' +
+      'that is not this session\'s or this realm\'s, has expired ' +
+      '(five minutes), or names nothing Continue may follow. Only this ' +
+      'service mints one, for the address the notice showed (#2982).',
+    spec: 'HTTP 400, plain text' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -16332,6 +16350,26 @@ const CODES = [
       'both registering could not be asked. The sign-in is refused; the ' +
       'next one finds the registration made.',
     spec: 'HTTP 502 page' },
+  { code: 'STS-FED-0272',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token verified, and ' +
+      'its header typ is not at+jwt (or application/at+jwt, compared ' +
+      'case-insensitively): RFC 9068 section 4 step 1. A JWT of another ' +
+      'type, an ID Token signed by the same key among them, is not an ' +
+      'access token (#2980). Refused in every mode.',
+    spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0273',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token verified, and ' +
+      'its aud does not contain the relationship\'s fedAccessTokenAudience: ' +
+      'RFC 9068 section 4 step 4. The partner minted it for another resource ' +
+      '(#2980). Refused in every mode.',
+    spec: 'HTTP 401 page' },
+  { code: 'STS-FED-0274',
+    summary: 'A plain OAuth 2.0 partner\'s JWT access token arrived at a ' +
+      'relationship with no fedAccessTokenAudience, so RFC 9068 section 4 ' +
+      'step 4 has nothing to hold its aud to (#2980). readinessOf() names ' +
+      'the field once fedJwks or fedJwksUri is set; this is the sign-in ' +
+      'that began before it was cleared.',
+    spec: 'HTTP 401 page' },
   { code: 'STS-OIDFED-0001',
     summary: 'A metadata_policy is not the three levels of JSON objects ' +
       'section 6.1.2 describes, or an operator\'s value is of a type ' +
@@ -18192,8 +18230,9 @@ const CODES = [
     spec: 'LDAP result code 50, insufficientAccessRights' },
   { code: 'STS-LDAP-0076',
     summary: 'An add or modify named an attribute the directory maintains ' +
-      'itself: entryUUID or stsProvisionedBy in every mode, and in product ' +
-      'mode createTimestamp, modifyTimestamp and entryDN as well.',
+      'itself: entryUUID, stsProvisionedBy, memberOf, stsMemberOfRole or ' +
+      'stsBackLinkVersion (#1622) in every mode, and in product mode ' +
+      'createTimestamp, modifyTimestamp and entryDN as well.',
     spec: 'LDAP result code 19, constraintViolation' },
   { code: 'STS-LDAP-0077',
     summary: 'A delete or rename of a realm\'s bootstrap administrator ' +
@@ -18955,6 +18994,21 @@ const CODES = [
       'that wrote; the write stands. Evidence for #2615, where a ' +
       'relationship presented a certificate no logged issuance made.',
     spec: 'none — a warning' },
+  { code: 'STS-LDAP-0306',
+    summary: 'The back-link repair (the ldap.back-link-repair scheduler job, ' +
+      '#1622) failed in a realm: memberOf and stsMemberOfRole there are as ' +
+      'the membership writes left them, and the realm keeps the back-link ' +
+      'version it had. The scheduler records the run as failed; the next ' +
+      'run, or Run now on /admin/scheduler, tries again.',
+    spec: 'none — a scheduler run failure' },
+  { code: 'STS-LDAP-0307',
+    summary: 'The back-link upgrade (#1622) dropped memberOf values entries ' +
+      'had written for themselves that no group\'s member list backed: such ' +
+      'a value granted its group until then and grants nothing now. Each ' +
+      'is an audit row, directory.memberof-dropped, naming the entry and ' +
+      'the group; add the person to the group where the membership was ' +
+      'real.',
+    spec: 'none — a logged warning' },
   { code: 'STS-ATTR-0001',
     summary: 'An attribute source\'s driver (or Knex) is not installed: the ' +
       'dialect\'s package is an optional one, installed into the image with ' +
@@ -22714,6 +22768,12 @@ const CODES = [
       'written before the push could not be committed first (#1590). It ' +
       'was not signed badly; the store refused a write.',
     spec: 'none (the transmit report says it was not delivered)' },
+  { code: 'STS-SSF-0169',
+    summary: 'access-request-finished could not be built or sent for an ' +
+      'AuthZEN access request an application submitted (#2022). Logged ' +
+      'and nothing else: the event is a hint, the task\'s status endpoint ' +
+      'is the record the PEP enforces from.',
+    spec: 'none (a log line)' },
   // ===== RISK ==============================================================
   { code: 'STS-RISK-0001',
     summary: 'A dataset import was refused before anything was loaded: the ' +
@@ -29767,6 +29827,57 @@ const CODES = [
       'node\'s delivery and is not this code.',
     spec: 'logged; the callback is not sent now and is tried again by the ' +
       'authzen.access-requests job' },
+  { code: 'STS-AUTHZEN-0163',
+    summary: 'The dependent access request catalog was asked without the ' +
+      'entitlement it is scoped by, or under one the entitlements catalog ' +
+      'does not list (#2022, the CATALOG companion\'s scope_params).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0164',
+    summary: 'The dependent access request catalog was asked while ' +
+      'authzen.accessRequestCatalogScopes is off (#2022).',
+    spec: 'HTTP 403 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0165',
+    summary: 'A submission\'s requested_access.entitlement_scope was ' +
+      'missing where the entitlement chosen has a dependent catalog, was ' +
+      'not one of its items, or was given where it has none (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0166',
+    summary: 'A submission\'s client.actor.assertion did not verify: not a ' +
+      'compact JWS, no key set bound to its issuer assigned to the ' +
+      'authzen-actor-assertion truststore use case, a bad signature, ' +
+      'audience or lifetime, an azp other than the caller, or a sub and ' +
+      'act chain that is not one (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0167',
+    summary: 'A submission carried a client.actor.assertion already ' +
+      'presented: its issuer and jti were claimed by an earlier submission, ' +
+      'at this node or another (#2022).',
+    spec: 'HTTP 400 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0168',
+    summary: 'A submission\'s client.actor.assertion could not be spent, ' +
+      'because the claim store could not be asked; nothing was submitted ' +
+      '(#2022).',
+    spec: 'HTTP 503 problem+json; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0169',
+    summary: 'set-callbacks was refused: more than one of an ' +
+      'application\'s callback URLs was marked subscribe, and an ' +
+      'application has at most one standing subscription (#2022).',
+    spec: 'HTTP 400 { ok: false, errors } on /admin-api; the console ' +
+      'shows it; the code is recorded, not sent' },
+  { code: 'STS-AUTHZEN-0170',
+    summary: 'The first attempt of a standing subscription\'s callback for ' +
+      'one status could not be claimed, because the claim store could not ' +
+      'be asked, so nothing was sent then (#2022). The access-requests job ' +
+      'asks again.',
+    spec: 'logged; the callback is not sent now and is tried again by the ' +
+      'job' },
+  { code: 'STS-AUTHZEN-0171',
+    summary: 'An access request\'s Shared Signals event could not be ' +
+      'claimed, because the claim store could not be asked, so nothing was ' +
+      'sent then (#2022). The access-requests job asks again from this ' +
+      'process.',
+    spec: 'logged; the event is not sent now and is tried again by the ' +
+      'job' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
@@ -30757,8 +30868,10 @@ const CODES = [
   { code: 'STS-ADMIN-0586',
     summary: 'A console role revoke was refused because the person holds the ' +
       'role through a memberOf value on their own entry, which this ' +
-      'console does not write.',
-    spec: 'HTTP 400 (API) or a 303 with error=' },
+      'console does not write. Retired with #1622: a person\'s own ' +
+      'memberOf grants no role, so there is nothing such a revoke could ' +
+      'leave behind.',
+    spec: 'HTTP 400 (API) or a 303 with error=', retired: true },
   { code: 'STS-ADMIN-0587',
     summary: 'The console roles\' directory slot was offered a filler ' +
       'missing required functions and was not installed; the roles read as ' +
@@ -34363,6 +34476,13 @@ const CODES = [
     spec: 'LDAP result code 53, unwillingToPerform; /admin-api and the ' +
       'console HTTP 400 {ok:false, errors}. The code is recorded, not ' +
       'sent' },
+  { code: 'STS-REG-0381',
+    summary: 'groups.claimFromMemberOf, or an application\'s ' +
+      'appGroupsClaimFromMemberOf, is set on and was ignored: both are ' +
+      'retired (#1622). A person\'s own memberOf is never believed, so a ' +
+      'groups claim carries the groups that list them and nothing else. ' +
+      'Said once per process; remove the setting.',
+    spec: 'none — a logged warning' },
   { code: 'STS-DBG-0001',
     summary: 'The debugger was refused to a subject that is not a person, ' +
       'is not named, or did not authenticate.',
@@ -35388,7 +35508,43 @@ const CODES = [
       'name that folds to an existing person\'s could not be ruled out. ' +
       'The link is not spent.',
     spec: 'HTTP 503 "The directory is being indexed. Try again in a few ' +
-      'minutes."' }
+      'minutes."' },
+  { code: 'STS-SREG-0042',
+    summary: 'A sign-in at the sign-in screen was held, before its session ' +
+      'started, because selfService.reacceptance is on and the person\'s ' +
+      'recorded acceptance names an older terms or privacy-notice version ' +
+      'than the one required now. Not a failure: the terms step is drawn ' +
+      'in place of the refusal.',
+    spec: 'the terms step, /authn/terms' },
+  { code: 'STS-SREG-0043',
+    summary: 'A person declined the new terms or privacy notice at the ' +
+      'terms step. Nothing was recorded and no session was started; the ' +
+      'pending sign-in was put back on the sign-in screen with the reason.',
+    spec: 'HTTP 400, next "refused", the sign-in screen says why' },
+  { code: 'STS-SREG-0044',
+    summary: 'An acceptance at the terms step named a version that is no ' +
+      'longer the one required: the setting was changed while the page was ' +
+      'open. Nothing was written; the step is drawn again with the version ' +
+      'required now.',
+    spec: 'HTTP 400 "The terms changed while this page was open."' },
+  { code: 'STS-SREG-0045',
+    summary: 'An acceptance at the terms step could not be recorded: the ' +
+      'person\'s registration lock was held by another act or could not be ' +
+      'asked, or the directory did not store the consent lines. The step ' +
+      'stays, to answer again.',
+    spec: 'HTTP 409 "Your acceptance could not be recorded."' },
+  { code: 'STS-SREG-0046',
+    summary: 'A person with new terms to accept signed in through a door ' +
+      'that cannot draw the terms step (federation, a wallet, SPNEGO, a ' +
+      'certificate). The session started; they are asked at their next ' +
+      'sign-in at the sign-in screen.',
+    spec: 'log only' },
+  { code: 'STS-SREG-0047',
+    summary: 'A marketing-consent change on /account-api/self-service ' +
+      '(an opt-in or a withdrawal) could not take the person\'s ' +
+      'registration lock: another act on the account held it, or the ' +
+      'claim store could not be asked. Nothing was written.',
+    spec: 'HTTP 409 "Another change to this account is being made."' }
   // ===== END ===============================================================
 ];
 

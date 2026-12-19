@@ -143,7 +143,7 @@ What each protocol needs before the relationship is ready:
 | `saml11` | `fedPeer`, `fedSsoUrl`, `fedSigningCertificate` |
 | `wsfed` | `fedPeer`, `fedSsoUrl`, `fedSigningCertificate` |
 | `oidc` | `fedPeer`, `fedSsoUrl`, `fedClientId`, and `fedTokenUrl` for the code flow or `fedJwks` / `fedJwksUri` for `fedResponseType` `id_token` |
-| `oauth2` | `fedPeer`, `fedSsoUrl`, `fedTokenUrl`, `fedClientId`, and `fedUserinfoUrl` (or `fedJwks` / `fedJwksUri` when the access token is a JWT) |
+| `oauth2` | `fedPeer`, `fedSsoUrl`, `fedTokenUrl`, `fedClientId`, and `fedUserinfoUrl` (or `fedJwks` / `fedJwksUri` and `fedAccessTokenAudience` when the access token is a JWT) |
 
 `fedPeer` is the **Partner** box on the create form. It is the partner's
 entityID, issuer or `wtrealm`, and every assertion's issuer is checked
@@ -429,6 +429,30 @@ api federation/enable '{"id":"partner-oauth"}'
 
 Where the profile answer names the person somewhere other than `sub`, `id` or
 `user_id`, set `fedSubjectClaim` to the field's path (for example `data.id`).
+
+### When the access token is a JWT
+
+Set `fedJwks` or `fedJwksUri` instead of `fedUserinfoUrl`, and the person is
+read off the verified access token. **The relationship is then that token's
+resource server, and RFC 9068 section 4 applies in every mode**: the header
+`typ` must be `at+jwt` (or `application/at+jwt`), refused otherwise as
+`STS-FED-0272`, and `aud` must contain `fedAccessTokenAudience`, refused
+otherwise as `STS-FED-0273`. The relationship is not ready until
+`fedAccessTokenAudience` is set; there is no default, because the default
+audience of a token is the partner's choice.
+
+```bash
+api federation/set '{"id":"partner-oauth","field":"fedJwksUri","value":"https://as.partner.example/jwks"}'
+api federation/set '{"id":"partner-oauth","field":"fedAccessTokenAudience","value":"https://sp.example/api"}'
+```
+
+When the value is an absolute URI it is also sent as RFC 8707's `resource`
+parameter in the authorization and token requests, which is how a partner
+that supports resource indicators is asked to address the token to it. Any
+other value is checked and not sent: an iya-sts partner, for example,
+addresses a token to another application's client id when the scope names
+it, so a relationship whose `fedScope` is `profile email hrcloud-api` sets
+`fedAccessTokenAudience` to `hrcloud-api`.
 
 ## Starting a sign-in
 

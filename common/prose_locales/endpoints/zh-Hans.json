@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "离开提示的继续"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML 接口是什么"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "访问申请的权限目录"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "访问申请的从属目录"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -2115,6 +2123,10 @@
     "en": "d10487ebcbc8b238",
     "text": "动态角色步骤"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "新条款步骤"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "一次性代码第二因素步骤"
@@ -2318,6 +2330,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "选择此次登录的动态角色"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "登录后接受或拒绝新条款"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

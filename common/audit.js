@@ -910,6 +910,15 @@ const ACTIONS = [
     label: 'A bound connection ended with an Unbind' },
   { action: 'directory.disconnect', category: 'directory',
     label: 'A bound connection closed without an Unbind' },
+  // WHAT THE memberOf UPGRADE DROPPED (#1622, rcbj's decision of
+  // 2026-12-19): one row per value an entry wrote for itself in its own
+  // memberOf that the group's member list did not back, naming the entry
+  // (the target, and `detail.entry`) and the group (`detail.group`), so an
+  // administrator can add back a membership that was real. Written once per
+  // realm, by `ldap/back_links.ts`'s first repair.
+  { action: 'directory.memberof-dropped', category: 'directory',
+    label: 'The memberOf upgrade dropped a value an entry had written for ' +
+           'itself that its group did not list' },
 
   // Two rather than one, because "this application exists" and "this
   // application did something again" are different facts and a reader filtering

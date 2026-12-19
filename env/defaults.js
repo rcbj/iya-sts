@@ -90,6 +90,7 @@ var config = {
     passwordContextWords: "",                                                                                                          // Words a password may not contain
     outboundEmptyMeansAny: false,                                                                                                      // Read an empty host list as any host
     leavingNoticeTrustsOutboundHosts: false,                                                                                           // Skip the leaving notice for the hosts this service may dial
+    leavingNoticeRemember: true,                                                                                                       // Let a person skip the leaving notice for a site they chose
     maskSensitiveValues: true,                                                                                                         // Mask sensitive values in the console and the portal
     publishBuildInfo: "auto",                                                                                                          // Show the exact build to people who are not administrators
     hstsPreload: false,                                                                                                                // Ask to be on the HSTS preload list
@@ -1419,9 +1420,9 @@ var config = {
 
   // --- XACML -----------------------------------------------------------
   conditionalAccess: {
-    enabled: false,          // Conditional access
-    maxPolicies: 200,        // Conditional access policies a realm may hold
-    signalTtlMinutes: 1440   // How long a shared signal counts
+    enabled: false,         // Conditional access
+    maxPolicies: 200,       // Conditional access policies a realm may hold
+    signalTtlMinutes: 1440  // How long a shared signal counts
   },
 
   // --- AuthZEN ---------------------------------------------------------
@@ -1451,11 +1452,15 @@ var config = {
     accessRequestForm: false,          // Hosted form for access requests
     accessRequestCatalogs: false,      // Catalogs for access requests
     accessRequestCatalogItemFields: false, // Catalog item details on access requests
+    accessRequestCatalogScopes: false, // Dependent catalog on access requests
     accessRequestActor: false,         // Acting parties on access requests
     accessRequestActorRouting: false,  // Route access requests by actor
+    accessRequestActorAssertions: false, // Actor assertions on access requests
     accessRequestBulk: false,          // Bulk access requests
     accessRequestBulkCallbacks: false, // Callbacks on bulk access requests
     accessRequestMaxBulkItems: 16,     // Items in one bulk access request
+    accessRequestStandingCallbacks: false, // Standing access request subscriptions
+    accessRequestSignals: false,       // Access request events over Shared Signals
     callbackAttempts: 5,               // Access request callback attempts
     callbackBackoffS: 60,              // Access request callback backoff (seconds)
     externalPdp: false,                // Ask an external PDP before a token exchange.
@@ -1641,11 +1646,11 @@ var config = {
 
   // --- Group claim -----------------------------------------------------
   groups: {
-    claim: true,             // Carry a groups claim
-    claimName: "groups",     // Claim name
-    claimValue: "cn",        // What names a group
-    claimFromMemberOf: true, // Believe an entry's own memberOf
-    claimMaxBytes: 4096      // Largest groups claim in a token (bytes)
+    claim: true,              // Carry a groups claim
+    claimName: "groups",      // Claim name
+    claimValue: "cn",         // What names a group
+    claimFromMemberOf: false, // Believe an entry's own memberOf (retired, ignored)
+    claimMaxBytes: 4096       // Largest groups claim in a token (bytes)
   },
 
   // --- Roles -----------------------------------------------------------
@@ -2045,6 +2050,7 @@ var config = {
     termsAcceptanceRequired: false,       // Terms acceptance required
     privacyConsentRequired: false,        // Privacy consent required
     marketingConsent: false,              // Offer marketing consent
+    reacceptance: false,                  // Ask again when terms change
     botProtection: false,                 // Bot protection
     accountDeletion: false,               // Account deletion
     sessionManagement: false,             // Session management

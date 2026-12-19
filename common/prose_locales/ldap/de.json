@@ -740,8 +740,8 @@
     "text": "AUTHZEN-ZUGRIFFSANFRAGE-CALLBACK (#1180): eine https-URL, die dieser Client als AuthZEN-PEP als callback.endpoint einer Zugriffsanfrage nennen darf — eine je Wert, genau abgeglichen. Eine Anfrage, die eine andere nennt, wird abgelehnt; dieser Dienst wählt niemals eine Callback-URL an, die allein aus einer Anfrage genommen ist. Gesetzt von einem Administrator, niemals vom Aufrufer."
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN-CALLBACK-WIEDERHOLUNG (#1202): eine registrierte Callback-URL und die Versuche und die Wartezeit, die authzen.callbackAttempts und authzen.callbackBackoffS für sie überschreiben. Der Wert ist die URL, dann attempts=N (1 bis 20) und backoff=S (60 bis 86400), eines von beiden oder beide. Die URL muss außerdem ein Wert von appAuthzenCallbackUri sein. Fehlt der Eintrag, verwendet diese URL die Einstellungen des Vertrauensbereichs. Gesetzt von einem Administrator, niemals vom Aufrufer."
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN-CALLBACK-WIEDERHOLUNG (#1202): eine registrierte Callback-URL und die Versuche und die Wartezeit, die authzen.callbackAttempts und authzen.callbackBackoffS für sie überschreiben. Der Wert ist die URL, dann attempts=N (1 bis 20), backoff=S (60 bis 86400) und subscribe, beliebig viele davon; subscribe (#2022, höchstens eine URL) macht die URL zu einem dauerhaften Abonnement jeder Zugriffsanfrage, die die Anwendung ohne Callback einreicht, solange authzen.accessRequestStandingCallbacks an ist. Die URL muss außerdem ein Wert von appAuthzenCallbackUri sein. Fehlt der Eintrag, verwendet diese URL die Einstellungen des Vertrauensbereichs. Gesetzt von einem Administrator, niemals vom Aufrufer."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -1168,8 +1168,8 @@
     "text": "Ob der Claim den Namen jeder Gruppe oder ihren ganzen DN trägt; überschreibt groups.claimValue. Vertrauende Seiten unterscheiden sich wirklich: eine vergleicht anhand von `cn`, die nächste wurde gegen einen LDAP-DN geschrieben."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "Woher die Gruppen für diese Anwendung gelesen werden; überschreibt groups.claimFromMemberOf — das Attribut memberOf der Person oder eine Suche im Gruppen-Container. Die beiden stimmen in diesem Verzeichnis überein; sie auseinanderzuhalten lohnt, weil das memberOf eines echten Verzeichnisses nachhinken kann."
+    "en": "2b12b14d43e5c22a",
+    "text": "Zurückgezogen und ignoriert (#1622). Es überschrieb groups.claimFromMemberOf, das mit ihm zurückgezogen wurde: Dem eigenen memberOf einer Person wird nie geglaubt, daher trägt der Gruppen-Claim die Gruppen, die sie aufführen, was auch immer hier steht. Ein Eintrag, der es trägt, wird weiter geladen; entfernen Sie es."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

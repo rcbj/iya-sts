@@ -12,6 +12,8 @@
   "common.leaving.held": "在您继续之前不会发送任何内容。取消会留在这里。",
   "common.leaving.continue": "继续",
   "common.leaving.cancel": "取消",
+  "common.leaving.remember": "本次会话期间不再询问 <code>{origin}</code>",
+  "common.leaving.continueRemember": "继续，本次会话期间不再询问 {origin}",
   "saml2.continueToSp": "继续前往服务提供方",
   "saml2.relayStateEchoed": "RelayState：<code>{relayState}</code>，逐字节原样返回",
   "saml2.relayStateNone": "RelayState：请求中没有携带，因此不返回",

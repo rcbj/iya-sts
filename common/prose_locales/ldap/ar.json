@@ -740,8 +740,8 @@
     "text": "رد نداء طلب الوصول في AuthZEN (#1180): عنوان https URL يجوز لهذا العميل، بوصفه AuthZEN PEP، تسميته كـ callback.endpoint لطلب وصول — واحد لكل قيمة، بمطابقة تامة. يُرفض الطلب الذي يسمّي أي عنوان آخر؛ ولا تتصل هذه الخدمة أبداً بعنوان callback URL مأخوذ من الطلب وحده. يعيّنه المسؤول، ولا يعيّنه المستدعي أبداً."
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "إعادة محاولة رد نداء AUTHZEN (#1202): عنوان URL مسجّل لرد النداء، والمحاولات ومهلة التراجع التي تتجاوز authzen.callbackAttempts وauthzen.callbackBackoffS له. القيمة هي العنوان، ثم attempts=N (من 1 إلى 20) وbackoff=S (من 60 إلى 86400)، أحدهما أو كلاهما. يجب أن يكون العنوان أيضًا قيمة appAuthzenCallbackUri. عند الغياب يستخدم هذا العنوان إعدادات نطاق الثقة. يعيّنه المسؤول، ولا يعيّنه المستدعي أبداً."
+    "en": "7f51a7867c109eda",
+    "text": "إعادة محاولة رد نداء AUTHZEN (#1202): عنوان URL مسجّل لرد النداء، والمحاولات ومهلة التراجع التي تتجاوز authzen.callbackAttempts وauthzen.callbackBackoffS له. القيمة هي العنوان، ثم attempts=N (من 1 إلى 20) وbackoff=S (من 60 إلى 86400) وsubscribe، أيٌّ منها؛ ويجعل subscribe (#2022، عنوان واحد على الأكثر) العنوانَ اشتراكًا دائمًا في كل طلب وصول يقدّمه التطبيق دون استدعاء، ما دام authzen.accessRequestStandingCallbacks مفعّلًا. يجب أن يكون العنوان أيضًا قيمة appAuthzenCallbackUri. عند الغياب يستخدم هذا العنوان إعدادات نطاق الثقة. يعيّنه المسؤول، ولا يعيّنه المستدعي أبداً."
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -1168,8 +1168,8 @@
     "text": "ما إذا كانت المطالبة تحمل اسم كل مجموعة أو اسم DN الكامل لها، متجاوزةً groups.claimValue. وتختلف الأطراف المعتمدة فعلًا: يطابق أحدها على `cn`، وكُتب التالي مقابل اسم DN في LDAP."
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "من أين تُقرأ المجموعات لهذا التطبيق، متجاوزًا groups.claimFromMemberOf — من سمة memberOf لدى الشخص، أو من بحث في حاوية المجموعات. ويتفق الاثنان في هذا الدليل؛ ويستحقان أن يُميَّزا لأن memberOf في دليل حقيقي قد يتأخر."
+    "en": "2b12b14d43e5c22a",
+    "text": "مُلغى ويُتجاهَل (#1622). كان يتجاوز groups.claimFromMemberOf، الذي أُلغي معه: لا يُصدَّق memberOf الخاص بالشخص نفسه أبدًا، فتحمل مطالبة المجموعات المجموعات التي تُدرجه أيًّا كانت قيمة هذا. المدخل الذي يحمله ما زال يُحمَّل؛ أزِله."
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

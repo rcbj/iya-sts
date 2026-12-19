@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Continuar del aviso de salida"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Qué es la superficie XACML"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "El catálogo de derechos de una solicitud de acceso"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "El catálogo dependiente de una solicitud de acceso"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -2115,6 +2123,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Paso de roles dinámicos"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Paso de nuevas condiciones"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Paso de segundo factor con código de un solo uso"
@@ -2318,6 +2330,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "Elegir los roles dinámicos de este inicio de sesión"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Aceptar o rechazar nuevas condiciones después de iniciar sesión"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",

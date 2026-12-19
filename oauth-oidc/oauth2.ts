@@ -10877,7 +10877,9 @@ class OAuth2Server {
       '<div><button type="submit">' + t.html('oauthPages.formPost.continue') +
       '</button></div>' +
       '</form>' +
-      (hold ? RedirectNotice.cancelMarkup(t) : '') +
+      (hold ? RedirectNotice.rememberControl(req, t, String(redirectUri),
+                                             'oauth2-form') +
+              RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta"><div>' +
       t.html('oauthPages.formPost.postingTo', { uri: redirectUri }) +
       '</div>' +
@@ -14578,7 +14580,10 @@ class OAuth2Server {
             (holdLeave
               ? ' ' + t.html('handoff.common.leaving.held')
               : '') + '</p>' +
-            (holdLeave ? RedirectNotice.cancelMarkup(t) : '')
+            (holdLeave
+              ? RedirectNotice.rememberControl(req, t, checked) +
+                RedirectNotice.cancelMarkup(t)
+              : '')
           : '');
       // SECTION 4's RETURN (#122, 2026-09-22). The specification has the
       // provider send the browser on to post_logout_redirect_uri once the

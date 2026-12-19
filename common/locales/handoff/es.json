@@ -12,6 +12,8 @@
   "common.leaving.held": "No se envía nada hasta que continúe. Cancelar se queda aquí.",
   "common.leaving.continue": "Continuar",
   "common.leaving.cancel": "Cancelar",
+  "common.leaving.remember": "No volver a preguntar por <code>{origin}</code> durante esta sesión",
+  "common.leaving.continueRemember": "Continuar y no volver a preguntar por {origin} durante esta sesión",
   "saml2.continueToSp": "Continuar al proveedor de servicios",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, devuelto byte a byte",
   "saml2.relayStateNone": "RelayState: la solicitud no traía ninguno, así que no se devuelve ninguno",

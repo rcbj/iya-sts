@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "عند التشغيل، يتوقف تنقل المتصفح الذي سيغادر نحو طرف معتمد مسجّل أو شريك اتحاد على صفحة تعرض العنوان، مع متابعة وإلغاء. يشمل ذلك إعادة توجيه التفويض، وإرسال نموذج، ورد SAML أو WS-Federation، وتسليم الاتحاد، وإعادة التوجيه بعد تسجيل الخروج. عند الإيقاف تغادر هذه القفزات فورًا، وهذا هو الافتراضي في التطوير. البرنامج الذي لا يرسل ترويسات تنقل المتصفح يُرسَل في الحالتين، والعنوان على هذه الخدمة لا يسأل. وضع المنتج مفعّل افتراضيًا."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "السماح للشخص بتخطي إشعار المغادرة لموقع اختاره"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "عند التشغيل، يحتوي الإشعار الذي يظهر قبل أن يغادر رابط أو إعادة توجيه بروتوكول هذه الخدمة على مربع غير محدد، يتخطى الإشعار لذلك الموقع لبقية الجلسة بمجرد أن يتابع الشخص وهو محدد. يُحفظ للموقع (مخططه ومضيفه ومنفذه)، وللشخص الذي سجّل الدخول، ولجلسة تسجيل الدخول هذه فقط، ويُنسى عند تسجيل الخروج. لا يُحفظ الإلغاء أبدًا. عند الإيقاف، لا يظهر أي مربع ويسأل كل إشعار من جديد."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "إخفاء القيم الحساسة في وحدة التحكم والبوابة"
@@ -9855,6 +9863,14 @@
     "en": "35e36ca0ed814838",
     "text": "أعضاء Catalog Item في ملف AuthZEN Access Request Catalog، القسم 8 (#2022): risk_level وowner للاستحقاق، من entitlement-risk وentitlement-owner في الـ advice (value|text)، وgranted: true حيث يحمل الموضوع بالفعل موافقة سارية عليه طلبها المستدعي نفسه للمجموعة نفسها (tuple). معلومات للـ PEP، وليست قرارًا أبدًا. يتطلب authzen.accessRequestCatalogs. عند الإيقاف يكون البند قيمته وتسميته فقط."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "الفهرس التابع في طلبات الوصول"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "scope_params في ملف AuthZEN Access Request Catalog (#2022): حيث يعطي الـ advice بنود entitlement-scope (entitlement|value|label)، يسمّي Catalogs Document حقلًا ثانيًا، requested_access.entitlement_scope، يُقيَّد Catalog Endpoint الخاص به بالاستحقاق المختار (معامل النطاق الوحيد المقبول)، ويجب أن يختار التقديم أحد بنوده لذلك الاستحقاق. تحمله الموافقة إلى السياسة حقيقةً موثوقة. يتطلب authzen.accessRequestCatalogs. عند الإيقاف تُتجاهل بنود الـ advice."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "الأطراف الفاعلة في طلبات الوصول"
@@ -9870,6 +9886,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "توجيه الموافقة بحسب فاعل (#2022، ملف AuthZEN Actor Delegation، القسم 3): حيث يسمّي الـ advice في رفض قابل للطلب approver-actor-owners، يكون مالكو كل تطبيق أو حساب خدمة في نطاق الثقة هذا تسمّيه سلسلة client.actor المُتحقَّق منها في الطلب معتمدين أيضًا: يُدرَجون ويُراسَلون بالبريد ويكونون مؤهلين بموجب سياسة التحكم في الوصول. يتطلب authzen.accessRequestActor. عند الإيقاف لا يُوجَّه ذلك الـ advice إلى أحد."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "تأكيدات الأطراف الفاعلة في طلبات الوصول"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "دليل هذه الخدمة الخاص على سلسلة أطراف فاعلة (#2022)، إلى حين صدور ملف AuthZEN Actor Delegation: client.actor.assertion، وهو JWT يكفل iss فيه السلسلة (sub، ثم act)، جمهوره (audience) نقطة نهاية طلبات الوصول في نطاق الثقة هذا، وazp فيه هو الـ PEP المقدِّم، لا يعيش أكثر من عشر دقائق، ويُستهلك مرة واحدة. يُتحقق منه مقابل مجموعات المفاتيح التي تسمّيها حالة استخدام مخزن الثقة authzen-actor-assertion والمرتبطة بـ actor-issuer:<iss>. يتطلب authzen.accessRequestActor. عند الإيقاف يُتجاهل العضو."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9894,6 +9918,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "أكبر عدد من البنود يجوز أن يحمله طلب وصول مجمّع واحد (#1204). يُحسب كل منها ضمن authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "اشتراكات دائمة في طلبات الوصول"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "اشتراك هذه الخدمة الخاص في الأحداث على مستوى النشر (#2022)، إلى حين صدور مسودات AuthZEN: عنوان URL للاستدعاء لدى تطبيق، مُعلَّم بـ subscribe في set-callbacks (واحد على الأكثر)، يتلقى كل حدث لكل طلب وصول يقدّمه التطبيق دون استدعاء خاص به، ويُرسَل ويُعاد محاولته كما يُرسَل استدعاء الطلب، مرة واحدة لكل حدث عبر العنقود. عند الإيقاف تُحفظ العلامة وتُتجاهل."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "أحداث طلبات الوصول عبر Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "اشتراك هذه الخدمة الخاص في الأحداث على مستوى النشر عبر Shared Signals (#2022)، إلى حين صدور مسودات AuthZEN: كل طلب وصول قدّمه تطبيق يرسل urn:iya:sts:secevent:event-type:access-request-finished إلى التدفقات التي يملكها التطبيق حين ينتهي، مرة واحدة لكل حالة عبر العنقود. يحمل المهمة ونقطة نهاية حالتها، ولا يحمل النتيجة أبدًا. عند الإيقاف لا يُرسَل شيء."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11212,12 +11252,12 @@
     "text": "ما إذا كانت كل قيمة الاسم الشائع للمجموعة (`developers`) أو اسمها المميز كاملًا (`cn=developers,ou=groups,dc=example,dc=com`). وكلاهما ما يفعله موفّر هوية حقيقي: يرسل موفّر OIDC الأسماء عادة ويرسل Active Directory الأسماء المميزة، والعميل الذي لم يحلّل سوى أحدهما لم يسلك المسار الآخر قط."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "تصديق memberOf الخاص بالإدخال نفسه"
+    "en": "3ce1c3f52d3c2951",
+    "text": "تصديق memberOf الخاص بالإدخال نفسه (مُلغى، يُتجاهل)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "ما إذا كانت مجموعة يسمّيها `memberOf` الخاص بالشخص تُعد عضوية عندما لا يذكر إدخال المجموعة ذلك الشخص في المقابل. لا شيء في هذا الدليل يصون memberOf — وليست سمة قياسية أصلًا — فالعميل الذي يكتبها ينشئ هذا الخلاف بعينه، و/admin/groups موجودة جزئيًا لإظهاره. هذا الإعداد هو الجانب الذي يصدّقه الرمز. مُشغَّل افتراضيًا، لأن العميل الذي كتب memberOf ولم يحصل على مطالبة لم يُخبَر بسبب ذلك؛ والإيقاف هو ما يُبقي إدخال المجموعة السلطة الوحيدة. وفي الحالتين يجب أن تكون المجموعة موجودة هنا — فـ memberOf الذي لا يسمّي شيئًا لا يخترع مجموعة تُوضع في رمز."
+    "en": "2fb69449ede4dcb2",
+    "text": "أُلغي في 2026-12-19 ويُتجاهَل. لا يُصدَّق memberOf الخاص بالشخص نفسه أبدًا: يصونه الدليل من المجموعات التي تُدرجه، ولا يجوز لأي عميل كتابته، ولا تحمل مطالبة المجموعات إلا المجموعات التي تُدرج الشخص. ما زال الإعداد يُقبَل، فالتكوين الذي يُسمّيه يواصل الإقلاع؛ وعند تشغيله لا يغيّر شيئًا ويُسجَّل مرة لكل عملية (STS-REG-0381). أزِله."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14558,6 +14598,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "السؤال مجددًا عند تغيّر الشروط"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "يُطلب من الشخص الذي يذكر قبوله المسجَّل إصدارًا من الشروط أو من إشعار الخصوصية أقدم من الإصدار المطلوب الآن أن يقبل الإصدار الجديد بعد تسجيل الدخول في شاشة تسجيل الدخول، قبل بدء الجلسة. الرفض لا يبدأ أي جلسة. لا يُسأل الشخص الذي ليس له قبول مسجَّل. يتطلب تشغيل الخدمة الذاتية."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

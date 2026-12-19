@@ -607,22 +607,6 @@
     "en": "b12dd09efefaa6bd",
     "text": "直到目錄以索引無法併入的方式被寫入；下次查詢時會重建。每個領域一個索引。"
   },
-  "caches.store.ldap.memberof-claims.title": {
-    "en": "e11214f5dcb2df7b",
-    "text": "memberOf 宣告，依群組"
-  },
-  "caches.store.ldap.memberof-claims.description": {
-    "en": "a8b814b367bde432",
-    "text": "對每個群組，列出自身 memberOf 指名該群組的項目，使群組與名冊頁面不必為每個群組走訪一次領域（#352）。"
-  },
-  "caches.store.ldap.memberof-claims.bound": {
-    "en": "1c452f55ba1fa07a",
-    "text": "結構性：每個領域一個索引，每個 memberOf 值一列。"
-  },
-  "caches.store.ldap.memberof-claims.lifetime": {
-    "en": "f929877e04baf8dc",
-    "text": "直到目錄下一次在任何位置被寫入。"
-  },
   "caches.store.ldap.person-keys.title": {
     "en": "3ebad5ed26bc69ee",
     "text": "人員，作為已排序的鍵"

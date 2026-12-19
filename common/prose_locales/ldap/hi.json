@@ -740,8 +740,8 @@
     "text": "AuthZEN पहुँच-अनुरोध कॉलबैक (#1180): एक https URL जिसका यह क्लाइंट, AuthZEN PEP के रूप में, किसी पहुँच अनुरोध के callback.endpoint के रूप में नाम ले सकता है — प्रति मान एक, ठीक-ठीक मिलान। किसी अन्य का नाम लेने वाला अनुरोध अस्वीकार होता है; यह सेवा केवल अनुरोध से लिया गया कॉलबैक URL कभी डायल नहीं करती। व्यवस्थापक द्वारा सेट, कभी कॉल करने वाले द्वारा नहीं।"
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN कॉलबैक पुनःप्रयास (#1202): एक पंजीकृत कॉलबैक URL और वे प्रयास तथा बैकऑफ़ जो उसके लिए authzen.callbackAttempts और authzen.callbackBackoffS को ओवरराइड करते हैं। मान URL है, फिर attempts=N (1 से 20) और backoff=S (60 से 86400), एक या दोनों। URL को appAuthzenCallbackUri का मान भी होना चाहिए। अनुपस्थित होने पर वह URL क्षेत्र की सेटिंग का उपयोग करता है। व्यवस्थापक द्वारा सेट, कभी कॉल करने वाले द्वारा नहीं।"
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN कॉलबैक पुनःप्रयास (#1202): एक पंजीकृत कॉलबैक URL और वे प्रयास तथा बैकऑफ़ जो उसके लिए authzen.callbackAttempts और authzen.callbackBackoffS को ओवरराइड करते हैं। मान URL है, फिर attempts=N (1 से 20), backoff=S (60 से 86400) और subscribe, इनमें से कोई भी; subscribe (#2022, अधिकतम एक URL) URL को उस हर एक्सेस अनुरोध की स्थायी सदस्यता बना देता है जिसे एप्लिकेशन बिना callback के सबमिट करता है, जब तक authzen.accessRequestStandingCallbacks चालू है। URL को appAuthzenCallbackUri का मान भी होना चाहिए। अनुपस्थित होने पर वह URL क्षेत्र की सेटिंग का उपयोग करता है। व्यवस्थापक द्वारा सेट, कभी कॉल करने वाले द्वारा नहीं।"
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -1168,8 +1168,8 @@
     "text": "दावा प्रत्येक समूह का नाम लेकर चलता है या उसका पूरा DN, groups.claimValue को ओवरराइड करते हुए। रिलाइंग पार्टियाँ सच में भिन्न होती हैं: एक `cn` पर मेल खाती है और अगली LDAP DN के विरुद्ध लिखी गई थी।"
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "इस अनुप्रयोग के लिए समूह कहाँ से पढ़े जाते हैं, groups.claimFromMemberOf को ओवरराइड करते हुए — व्यक्ति की memberOf विशेषता, या समूह कंटेनर की खोज। इस निर्देशिका में दोनों मेल खाते हैं; उन्हें अलग बताना इसलिए सार्थक है कि वास्तविक निर्देशिका की memberOf पिछड़ सकती है।"
+    "en": "2b12b14d43e5c22a",
+    "text": "सेवानिवृत्त और अनदेखा (#1622)। यह groups.claimFromMemberOf को ओवरराइड करता था, जो इसके साथ सेवानिवृत्त हुआ: व्यक्ति के अपने memberOf पर कभी विश्वास नहीं किया जाता, इसलिए समूह दावा उन समूहों को ले जाता है जो उसे सूचीबद्ध करते हैं, चाहे इसमें कुछ भी हो। इसे रखने वाली प्रविष्टि अब भी लोड होती है; इसे हटाएँ।"
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

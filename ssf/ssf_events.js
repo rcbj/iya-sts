@@ -442,6 +442,25 @@ const GENERATORS = {
     log.debug("Leaving generate().");
     return payload;
   },
+  // AN AUTHZEN ACCESS REQUEST FINISHED (#2022): which task, how, and where
+  // its status is read. No result, ever: the PEP reads it with its own
+  // credential.
+  [STS_PREFIX + 'access-request-finished']: function (values) {
+    log.debug("Entering generate().");
+    const v = values || {};
+    const payload = {
+      task_id: String(v.task_id || ''),
+      // A status the model does not hold (none, for a sample built from
+      // no values) is written as `approved`, so the payload is always one.
+      status: ['approved', 'denied', 'expired', 'cancelled', 'failed']
+        .indexOf(String(v.status)) >= 0 ? String(v.status) : 'approved',
+      status_endpoint: String(v.status_endpoint || ''),
+      event_timestamp: Number(v.event_timestamp) ||
+                       Math.floor(Date.now() / 1000)
+    };
+    log.debug("Leaving generate().");
+    return payload;
+  },
   [STS_PREFIX + 'announcement']: function (values) {
     log.debug("Entering generate().");
     const v = values || {};
@@ -575,7 +594,8 @@ const RISC_EVENTS = familyRows('risc');
 
 /**
  * This service's own event types, about its keys and its people; only
- * `pep-policies-changed` has a subject (the application, #2028).
+ * `pep-policies-changed` (#2028) and `access-request-finished` (#2022)
+ * have a subject, the application.
  */
 const STS_EVENTS = familyRows('sts');
 
@@ -1453,6 +1473,11 @@ module.exports = {
    * application that what it pulls changed (#2028).
    */
   PEP_POLICIES_CHANGED: STS_PREFIX + 'pep-policies-changed',
+  /**
+   * This service's event type telling an application that an AuthZEN
+   * access request it submitted finished (#2022).
+   */
+  ACCESS_REQUEST_FINISHED: STS_PREFIX + 'access-request-finished',
   STATUSES: STATUSES,
   supportedEventUris: supportedEventUris,
   validateEvent: validateEvent,

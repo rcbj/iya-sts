@@ -2163,6 +2163,29 @@ const SETTINGS = [
                  'headers is sent on either way, and an address on this ' +
                  'service does not ask. Product mode defaults to on.' },
 
+  // A CONTINUE CAN BE REMEMBERED (#2982, rcbj 2026-12-19: "Remember this
+  // decision for each user / session"). Both notices offer a box, never
+  // ticked by default, that keeps one destination ORIGIN for the person
+  // and the session: the browser notice in the tab's sessionStorage under
+  // the signed-in subject (`common/web_leaving.ts`), the protocol notice
+  // on the sign-on session (`common/redirect_notice.ts`). Only a Continue
+  // is kept, never a Cancel. On in both modes, as rcbj asked: the address
+  // has been shown once and the person chose to go on. Off, no box is
+  // drawn and nothing kept is honoured, so turning it off asks again at
+  // once.
+  { key: 'security.leavingNoticeRemember', group: 'Web security',
+    label: 'Let a person skip the leaving notice for a site they chose',
+    env: 'STS_SECURITY_LEAVING_NOTICE_REMEMBER', type: 'bool',
+    dflt: true, runtime: true,
+    description: 'On, the notice shown before a link or a protocol ' +
+                 'redirect leaves this service has a box, not ticked, ' +
+                 'that skips the notice for that site for the rest of the ' +
+                 'session once the person continues with it ticked. It is ' +
+                 'kept for the site (its scheme, host and port), for the ' +
+                 'person signed in and for this sign-on session only, and ' +
+                 'it is forgotten at sign-out. Cancel is never kept. Off, ' +
+                 'no box is drawn and every notice asks again.' },
+
   // SENSITIVE VALUES MASKED (ASVS 5.0.0 14.2.6): the console and the portal
   // draw a telephone number, a date of birth, a home address, identity
   // evidence or a custom attribute a realm marked masked as dots with a
@@ -18142,7 +18165,7 @@ const SETTINGS = [
 
   // WHAT A PERSON MAY CHANGE ON THEIR OWN ENTRY OVER THE SOCKET, in product
   // mode (2026-09-12). An ALLOWLIST because the directory is schemaless and the
-  // names that matter look ordinary — `memberOf` grants the console roles,
+  // names that matter look ordinary — `memberOf` is the membership back-link,
   // `employeeType` is what the seeded XACML policy decides on, `mail` and `cn`
   // are asserted in tokens. `ldap/ldap_server.js`'s `directoryWriteRefusal()`
   // argues the rule this list is one half of. Per realm, like every runtime
@@ -19321,6 +19344,21 @@ const SETTINGS = [
                  'tuple. Informational for the PEP, never a decision. ' +
                  'Needs authzen.accessRequestCatalogs. Off, an item is its ' +
                  'value and label only.' },
+  { key: 'authzen.accessRequestCatalogScopes', group: 'AuthZEN',
+    label: 'Dependent catalog on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_CATALOG_SCOPES', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'The AuthZEN Access Request Catalog Profile\'s ' +
+                 'scope_params (#2022): where the advice gives ' +
+                 'entitlement-scope items (entitlement|value|label), the ' +
+                 'Catalogs Document names a second field, ' +
+                 'requested_access.entitlement_scope, whose Catalog ' +
+                 'Endpoint is scoped by the entitlement chosen (the one ' +
+                 'scope parameter accepted), and a submission must choose ' +
+                 'one of its items for that entitlement. The approval ' +
+                 'carries it to the policy as a trusted fact. Needs ' +
+                 'authzen.accessRequestCatalogs. Off, the advice\'s items ' +
+                 'are ignored.' },
   { key: 'authzen.accessRequestActor', group: 'AuthZEN',
     label: 'Acting parties on access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR', type: 'bool', dflt: false,
@@ -19346,6 +19384,19 @@ const SETTINGS = [
                  'access-control policy. Needs ' +
                  'authzen.accessRequestActor. Off, that advice routes to ' +
                  'nobody.' },
+  { key: 'authzen.accessRequestActorAssertions', group: 'AuthZEN',
+    label: 'Actor assertions on access requests',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_ACTOR_ASSERTIONS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'This service\'s own proof of an actor chain (#2022), ' +
+                 'pending the AuthZEN Actor Delegation Profile: ' +
+                 'client.actor.assertion, a JWT whose iss vouches for the ' +
+                 'chain (sub, then act), audienced to this realm\'s ' +
+                 'access request endpoint, azp the submitting PEP, living ' +
+                 'at most ten minutes, spent once. Verified against the ' +
+                 'key sets the authzen-actor-assertion truststore use ' +
+                 'case names that are bound to actor-issuer:<iss>. Needs ' +
+                 'authzen.accessRequestActor. Off, the member is ignored.' },
   { key: 'authzen.accessRequestBulk', group: 'AuthZEN',
     label: 'Bulk access requests',
     env: 'STS_AUTHZEN_ACCESS_REQUEST_BULK', type: 'bool', dflt: false,
@@ -19378,6 +19429,29 @@ const SETTINGS = [
     description: 'The most items one bulk access request may carry ' +
                  '(#1204). Each counts against ' +
                  'authzen.accessRequestMaxPending.' },
+  { key: 'authzen.accessRequestStandingCallbacks', group: 'AuthZEN',
+    label: 'Standing access request subscriptions',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_STANDING_CALLBACKS', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'This service\'s own deployment-level event subscription ' +
+                 '(#2022), pending the AuthZEN drafts: an application\'s ' +
+                 'callback URL marked subscribe in set-callbacks (at most ' +
+                 'one) receives every event of every access request the ' +
+                 'application submits without a callback of its own, sent ' +
+                 'and retried as a request\'s callback is, once per event ' +
+                 'across the cluster. Off, the mark is kept and ignored.' },
+  { key: 'authzen.accessRequestSignals', group: 'AuthZEN',
+    label: 'Access request events over Shared Signals',
+    env: 'STS_AUTHZEN_ACCESS_REQUEST_SIGNALS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'This service\'s own deployment-level event subscription ' +
+                 'over Shared Signals (#2022), pending the AuthZEN drafts: ' +
+                 'each access request an application submitted sends ' +
+                 'urn:iya:sts:secevent:event-type:access-request-finished ' +
+                 'to the streams the application owns once it finishes, ' +
+                 'once per status across the cluster. It carries the task ' +
+                 'and its status endpoint, never the result. Off, nothing ' +
+                 'is sent.' },
   { key: 'authzen.callbackAttempts', group: 'AuthZEN',
     label: 'Access request callback attempts',
     env: 'STS_AUTHZEN_CALLBACK_ATTEMPTS', type: 'int',
@@ -21538,22 +21612,25 @@ const SETTINGS = [
                  'DNs — and a client that has only ever parsed one of them ' +
                  'has never run the other path.' },
 
+  // RETIRED ON 2026-12-19 (#1622, rcbj's decision): a person's own memberOf
+  // is never believed, so there is nothing left for this to choose. The row
+  // STAYS, as xacml.pepNotifyAllowHttp's did, so an appconfig file, the
+  // environment or a stored value naming it still loads — an older env/ copy
+  // carries `claimFromMemberOf: true` — and the value is ignored, said once
+  // per process by `common/group_claims.ts` (STS-REG-0381). The default is
+  // off now, so only a value somebody set is reported.
   { key: 'groups.claimFromMemberOf', group: 'Group claim',
-    label: 'Believe an entry\'s own memberOf',
-    env: 'STS_GROUPS_CLAIM_FROM_MEMBEROF', type: 'bool', dflt: true,
+    label: 'Believe an entry\'s own memberOf (retired, ignored)',
+    env: 'STS_GROUPS_CLAIM_FROM_MEMBEROF', type: 'bool', dflt: false,
     runtime: true,
-    description: 'Whether a group named by the PERSON\'S own `memberOf` ' +
-                 'counts as membership when the group entry does not list ' +
-                 'them back. Nothing in this directory maintains memberOf — ' +
-                 'it is not even a standard attribute — so a client that ' +
-                 'writes it creates exactly that disagreement, and ' +
-                 '/admin/groups exists partly to SHOW it. This setting is ' +
-                 'which side of it a token believes. On by default, because ' +
-                 'a client that wrote memberOf and got no claim has been ' +
-                 'told nothing about why; off is how the group entry stays ' +
-                 'the only authority. Either way the group has to EXIST here ' +
-                 '— a memberOf naming nothing does not invent a group to put ' +
-                 'in a token.' },
+    description: 'RETIRED ON 2026-12-19 AND IGNORED. A person\'s own ' +
+                 'memberOf is never believed: the directory keeps it from ' +
+                 'the groups that list them, no client may write it, and a ' +
+                 'groups claim carries the groups that list a person and ' +
+                 'nothing else. The setting is still accepted, so a ' +
+                 'configuration that names it keeps starting; turned on, it ' +
+                 'changes nothing and is logged once per process ' +
+                 '(STS-REG-0381). Remove it.' },
 
   // THE CAP (#2247, ASVS 5.0.0 4.2.5): the groups claim's share of an access
   // token or ID Token, past which it is an OpenID Connect Core section 5.6.2
@@ -26243,6 +26320,18 @@ const SETTINGS = [
     description: 'Registration may offer an optional marketing checkbox. ' +
                  'It does not deny registration. Withdrawal stays available ' +
                  'after this is turned off, while Self-service stays on.' },
+  // #1395 (rcbj, 2026-12-19): asking a person who signs in to accept a
+  // terms or privacy-notice version newer than the one they accepted.
+  { key: 'selfService.reacceptance', group: 'Self-service',
+    label: 'Ask again when terms change',
+    env: 'STS_SELF_SERVICE_REACCEPTANCE', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'A person whose recorded acceptance names an older terms ' +
+                 'or privacy-notice version than the one required now is ' +
+                 'asked to accept the new one after signing in at the ' +
+                 'sign-in screen, before the session starts. Declining ' +
+                 'starts no session. A person with no recorded acceptance ' +
+                 'is not asked. Needs Self-service on.' },
   { key: 'selfService.botProtection', group: 'Self-service',
     label: 'Bot protection',
     env: 'STS_SELF_SERVICE_BOT_PROTECTION', type: 'bool', dflt: false,
@@ -28286,8 +28375,7 @@ const CLAIM_SHAPING_SETTINGS = {
   'roles.claimName': 'roles.claimName',
   'groups.claim': 'groups.claimName',
   'groups.claimName': 'groups.claimName',
-  'groups.claimValue': 'groups.claimName',
-  'groups.claimFromMemberOf': 'groups.claimName'
+  'groups.claimValue': 'groups.claimName'
 };
 
 // What a claim-shaping setting and its claim's name are before a write, or

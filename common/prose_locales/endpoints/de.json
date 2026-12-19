@@ -1,4 +1,8 @@
 {
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "Fortfahren beim Hinweis beim Verlassen"
+  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "Was die XACML-Oberfläche ist"
@@ -106,6 +110,10 @@
   "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlements.name": {
     "en": "2fc2571728b32fa3",
     "text": "Der Berechtigungskatalog einer Zugriffsanfrage"
+  },
+  "endpoints.route./access/v1/access-requests/catalogs/:evaluation/entitlement-scopes.name": {
+    "en": "5f8ce1079e6acc57",
+    "text": "Der abhängige Katalog einer Zugriffsanfrage"
   },
   "endpoints.route./access/v1/access-requests/:id.name": {
     "en": "c8bcbb33d07cfb8f",
@@ -2115,6 +2123,10 @@
     "en": "d10487ebcbc8b238",
     "text": "Schritt für dynamische Rollen"
   },
+  "endpoints.route./authn/terms.name": {
+    "en": "640014a246a14612",
+    "text": "Schritt für neue Bedingungen"
+  },
   "endpoints.route./authn/totp.name": {
     "en": "a89de574ee2c21ab",
     "text": "Schritt des zweiten Faktors per Einmalcode"
@@ -2318,6 +2330,10 @@
   "endpoints.route./authn-api/mfa/:id/roles.name": {
     "en": "77d2211c8b1e2d93",
     "text": "Die dynamischen Rollen dieser Anmeldung wählen"
+  },
+  "endpoints.route./authn-api/mfa/:id/terms.name": {
+    "en": "e006aeeccc3d8fcb",
+    "text": "Neue Bedingungen nach der Anmeldung annehmen oder ablehnen"
   },
   "endpoints.route./authn-api/mfa/:id/email/send.name": {
     "en": "f974b23b7838f712",
