@@ -2,6 +2,7 @@
 title: "The KDC resolves enterprise names (UPNs) in the AS exchange and S4U2Self"
 kind: fixed
 issue: 2705
+pr: 2955
 ---
 
 The KDC read an NT-ENTERPRISE name (RFC 6806 section 5), such as the
