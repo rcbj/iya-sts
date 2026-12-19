@@ -32,5 +32,5 @@
 # release's own notes page draw LTS beside the line. A row without it is a
 # standard line. The release tooling does not read it yet (#2992).
 - { folder: v1.2.x, nav: v1-2-x, label: "1.2.x", note: "latest", status: "Prerelease", lts: true, was: v1.2.0 }
-- { folder: v1.1.x, nav: v1-1-x, label: "1.1.x", note: "release line", ref: v1.1.0, was: v1.1.0 }
+- { folder: v1.1.x, nav: v1-1-x, label: "1.1.x", note: "release line", ref: v1.1.1, was: v1.1.0 }
 - { folder: v1.0.0, nav: v1-0-0, label: "1.0.0", note: "release", ref: v1.0.0 }
