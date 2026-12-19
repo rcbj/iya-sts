@@ -42,6 +42,9 @@
 //      ([MS-SFU] 2.2.2), and checks the reply's under the same key; this
 //      KDC tried only the TGT session key and refused every one. The suite's
 //      own client sent no subkey, which is why sections 1 and 2 passed.
+//      Then `kvno -U person@REALM` and `kvno -U <mail>` (#2705): kvno
+//      sends the name as NT-ENTERPRISE, one component, and the KDC answers
+//      the canonical person, so the S4U2Proxy after it works too.
 //
 // OWNED HERE (local: true): the policy is this repository's own.
 // ---------------------------------------------------------------------------
@@ -554,9 +557,10 @@ async function mitSection(w) {
   const keytab = path.join(MIT.dir, "front.keytab");
   fs.writeFileSync(keytab, Buffer.from(String(w.keytabs.front), "base64"));
   const front = idOf("front");
-  // The BARE name, as `kvno -U bob` is typed: MIT before 1.20 parses -U as
-  // an NT-ENTERPRISE name, so `bob@REALM` would arrive as the one component
-  // "bob@REALM", which this KDC does not resolve as a UPN.
+  // The BARE name, as `kvno -U bob` is typed. MIT's kvno parses -U as an
+  // NT-ENTERPRISE name (KRB5_PRINCIPAL_PARSE_ENTERPRISE), so `bob@REALM`
+  // arrives as the one component "bob@REALM" — resolved as a UPN since
+  // #2705, sections 5h to 5j.
   const me = PERSON;
   let run = mit("kinit", ["-k", "-t", keytab, front], "cc-front", "kinit");
   check("5a. kinit -k -t with the front end's keytab: a TGT", function () {
@@ -600,6 +604,34 @@ async function mitSection(w) {
   run = mit("kvno", ["-U", me, "-P", idOf("back")], "cc-front-fast",
             "classic-fast");
   check("5g. kvno -U -P over FAST: S4U2Self then S4U2Proxy", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+  });
+  // NT-ENTERPRISE NAMES (#2705): `kvno -U user@REALM` sends the one
+  // component "user@REALM" — first in the AS-REQ MIT uses to learn the
+  // user's realm (k5_identify_realm()), then in PA-FOR-USER and
+  // PA-S4U-X509-USER — and expects the reply's S4UUserID name in the
+  // ticket. The KDC answers the canonical person. Until #2705 the name was
+  // an account of its own, nobody's to impersonate, so the S4U2Proxy after
+  // it was refused KDC_ERR_BADOPTION.
+  run = mit("kvno", ["-k", keytab, "-U", me + "@" + K.realm, front],
+            "cc-front", "self-upn");
+  check("5h. kvno -U person@REALM (the implicit UPN, an enterprise name): " +
+        "a ticket to the front end for the person, which its keytab opens " +
+        "(#2705)", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+    assert.ok(/keytab entry valid/.test(run.stdout), mitSays(run));
+  });
+  run = mit("kvno", ["-U", me + "@" + K.realm, "-P", idOf("back")],
+            "cc-front", "classic-upn");
+  check("5i. kvno -U person@REALM -P to the back end: S4U2Self then " +
+        "classic S4U2Proxy, the evidence forwardable for the person " +
+        "(#2705)", function () {
+    assert.strictEqual(run.status, 0, mitSays(run));
+  });
+  run = mit("kvno", ["-U", me + "@s4u.test", "-P", idOf("back")],
+            "cc-front", "classic-mail");
+  check("5j. kvno -U <the person's mail> -P to the back end: the enterprise " +
+        "name resolved by mail (#2705)", function () {
     assert.strictEqual(run.status, 0, mitSays(run));
   });
   try {

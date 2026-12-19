@@ -22,6 +22,8 @@
   "nav.pseudonyms.heading": "Names you can sign in with",
   "nav.claim-languages.label": "Claim languages",
   "nav.claim-languages.heading": "Names and addresses in another language",
+  "nav.self-service.label": "Self-service",
+  "nav.self-service.heading": "Manage your account",
   "section.owned.title": "Resources I own",
   "section.owned.what": "The roles, groups, service accounts and applications that name you, or a group you are in, as an owner.",
   "nav.owned.roles.label": "Roles",

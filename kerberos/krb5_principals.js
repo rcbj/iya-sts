@@ -2975,6 +2975,182 @@ function personDisabled(nameComponents, realm) {
 }
 
 // ---------------------------------------------------------------------------
+// AN NT-ENTERPRISE NAME (#2705; RFC 6806 section 5, [MS-SFU] 3.1.5.1.1.1).
+//
+// An enterprise name is ONE component, `user@suffix` — a user principal name
+// — in the realm the client sent it to. MIT's `kvno -U bob@EXAMPLE.COM` (and
+// `kinit -E`) sends one, and so does a Windows service doing S4U2Self for a
+// UPN. Until #2705 nothing here read the name type: the component
+// `bob@EXAMPLE.COM` was looked up as a username, created on first sight in
+// development (an account nobody may impersonate, so the S4U2Proxy after it
+// failed on a non-forwardable ticket) and unknown in product.
+//
+// It is resolved to the PERSON the directory says it names, in this order,
+// the first that names anybody winning:
+//
+//   1. an entry whose `userPrincipalName` is the name, ignoring case — AD's
+//      explicit UPN, and the name `common/certificate_binding.ts`'s `upn`
+//      method matches;
+//   2. the implicit UPN, `<username>@<this realm>`: a suffix that is this
+//      Kerberos realm's name or the trust realm's DNS domain, and a person
+//      under the user part (AD's `sAMAccountName@<domain>`);
+//   3. an entry whose `mail` is the name — the identity rule certificate
+//      enrollment's `smartcard-logon` keeps (the UPN is the entry's
+//      `userPrincipalName`, or its mail where it has none);
+//   4. a suffix a trust record routes (`routeHost()`, the most specific)
+//      is a REFERRAL to that partner, RFC 6806 section 5's "the KDC ... MAY
+//      return a referral" — the directory having said nobody here holds it;
+//   5. this realm's own suffix with nobody in the directory: the user part,
+//      looked up as any other name is (development creates it, product
+//      refuses it).
+//
+// A step that names TWO people is refused (KDC_ERR_PRINCIPAL_NOT_UNIQUE),
+// never settled by the next step: an ambiguous name is not one person. A
+// name with no `@` is the user part itself — MIT before 1.20 parses a bare
+// `kvno -U bob` as an enterprise name too. Anything else is
+// KDC_ERR_C_PRINCIPAL_UNKNOWN.
+//
+// The CANONICAL name is what the KDC answers with, in the AS-REP and its
+// ticket and in the S4U2Self ticket and the reply's PA-S4U-X509-USER: MIT's
+// client accepts a changed client name for an enterprise request
+// (`verify_as_reply()`'s `canon_req`) and takes the S4U2Self reply's
+// checksummed name as the user it then expects in the ticket
+// (`verify_s4u2self_reply()`), so the name the client asked by never reaches
+// a ticket.
+//
+// Answers null when there is nothing to do — not an enterprise name, or a
+// realm this KDC's ambient database is not — or one of
+// `{ outcome: 'person', name, realm, how }`,
+// `{ outcome: 'referral', realm, suffix }` and
+// `{ outcome: 'refused', code, errorCode, eText }`.
+// ---------------------------------------------------------------------------
+/**
+ * Resolves an NT-ENTERPRISE client name (RFC 6806 section 5) to the person
+ * it names, a referral, or a refusal.
+ *
+ * @param principal - `{ type, name }`
+ * @param realm - the realm the name was sent in; the ambient KDC's own by
+ *   default
+ * @returns null when the name is not an enterprise name of this realm, or
+ *   the outcome
+ */
+function resolveEnterpriseName(principal, realm) {
+  log.debug('Entering resolveEnterpriseName().');
+  const ctx = current();
+  if (!principal || Number(principal.type) !==
+        KerberosProperties.NT_ENTERPRISE ||
+      !ctx.active || (realm || ctx.REALM) !== ctx.REALM) {
+    log.debug('Leaving resolveEnterpriseName(). Nothing to resolve.');
+    return null;
+  }
+  const components = Array.isArray(principal.name) ? principal.name : [];
+  const text = components.length === 1 ? String(components[0] || '') : '';
+  const refused = function (code, errorCode, eText) {
+    log.debug('Entering refused(). ' + errorCode);
+    log.debug('Leaving refused().');
+    // error-code: none — each caller names its code, STS-KRB-0273..0275
+    return { outcome: 'refused', code: code, errorCode: errorCode,
+             eText: eText };
+  };
+  const person = function (username, how) {
+    log.debug('Entering person(). ' + how);
+    log.info('krb5: the enterprise name ' + text + ' is ' + username + '@' +
+             ctx.REALM + ' (' + how + ').');
+    log.debug('Leaving person().');
+    return { outcome: 'person', name: { type: 1, name: [String(username)] },
+             realm: ctx.REALM, how: how };
+  };
+  if (!text) {
+    log.debug('Leaving resolveEnterpriseName(). Not one component.');
+    return refused(6, 'STS-KRB-0273', 'an NT-ENTERPRISE name is one ' +
+                   'component, user@suffix (RFC 6806 section 5); this one ' +
+                   'has ' + components.length);
+  }
+  const at = text.lastIndexOf('@');
+  if (at === -1) {
+    log.debug('Leaving resolveEnterpriseName(). A bare name.');
+    return person(text, 'a bare name');
+  }
+  const user = text.slice(0, at);
+  const suffix = text.slice(at + 1).toLowerCase();
+  if (!user || !suffix) {
+    log.debug('Leaving resolveEnterpriseName(). An empty half.');
+    return refused(6, 'STS-KRB-0273', 'the NT-ENTERPRISE name ' + text +
+                   ' has an empty user or suffix');
+  }
+  // Who the directory says holds a name: an array of usernames, or null
+  // when it cannot be asked (no source, or an index not yet complete).
+  const ask = function (kind, value) {
+    log.debug('Entering ask(). ' + kind);
+    if (!keySource || typeof keySource.peopleNamed !== 'function') {
+      log.debug('Leaving ask(). No source.');
+      return null;
+    }
+    const found = keySource.peopleNamed(kind, value);
+    log.debug('Leaving ask(). ' + (found ? found.length : 'not asked'));
+    return found ? found.map(String) : null;
+  };
+  const own = [ctx.DOMAIN, realms.domainOf(realms.current())]
+    .map(function (one) {
+      return String(one || '').toLowerCase();
+    }).indexOf(suffix) !== -1;
+  try {
+    const upn = ask('upn', text);
+    if (upn && upn.length > 1) {
+      log.debug('Leaving resolveEnterpriseName(). Two UPNs.');
+      return refused(8, 'STS-KRB-0274', 'the userPrincipalName ' + text +
+                     ' is held by more than one person');
+    }
+    if (upn && upn.length === 1) {
+      log.debug('Leaving resolveEnterpriseName(). By UPN.');
+      return person(upn[0], 'userPrincipalName');
+    }
+    const implicit = own ? ask('username', user) : null;
+    if (implicit && implicit.length === 1) {
+      log.debug('Leaving resolveEnterpriseName(). Implicit.');
+      return person(implicit[0], 'the implicit UPN');
+    }
+    const mail = ask('mail', text);
+    if (mail && mail.length > 1) {
+      log.debug('Leaving resolveEnterpriseName(). Two addresses.');
+      return refused(8, 'STS-KRB-0274', 'the address ' + text + ' is the ' +
+                     'mail of more than one person, so it names nobody');
+    }
+    if (mail && mail.length === 1) {
+      log.debug('Leaving resolveEnterpriseName(). By mail.');
+      return person(mail[0], 'mail');
+    }
+  } catch (e) {
+    log.debug('Caught in resolveEnterpriseName(): ' +
+              ((e && e.message) || e));
+    log.error(errorCodes.tag('STS-KRB-0275') + 'krb5: the directory could ' +
+              'not be asked who ' + text + ' is (' + ((e && e.message) || e) +
+              ').');
+    log.debug('Leaving resolveEnterpriseName(). Unreadable.');
+    return refused(6, 'STS-KRB-0275', 'the directory could not be asked ' +
+                   'who ' + text + ' is');
+  }
+  if (!own) {
+    const register = trustRegister();
+    const routed = register ? register.routeHost(suffix, ctx.DOMAIN) : null;
+    if (routed && routed.partner) {
+      log.info('krb5: the enterprise name ' + text + ' is routed to ' +
+               routed.partner + ' by the trust record\'s suffix ' +
+               routed.suffix + '.');
+      log.debug('Leaving resolveEnterpriseName(). A referral.');
+      return { outcome: 'referral', realm: String(routed.partner),
+               suffix: String(routed.suffix) };
+    }
+    log.debug('Leaving resolveEnterpriseName(). Nobody.');
+    return refused(6, 'STS-KRB-0273', 'no person here has the ' +
+                   'userPrincipalName or mail ' + text + ', ' + suffix +
+                   ' is not this realm\'s, and no trust routes it');
+  }
+  log.debug('Leaving resolveEnterpriseName(). The user part.');
+  return person(user, 'the implicit UPN');
+}
+
+// ---------------------------------------------------------------------------
 // IS THIS PERSON'S KEY BELOW THE ITERATION COUNT, PAST THE GRACE? (#2618,
 // rcbj's decision 1). Asked by the KDC after pre-authentication, before an
 // AS-REP is sealed in the person's long-term key, for a principal keyed
@@ -4612,6 +4788,8 @@ module.exports = {
   },
   lookupUser: lookupUser,
   personDisabled: personDisabled,
+  // RFC 6806's NT-ENTERPRISE names (#2705).
+  resolveEnterpriseName: resolveEnterpriseName,
   personSecondFactor: personSecondFactor,
   outdatedKeyRefusal: outdatedKeyRefusal,
   decideSignIn: decideSignIn,

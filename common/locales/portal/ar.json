@@ -22,6 +22,8 @@
   "nav.pseudonyms.heading": "الأسماء التي يمكنك تسجيل الدخول بها",
   "nav.claim-languages.label": "لغات المطالبات",
   "nav.claim-languages.heading": "الأسماء والعناوين بلغة أخرى",
+  "nav.self-service.label": "الخدمة الذاتية",
+  "nav.self-service.heading": "أدِر حسابك",
   "section.owned.title": "الموارد التي أملكها",
   "section.owned.what": "الأدوار والمجموعات وحسابات الخدمة والتطبيقات التي تسمّيك، أو مجموعة أنت فيها، مالكًا.",
   "nav.owned.roles.label": "الأدوار",

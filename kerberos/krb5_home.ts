@@ -176,6 +176,14 @@ class Krb5Home {
   private static personName(principals: any, principal: any,
                             realm: string): string {
     log.debug("Entering Krb5Home.personName().");
+    // AN NT-ENTERPRISE NAME (#2705) routes by the person it names, the
+    // KDC's own resolution, so a UPN is answered in its holder's home.
+    const named = typeof principals.resolveEnterpriseName === 'function'
+      ? principals.resolveEnterpriseName(principal, realm) : null;
+    if (named) {
+      log.debug("Leaving Krb5Home.personName(). An enterprise name.");
+      return named.outcome === 'person' ? String(named.name.name[0]) : '';
+    }
     const parts = (principal && principal.name) || [];
     const ours = String(principals.REALM || '');
     log.debug("Leaving Krb5Home.personName().");

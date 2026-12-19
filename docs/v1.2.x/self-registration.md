@@ -171,6 +171,30 @@ people already here, so `bili` beside `bill`, `a1ice` beside `alice` and
 `alice2` are different names. The lookalike folding above is for the
 reserved names only.
 
+## The hosted self-service page
+
+A person who is signed in finds **Self-service** under *Your account* in the
+user portal (`/portal/self-service`). The page is in the column only while
+`selfService.enabled` is on, and an administrator can also hide it with
+`portalPages.selfService`. It is drawn from `GET /account-api/self-service`,
+which a custom application can call the same way.
+
+The page shows one part for each switch that is on, and nothing for a
+switch that is off:
+
+| Part | Switch | What it does |
+|---|---|---|
+| Your profile | `selfService.profileManagement` | Each attribute a person may set (above) is its own form, so saving one changes only that attribute. A value held several times is one line each. |
+| How you sign in | `selfService.authenticationManagement` | Lists the password, each passkey and an authenticator app, each with Remove. The last way in cannot be removed. |
+| Linked providers | `selfService.identityLinking` | Lists the providers linked to the account, with Disconnect when `selfService.authenticationManagement` is on too, and a Connect button for each provider the realm offers. Connecting asks for a recent sign-in, and comes back to this page. |
+| Your sessions | `selfService.sessionManagement` | Lists the sign-on sessions, the current one marked, each with End. |
+| Your data | the master switch | Download my data saves the export as `account-export.json`. A person whose latest marketing answer was yes is offered a withdrawal. |
+| Delete this account | `selfService.accountDeletion` | A box to tick and a button. The account is disabled at once and the browser is signed out; the retention job deletes it later. |
+
+Every button calls the `/account-api/self-service` operation that a
+custom application would call, so the rules are the same: each one asks
+for a recent sign-in, and a refusal is drawn as the operation answered it.
+
 ## Security behaviour
 
 **Step 1 says nothing about the address.** Its answer is the same `202`

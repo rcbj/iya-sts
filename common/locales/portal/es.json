@@ -22,6 +22,8 @@
   "nav.pseudonyms.heading": "Nombres con los que puede iniciar sesión",
   "nav.claim-languages.label": "Idiomas de las reivindicaciones",
   "nav.claim-languages.heading": "Nombres y direcciones en otro idioma",
+  "nav.self-service.label": "Autoservicio",
+  "nav.self-service.heading": "Administrar su cuenta",
   "section.owned.title": "Recursos de los que soy propietario",
   "section.owned.what": "Los roles, grupos, cuentas de servicio y aplicaciones que le nombran a usted, o a un grupo al que pertenece, como propietario.",
   "nav.owned.roles.label": "Roles",

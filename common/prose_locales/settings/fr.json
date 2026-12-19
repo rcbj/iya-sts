@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Où une NOUVELLE clé d’autorité de certification est générée : la racine, chaque intermédiaire et chaque AC émettrice, les clés qui signent aussi les CRL et les réponses OCSP de ce service. **`auto` les génère dans le HSM quand il y en a un de configuré** (keys.signingKeyToken nomme un jeton que ce processus a ouvert, et le magasin de clés persiste, comme en mode produit) et en logiciel sinon ; `on` exige le HSM et refuse de construire une AC sans lui (STS-PKI-0313) ; `off` les garde en logiciel. Dans le HSM, une clé d’AC est sensible, ne peut pas être extraite, ne peut que signer et signe hors de la boucle d’événements. Une clé d’AC post-quantique ou hybride, et une clé que le module ne sait pas générer, reste en logiciel (STS-PKI-0314). Une clé d’AC déjà détenue n’est PAS déplacée quand ce réglage change : renouvelez sa clé dans le HSM sur /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Chaque processus et chaque nœud de la grappe a besoin du même jeton. Les clés de signature des jetons, TLS, Kerberos et de données ne sont pas concernées (keys.signingKeyStore est le réglage des clés de signature des jetons)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Détruire une clé d’AC remplacée dans le HSM après ce nombre de jours"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Combien de temps une clé d’autorité de certification dans le HSM attend, une fois qu’aucune AC ne la détient plus (une AC émettrice réémise, une branche reconstruite, une racine remplacée, un changement de clé vers le HSM, un domaine de confiance supprimé), avant que la tâche quotidienne pki.hsm-key-destroy ne détruise ses objets de clé dans le jeton. Elle attend aussi que le dernier certificat pour lequel la clé a été certifiée ait expiré, puisque rien de ce que l’AC a signé ne lui survit. La destruction est irréversible et journalisée par clé ; 0 ne détruit rien, et les clés remplacées restent dans le jeton comme avant."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certificats et clés conservés par le stockage de l’atelier, par domaine"
@@ -14212,6 +14220,14 @@
     "text": "Afficher Langues des revendications"
   },
   "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
+  },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Afficher Libre-service"
+  },
+  "portalPages.selfService|description": {
     "en": "807b209cdd2761ef",
     "text": "Activé, la valeur par défaut, le portail utilisateur peut afficher cette page. Désactivé, la page est absente de la colonne et une visite directe n’en dessine rien. Désactivé l’emporte sur un justificatif que la personne détient déjà. Activé ne ramène pas une page qu’un interrupteur de protocole a désactivée."
   },

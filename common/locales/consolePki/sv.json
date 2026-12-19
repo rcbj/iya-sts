@@ -415,5 +415,12 @@
   "caKeyInHsm": "i HSM:en",
   "caKeyInSoftware": "i mjukvara",
   "rekeyIntoHsm": "Ny nyckel i HSM:en",
-  "rekeyIntoHsmTip": "Ger denna CA en ny nyckel skapad i HSM:en, som inte kan exporteras, genom dess vanliga nyckelbyte: en utfärdande CA utfärdas på nytt, en mellanliggande CA:s gren byggs om, roten ersätts med varje gren under den. Den gamla nyckeln kopieras inte; det den signerade verifieras fortfarande mot det gamla certifikatet."
+  "rekeyIntoHsmTip": "Ger denna CA en ny nyckel skapad i HSM:en, som inte kan exporteras, genom dess vanliga nyckelbyte: en utfärdande CA utfärdas på nytt, en mellanliggande CA:s gren byggs om, roten ersätts med varje gren under den. Den gamla nyckeln kopieras inte; det den signerade verifieras fortfarande mot det gamla certifikatet.",
+  "caKeysPendingHeading": "Ersatta CA-nycklar som fortfarande finns i HSM:en",
+  "caKeysPendingNote": "Ingen CA håller längre dessa nycklar. Det dagliga jobbet pki.hsm-key-destroy förstör var och en i token när {days} dagar har gått sedan den ersattes och det sista certifikatet över den har gått ut. Förstörelsen går inte att ångra och loggas.",
+  "caKeysPendingOff": "Ingen CA håller längre dessa nycklar, och de ligger kvar i token: pki.hsmKeyDestroyGraceDays är 0. Ta bort dem med HSM:ens eget verktyg, eller ange en frist.",
+  "thObjectLabel": "Objektetikett",
+  "thSupersededAt": "Ersatt",
+  "thCertifiedUntil": "Certifierad till",
+  "thDestroyAfter": "Förstörs från"
 }

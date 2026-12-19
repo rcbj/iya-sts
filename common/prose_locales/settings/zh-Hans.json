@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "新的证书颁发机构密钥在何处生成：Root、每个 Intermediate 和每个 Issuing CA，它们的密钥也签署本服务的 CRL 和 OCSP 应答。**`auto` 在配置了 HSM 时在其中生成**（keys.signingKeyToken 指定本进程已打开的令牌，且密钥库是持久的，如产品模式），否则在软件中生成；`on` 要求 HSM，没有它则拒绝构建 CA（STS-PKI-0313）；`off` 将其保留在软件中。在 HSM 中，CA 密钥是敏感的、不可导出、只能签名，并在事件循环之外签名。后量子或混合 CA 密钥，以及模块无法生成的密钥，保留在软件中（STS-PKI-0314）。更改此设置时，已有的 CA 密钥不会被移动：请在 /admin/pki（POST /admin-api/pki/rekey-ca-into-hsm）为其在 HSM 中更换密钥。每个进程和每个集群节点都需要同一个令牌。令牌签名、TLS、Kerberos 和数据密钥不受影响（keys.signingKeyStore 是令牌签名密钥的设置）。"
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "在这么多天后销毁 HSM 中已被取代的 CA 密钥"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "当 HSM 中的证书颁发机构密钥已没有任何 CA 持有（重新签发的签发 CA、重建的分支、被替换的根、迁入 HSM 的密钥更换、已删除的信任域）后，在每日作业 pki.hsm-key-destroy 销毁其在令牌中的密钥对象之前等待多久。它还会等到该密钥被认证的最后一张证书过期，因为 CA 签署的任何内容都不会比它存续更久。销毁不可撤销，并按密钥记入审计；0 表示不销毁任何内容，已被取代的密钥像以前一样留在令牌中。"
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "工作台存储保留的证书和密钥数（每个领域）"
@@ -14212,6 +14220,14 @@
     "text": "显示声明语言"
   },
   "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
+  },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "显示自助服务"
+  },
+  "portalPages.selfService|description": {
     "en": "807b209cdd2761ef",
     "text": "开启（默认）时，用户门户可以显示此页面。关闭时，该页面不出现在栏目中，直接访问也不会绘制它的任何内容。关闭优先于此人已持有的凭证。开启不会恢复已被协议开关关闭的页面。"
   },

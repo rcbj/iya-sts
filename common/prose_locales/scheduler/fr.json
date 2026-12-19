@@ -567,6 +567,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Renouvelle la racine, puis chaque AC intermédiaire, puis chaque AC émettrice entrée dans son délai d’anticipation (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) avec la même clé et le même sujet, de sorte que tout ce qu’elle a signé est encore vérifié. Une racine renouvelée est publiée à côté de celle qu’elle remplace jusqu’à l’expiration de celle-ci. Une AC importée est à renouveler par son opérateur."
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Destruction des clés d’AC remplacées dans le HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Détruit une clé d’AC dans le HSM qu’aucune AC ne détient plus (une AC émettrice réémise, une branche reconstruite, une racine remplacée, un domaine de confiance supprimé) une fois pki.hsmKeyDestroyGraceDays écoulés et le dernier certificat portant sur la clé expiré, pour que le jeton ne se remplisse pas. Chaque destruction est journalisée et irréversible."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Audit des certificats épinglés"

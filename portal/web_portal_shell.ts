@@ -190,6 +190,7 @@ class PortalShell {
       'claim-sources': 'claimSources',
       'connected-accounts': 'connectedAccounts',
       'claim-languages': 'claimLanguages',
+      'self-service': 'selfService',
       'owned/roles': 'ownedRoles',
       'owned/groups': 'ownedGroups',
       'owned/service-accounts': 'ownedServiceAccounts',

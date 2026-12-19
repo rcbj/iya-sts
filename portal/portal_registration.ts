@@ -30,6 +30,13 @@
 // outside that list is STS-SREG-0010. A store refusal of an allowed name
 // is STS-SREG-0015. Marketing withdrawal appends one line and does not
 // delete the earlier acceptance.
+//
+// THE HOSTED PAGE (#1395 phase 3): `GET /account-api/self-service` is the
+// view `/portal/self-service` is drawn from (`selfServiceView()`), a 200
+// that offers nothing while the master switch is off, and `POST
+// .../export` answers the export as a file the portal saves. Every form
+// on the page posts to one of the operations below; `portal/CLAUDE.md`,
+// *`/portal/self-service`*, argues the rest.
 // ===========================================================================
 
 import helpers = require('../common/helpers');
@@ -54,6 +61,8 @@ const FIELD = 'That field cannot be set.';
 const NOT_YOURS = 'That session is not one of yours.';
 const DELETED = 'Deletion was requested. This account is disabled, and ' +
   'removal waits for the retention period.';
+const EXPORTED = 'Your data was exported.';
+const EXPORT_FILE = 'account-export.json';
 
 const PROFILE_BODY = ModelZod.body('account', 'postSelfServiceProfile');
 const REMOVE_BODY = ModelZod.body('account',
@@ -975,7 +984,10 @@ class PortalRegistration {
     }
     this.note('registration.delete-request', 'STS-SREG-0020', 'success',
       who, DELETED, {});
-    ctx.json(res, HttpStatus.OK, { ok: true, message: DELETED });
+    // `signedOut`: the account is disabled now, so the hosted page signs
+    // the browser out rather than asking for a page it will be refused.
+    ctx.json(res, HttpStatus.OK, { ok: true, message: DELETED,
+                                   signedOut: true });
     log.debug("Leaving PortalRegistration.requestDeletion().");
   }
 
@@ -1028,35 +1040,27 @@ class PortalRegistration {
   }
 
   /**
-   * The person's non-secret attributes, status, provenance, consent and
-   * links.
+   * The record an export carries: the person's non-secret attributes,
+   * status, provenance, consent lines and links. Null when the entry
+   * cannot be read.
    *
-   * @param ctx - the account API helpers
-   * @param res - the response
-   * @param caller - the signed-in person
-   * @returns nothing
+   * @param who - the person
+   * @returns the record, or null
    */
-  exportAccount(ctx: AccountContext, res: Json,
-                caller: AccountCaller): void {
+  private exportRecord(who: string): Json {
     const { log } = this.deps;
-    log.debug("Entering PortalRegistration.exportAccount().");
-    if (!this.open(ctx, res, caller, 'export')) {
-      log.debug("Leaving PortalRegistration.exportAccount(). Off.");
-      return;
-    }
-    const who = caller.username;
+    log.debug("Entering PortalRegistration.exportRecord().");
     let entry: Json = null;
     try {
       entry = this.deps.directory().existingUserEntry(who);
     } catch (e) {
-      log.debug("Caught in PortalRegistration.exportAccount(): " +
+      log.debug("Caught in PortalRegistration.exportRecord(): " +
         ((e && e.message) || e));
       entry = null;
     }
     if (!entry) {
-      this.notStored(ctx, res, caller, 'registration.export');
-      log.debug("Leaving PortalRegistration.exportAccount(). No entry.");
-      return;
+      log.debug("Leaving PortalRegistration.exportRecord(). No entry.");
+      return null;
     }
     const attrs = entry.attributes || {};
     const attributes: Json = {};
@@ -1085,14 +1089,240 @@ class PortalRegistration {
       attrs) || '';
     const consent = DomainMap.fieldOf('PersonRecord', 'registrationConsent',
       attrs) || [];
-    this.note('registration.export', '', 'success', who,
-      'The account was exported.', {});
-    ctx.json(res, HttpStatus.OK, { ok: true, attributes: attributes,
-      status: String(status),
+    log.debug("Leaving PortalRegistration.exportRecord().");
+    return { attributes: attributes, status: String(status),
       provenance: { provisionedBy: String(stamp),
                     origin: String(entry.origin || '') },
-      consent: consent, links: links });
+      consent: consent, links: links };
+  }
+
+  /**
+   * The person's non-secret attributes, status, provenance, consent and
+   * links.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  exportAccount(ctx: AccountContext, res: Json,
+                caller: AccountCaller): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.exportAccount().");
+    if (!this.open(ctx, res, caller, 'export')) {
+      log.debug("Leaving PortalRegistration.exportAccount(). Off.");
+      return;
+    }
+    const who = caller.username;
+    const record = this.exportRecord(who);
+    if (!record) {
+      this.notStored(ctx, res, caller, 'registration.export');
+      log.debug("Leaving PortalRegistration.exportAccount(). No entry.");
+      return;
+    }
+    this.note('registration.export', '', 'success', who,
+      'The account was exported.', {});
+    ctx.json(res, HttpStatus.OK, Object.assign({ ok: true }, record));
     log.debug("Leaving PortalRegistration.exportAccount().");
+  }
+
+  /**
+   * The same record as a file the portal saves (#1395, the hosted page).
+   * A POST because the runtime saves an act's `files`, and a GET answer
+   * is a page's view; it changes nothing and records the same audit row
+   * as the GET.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  exportDownload(ctx: AccountContext, res: Json,
+                 caller: AccountCaller): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.exportDownload().");
+    if (!this.open(ctx, res, caller, 'export')) {
+      log.debug("Leaving PortalRegistration.exportDownload(). Off.");
+      return;
+    }
+    const who = caller.username;
+    const record = this.exportRecord(who);
+    if (!record) {
+      this.notStored(ctx, res, caller, 'registration.export');
+      log.debug("Leaving PortalRegistration.exportDownload(). No entry.");
+      return;
+    }
+    this.note('registration.export', '', 'success', who,
+      'The account was exported.', {});
+    const text = JSON.stringify(Object.assign({ username: who }, record),
+      null, 2) + '\n';
+    ctx.json(res, HttpStatus.OK, { ok: true, message: EXPORTED,
+      files: [{ name: EXPORT_FILE, mime: 'application/json',
+                base64: Buffer.from(text, 'utf8').toString('base64') }] });
+    log.debug("Leaving PortalRegistration.exportDownload().");
+  }
+
+  /**
+   * Which marketing line is the person's latest: true when it is an
+   * acceptance (`<stamp> marketing 1`), false when it is a withdrawal or
+   * there is none.
+   *
+   * @param lines - the registration consent lines
+   * @returns whether marketing is accepted now
+   */
+  static marketingAccepted(lines: Json): boolean {
+    helpers.log.debug("Entering PortalRegistration.marketingAccepted().");
+    let accepted = false;
+    (Array.isArray(lines) ? lines : []).forEach(function (line: Json): void {
+      const parts = String(line || '').trim().split(/\s+/);
+      if (parts[1] === 'marketing') {
+        accepted = parts[2] === '1';
+      } else if (parts[1] === 'marketing-withdrawn') {
+        accepted = false;
+      }
+    });
+    helpers.log.debug("Leaving PortalRegistration.marketingAccepted(). " +
+      accepted);
+    return accepted;
+  }
+
+  /**
+   * The hosted self-service page's view (#1395): which sections the
+   * realm's switches offer this person, and what each section draws. A
+   * section that is off is drawn as off, and nothing it would read is
+   * read. The master switch off is a 200 that says so, not a refusal,
+   * because the page is the person's own and the column hides it then.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @returns nothing
+   */
+  selfServiceView(ctx: AccountContext, res: Json,
+                  caller: AccountCaller): void {
+    const { log, policy } = this.deps;
+    log.debug("Entering PortalRegistration.selfServiceView().");
+    const switches = policy.switches();
+    const may = function (operation: string): boolean {
+      log.debug("Entering may(). " + operation);
+      const on = policy.allowed(switches, operation) === true;
+      log.debug("Leaving may(). " + on);
+      return on;
+    };
+    const who = caller.username;
+    const view: Json = {
+      ok: true,
+      enabled: switches.enabled === true,
+      profile: { offered: false, names: [], values: {} },
+      mechanisms: { offered: false, readable: true, password: false,
+                    keys: [], totp: false },
+      links: { offered: false, unlink: false, linked: [], providers: [] },
+      sessions: { offered: false, readable: true, rows: [] },
+      deletion: { offered: false },
+      exportOffered: false,
+      marketing: { offered: false, accepted: false }
+    };
+    if (!view.enabled) {
+      ctx.json(res, HttpStatus.OK, view);
+      log.debug("Leaving PortalRegistration.selfServiceView(). Off.");
+      return;
+    }
+    if (may('updateRegistrationProfile')) {
+      const names = (policy.selfEditableNames() || [])
+        .map(function (name: string): string {
+          return policy.canonicalName(name) || name;
+        });
+      view.profile = { offered: true, names: names,
+                       values: this.profileValues(who, names) };
+    }
+    if (may('listMechanisms')) {
+      const held = this.mechanisms(who);
+      view.mechanisms = held
+        ? { offered: true, readable: true, password: !!held.password,
+            keys: (held.keys || []).map(function (one: Json): Json {
+              return { id: String(one && one.credentialId || ''),
+                       name: String(one && (one.name || one.nickname) ||
+                                    '') };
+            }), totp: !!held.totp }
+        : { offered: true, readable: false, password: false, keys: [],
+            totp: false };
+    }
+    if (may('linkStart')) {
+      view.links = this.linksSection(who,
+        may('removeFederationMechanism'));
+    }
+    if (may('listSessions')) {
+      const rows = this.sessionRows(ctx, res, caller);
+      view.sessions = rows
+        ? { offered: true, readable: true, rows: rows }
+        : { offered: true, readable: false, rows: [] };
+    }
+    view.deletion = { offered: may('requestDeletion') };
+    view.exportOffered = may('export');
+    if (may('withdrawMarketing')) {
+      let lines: Json = [];
+      try {
+        const entry = this.deps.directory().existingUserEntry(who);
+        lines = DomainMap.fieldOf('PersonRecord', 'registrationConsent',
+          (entry && entry.attributes) || {}) || [];
+      } catch (e) {
+        // Not read is not accepted: the withdraw button is not drawn, and
+        // the operation itself still answers a person who asks it.
+        log.debug("Caught in PortalRegistration.selfServiceView(): " +
+          ((e && e.message) || e));
+        lines = [];
+      }
+      const accepted = PortalRegistration.marketingAccepted(lines);
+      view.marketing = { offered: accepted, accepted: accepted };
+    }
+    ctx.json(res, HttpStatus.OK, view);
+    log.debug("Leaving PortalRegistration.selfServiceView().");
+  }
+
+  /**
+   * The linked identities and the providers that can be connected, for
+   * the hosted page. The providers are the ones `/portal/connected-
+   * accounts` offers; the start is still `linkStart()`, which applies
+   * the per-provider limit and the three sign-in refusals.
+   *
+   * @param who - the person
+   * @param unlink - whether disconnecting is offered
+   * @returns the section
+   */
+  private linksSection(who: string, unlink: boolean): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.linksSection().");
+    const parser = this.deps.links();
+    let linked: Json[] = [];
+    let providers: Json[] = [];
+    try {
+      linked = (this.deps.connected().linksOf(who) || [])
+        .map(function (one: Json): Json {
+          const parsed = parser.parse(one.value) || {};
+          return { relationship: String(one.relationship || ''),
+                   subject: String(parsed.subject || '') };
+        });
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.linksSection(): " +
+        ((e && e.message) || e));
+      linked = [];
+    }
+    try {
+      providers = ((this.deps.connected().view(who) || {}).providers || [])
+        .map(function (one: Json): Json {
+          return { id: String(one && one.id || ''),
+                   name: String(one && (one.name || one.id) || '') };
+        }).filter(function (one: Json): boolean {
+          return !!one.id;
+        });
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.linksSection(): " +
+        ((e && e.message) || e));
+      providers = [];
+    }
+    log.debug("Leaving PortalRegistration.linksSection().");
+    return { offered: true, unlink: unlink, linked: linked,
+             providers: providers };
   }
 
   /**
@@ -1230,6 +1460,17 @@ class PortalRegistration {
     // deletion, the export of everything held and the list of sessions are
     // each what a token lifted from a browser would be used for.
     const rows: any[] = [
+      // THE HOSTED PAGE'S VIEW (#1395): `/portal/self-service` is drawn
+      // from it. It asks for a recent sign-in like the operations it draws,
+      // because it shows the mechanisms and the sessions they list.
+      { method: 'GET', path: base,
+        operationId: 'getSelfService', access: 'person',
+        recentAuth: true,
+        handler: function (req, res, caller: AccountCaller): unknown {
+          void req;
+          self.selfServiceView(ctx, res, caller);
+          return undefined;
+        } },
       { method: 'POST', path: base + '/profile',
         operationId: 'postSelfServiceProfile', access: 'person',
         recentAuth: true,
@@ -1300,6 +1541,14 @@ class PortalRegistration {
         handler: function (req, res, caller: AccountCaller): unknown {
           void req;
           self.exportAccount(ctx, res, caller);
+          return undefined;
+        } },
+      { method: 'POST', path: base + '/export',
+        operationId: 'postSelfServiceExport', access: 'person',
+        recentAuth: true,
+        handler: function (req, res, caller: AccountCaller): unknown {
+          void req;
+          self.exportDownload(ctx, res, caller);
           return undefined;
         } },
       { method: 'GET', path: base + '/sessions',

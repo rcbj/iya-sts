@@ -1076,6 +1076,41 @@ class PkiPage {
       '<table><thead><tr><th>' + t.html('consolePki.thAuthority') +
       '</th><th>' + t.html('consolePki.thCaKey') + '</th><th>' +
       t.html('consolePki.thCaAltKey') + '</th><th></th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table>' +
+      PkiPage.pendingDestructionSection(model, t);
+  }
+
+  // THE SUPERSEDED KEYS STILL IN THE TOKEN (#2354): `caKeys.pendingDestruction`,
+  // each with the day `pki.hsm-key-destroy` may destroy it. Read only: the
+  // job is scheduled, and a destruction is irreversible.
+  static pendingDestructionSection(model: Json, t: Json) {
+    const pending = (model && model.pendingDestruction) || [];
+    if (!pending.length) {
+      return '';
+    }
+    const day = function (iso: Json) {
+      return iso ? esc(String(iso).slice(0, 10)) : '&mdash;';
+    };
+    const rows = pending.map(function (one: Json) {
+      return '<tr><td><strong>' + esc(one.label) + '</strong>' +
+        (one.scope && one.tier !== 'root'
+          ? ' <span class="pki-scope">' + esc(one.scope) + '</span>' : '') +
+        '</td><td><code>' + esc(one.objectLabel || '') + '</code></td><td>' +
+        day(one.supersededAt) + '</td><td>' + day(one.notAfter) +
+        '</td><td>' + day(one.destroyAfter) +
+        (one.lastError ? '<br><span class="pki-scope">' +
+          esc(one.lastError) + '</span>' : '') + '</td></tr>';
+    }).join('');
+    return '<h4 id="pki-ca-keys-pending">' +
+      t.html('consolePki.caKeysPendingHeading') + '</h4>' +
+      kit.note(t.html(Number(model.destroyGraceDays) > 0
+        ? 'consolePki.caKeysPendingNote' : 'consolePki.caKeysPendingOff',
+        { days: String(model.destroyGraceDays || 0) })) +
+      '<table><thead><tr><th>' + t.html('consolePki.thAuthority') +
+      '</th><th>' + t.html('consolePki.thObjectLabel') + '</th><th>' +
+      t.html('consolePki.thSupersededAt') + '</th><th>' +
+      t.html('consolePki.thCertifiedUntil') + '</th><th>' +
+      t.html('consolePki.thDestroyAfter') + '</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table>';
   }
 

@@ -104,6 +104,7 @@
   "audit.actions.application.secret-expired.label": "An application's client secret has expired",
   "audit.actions.keys.retire.label": "Retired signing keys past their grace were dropped",
   "audit.actions.pki.ca.renew.label": "A certificate authority's certificate was renewed over its own key",
+  "audit.actions.pki.ca.hsm-key-destroy.label": "A superseded certificate authority key was destroyed in the HSM",
   "audit.actions.tls.server-certificate.renew.label": "The listener certificate was renewed",
   "audit.actions.keys.credential-signer.rotate.label": "The dedicated credential signer's keys were rotated",
   "audit.actions.keys.encryption.rotate.label": "The request-object, KEM and credential request encryption keys were rotated",

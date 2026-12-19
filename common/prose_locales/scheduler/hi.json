@@ -567,6 +567,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Root, फिर हर Intermediate, फिर हर Issuing CA को उसकी अग्रिम अवधि (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) के भीतर उसी कुंजी और subject पर नवीनीकृत करता है, ताकि उसके हस्ताक्षरित सब कुछ का सत्यापन होता रहे। नवीनीकृत Root उस Root के बगल में प्रकाशित होता है जिसे वह बदलता है, जब तक वह समाप्त न हो। आयातित CA का नवीनीकरण ऑपरेटर करता है।"
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "HSM में बदली गई CA कुंजियों का विनाश"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "HSM में ऐसी CA कुंजी को नष्ट करता है जिसे अब कोई CA नहीं रखता (एक पुनः जारी की गई Issuing CA, एक फिर से बनाई गई शाखा, एक बदला गया Root, एक हटाया गया ट्रस्ट रियल्म), जब pki.hsmKeyDestroyGraceDays बीत चुके हों और कुंजी पर बना अंतिम प्रमाणपत्र समाप्त हो चुका हो, ताकि टोकन भर न जाए। हर विनाश ऑडिट किया जाता है और अपरिवर्तनीय है।"
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "पिन किए प्रमाणपत्रों का ऑडिट"

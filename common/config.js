@@ -10214,6 +10214,22 @@ const SETTINGS = [
                  'affected (keys.signingKeyStore is the token-signing keys\' ' +
                  'setting).' },
 
+  // #2354: `pki.hsm-key-destroy` in common/key_renewal.ts, common/pki.js's
+  // `sweepHsmCaKeys()` and `destroySupersededHsmCaKey()`.
+  { key: 'pki.hsmKeyDestroyGraceDays', group: 'PKI',
+    label: 'Destroy a superseded CA key in the HSM after this many days',
+    env: 'STS_PKI_HSM_KEY_DESTROY_GRACE_DAYS', type: 'int', dflt: 30,
+    min: 0, max: 3650, runtime: true,
+    description: 'How long a certificate authority key in the HSM waits, ' +
+                 'once no CA holds it any more (a reissued Issuing CA, a ' +
+                 'rebuilt branch, a replaced Root, a re-key into the HSM, a ' +
+                 'removed realm), before the daily pki.hsm-key-destroy job ' +
+                 'destroys its key objects in the token. It also waits until ' +
+                 'the last certificate the key was certified by has expired, ' +
+                 'since nothing the CA signed outlives that. Destruction is ' +
+                 'irreversible and audited per key; 0 destroys nothing, and ' +
+                 'the superseded keys stay in the token as before.' },
+
   { key: 'pki.maxStoredObjects', group: 'PKI',
     label: 'Certificates and keys the workbench store keeps, per realm',
     env: 'STS_PKI_MAX_STORED_OBJECTS', type: 'int', dflt: 200,
@@ -25859,6 +25875,14 @@ const SETTINGS = [
                  'protocol switch has turned off.' },
   { key: 'portalPages.claimLanguages', group: 'Portal pages',
     label: 'Show Claim languages', env: 'STS_PORTAL_PAGES_CLAIM_LANGUAGES',
+    type: 'bool', dflt: true, runtime: true,
+    description: 'On, the default, the user portal may show this page. ' +
+                 'Off, the page is left out of the column and a direct ' +
+                 'visit draws none of it. Off wins over a credential the ' +
+                 'person already holds. On does not bring back a page a ' +
+                 'protocol switch has turned off.' },
+  { key: 'portalPages.selfService', group: 'Portal pages',
+    label: 'Show Self-service', env: 'STS_PORTAL_PAGES_SELF_SERVICE',
     type: 'bool', dflt: true, runtime: true,
     description: 'On, the default, the user portal may show this page. ' +
                  'Off, the page is left out of the column and a direct ' +

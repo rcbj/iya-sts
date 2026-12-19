@@ -785,6 +785,7 @@ var config = {
     rootRenewalLeadDays: 1095,                                                                                                             // Renew the Root this long before it expires (days)
     caRenewalLeadDays: 365,                                                                                                                // Renew an Intermediate or Issuing CA this long before it expires (days)
     caKeysInHsm: "auto",                                                                                                                   // Make the CA keys in the HSM
+    hsmKeyDestroyGraceDays: 30,                                                                                                            // Destroy a superseded CA key in the HSM after this many days
     maxStoredObjects: 200,                                                                                                                 // Certificates and keys the workbench store keeps, per realm
     personSelfServicePerIdentity: 5,                                                                                                       // Self-issued key pairs one person may ask for per window
     personSelfServicePerAddress: 5,                                                                                                        // Self-issued key pairs one address may ask for per window
@@ -1995,6 +1996,7 @@ var config = {
     email: true,                      // Show Email
     pseudonyms: true,                 // Show Sign-in names
     claimLanguages: true,             // Show Claim languages
+    selfService: true,                // Show Self-service
     ownedRoles: true,                 // Show Roles you own
     ownedGroups: true,                // Show Groups you own
     ownedServiceAccounts: true,       // Show Service accounts you own

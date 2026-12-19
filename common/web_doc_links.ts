@@ -421,6 +421,7 @@ const PORTAL: Record<string, string> = {
   '/portal/pseudonyms': 'people.html#sign-in-names',
   '/portal/verify-pseudonym': 'people.html#sign-in-names',
   '/portal/claim-languages': 'oauth-oidc.html#claims-languages',
+  '/portal/self-service': 'self-registration.html#the-hosted-self-service-page',
   '/portal/owned/roles': 'admin-console.html#roles--adminroles',
   '/portal/owned/groups': 'admin-console.html#groups--admingroups',
   '/portal/owned/service-accounts': 'service-accounts.html',

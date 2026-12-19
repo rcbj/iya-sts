@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Var en NY nyckel för en certifikatutfärdare skapas: roten, varje mellanliggande och varje utfärdande CA, nycklarna som också signerar tjänstens CRL:er och OCSP-svar. **`auto` skapar dem i HSM:en när en är konfigurerad** (keys.signingKeyToken namnger en token som denna process har öppnat, och nyckellagret är beständigt, som i produktläge) och annars i mjukvara; `on` kräver HSM:en och vägrar bygga en CA utan den (STS-PKI-0313); `off` behåller dem i mjukvara. I HSM:en är en CA-nyckel känslig, kan inte exporteras, får bara signera och signerar utanför händelseslingan. En postkvant- eller hybrid-CA-nyckel, och en nyckel som modulen inte kan skapa, stannar i mjukvara (STS-PKI-0314). En CA-nyckel som redan finns flyttas INTE när detta ändras: ge den en ny nyckel i HSM:en på /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm). Varje process och klusternod behöver samma token. Tokensignerings-, TLS-, Kerberos- och datanycklar påverkas inte (keys.signingKeyStore är tokensigneringsnycklarnas inställning)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Förstör en ersatt CA-nyckel i HSM:en efter så här många dagar"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Hur länge en nyckel för en certifikatutfärdare i HSM:en väntar, när ingen CA längre håller den (en återutfärdad utfärdande CA, en återuppbyggd gren, en ersatt rot, ett nyckelbyte till HSM:en, en borttagen förtroendedomän), innan det dagliga jobbet pki.hsm-key-destroy förstör dess nyckelobjekt i token. Den väntar också tills det sista certifikatet som nyckeln certifierades för har gått ut, eftersom inget som CA:n har signerat överlever det. Förstörelsen går inte att ångra och loggas per nyckel; 0 förstör ingenting, och de ersatta nycklarna ligger kvar i token som tidigare."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Certifikat och nycklar som arbetsbänkens lager behåller, per sfär"
@@ -14212,6 +14220,14 @@
     "text": "Visa Anspråksspråk"
   },
   "portalPages.claimLanguages|description": {
+    "en": "807b209cdd2761ef",
+    "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
+  },
+  "portalPages.selfService|label": {
+    "en": "a214967dacae7771",
+    "text": "Visa Självbetjäning"
+  },
+  "portalPages.selfService|description": {
     "en": "807b209cdd2761ef",
     "text": "På, standardvärdet, får användarportalen visa den här sidan. Av lämnas sidan utanför kolumnen och ett direkt besök ritar ingenting av den. Av väger tyngre än ett intyg som personen redan har. På tar inte tillbaka en sida som en protokollomkopplare har stängt av."
   },

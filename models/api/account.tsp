@@ -405,6 +405,7 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `email`?: boolean;
         `pseudonyms`?: boolean;
         `claimLanguages`?: boolean;
+        `selfService`?: boolean;
         `ownedRoles`?: boolean;
         `ownedGroups`?: boolean;
         `ownedServiceAccounts`?: boolean;
@@ -7614,6 +7615,94 @@ model SelfServiceSessions {
   `sessions`: SelfServiceSession[];
 }
 
+// The hosted page's view (`GET /account-api/self-service`). Every section
+// is present; one its switch leaves off says `offered: false` and carries
+// nothing it would have read.
+model SelfServiceProvider {
+  `id`: string;
+  `name`: string;
+}
+
+model SelfServiceView {
+  `ok`: boolean;
+  `enabled`: boolean;
+  `profile`: {
+    `offered`: boolean;
+    `names`: string[];
+    `values`: Record<string[]>;
+  };
+  `mechanisms`: {
+    `offered`: boolean;
+    `readable`: boolean;
+    `password`: boolean;
+    `keys`: SelfServiceKey[];
+    `totp`: boolean;
+  };
+  `links`: {
+    `offered`: boolean;
+    `unlink`: boolean;
+    `linked`: SelfServiceLink[];
+    `providers`: SelfServiceProvider[];
+  };
+  `sessions`: {
+    `offered`: boolean;
+    `readable`: boolean;
+    `rows`: SelfServiceSession[];
+  };
+  `deletion`: {
+    `offered`: boolean;
+  };
+  `exportOffered`: boolean;
+  `marketing`: {
+    `offered`: boolean;
+    `accepted`: boolean;
+  };
+}
+
+// A file saved once by the portal, never on a URL.
+model SelfServiceFile {
+  `name`: string;
+  `mime`: string;
+  `base64`: string;
+}
+
+model SelfServiceDownload {
+  `ok`: boolean;
+  `message`: string;
+  `files`: SelfServiceFile[];
+}
+
+// A deletion request: the account is disabled, so the portal signs out.
+model SelfServiceDeleted {
+  `ok`: boolean;
+  `message`: string;
+  `signedOut`?: boolean;
+}
+
+@endpoint("/account-api/self-service",
+  "get",
+  #{
+    `operationId`: "getSelfService",
+    `tags`: #["Self-service"],
+    `summary`: "What self-service offers you, for the hosted page",
+    `description`: "Which self-service sections this realm's switches offer the signed-in person, and what each draws: the profile attributes they may change with their values, their mechanisms, their linked providers and the providers they may connect, their sessions, and whether deletion, export and a marketing withdrawal are offered (#1395). With the master switch off every section is off and the answer is still 200. Nothing a section that is off would read is read.\n\nThe door of the portal's `GET /portal/self-service`.",
+    `responses`: #{
+      `200`: #{`description`: "The view, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "The token is for another audience, or the access policy refused the person.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "GET /portal/self-service"
+  })
+op `getSelfService`(
+  `responses/200/content/application~1json/schema`: SelfServiceView | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
 @transactionProtection(#{
   `type`: "api",
   `bind`: #["realm", "client", "subject", "operation", "session"],
@@ -7638,6 +7727,7 @@ model SelfServiceSessions {
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/profile",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`attributes`: #{`givenName`: "Ada"}}}}}
   })
 op `postSelfServiceProfile`(
@@ -7709,6 +7799,7 @@ op `getSelfServiceMechanisms`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/mechanisms/remove",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`kind`: "password"}}}}
   })
 op `postSelfServiceMechanismsRemove`(
@@ -7748,6 +7839,7 @@ op `postSelfServiceMechanismsRemove`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/links/unlink",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`relationship`: "no-such"}}}}
   })
 op `postSelfServiceLinksUnlink`(
@@ -7786,6 +7878,7 @@ op `postSelfServiceLinksUnlink`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/links/start",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`relationship`: "no-such"}}}}
   })
 op `postSelfServiceLinksStart`(
@@ -7824,13 +7917,14 @@ op `postSelfServiceLinksStart`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/deletion",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`confirm`: true}}}}
   })
 op `postSelfServiceDeletion`(
   `requestBody/content/application~1json/schema`: {
     `confirm`: boolean;
   },
-  `responses/200/content/application~1json/schema`: SelfServiceMessage | AccountStepUpAnswer,
+  `responses/200/content/application~1json/schema`: SelfServiceDeleted | AccountStepUpAnswer,
   `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7861,6 +7955,7 @@ op `postSelfServiceDeletion`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/marketing/withdraw",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`version`: "2026-01"}}}}
   })
 op `postSelfServiceMarketingWithdraw`(
@@ -7893,6 +7988,32 @@ op `postSelfServiceMarketingWithdraw`(
   })
 op `getSelfServiceExport`(
   `responses/200/content/application~1json/schema`: SelfServiceExport | AccountStepUpAnswer,
+  `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/default/content/application~1json/schema`:
+    WithOkErrorsErrorEtc4): void;
+
+@endpoint("/account-api/self-service/export",
+  "post",
+  #{
+    `operationId`: "postSelfServiceExport",
+    `tags`: #["Self-service"],
+    `summary`: "Download your registration record",
+    `description`: "The same record as `GET /account-api/self-service/export`, as a JSON file in `files` that the portal saves (#1395). It changes nothing and records the same audit row. It takes no body.",
+    `responses`: #{
+      `200`: #{`description`: "The file, or a step-up when the sign-in is not recent enough.", `content`: #{`application/json`: #{`schema`: null}}},
+      `401`: #{`description`: "No access token.", `content`: #{`application/json`: #{`schema`: null}}},
+      `403`: #{`description`: "Self-service is off.", `content`: #{`application/json`: #{`schema`: null}}},
+      `409`: #{`description`: "The directory could not be read.", `content`: #{`application/json`: #{`schema`: null}}},
+      `default`: #{`description`: "A refusal or a failure.", `content`: #{`application/json`: #{`schema`: null}}}
+    },
+    `security`: #[#{`portal`: #["account:manage"]}],
+    `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/export"
+  })
+op `postSelfServiceExport`(
+  `responses/200/content/application~1json/schema`: SelfServiceDownload | AccountStepUpAnswer,
   `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   `responses/409/content/application~1json/schema`: WithOkErrorsErrorEtc4,
@@ -7947,6 +8068,7 @@ op `getSelfServiceSessions`(
     },
     `security`: #[#{`portal`: #["account:manage"]}],
     `x-access`: "person",
+    `x-mirrors`: "POST /portal/self-service/sessions/end",
     `requestBody`: #{`required`: true, `content`: #{`application/json`: #{`schema`: null, `example`: #{`id`: "no-such-session"}}}}
   })
 op `postSelfServiceSessionsEnd`(

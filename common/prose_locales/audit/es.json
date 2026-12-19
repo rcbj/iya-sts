@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "Se renovó el certificado de una autoridad de certificación sobre su propia clave"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "Se destruyó en el HSM una clave de autoridad de certificación sustituida"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "Se renovó el certificado del listener"
