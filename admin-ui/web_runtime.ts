@@ -2881,9 +2881,15 @@ class ConsoleRuntime extends SpaClient {
       return;
     }
     // A REALM MADE OR REMOVED changes the shell's realm switcher, so the
-    // shell is asked again on the next draw.
+    // shell is asked again — NOW, not on the next draw (#2995): the page
+    // drawn next may be this answer's own (a new realm's administrator,
+    // shown once), and `draw()` reads the shell it finds. With none it drew
+    // no sidebar, no footer facts, and — the gate unread, so not enforced —
+    // "This console is not protected" in product mode. A shell that cannot
+    // be had now is asked again on the next draw, as before.
     if (json && json.ok && page === '/admin/realms') {
       this.shell = null;
+      await this.ensureShell();
     }
     // A SECRET SHOWN ONCE is drawn in place — never on a URL, never in the
     // history — and is gone when the reader moves on.
