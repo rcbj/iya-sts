@@ -17835,6 +17835,30 @@ const CODES = [
       'be read from the directory, so the KDC refused it as it refuses a ' +
       'disabled account, until the directory answers (#2865).',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
+  { code: 'STS-KRB-0273',
+    summary: 'An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, ' +
+      'named nobody: not one component, an empty user or suffix, or a ' +
+      'name no person here holds as userPrincipalName or mail whose suffix ' +
+      'is neither this realm\'s nor routed by a trust (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0274',
+    summary: 'An NT-ENTERPRISE client name is the userPrincipalName, or the ' +
+      'mail, of more than one person, so it was refused rather than ' +
+      'resolved to one of them (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
+  { code: 'STS-KRB-0275',
+    summary: 'The directory could not be asked who an NT-ENTERPRISE client ' +
+      'name is, so the request was refused as naming nobody (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0276',
+    summary: 'An AS-REQ named an NT-ENTERPRISE client whose suffix a ' +
+      'Kerberos trust routes, and was answered with a client referral to ' +
+      'that partner realm (#2705).',
+    spec: 'RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the ' +
+      'referred realm' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
