@@ -8152,7 +8152,7 @@ class AdminApi {
           const result = adminActions.wsfedAction(self.withAction(req, body),
             { via: 'api', actor: self.callerNameOf(res) });
           if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0152');
+            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0153');
           }
           self.sendJson(res, result.ok ? 200 : 400, result);
           log.debug("Leaving the management API WS-Federation action " +

@@ -32609,7 +32609,7 @@ const CODES = [
       'Also said once if one of those schemas would not compile, after ' +
       'which the process does not hold values to it.',
     spec: 'none: the answer is sent' },
-  { code: 'STS-API-0152',
+  { code: 'STS-API-0153',
     summary: 'A management API WS-Federation action was refused ' +
       '(including an unknown action) and the action layer attached no ' +
       'more specific code (#2993).',

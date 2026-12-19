@@ -481,7 +481,7 @@ short:
   one is configured (`0040`), an explicit encryption key the token cannot
   be encrypted to — RSA, EC and ML-KEM can (`0041`), the entry would not
   take it (`0042`). The action's own refusals are `STS-ADMIN-1134`, the
-  API's fallback `STS-API-0152`. An unqualified key that cannot be
+  API's fallback `STS-API-0153`. An unqualified key that cannot be
   encrypted to is passed over and reported in `skipped`, since it may be a
   signing key.
 * **The signature** (section 3.1.15: the provider SHOULD sign) is checked
