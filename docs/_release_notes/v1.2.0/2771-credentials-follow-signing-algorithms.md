@@ -2,6 +2,7 @@
 title: "Verifiable credentials: never signed with an algorithm `keys.signingAlgorithms` leaves out"
 kind: behaviour-change
 issue: 2771
+pr: 2772
 ---
 
 A realm that sets `keys.signingAlgorithms` signed its `dc+sd-jwt` and

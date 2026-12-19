@@ -1,7 +1,8 @@
 ---
-title: "hybrid post-quantum keys for OpenID Federation, DIDs, pinned signers, policy exports and EST"
+title: "Hybrid post-quantum keys for OpenID Federation, DIDs, pinned signers, policy exports and EST"
 kind: added
 issue: 2634
+pr: 2641
 ---
 The hybrids `ML-DSA-87-ES384` and `ML-DSA-65-ES384` (ML-DSA with ECDSA
 P-384; a signature verifies only when both halves do) can now be chosen

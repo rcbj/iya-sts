@@ -1,7 +1,8 @@
 ---
-title: "every page names its scripts by hash and nonce"
+title: "Every page names its scripts by hash and nonce"
 kind: security
 issue: 2402
+pr: 2411
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 

@@ -2,6 +2,7 @@
 title: A held administrator act is decided once
 kind: fixed
 issue: 1590
+pr: 2809
 backport: "none — two-person approval (#2166) is not in 1.1.x"
 ---
 With two-person approval (`admin.dualControl`) on a service of several nodes,

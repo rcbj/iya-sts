@@ -2,6 +2,7 @@
 title: "A smart card's certificate is offered to every listener"
 kind: fixed
 issue: 2292
+pr: 2293
 ---
 A browser offered a smart card's certificate to this service only if it could
 build a path from the card's certificate to the service Root itself, because

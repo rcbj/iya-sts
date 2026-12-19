@@ -1,7 +1,8 @@
 ---
-title: "client secrets expire after a year by default"
+title: "Client secrets expire after a year by default"
 kind: behaviour-change
 issue: 2178
+pr: 2180
 ---
 
 `oauth2.clientSecretLifetimeDays` now defaults to **365** (it was 0, never),

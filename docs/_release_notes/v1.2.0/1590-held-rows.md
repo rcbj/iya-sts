@@ -1,7 +1,8 @@
 ---
-title: "an operation's rows reach the database only once its answer is handed over"
+title: "An operation's rows reach the database only once its answer is handed over"
 kind: behaviour-change
 issue: 1590
+pr: 2760
 ---
 
 While an operation is still running, the rows it writes to the database

@@ -2,6 +2,7 @@
 title: "A console token is no longer revoked by the Kerberos keys of the password just chosen"
 kind: fixed
 issue: 2236
+pr: 2245
 ---
 In product mode, a person who chose their password at the sign-in screen
 (or on the portal) could find the console's or the portal's token refused

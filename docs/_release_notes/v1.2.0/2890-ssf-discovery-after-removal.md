@@ -2,6 +2,7 @@
 title: "A Shared Signals discovery of a relationship removed meanwhile is refused"
 kind: fixed
 issue: 2890
+pr: 2924
 backport: "1.1.x"
 ---
 A discovery of a federation partner's Shared Signals configuration that was

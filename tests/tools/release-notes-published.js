@@ -23,7 +23,8 @@
 //   node release-notes-published.js plan DOCS RELEASES_JSON BRANCHES PRS_JSON
 //
 //     Prints `M.N.O PAGE`, one a line, for each marker on a page
-//     DOCS/v*/release-notes.md whose release has a published GitHub release
+//     DOCS/release-notes/vM.N.O.md (each release's own page, rcbj
+//     2026-12-18) or DOCS/v*/release-notes.md whose release has a published GitHub release
 //     (RELEASES_JSON, `gh release list --json tagName,isDraft`: a draft is
 //     not published) and is not being unmarked already: no branch
 //     release/notes-published-M.N.O on origin (BRANCHES, `git ls-remote
@@ -96,13 +97,28 @@ function markersIn(text) {
 function marked(docs) {
   log.debug('Entering marked().');
   const out = [];
+  /** @type {string[]} */
+  const pages = [];
+  // Each release's own page (rcbj, 2026-12-18), and a line's page of the
+  // arrangement before it.
+  const own = path.join(docs, path.basename(notes.RELEASE_PAGES));
+  if (fs.existsSync(own)) {
+    fs.readdirSync(own).sort().forEach(function (f) {
+      if (/^v[0-9][0-9.]*\.md$/.test(f)) {
+        pages.push(path.join(own, f));
+      }
+    });
+  }
   fs.readdirSync(docs).sort().forEach(function (d) {
     const page = path.join(docs, d, 'release-notes.md');
     if (/^v[0-9]/.test(d) && fs.existsSync(page)) {
-      markersIn(fs.readFileSync(page, 'utf8')).forEach(function (m) {
-        out.push({ release: m.release, page: page });
-      });
+      pages.push(page);
     }
+  });
+  pages.forEach(function (page) {
+    markersIn(fs.readFileSync(page, 'utf8')).forEach(function (m) {
+      out.push({ release: m.release, page: page });
+    });
   });
   log.debug('Leaving marked().');
   return out;

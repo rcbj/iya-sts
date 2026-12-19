@@ -2,6 +2,7 @@
 title: "XACML policies carry a server-assigned revision"
 kind: added
 issue: 2352
+pr: 2359
 ---
 
 Every change to a realm's XACML policy repository — an add, an edit, an

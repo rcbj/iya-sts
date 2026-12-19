@@ -2,6 +2,7 @@
 title: "An mdoc signed and verified with ML-DSA and the five COSE composites"
 kind: added
 issue: 2687
+pr: 2693
 ---
 An ISO/IEC 18013-5 mdoc (`mso_mdoc`) can now be signed with ML-DSA-44,
 ML-DSA-65 or ML-DSA-87 (RFC 9964) or one of the five composites of

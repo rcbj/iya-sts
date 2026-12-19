@@ -2,6 +2,7 @@
 title: "A data encryption key is rotated before its encryptions reach the AES-GCM bound"
 kind: security
 issue: 2321
+pr: 2348
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 Every encryption under a stored AES-256-GCM data encryption key is now

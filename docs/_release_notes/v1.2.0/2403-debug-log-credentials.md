@@ -1,7 +1,8 @@
 ---
-title: "the debug request log writes no credential found in a URL"
+title: "The debug request log writes no credential found in a URL"
 kind: security
 issue: 2403
+pr: 2409
 backport: "1.1.x"
 ---
 At `debug` level in product mode, the request log now replaces the value of

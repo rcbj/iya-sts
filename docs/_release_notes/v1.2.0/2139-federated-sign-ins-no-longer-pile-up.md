@@ -1,7 +1,8 @@
 ---
-title: "federated sign-ins no longer pile up cookies"
+title: "Federated sign-ins no longer pile up cookies"
 kind: fixed
 issue: 2139
+pr: 2154
 backport: "1.1.x"
 ---
 

@@ -1,7 +1,8 @@
 ---
-title: "an operation's mail, Logout Tokens, SETs and SCIM pushes leave only once it has committed"
+title: "An operation's mail, Logout Tokens, SETs and SCIM pushes leave only once it has committed"
 kind: behaviour-change
 issue: 1590
+pr: 2765
 ---
 
 Messages that an operation sends to an outside party are now first

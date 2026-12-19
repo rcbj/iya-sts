@@ -2,6 +2,7 @@
 title: "WS-Trust: a PEM pasted as an application's encryption certificate is read"
 kind: fixed
 issue: 2666
+pr: 2667
 ---
 * **An application's WS-Trust encryption certificate
   (`wstrustEncryptionCertificate`) may be pasted as a PEM in the console.**

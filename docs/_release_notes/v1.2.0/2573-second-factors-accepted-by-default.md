@@ -2,6 +2,7 @@
 title: "Every second factor accepted before 1.2.0 is still accepted by default"
 kind: changed
 issue: 2573
+pr: 2574
 ---
 `authn.allowOptionalAttestedHardware` is on by default, so a product
 install accepts the second factors it accepted before 1.2.0: a TOTP code

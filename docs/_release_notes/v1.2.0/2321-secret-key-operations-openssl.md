@@ -2,6 +2,7 @@
 title: "Every post-quantum and X25519/X448 secret-key operation runs on OpenSSL"
 kind: security
 issue: 2321
+pr: 2383
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 Six operations on a private or session key still ran in a JavaScript

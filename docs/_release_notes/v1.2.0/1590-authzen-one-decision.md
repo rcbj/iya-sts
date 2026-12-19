@@ -2,6 +2,7 @@
 title: An AuthZEN access request is decided once, on every node
 kind: security
 issue: 1590
+pr: 2869
 backport: "1.1.x"
 ---
 

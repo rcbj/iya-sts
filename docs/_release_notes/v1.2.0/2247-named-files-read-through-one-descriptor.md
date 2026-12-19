@@ -2,6 +2,7 @@
 title: "A file an administrator names is checked on the descriptor it is read through"
 kind: security
 issue: 2247
+pr: 2249
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 

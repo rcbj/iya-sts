@@ -1,7 +1,8 @@
 ---
-title: "in product mode, mail is on when a transport is configured"
+title: "In product mode, mail is on when a transport is configured"
 kind: behaviour-change
 issue: 63
+pr: 2363
 ---
 
 In product mode, `mail.transport` `default` now sends through the transport
