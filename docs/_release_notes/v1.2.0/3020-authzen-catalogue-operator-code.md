@@ -2,6 +2,7 @@
 title: "An AuthZEN catalogue row that names an error code is refused"
 kind: fixed
 issue: 3020
+pr: 3029
 ---
 
 A row of a realm's AuthZEN attribute catalogue whose description, or any
