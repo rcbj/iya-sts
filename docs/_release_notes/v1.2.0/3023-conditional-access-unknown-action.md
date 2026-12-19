@@ -2,6 +2,7 @@
 title: "Conditional access names its actions the way every other management resource does"
 kind: fixed
 issue: 3023
+pr: 3027
 ---
 
 `POST /admin-api/conditional-access/{action}` refused an unknown action with
