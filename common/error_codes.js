@@ -6701,6 +6701,30 @@ const CODES = [
       'key cannot be read, or the issue failed. The surfaces that chose it ' +
       'sign with saml.signatureAlgorithm until it is (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-PKI-0331',
+    summary: 'A certificate authority key in the HSM that no CA holds any ' +
+      'more, past pki.hsmKeyDestroyGraceDays and its certificate\'s ' +
+      'validity, could not be destroyed in its token by the ' +
+      'pki.hsm-key-destroy job (#2354): the token is not open in this ' +
+      'process, or the module refused C_DestroyObject. The key stays in ' +
+      'the token, the entry records the error, and the next run tries ' +
+      'again.',
+    spec: 'none — nothing is answered; the scheduled run fails and is ' +
+      'audited' },
+  { code: 'STS-PKI-0332',
+    summary: 'A certificate authority key in the HSM was due for ' +
+      'destruction and is not destroyed: a CA holds it again (an operation ' +
+      'rolled back, or a row another node wrote), or it is no longer due ' +
+      '(#2354). It stays in the token, and its grace starts again once no ' +
+      'CA holds it.',
+    spec: 'none — the key is kept' },
+  { code: 'STS-PKI-0333',
+    summary: 'A certificate authority key just made in the HSM could not ' +
+      'be entered in the register of keys destroyed once superseded ' +
+      '(#2354). The CA is built as usual; the pki.hsm-key-destroy job ' +
+      'enters the key at its next run while a CA holds it, and one that no ' +
+      'CA ever held stays in the token.',
+    spec: 'none — the CA is built' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

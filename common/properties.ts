@@ -525,6 +525,9 @@ class CommonProperties {
   static readonly CA_RENEW_DAY_MS = 86400000;
   // common/pki.js
   static readonly CA_RENEW_KEPT = 4;
+  // common/pki.js: how long a destroyed HSM CA key stays in the register
+  // (and on the PKI page's record) after its destruction (#2354)
+  static readonly HSM_CA_KEY_DESTROYED_KEPT_DAYS = 30;
   // common/pki.js
   static readonly PINNED_RSA_MIN_BITS = 2048;
   // common/pki.js

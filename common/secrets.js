@@ -2802,6 +2802,13 @@ crypto.setPkcs11KeyResolver(function (ref, how) {
       '", which this process has not opened. keys.signingKeyToken must name ' +
       'it (and the keystore persist) in every process.'), 'STS-KEYS-0206');
   }
+  // THE TOKEN ALONE (#2354): a key destroyed by `crypto.js`'s
+  // `destroyHsmKeyAsync()` is looked for by its CKA_ID there, so one already
+  // gone is no failure to find it.
+  if (how && how.tokenOnly) {
+    log.debug('Leaving the PKCS#11 key resolver. The token.');
+    return { token: token };
+  }
   log.debug('Leaving the PKCS#11 key resolver.');
   // Off the event loop where the caller can wait (#1955 P8 follow-up,
   // `crypto.resolveHsmKeysAsync()`).

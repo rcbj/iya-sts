@@ -415,5 +415,12 @@
   "caKeyInHsm": "nasa HSM",
   "caKeyInSoftware": "nasa software",
   "rekeyIntoHsm": "Bagong susi sa HSM",
-  "rekeyIntoHsmTip": "Bigyan ang CA na ito ng bagong susi na ginawa sa HSM at hindi mailalabas, sa karaniwang pagpapalit ng susi nito: muling inilalabas ang Issuing CA, muling binubuo ang sangay ng Intermediate, pinapalitan ang Root kasama ang bawat sangay sa ilalim nito. Hindi kinokopya ang lumang susi; patuloy na napapatunayan ang pinirmahan nito laban sa lumang sertipiko."
+  "rekeyIntoHsmTip": "Bigyan ang CA na ito ng bagong susi na ginawa sa HSM at hindi mailalabas, sa karaniwang pagpapalit ng susi nito: muling inilalabas ang Issuing CA, muling binubuo ang sangay ng Intermediate, pinapalitan ang Root kasama ang bawat sangay sa ilalim nito. Hindi kinokopya ang lumang susi; patuloy na napapatunayan ang pinirmahan nito laban sa lumang sertipiko.",
+  "caKeysPendingHeading": "Mga napalitang CA key na nasa HSM pa",
+  "caKeysPendingNote": "Wala nang CA na humahawak sa mga key na ito. Sinisira ng araw-araw na job na pki.hsm-key-destroy ang bawat isa sa token kapag lumipas na ang {days} araw mula nang mapalitan ito at nag-expire na ang huling certificate sa ibabaw nito. Hindi na maibabalik ang pagsira at naka-audit ito.",
+  "caKeysPendingOff": "Wala nang CA na humahawak sa mga key na ito, at nananatili sila sa token: 0 ang pki.hsmKeyDestroyGraceDays. Alisin sila gamit ang sariling tool ng HSM, o magtakda ng grace period.",
+  "thObjectLabel": "Label ng object",
+  "thSupersededAt": "Napalitan",
+  "thCertifiedUntil": "Sertipikado hanggang",
+  "thDestroyAfter": "Sisirain mula"
 }

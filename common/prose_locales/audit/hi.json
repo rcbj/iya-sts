@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "एक प्रमाणपत्र प्राधिकरण का प्रमाणपत्र उसकी अपनी कुंजी पर नवीनीकृत किया गया"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "HSM में एक बदली गई प्रमाणपत्र प्राधिकरण कुंजी नष्ट की गई"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "लिसनर प्रमाणपत्र नवीनीकृत किया गया"

@@ -669,6 +669,8 @@ const GLOBAL_JOBS = [
   // The renewals of #2220: a CA row, a realm's key set and a service
   // principal's entry are the global tier's, so one cell renews each.
   'krb5.service-key-rotate', 'pki.ca-renew',
+  // The register of CA keys in the HSM is the service CA row's (#2354).
+  'pki.hsm-key-destroy',
   'keys.credential-signer-rotate', 'keys.encryption-key-rotate',
   'oidfed.key-rotate', 'oidfed.key-rotate-now', 'oidfed.collection-crawl',
   'oidfed.registrations-expire', 'federation.encryption-key-retire',

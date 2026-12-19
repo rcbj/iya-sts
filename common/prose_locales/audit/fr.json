@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "Le certificat d'une autorité de certification a été renouvelé sur sa propre clé"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "Une clé d’autorité de certification remplacée a été détruite dans le HSM"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "Le certificat de l'écouteur a été renouvelé"

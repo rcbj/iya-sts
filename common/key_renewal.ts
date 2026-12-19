@@ -44,6 +44,18 @@
 //                                     the new one published first and the old
 //                                     one still decrypting for
 //                                     `keys.encryptionKeyOverlapDays`.
+//   `pki.hsm-key-destroy`             cluster, service; daily (#2354).
+//                                     Destroys a CA key in the HSM that no
+//                                     CA holds any more, once
+//                                     `pki.hsmKeyDestroyGraceDays` have
+//                                     passed and its certificate has
+//                                     expired — `common/pki.js`'s
+//                                     `sweepHsmCaKeys()` and
+//                                     `destroySupersededHsmCaKey()`, whose
+//                                     header argues what "nothing needs it"
+//                                     means. Each key audited. No Run now:
+//                                     a destruction is irreversible, and
+//                                     waits for its schedule.
 //
 // **THE AGE OF A KEY IS COUNTED FROM WHEN IT WAS FIRST SEEN HERE**, in a
 // small per-realm store of this module's (`keys.renewalClock`, a kid to an
@@ -55,7 +67,7 @@
 // own keys' first sight. The two key schedules are off in development mode
 // (`mode.rotatesSigningKeys()`), whose keys are made anew at every start.
 //
-// A LIBRARY (rule 3): it registers three jobs and no route, built by
+// A LIBRARY (rule 3): it registers four jobs and no route, built by
 // `common/protocol_stack.ts` beside `common/signing_rotation` (23b-ii-c).
 // Everything it drives is reached lazily.
 // ===========================================================================
@@ -75,6 +87,8 @@ const CA_JOB = 'pki.ca-renew';
 const CREDENTIAL_JOB = 'keys.credential-signer-rotate';
 /** The request-decryption key rotation job. */
 const ENCRYPTION_JOB = 'keys.encryption-key-rotate';
+/** The superseded HSM CA key destruction job (#2354). */
+const HSM_DESTROY_JOB = 'pki.hsm-key-destroy';
 import CommonProperties = require('./properties');
 const HOUR_MS = CommonProperties.HOUR_MS;
 const DAY_MS = 86400000;
@@ -124,6 +138,8 @@ class KeyRenewal {
   static readonly CREDENTIAL_JOB = CREDENTIAL_JOB;
   /** The request-decryption key rotation job. */
   static readonly ENCRYPTION_JOB = ENCRYPTION_JOB;
+  /** The superseded HSM CA key destruction job (#2354). */
+  static readonly HSM_DESTROY_JOB = HSM_DESTROY_JOB;
 
   /**
    * Builds the instance over its dependencies.
@@ -332,6 +348,101 @@ class KeyRenewal {
                       (waiting ? ', ' + waiting + ' waiting for a parent'
                                : ''),
              renewed: renewed };
+  }
+
+  // -------------------------------------------------------------------------
+  // THE SUPERSEDED CA KEYS IN THE HSM (#2354).
+  // -------------------------------------------------------------------------
+  /**
+   * Why the destruction of superseded HSM CA keys is off, or ''.
+   *
+   * @returns the reason
+   */
+  hsmDestroyOffReason(): string {
+    const { log, config, pki } = this.deps;
+    log.debug("Entering KeyRenewal.hsmDestroyOffReason().");
+    let why = '';
+    if (!(Number(config.value('pki.hsmKeyDestroyGraceDays')) > 0)) {
+      why = 'pki.hsmKeyDestroyGraceDays is 0, so superseded CA keys stay ' +
+            'in the token';
+    } else if (!pki().caKeysInHsm().token &&
+               !pki().hsmCaKeyPlan().keys.length) {
+      why = 'no CA key is held in an HSM here';
+    }
+    log.debug("Leaving KeyRenewal.hsmDestroyOffReason(). " + (why || 'on'));
+    return why;
+  }
+
+  /**
+   * The scheduled run: every CA key in the HSM that no CA holds, past its
+   * grace and its certificate's validity, destroyed in its token, each one
+   * audited. A key that could not be destroyed fails the run (with its
+   * code) after the others have been tried; the next run tries it again.
+   *
+   * @param ctx - the scheduler's run context
+   * @returns a promise of `{ summary, destroyed }`
+   */
+  async destroySupersededHsmKeys(ctx?: Json): Promise<Json> {
+    const { log, pki, audit, errorCodes } = this.deps;
+    log.debug("Entering KeyRenewal.destroySupersededHsmKeys().");
+    const nowMs = ctx && ctx.nowMs ? ctx.nowMs() : this.deps.now();
+    const swept = pki().sweepHsmCaKeys(nowMs);
+    const destroyed: Json[] = [];
+    const failed: Json[] = [];
+    for (let i = 0; i < swept.due.length; i++) {
+      if (ctx && typeof ctx.stillOwner === 'function' && !ctx.stillOwner()) {
+        log.debug("Leaving KeyRenewal.destroySupersededHsmKeys(). No " +
+                  "longer the owner.");
+        return { summary: destroyed.length + ' destroyed; stopped, this ' +
+                          'node no longer owns the run',
+                 destroyed: destroyed };
+      }
+      const done = await pki().destroySupersededHsmCaKey(swept.due[i], nowMs);
+      const named = 'the ' + (done.label || 'CA') + ' key' +
+                    (done.tier === 'root' ? ''
+                      : ' of "' + (done.scope || 'default') + '"');
+      const detail = { id: done.id, scope: done.scope, tier: done.tier,
+                       useCase: done.useCase, label: done.label };
+      if (done.ok) {
+        destroyed.push(Object.assign({ objects: done.objects }, detail));
+        audit().record({
+          action: 'pki.ca.hsm-key-destroy', protocol: 'PKI',
+          channel: 'scheduler', outcome: 'success',
+          summary: 'The superseded HSM key of ' + named + ' was destroyed ' +
+                   'in its token (' + done.objects + ' object(s))',
+          detail: Object.assign({ objects: done.objects }, detail)
+        });
+      } else {
+        const why = (done.errors || []).join(' ');
+        const code = errorCodes.codeOf(done) || 'STS-PKI-0331';
+        failed.push(Object.assign({ why: why, code: code }, detail));
+        audit().record({
+          action: 'pki.ca.hsm-key-destroy', protocol: 'PKI',
+          channel: 'scheduler', outcome: 'failure', errorCode: code,
+          summary: 'The superseded HSM key of ' + named + ' was not ' +
+                   'destroyed',
+          detail: Object.assign({ why: why }, detail)
+        });
+      }
+    }
+    const hard = failed.filter(function (one: Json): boolean {
+      return one.code === 'STS-PKI-0331';
+    });
+    if (hard.length) {
+      log.debug("Leaving KeyRenewal.destroySupersededHsmKeys(). " +
+                hard.length + " failed.");
+      throw errorCodes.mark(new Error(hard.length + ' superseded HSM CA ' +
+        'key(s) could not be destroyed: ' + hard.map(function (one: Json) {
+          return (one.label || one.id) + ' (' + one.why + ')';
+        }).join('; ')), 'STS-PKI-0331');
+    }
+    const waiting = swept.superseded - swept.due.length;
+    log.debug("Leaving KeyRenewal.destroySupersededHsmKeys(). " +
+              destroyed.length + " destroyed.");
+    return { summary: destroyed.length + ' destroyed' +
+                      (waiting > 0 ? ', ' + waiting + ' waiting' : '') +
+                      (failed.length ? ', ' + failed.length + ' kept' : ''),
+             destroyed: destroyed };
   }
 
   // -------------------------------------------------------------------------
@@ -607,9 +718,9 @@ class KeyRenewal {
              rotated: done.rotated };
   }
 
-  // The three jobs, registered once per process.
+  // The four jobs, registered once per process.
   /**
-   * Registers the three jobs, once per process.
+   * Registers the four jobs, once per process.
    *
    * @returns whether they were registered now
    */
@@ -642,6 +753,28 @@ class KeyRenewal {
       manual: false,
       run: function (ctx: Json): Promise<Json> {
         return self.renewCasDue(ctx);
+      }
+    });
+    s.register({
+      id: HSM_DESTROY_JOB,
+      title: 'Superseded HSM CA key destruction',
+      describe: 'Destroys a certificate authority key in the HSM that no ' +
+                'CA holds any more (a reissued Issuing CA, a rebuilt ' +
+                'branch, a replaced Root, a removed realm) once ' +
+                'pki.hsmKeyDestroyGraceDays have passed and the last ' +
+                'certificate over the key has expired, so the token does ' +
+                'not fill. Each destruction is audited and irreversible.',
+      owner: 'common/key_renewal.ts',
+      kind: 'cluster', scope: 'service',
+      everyMs: function (): number {
+        return DAY_MS;
+      },
+      off: function (): string {
+        return self.hsmDestroyOffReason();
+      },
+      manual: false,
+      run: function (ctx: Json): Promise<Json> {
+        return self.destroySupersededHsmKeys(ctx);
       }
     });
     s.register({
@@ -726,6 +859,17 @@ export = {
   CA_JOB: CA_JOB,
   CREDENTIAL_JOB: CREDENTIAL_JOB,
   ENCRYPTION_JOB: ENCRYPTION_JOB,
+  HSM_DESTROY_JOB: HSM_DESTROY_JOB,
+  /**
+   * Forwards to `KeyRenewal.destroySupersededHsmKeys()` on the installed
+   * instance (#2354).
+   */
+  destroySupersededHsmKeys: slot.forward('destroySupersededHsmKeys'),
+  /**
+   * Forwards to `KeyRenewal.hsmDestroyOffReason()` on the installed
+   * instance.
+   */
+  hsmDestroyOffReason: slot.forward('hsmDestroyOffReason'),
   /** Forwards to `KeyRenewal.renewCasDue()` on the installed instance. */
   renewCasDue: slot.forward('renewCasDue'),
   /**

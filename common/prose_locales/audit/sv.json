@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "En certifikatutfärdares certifikat förnyades över sin egen nyckel"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "En ersatt nyckel för en certifikatutfärdare förstördes i HSM:en"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "Lyssnarens certifikat förnyades"

@@ -9295,8 +9295,19 @@ SLH-DSA has no mechanism here. `docs/v1.2.x/hsm.md` is the operator half.
   (`STS-PKI-0315`, `0316`), and **with each tier's own key and alternative
   algorithm** (`none` where it has none; the merger's review of #2351):
   left absent the alternative is `pki.alternativeKeyAlgorithm`'s, and a
-  classical branch would have gained a hybrid key nobody chose. Superseded
-  key objects are never destroyed in the token (`docs/v1.2.x/hsm.md`). Importing a software key (C_CreateObject) is
+  classical branch would have gained a hybrid key nobody chose. **A
+  superseded CA key object is destroyed in the token by `pki.hsm-key-destroy`
+  (#2354)** once no CA holds it, `pki.hsmKeyDestroyGraceDays` (30) have passed
+  since the job first saw it so, and the last certificate over it has expired
+  — `pki.js`'s *A superseded CA key in the HSM is destroyed after a grace
+  period* argues each condition. The register is the SERVICE row's
+  `hsmCaKeys` by CKA_ID: a key is entered when `issueCaTier()` makes it,
+  outside the caller's unit (the object exists whether or not the build is
+  rolled back), and every run enters each key a CA holds; `pki_merge.js`'s
+  `mergeHsmCaKeys()` never forgets an entry until it records its
+  destruction. The act is `crypto.js`'s `destroyHsmKeyAsync()` (every object
+  under the CKA_ID, both pairs of a composite, off the loop; the resolver
+  slot asked `tokenOnly`). Realm signing keys are not touched. Importing a software key (C_CreateObject) is
   deliberately not offered. A cluster needs the same token on every node.
   `tests/pki_ca_keys_hsm.js` holds it to the fake module and SoftHSM2.
 * **LIBUV'S THREAD POOL.** The asynchronous pkcs11js calls run on libuv's
@@ -19635,6 +19646,13 @@ Three jobs, the module deciding WHEN and the key's owner what a renewal IS,
   Root's is served at `/pki/ca/service/root-previous.cer` until it expires, so
   a Root renewal is published rather than swapped in. A pin on the key holds.
   A re-key stays an on-demand act, in `admin-core/dual_control.ts`'s table.
+* **`pki.hsm-key-destroy`** (service, daily, both modes, no Run now; #2354)
+  calls `pki.js`'s `sweepHsmCaKeys()` and then `destroySupersededHsmCaKey()`
+  for each key due, audited one by one (`pki.ca.hsm-key-destroy`); a key that
+  could not be destroyed fails the run with `STS-PKI-0331` after the others
+  were tried, and stays for the next. Off with `pki.hsmKeyDestroyGraceDays`
+  0, or with no token and an empty register. See *Keys in a hardware
+  security module*.
 * **`keys.credential-signer-rotate`** (realm, hourly, product) moves a
   dedicated credential signer family to its next generation
   (`credential_signer.js`'s `rotateFamilyAsync()`, the distrust path's door);
