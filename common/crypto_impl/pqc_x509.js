@@ -70,11 +70,16 @@
 // time. OpenSSL writes the Ecdsa-Sig-Value as DER (`dsaEncoding: 'der'`),
 // which is what the draft's section 4 asks for and what (2) means; the long
 // form a P-521 signature needs is OpenSSL's own (#445's defect was
-// noble 1.4.0's one-byte length). VERIFYING stays on @noble/curves: it
-// handles only public values, reads the DER itself (`ecdsaRsFromDer()`,
-// strictly minimal) and is the second reading tests/composite_ecdsa_der.js
-// holds OpenSSL's signatures to. The library stays at 1.4.0 — see
-// crypto_impl/CLAUDE.md. The RSA half is node's Web Crypto, as before.
+// noble 1.4.0's one-byte length). VERIFYING IS OPENSSL'S TOO SINCE #3042
+// (2026-12-19, ASVS 5.0.0 11.2.1), and so is the composite pre-hash
+// (`HASHES`): until then @noble/curves verified the ECDSA and EdDSA halves
+// and @noble/hashes hashed the message, on public values only. This file
+// still reads the DER itself first (`ecdsaRsFromDer()`, strictly minimal),
+// so what OpenSSL is handed is the one encoding accepted from every curve.
+// The independent second reading moved into the tests:
+// tests/composite_openssl_paths.js and tests/composite_legacy_keys.js
+// verify with @noble/curves what this file signs and the reverse. The RSA
+// half is node's Web Crypto, as before. No @noble module is required here.
 //
 // So this module implements the composite from the draft directly rather than
 // calling pqc.js's version, and tests/pki_pqc_x509.js holds the two apart by
@@ -104,15 +109,6 @@ var pqc = require("./pqc");
 var bytes = require("./crypto_bytes");
 // ML-KEM on node's OpenSSL, in @noble/post-quantum 0.4.1's shape (#363).
 var mlkem = require("../pq_native");
-var p256 = require("@noble/curves/p256").p256;
-var p384 = require("@noble/curves/p384").p384;
-var p521 = require("@noble/curves/p521").p521;
-var ed25519 = require("@noble/curves/ed25519").ed25519;
-var ed448 = require("@noble/curves/ed448").ed448;
-var nobleSha256 = require("@noble/hashes/sha256").sha256;
-var nobleSha384 = require("@noble/hashes/sha512").sha384;
-var nobleSha512 = require("@noble/hashes/sha512").sha512;
-var nobleShake256 = require("@noble/hashes/sha3").shake256;
 
 var log = bunyan.createLogger({
   name: "pqc_x509",
@@ -203,29 +199,67 @@ var NODE_CURVES = {
 };
 
 var TRAD_EC = {
-  'P-256': { curve: p256, oid: EC_CURVE_OIDS['P-256'], fieldLen: 32 },
-  'P-384': { curve: p384, oid: EC_CURVE_OIDS['P-384'], fieldLen: 48 },
-  'P-521': { curve: p521, oid: EC_CURVE_OIDS['P-521'], fieldLen: 66 },
-  // NO @noble CURVE FOR BRAINPOOL (`curve: null`), so the ECDSA half of the
-  // two brainpool composites is VERIFIED by node's OpenSSL too
-  // (`verifyEcdsaOnNode()`), after the same strict DER reading the others
-  // get. The second, independent reading the NIST curves have is the one
-  // thing these two lack, and that is said here rather than discovered.
-  'brainpoolP256r1': { curve: null, oid: EC_CURVE_OIDS.brainpoolP256r1,
-                       fieldLen: 32 },
-  'brainpoolP384r1': { curve: null, oid: EC_CURVE_OIDS.brainpoolP384r1,
-                       fieldLen: 48 }
+  // Every curve's ECDSA half is VERIFIED by node's OpenSSL
+  // (`verifyEcdsaOnNode()`) after the same strict DER reading (#3042). The
+  // NIST curves' second, independent reading is @noble/curves in the
+  // tests; the brainpool curves have none, @noble/curves having no
+  // brainpool, and that is said here rather than discovered.
+  'P-256': { oid: EC_CURVE_OIDS['P-256'], fieldLen: 32 },
+  'P-384': { oid: EC_CURVE_OIDS['P-384'], fieldLen: 48 },
+  'P-521': { oid: EC_CURVE_OIDS['P-521'], fieldLen: 66 },
+  'brainpoolP256r1': { oid: EC_CURVE_OIDS.brainpoolP256r1, fieldLen: 32 },
+  'brainpoolP384r1': { oid: EC_CURVE_OIDS.brainpoolP384r1, fieldLen: 48 }
 };
 
 var RSA_OID = '1.2.840.113549.1.1.1';
 
+// The composite pre-hashes, on node's OpenSSL since #3042 (they were
+// @noble/hashes). SHAKE256 at 64 bytes is the XOF with `outputLength`.
+// Each answers a Uint8Array, the shape compositeMessage() joins, and names
+// its algorithm literally so the inventory (crypto_inventory.js) reads it
+// off the call.
+function prehashSha256(msg) {
+  log.debug("Entering prehashSha256().");
+  var out = nodeCrypto.createHash('sha256')
+    .update(Buffer.from(asBytes(msg))).digest();
+  log.debug("Leaving prehashSha256().");
+  return new Uint8Array(out);
+}
+
+function prehashSha384(msg) {
+  log.debug("Entering prehashSha384().");
+  var out = nodeCrypto.createHash('sha384')
+    .update(Buffer.from(asBytes(msg))).digest();
+  log.debug("Leaving prehashSha384().");
+  return new Uint8Array(out);
+}
+
+function prehashSha512(msg) {
+  log.debug("Entering prehashSha512().");
+  var out = nodeCrypto.createHash('sha512')
+    .update(Buffer.from(asBytes(msg))).digest();
+  log.debug("Leaving prehashSha512().");
+  return new Uint8Array(out);
+}
+
+// SHAKE256, which the inventory's algorithm catalog does not spell;
+// named here and allowed by tests/crypto_algorithm_inventory.js, as
+// X-Wing's XWING_XOF is.
+var COMPOSITE_XOF = 'shake256';
+
+function prehashShake256(msg) {
+  log.debug("Entering prehashShake256().");
+  var out = nodeCrypto.createHash(COMPOSITE_XOF, { outputLength: 64 })
+    .update(Buffer.from(asBytes(msg))).digest();
+  log.debug("Leaving prehashShake256().");
+  return new Uint8Array(out);
+}
+
 var HASHES = {
-  'SHA-256': nobleSha256,
-  'SHA-384': nobleSha384,
-  'SHA-512': nobleSha512,
-  'SHAKE256/64': function shake256_64(msg) {
-    return nobleShake256(asBytes(msg), { dkLen: 64 });
-  }
+  'SHA-256': prehashSha256,
+  'SHA-384': prehashSha384,
+  'SHA-512': prehashSha512,
+  'SHAKE256/64': prehashShake256
 };
 
 function hashFn(name) {
@@ -982,11 +1016,11 @@ function ecScalarOf(keyObject) {
   return out;
 }
 
-// The ECDSA half of a composite whose curve has no @noble implementation
-// (the two brainpool ones), checked by node's OpenSSL against an SPKI built
-// from the point the composite carries. `der` has already passed
-// `ecdsaRsFromDer()`'s strict reading, so what OpenSSL is handed is the
-// minimal DER this file accepts from every curve.
+// The ECDSA half of a composite, on every curve since #3042 (the two
+// brainpool ones only, until then), checked by node's OpenSSL against an
+// SPKI built from the point the composite carries. `der` has already
+// passed `ecdsaRsFromDer()`'s strict reading, so what OpenSSL is handed is
+// the minimal DER this file accepts from every curve.
 function verifyEcdsaOnNode(trad, point, mPrime, der) {
   log.debug("Entering verifyEcdsaOnNode(). curve=" + trad.curve);
   var spki = derOf(new asn1js.Sequence({
@@ -1005,6 +1039,20 @@ function verifyEcdsaOnNode(trad, point, mPrime, der) {
       Buffer.from(asBytes(mPrime)), { key: key, dsaEncoding: 'der' },
       Buffer.from(asBytes(der)));
   log.debug("Leaving verifyEcdsaOnNode(). " + ok);
+  return ok;
+}
+
+// The EdDSA half of a composite (Ed25519 or Ed448, pure, empty context),
+// checked by node's OpenSSL against the raw public key the composite
+// carries (#3042).
+function verifyEddsaOnNode(trad, pub, mPrime, sig) {
+  log.debug("Entering verifyEddsaOnNode(). " + trad.name);
+  var key = nodeCrypto.createPublicKey({ format: 'jwk', key: {
+    kty: 'OKP', crv: trad.name,
+    x: Buffer.from(asBytes(pub)).toString('base64url') } });
+  var ok = nodeCrypto.verify(null, Buffer.from(asBytes(mPrime)), key,
+                             Buffer.from(asBytes(sig)));
+  log.debug("Leaving verifyEddsaOnNode(). " + ok);
   return ok;
 }
 
@@ -1387,24 +1435,23 @@ async function verifyComposite(cfg, sig, message, pub) {
   var tradOk = false;
   if (cfg.trad.kind === 'ec') {
     var info = TRAD_EC[cfg.trad.curve];
-    var digest = hashFn(cfg.trad.sigHash)(mPrime);
     try {
       var rs = ecdsaRsFromDer(sigHalves.trad, info.fieldLen);
-      tradOk = !!rs && (info.curve
-        ? info.curve.verify({ r: rs.r, s: rs.s }, digest, pubHalves.trad)
-        : verifyEcdsaOnNode(cfg.trad, pubHalves.trad, mPrime,
-                            sigHalves.trad));
+      tradOk = !!rs && verifyEcdsaOnNode(cfg.trad, pubHalves.trad, mPrime,
+                                         sigHalves.trad);
     } catch (e) {
-      // A point or a component the curve library refuses is a failed
-      // verification, which is the answer a bad signature already gets.
-      // The caller asked whether the composite verifies.
+      // A point or a component OpenSSL refuses is a failed verification,
+      // which is the answer a bad signature already gets. The caller asked
+      // whether the composite verifies.
       log.debug("verifyComposite(): ECDSA half refused: " + e.message);
       tradOk = false;
     }
   } else if (cfg.trad.kind === 'ed') {
-    var edCurve = cfg.trad.name === 'Ed448' ? ed448 : ed25519;
+    // OpenSSL since #3042, under RFC 8032's rule; @noble/curves 1.4.0
+    // verified under ZIP-215, which also accepts a non-canonical point.
     try {
-      tradOk = edCurve.verify(sigHalves.trad, mPrime, pubHalves.trad);
+      tradOk = verifyEddsaOnNode(cfg.trad, pubHalves.trad, mPrime,
+                                 sigHalves.trad);
     } catch (e) {
       log.debug("verifyComposite(): EdDSA half refused: " + e.message);
       tradOk = false;

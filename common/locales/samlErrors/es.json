@@ -3,6 +3,7 @@
   "title.signOut": "No se pudo completar esta solicitud de cierre de sesión",
   "title.busy": "Este servicio está ocupado",
   "refusal.general": "No se pudo responder a la solicitud SAML de la aplicación.",
+  "refusal.signingFailed": "Este servicio no pudo firmar su respuesta, así que no se envió nada a la aplicación.",
   "refusal.STS-SAML-0001": "Esta solicitud de inicio de sesión ha caducado: se retuvo mientras usted estaba en la pantalla de inicio de sesión, y durante demasiado tiempo.",
   "refusal.STS-SAML-0002": "El SAMLRequest enviado a esta página no es un AuthnRequest que este servicio pueda leer.",
   "refusal.STS-SAML-0003": "El AuthnRequest no indica qué proveedor de servicios lo envió (no tiene Issuer).",
@@ -54,5 +55,6 @@
   "background.paos": "Se rechaza en lugar de responderse discretamente por HTTP POST, porque un proveedor de servicios que pidió PAOS y recibió un envío de formulario concluiría que PAOS funcionó.",
   "background.authnFailed": "El perfil SAML 2.0 responde a esto con una Response con AuthnFailed, entregada al proveedor de servicios. SAML 1.1 no puede: no hay ninguna solicitud que responder.",
   "background.noAuthnContext": "SAML 1.1 no tiene RequestedAuthnContext. El parámetro no estándar authnContextClassRef indicaba una clase resistente al phishing, y este inicio de sesión no la obtuvo. El perfil SAML 2.0 responde al mismo hecho con NoAuthnContext.",
-  "background.policy": "Los roles que exige una aplicación están en su entrada de aplicación. El perfil SAML 2.0 responde a esto con una Response con RequestDenied, entregada al proveedor de servicios; SAML 1.1 no puede, porque no hay ninguna solicitud que responder."
+  "background.policy": "Los roles que exige una aplicación están en su entrada de aplicación. El perfil SAML 2.0 responde a esto con una Response con RequestDenied, entregada al proveedor de servicios; SAML 1.1 no puede, porque no hay ninguna solicitud que responder.",
+  "background.signingFailed": "Esto es una página y no un mensaje SAML porque la respuesta que este servicio no pudo firmar es la que el perfil exige firmada. Enviarla sin firmar daría a la aplicación algo en lo que no debería confiar, así que no se envió nada; un administrador puede encontrar el motivo en el registro."
 }

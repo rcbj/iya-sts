@@ -138,6 +138,39 @@ async function childBody() {
           view.catalogue.rows[0].multiplicity === 'bag',
           'C2. the same property is replaced, never doubled',
           JSON.stringify(view.catalogue.rows));
+  // #3020: the fuzzer pasted a setting's help text naming STS-PORTAL-0631
+  // into a row's description, and every read of the catalogue sent it.
+  const pasted = 'A larger one is refused (STS-PORTAL-0631).';
+  r = act({ action: 'set-attribute', object: 'resource',
+            property: 'classification', attributeId: 'urn:example:other',
+            description: pasted });
+  view = inRealm(function () {
+    return admin.view({});
+  });
+  t.check(!r.ok && errorCodes.codeOf(r) === 'STS-AUTHZEN-0172' &&
+          !/STS-[A-Z][A-Z0-9]*-[0-9]{4}/.test(JSON.stringify(r)) &&
+          view.catalogue.rows.length === 1 &&
+          view.catalogue.rows[0].attributeId === 'urn:example:class',
+          'C2a. a row whose description names an operator error code is ' +
+          'refused (STS-AUTHZEN-0172) without quoting it, and the row it ' +
+          'would have replaced is kept', JSON.stringify([r,
+            view.catalogue.rows]));
+  r = act({ action: 'set-attribute', object: 'resource',
+            property: 'level', attributeId: 'urn:example:STS-CORE-0103' });
+  t.check(!r.ok && errorCodes.codeOf(r) === 'STS-AUTHZEN-0172',
+          'C2b. and so is one naming a code in another member',
+          JSON.stringify(r));
+  const direct = inRealm(function () {
+    return applications.updateApplication('sts-authzen-api', {
+      mode: 'add', attribute: 'authzenAttribute',
+      value: JSON.stringify({ object: 'action', property: 'verb',
+                              attributeId: 'urn:example:verb',
+                              description: pasted }) });
+  });
+  t.check(!direct.ok && errorCodes.codeOf(direct) === 'STS-AUTHZEN-0172' &&
+          !/STS-[A-Z][A-Z0-9]*-[0-9]{4}/.test(JSON.stringify(direct)),
+          'C2c. the application\'s own write door refuses it too, without ' +
+          'quoting it', JSON.stringify(direct));
   r = act({ action: 'set-attribute', object: 'subject', property: 'roles',
             attributeId: 'urn:sts:xacml:role' });
   t.check(!r.ok && errorCodes.codeOf(r) === 'STS-AUTHZEN-0011',

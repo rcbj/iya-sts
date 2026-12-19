@@ -1174,6 +1174,8 @@ is named on the page and the relationship refuses until it is filled.
 
 ## Related
 
+* [Federation between two trust realms, in five videos](federation-videos.md)
+  — one video per protocol, configured on camera in product mode
 * [Sessions](sessions.md) — the session a federated sign-in starts
 * [Authentication](authentication.md) — the sign-in screen, the partner buttons
   and the chooser

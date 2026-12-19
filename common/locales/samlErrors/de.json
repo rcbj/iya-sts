@@ -3,6 +3,7 @@
   "title.signOut": "Diese Abmeldeanforderung konnte nicht abgeschlossen werden",
   "title.busy": "Dieser Dienst ist ausgelastet",
   "refusal.general": "Die SAML-Anforderung der Anwendung konnte nicht beantwortet werden.",
+  "refusal.signingFailed": "Dieser Dienst konnte seine Antwort nicht signieren, daher wurde nichts an die Anwendung gesendet.",
   "refusal.STS-SAML-0001": "Diese Anmeldeanforderung ist abgelaufen: sie wurde gehalten, während Sie auf dem Anmeldebildschirm waren, und sie wurde zu lange gehalten.",
   "refusal.STS-SAML-0002": "Die an diese Seite gesendete SAMLRequest ist keine AuthnRequest, die dieser Dienst lesen kann.",
   "refusal.STS-SAML-0003": "Die AuthnRequest sagt nicht, welcher Dienstanbieter sie gesendet hat (sie hat keinen Issuer).",
@@ -54,5 +55,6 @@
   "background.paos": "Es wird abgelehnt, statt still über HTTP POST beantwortet zu werden, weil ein Dienstanbieter, der PAOS verlangt und einen Formular-POST erhalten hat, schließen würde, dass PAOS funktioniert hat.",
   "background.authnFailed": "Das SAML-2.0-Profil beantwortet dies mit einer Response, die AuthnFailed trägt und an den Dienstanbieter zugestellt wird. SAML 1.1 kann das nicht: es gibt keine Anforderung zu beantworten.",
   "background.noAuthnContext": "SAML 1.1 hat kein RequestedAuthnContext. Der nicht standardgemäße Parameter authnContextClassRef nannte eine phishingresistente Klasse, und diese Anmeldung hat sie nicht erbracht. Das SAML-2.0-Profil beantwortet denselben Sachverhalt mit NoAuthnContext.",
-  "background.policy": "Die Rollen, die eine Anwendung verlangt, stehen in ihrem Anwendungseintrag. Das SAML-2.0-Profil beantwortet dies mit einer Response, die RequestDenied trägt und an den Dienstanbieter zugestellt wird; SAML 1.1 kann das nicht, weil es keine Anforderung zu beantworten gibt."
+  "background.policy": "Die Rollen, die eine Anwendung verlangt, stehen in ihrem Anwendungseintrag. Das SAML-2.0-Profil beantwortet dies mit einer Response, die RequestDenied trägt und an den Dienstanbieter zugestellt wird; SAML 1.1 kann das nicht, weil es keine Anforderung zu beantworten gibt.",
+  "background.signingFailed": "Dies ist eine Seite statt einer SAML-Nachricht, weil die Antwort, die dieser Dienst nicht signieren konnte, nach dem Profil signiert sein muss. Sie unsigniert zu senden, gäbe der Anwendung etwas, dem sie nicht vertrauen sollte; daher wurde nichts gesendet. Eine Administratorin oder ein Administrator findet den Grund im Protokoll."
 }

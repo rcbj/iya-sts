@@ -3,6 +3,7 @@
   "title.signOut": "This sign-out request could not be completed",
   "title.busy": "This service is busy",
   "refusal.general": "The application's SAML request could not be answered.",
+  "refusal.signingFailed": "This service could not sign its answer, so nothing was sent to the application.",
   "refusal.STS-SAML-0001": "This sign-in request has expired: it was held while you were at the sign-in screen, and it was held for too long.",
   "refusal.STS-SAML-0002": "The SAMLRequest sent to this page is not an AuthnRequest this service can read.",
   "refusal.STS-SAML-0003": "The AuthnRequest does not say which service provider sent it (it has no Issuer).",
@@ -54,5 +55,6 @@
   "background.paos": "It is refused rather than quietly answered over HTTP POST, because a service provider that asked for PAOS and received a form post would conclude that PAOS worked.",
   "background.authnFailed": "The SAML 2.0 profile answers this with a Response carrying AuthnFailed, delivered to the service provider. SAML 1.1 cannot: there is no request to answer.",
   "background.noAuthnContext": "SAML 1.1 has no RequestedAuthnContext. The non-standard authnContextClassRef parameter named a phishing-resistant class, and this sign-in did not earn it. The SAML 2.0 profile answers the same fact with NoAuthnContext.",
-  "background.policy": "The roles an application requires are on its application entry. The SAML 2.0 profile answers this with a Response carrying RequestDenied, delivered to the service provider; SAML 1.1 cannot, because there is no request to answer."
+  "background.policy": "The roles an application requires are on its application entry. The SAML 2.0 profile answers this with a Response carrying RequestDenied, delivered to the service provider; SAML 1.1 cannot, because there is no request to answer.",
+  "background.signingFailed": "This is a page rather than a SAML message because the answer this service could not sign is the one the profile requires to be signed. Sending it unsigned would hand the application something it should not trust, so nothing was sent; an administrator can find why in the log."
 }

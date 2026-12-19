@@ -130,6 +130,7 @@ const unitCounts = { rolledBack: 0, refused: 0, closedUnanswered: 0 };
 // ---------------------------------------------------------------------------
 const ClusterProperties = require('./properties');
 const RETRY_AFTER_S = ClusterProperties.RETRY_AFTER_S;
+const SLOW_PASS_MS = ClusterProperties.SLOW_PASS_MS;
 const KEPT_ON_REFUSAL = /^(content-security-policy|x-content-type-options|x-frame-options|referrer-policy|strict-transport-security|access-control-.*|vary|cross-origin-.*|permissions-policy)$/i;
 const REFUSED_BODY = JSON.stringify({
   error: 'temporarily_unavailable',
@@ -382,6 +383,255 @@ function onCommitRefused(res, fn) {
     res[ON_REFUSED] = fn;
   }
   log.debug("Leaving onCommitRefused().");
+}
+
+// ---------------------------------------------------------------------------
+// WHAT A REQUEST'S PASS THROUGH RULE 1 WAS, SAID ON THE LOG (#2101).
+//
+// Seen once in the cluster mode: a sign-in finished on node A, and 36 ms
+// later node B read the session as the arrival it had been
+// (STS-AUTHN-0346). The two nodes' logs could not say whether B's barrier
+// was met by a pull that should have carried A's change, by one that could
+// not have, or by none at all — the pass was not logged. rcbj, 2026-12-19:
+// keep #2101 open and log it, so the next occurrence leaves evidence.
+//
+// So every pass is recorded on its request (`req[PASS]`) and said:
+//
+//   * at DEBUG for every pass, guarded, beside
+//     `persistence_replication.js`'s per-row "applied seq" line, so a run at
+//     STS_LOG_LEVEL=debug shows which rows each pull applied;
+//   * at INFO only for what is rare and is the evidence: a pass that waited
+//     SLOW_PASS_MS or more, one met by a pull that STARTED BEFORE the
+//     request arrived (rule 1 says that cannot happen), and one met with no
+//     pull because the store does not coordinate;
+//   * on the WARN a pass that gave up already wrote (STS-CLUSTER-0018);
+//   * and by `describePass()` on any refusal that wants to say what the
+//     barrier did for its request — STS-AUTHN-0346 first.
+//
+// Nothing here decides anything, and nothing a client sent is logged: the
+// node and thread, the pool's ticket NUMBER, pull numbers, instants,
+// change-log positions. A key is said only as `keyTag()`, a digest.
+// ---------------------------------------------------------------------------
+const PASS = Symbol('sts.clusterBarrier.pass');
+// AT MOST ONE INFO LINE PER OUTCOME PER SECOND, the rest counted onto the
+// next (`request_pool.js`'s barrier timeouts do the same): a burst of rows
+// being applied makes every waiting request slow at once, and one line with
+// a count says that. A refusal's own line carries its request's pass
+// whatever was dropped here (`describePass()`).
+const PASS_LINE_EVERY_MS = ClusterProperties.PASS_LINE_EVERY_MS;
+const passLines = { quiet: { until: 0, dropped: 0 },
+                    early: { until: 0, dropped: 0 },
+                    waited: { until: 0, dropped: 0 } };
+
+// Says an info line for one outcome, or counts it toward the next.
+function passLine(outcome, text) {
+  log.debug("Entering passLine().");
+  const slot = passLines[outcome];
+  const now = Date.now();
+  if (now < slot.until) {
+    slot.dropped += 1;
+    log.debug("Leaving passLine(). Counted.");
+    return;
+  }
+  const dropped = slot.dropped;
+  slot.until = now + PASS_LINE_EVERY_MS;
+  slot.dropped = 0;
+  log.info(text + (dropped ? ' (' + dropped + ' more like it in the ' +
+                   'last second not logged)' : ''));
+  log.debug("Leaving passLine().");
+}
+
+/**
+ * A short digest standing for a store key or a session id on a log line,
+ * so two lines can be matched without either holding the value (#2101).
+ *
+ * @param value - the key
+ * @returns `#` and twelve characters of the value's base64url SHA-256
+ */
+function keyTag(value) {
+  log.debug("Entering keyTag().");
+  const digest = require('../common/crypto')
+    .credentialDigest(String(value === undefined || value === null
+      ? '' : value));
+  log.debug("Leaving keyTag().");
+  return '#' + digest.slice(0, 12);
+}
+
+// The node and the thread, for every line below: a node's front process
+// and each of its request workers pull the change log for themselves.
+function nodeLabel() {
+  log.debug("Entering nodeLabel().");
+  const cluster = require('./cluster');
+  const id = typeof cluster.nodeId === 'function'
+    ? String(cluster.nodeId() || '') : '';
+  log.debug("Leaving nodeLabel().");
+  return 'node ' + (id || '(none)') + ' ' +
+    (workerThreads.isMainThread ? 'front'
+      : 'worker thread ' + workerThreads.threadId);
+}
+
+// Where this process's copy of the change log stands NOW.
+function appliedNow() {
+  log.debug("Entering appliedNow().");
+  const store = persistence();
+  let status = null;
+  try {
+    status = typeof store.replicationStatus === 'function'
+      ? store.replicationStatus() : null;
+  } catch (e) {
+    // A line about the barrier must not fail the request it describes;
+    // the position is then said to be unknown.
+    log.debug("Caught in appliedNow(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving appliedNow().");
+  if (!status) {
+    return 'position unknown';
+  }
+  return 'applied ' + status.appliedSeq + ' of ' + status.highestSeq +
+    ', ' + status.holes + ' hole(s), coordinating ' + status.coordinating;
+}
+
+// The pool's ticket this request was dispatched under, or why there is
+// none: the front's own read barrier is per node, and names no other
+// node's write.
+function poolTicketText(req) {
+  log.debug("Entering poolTicketText().");
+  const ticket = req && req.stsPoolTicket;
+  log.debug("Leaving poolTicketText().");
+  if (ticket) {
+    return 'pool ticket ' + ticket;
+  }
+  return workerThreads.isMainThread ? 'pool ticket none (not dispatched)'
+    : 'pool ticket none';
+}
+
+// One pass, as the words every line below uses.
+function passText(pass) {
+  log.debug("Entering passText().");
+  const startedAfter = pass.byPullStartedAt
+    ? (pass.byPullStartedAt - pass.arrivedAt) + ' ms after the request ' +
+      'reached the barrier'
+    : 'at no recorded instant';
+  log.debug("Leaving passText().");
+  return 'waited ' + pass.waitedMs + ' ms' +
+    (pass.shared ? ' (the pull was the realm middleware\'s)' : '') +
+    '; needed a pull above #' + pass.needPull + ', met by #' + pass.byPull +
+    ' started ' + startedAfter + '; caughtUp ' + pass.caughtUp +
+    ', coordinating ' + pass.coordinating + '; applied ' + pass.applied +
+    ' of ' + pass.target + ' at the pass';
+}
+
+/**
+ * Records a request's pass through rule 1 and says it on the log: every
+ * pass at debug, a rare one at info (#2101).
+ *
+ * @param req - the request
+ * @param began - when it reached the barrier, ms since the epoch
+ * @param answer - the pull's answer (`syncNow()`'s, or a give-up)
+ * @param shared - true when the realm middleware's pull was taken
+ * @returns the record
+ */
+function notePass(req, began, answer, shared) {
+  log.debug("Entering notePass().");
+  const a = answer || {};
+  const pass = {
+    arrivedAt: began,
+    waitedMs: Date.now() - began,
+    shared: !!shared,
+    caughtUp: !!a.caughtUp,
+    coordinating: a.coordinating !== false,
+    needPull: a.needPull === undefined ? '?' : a.needPull,
+    byPull: a.byPull === undefined ? '?' : a.byPull,
+    byPullStartedAt: Number(a.byPullStartedAt) || 0,
+    askedAt: Number(a.askedAt) || 0,
+    applied: a.applied === undefined ? '?' : a.applied,
+    target: a.target === undefined ? '?' : a.target
+  };
+  if (req) {
+    req[PASS] = pass;
+  }
+  // RULE 1 SAYS THIS CANNOT HAPPEN: a pull that met the barrier started
+  // after the barrier was asked. A pull the realm middleware asked for was
+  // asked before this middleware ran, so its own asking is the bound.
+  const bound = pass.shared ? pass.askedAt : pass.arrivedAt;
+  const early = pass.caughtUp && pass.byPullStartedAt > 0 && bound > 0 &&
+    pass.byPullStartedAt < bound;
+  const what = req ? req.method + ' ' +
+    String(req.originalUrl || req.url || '').split('?')[0] : 'an operation';
+  if (!pass.coordinating) {
+    passLine('quiet', 'cluster barrier pass: ' + what + ' on ' +
+             nodeLabel() + ', ' + poolTicketText(req) + ', was served ' +
+             'with no pull: the store does not coordinate (' +
+             passText(pass) + ').');
+  } else if (early) {
+    passLine('early', 'cluster barrier pass: ' + what + ' on ' +
+             nodeLabel() + ', ' + poolTicketText(req) + ', was met by a ' +
+             'pull that started before it arrived (' + passText(pass) +
+             ').');
+  } else if (pass.caughtUp && pass.waitedMs >= SLOW_PASS_MS) {
+    passLine('waited', 'cluster barrier pass: ' + what + ' on ' +
+             nodeLabel() + ', ' + poolTicketText(req) + ', waited (' +
+             passText(pass) + ').');
+  } else if (log.debug()) {
+    log.debug('cluster barrier pass: ' + what + ' on ' + nodeLabel() +
+              ', ' + poolTicketText(req) + ' (' + passText(pass) + ').');
+  }
+  log.debug("Leaving notePass().");
+  return pass;
+}
+
+/**
+ * Says what the barrier did for a request, for a refusal's log line that
+ * wants to tell "the change never reached this node" from "the barrier
+ * passed too early" from "no barrier ran" (#2101): the node and thread, the
+ * pool's ticket, the request's pass or why there was none, and where this
+ * process's copy of the change log stands now.
+ *
+ * @param req - the request
+ * @returns the words, beginning `cluster barrier:`
+ */
+function describePass(req) {
+  log.debug("Entering describePass().");
+  const pass = req ? req[PASS] : null;
+  const head = 'cluster barrier: ' + nodeLabel() + ', ' +
+    poolTicketText(req) + '; ';
+  let body = '';
+  if (pass) {
+    body = passText(pass) + ', ' + (Date.now() - pass.arrivedAt) +
+      ' ms ago';
+  } else if (!active()) {
+    body = 'no pass: rule 1 does not run here (not active-active)';
+  } else {
+    body = 'no pass recorded on this request';
+  }
+  log.debug("Leaving describePass().");
+  return head + body + '; now ' + appliedNow();
+}
+
+/**
+ * Forgets which pass outcomes were said in the last second (#2101), so a
+ * test can drive each outcome to its line in turn.
+ */
+function resetPassLines() {
+  log.debug("Entering resetPassLines().");
+  Object.keys(passLines).forEach(function (outcome) {
+    passLines[outcome].until = 0;
+    passLines[outcome].dropped = 0;
+  });
+  log.debug("Leaving resetPassLines().");
+}
+
+/**
+ * The record of a request's pass through rule 1, or null (#2101). For a
+ * test, and for a caller that wants the fields rather than the words.
+ *
+ * @param req - the request
+ * @returns the record
+ */
+function passOf(req) {
+  log.debug("Entering passOf().");
+  log.debug("Leaving passOf().");
+  return (req && req[PASS]) || null;
 }
 
 // One barrier for every request that arrived before it started.
@@ -1628,16 +1878,22 @@ function middleware() {
     const began = Date.now();
     const synced = req[SYNCED]
       ? Promise.resolve(req[SYNCED]) : syncShared();
+    const shared = !!req[SYNCED];
     synced.then(function (answer) {
       stats.totalWaitMs += Date.now() - began;
       if (answer && answer.caughtUp) {
         stats.caughtUp += 1;
+        notePass(req, began, answer, shared);
       } else if (answer && answer.coordinating !== false) {
         stats.gaveUp += 1;
+        notePass(req, began, answer, shared);
         log.warn(errorCodes.tag('STS-CLUSTER-0018') + 'cluster barrier: ' +
                  req.method + ' ' + String(req.originalUrl || req.url)
                    .split('?')[0] + ' is served before this node caught up ' +
-                 'with the others (' + JSON.stringify(answer) + ').');
+                 'with the others (' + JSON.stringify(answer) + '); ' +
+                 describePass(req) + '.');
+      } else {
+        notePass(req, began, answer, shared);
       }
       log.debug("Leaving clusterBarrier().");
       held();
@@ -1706,6 +1962,10 @@ module.exports = {
   callLogStarts: callLogStarts,
   isActive: isActive,
   markSynced: markSynced,
+  keyTag: keyTag,
+  describePass: describePass,
+  passOf: passOf,
+  resetPassLines: resetPassLines,
   callLogRecorded: callLogRecorded,
   report: report
 };

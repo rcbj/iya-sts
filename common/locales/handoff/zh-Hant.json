@@ -36,6 +36,7 @@
   "saml2.idpLogout.spHeader": "服務提供者",
   "saml2.idpLogout.send": "傳送 LogoutRequest",
   "saml2.idpLogout.nowhere": "無處可傳送",
+  "saml2.idpLogout.notSigned": "無法為其 LogoutRequest 簽章，因此不提供",
   "saml2.idpLogout.linksNote": "這些是連結，而非自動群發，這是刻意的。WS-Federation 的 <code>wsignoutcleanup1.0</code> 是冪等的 GET 要求，可以當作單像素圖片發出；而 SAML LogoutRequest 是服務提供者會回覆的簽章訊息，把它們發進隱藏框架，只會得到一個宣稱已在整個聯盟中登出、卻無法確認的頁面。",
   "saml2.idpLogout.none": "此工作階段沒有透過此設定檔登入任何服務提供者，因此無需登出任何內容。",
   "saml11.signingIn.title": "正在登入 — SAML 1.1",

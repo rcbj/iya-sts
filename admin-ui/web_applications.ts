@@ -1252,6 +1252,9 @@ class ApplicationsPage {
         // The two titles were raw text in the markup, an apostrophe and all,
         // so their messages go in unescaped, as `t.html` returns them (#539).
         return '<tr><td><code>' + kit.esc(attr.name) + '</code>' +
+          // #1649: the storage sentence is the third column. What the
+          // address is used for is said here, beside the name.
+          kit.fieldUseHtml(attr.name) +
           (note.sensitive ? ' <span class="state-revoked">' +
            t.html('consoleApplications.a2.credentialBadge') + '</span>' :
            '') +
@@ -5178,8 +5181,9 @@ class ApplicationsPage {
   // ---------------------------------------------------------------------------
   // RETURN ADDRESSES A DEVELOPMENT-MODE REQUEST PUT ON THIS ENTRY (2026-09-12).
   //
-  // A SAML ACS URL, a SAML 1.1 `shire`, a WS-Federation `wreply` or this
-  // service's own learnt callback, written by a sighting and marked OBSERVED on
+  // A SAML ACS URL, a SAML 1.1 `shire`, a WS-Federation `wreply`, a GNAP
+  // finish URI or this service's own learnt callback, written by a sighting
+  // and marked OBSERVED on
   // `appReturnAddressObserved`. Product mode refuses a marked address until it
   // is confirmed — `applications.returnAddressesOf()` is the rule — and this is
   // where an operator decides which way each one goes, BEFORE switching a realm
@@ -5227,7 +5231,8 @@ class ApplicationsPage {
           label +
           '</button></form>';
       }
-      return '<tr><td><code>' + kit.esc(one.attribute) + '</code></td>' +
+      return '<tr><td><code>' + kit.esc(one.attribute) + '</code>' +
+        kit.fieldUseHtml(one.attribute) + '</td>' +
         '<td><code>' + kit.esc(one.value) + '</code>' +
         (one.held ? '' : '<div class="sub">' +
                          t.html('consoleApplications.a3.markLeft') +

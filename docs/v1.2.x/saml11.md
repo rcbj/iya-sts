@@ -281,6 +281,13 @@ names the people it may ask about. The one-shot artifact, the resolver being
 the right relying party, and the authentication statement reflecting a real
 session hold in **both** modes. See [What is not checked](what-is-not-checked.md).
 
+**A signature that cannot be made is never replaced by none (#1865), in
+either mode.** An assertion or a Browser/POST Response that cannot be
+signed is not sent: the browser gets the error page and nothing is posted
+to the relying party. The responder answers an unsigned `samlp:Responder`
+status with no assertion. The log and the audit log record each under its
+code (STS-SAML-0024 or 0033).
+
 ## Configuration
 
 | Setting | Environment variable | Default | Runtime? | What it does |

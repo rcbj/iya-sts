@@ -23,6 +23,12 @@ class ClusterProperties {
   static readonly CACHE_REPORT_MS = 30000;
   // cluster/cluster_barrier.js
   static readonly RETRY_AFTER_S = 5;
+  // cluster/cluster_barrier.js: a pass through rule 1 this long or longer
+  // is said at info (#2101); a pull is a few ms when nothing is behind.
+  static readonly SLOW_PASS_MS = 250;
+  // cluster/cluster_barrier.js: one info line per pass outcome per this
+  // many ms, the rest counted (#2101).
+  static readonly PASS_LINE_EVERY_MS = 1000;
   // cluster/cluster_claims.js
   static readonly PURGE_INTERVAL_MS = 60 * 1000;
   // cluster/cluster_claims.js

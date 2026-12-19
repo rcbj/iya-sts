@@ -237,8 +237,10 @@ function allowlist() {
     // encryptSeipd()'s OCB at the session key's AES size (#2321).
     'openpgp_pqc.js': { createHash: ['name', 'hash.name'],
                         createCipheriv: ['name'] },
-    // X-Wing's SHAKE256 expansion of the seed (ASVS 11.2.4, 2026-11-30).
-    'pqc.js': { createHash: ['XWING_XOF'] },
+    // X-Wing's SHAKE256 expansion of the seed (ASVS 11.2.4, 2026-11-30),
+    // and the composite signatures' SHAKE256 pre-hash (#3042).
+    'pqc.js': { createHash: ['COMPOSITE_XOF', 'XWING_XOF'] },
+    'pqc_x509.js': { createHash: ['COMPOSITE_XOF'] },
     'xmldsig.js': {
       createHash: ['hash', 'hash', 'hash'],
       createCipheriv: ['nodeCipherName(spec)'],

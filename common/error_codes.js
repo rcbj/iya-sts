@@ -13798,12 +13798,15 @@ const CODES = [
     spec: '' },
   { code: 'STS-SAML-0013',
     summary: 'A SAML 2.0 protocol message (Response, LogoutResponse or ' +
-      'LogoutRequest) could not be signed and was sent unsigned.',
+      'LogoutRequest) could not be signed, so it was NOT sent (#1865; it ' +
+      'went out unsigned until then): the browser gets the SAML error page, ' +
+      'or the service provider a Responder status with no assertion.',
     spec: '' },
   { code: 'STS-SAML-0014',
     summary: 'The realm\'s identity provider metadata (one document for ' +
       'SAML 2.0, SAML 1.1 and WS-Federation since #523 and #524) could not ' +
-      'be signed and was served unsigned.',
+      'be signed, so it was NOT served: HTTP 500 (#1865; it was served ' +
+      'unsigned until then).',
     spec: '' },
   { code: 'STS-SAML-0015',
     summary: 'The body posted to the SAML 2.0 Artifact Resolution Service is ' +
@@ -13842,12 +13845,14 @@ const CODES = [
       ' Retired by #592: the demonstration relying parties were deleted.',
     spec: '', retired: true },
   { code: 'STS-SAML-0023',
-    summary: 'A SAML 2.0 assertion could not be signed and was returned ' +
-      'unsigned.',
+    summary: 'A SAML 2.0 assertion could not be signed, so it was NOT ' +
+      'issued (#1865; it was returned unsigned until then). The protocol ' +
+      'that asked answers with its own error.',
     spec: '' },
   { code: 'STS-SAML-0024',
-    summary: 'A SAML 1.1 assertion could not be signed and was returned ' +
-      'unsigned.',
+    summary: 'A SAML 1.1 assertion could not be signed, so it was NOT ' +
+      'issued (#1865; it was returned unsigned until then). The protocol ' +
+      'that asked answers with its own error.',
     spec: '' },
   { code: 'STS-SAML-0025',
     summary: 'A SAML 1.1 browser flow resumed with a held-flow id that is ' +
@@ -13890,8 +13895,10 @@ const CODES = [
       'person to this relying party.',
     spec: 'HTTP 403 page' },
   { code: 'STS-SAML-0033',
-    summary: 'A SAML 1.1 <samlp:Response> could not be signed and was sent ' +
-      'unsigned.',
+    summary: 'A SAML 1.1 <samlp:Response> could not be signed, so it was ' +
+      'NOT sent (#1865; it went out unsigned until then): the browser gets ' +
+      'the SAML error page, the responder a Responder status with no ' +
+      'assertion.',
     spec: '' },
   { code: 'STS-SAML-0034',
     summary: 'The SAML 1.1 identity provider metadata could not be signed ' +
@@ -29902,6 +29909,12 @@ const CODES = [
       'process.',
     spec: 'logged; the event is not sent now and is tried again by the ' +
       'job' },
+  { code: 'STS-AUTHZEN-0172',
+    summary: 'An AuthZEN attribute catalogue row was refused because one of ' +
+      'its members contains an operator error code. The row is returned on ' +
+      'every page and answer that lists the catalogue, and a code is ' +
+      'recorded rather than sent (#3020).',
+    spec: 'the write is refused; the sentence does not quote the value' },
   // ===== FGA ===============================================================
   { code: 'STS-FGA-0001',
     summary: 'A policy that belongs to an application (it carries ' +
