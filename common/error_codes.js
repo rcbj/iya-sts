@@ -2582,8 +2582,10 @@ const CODES = [
   { code: 'STS-STORE-0192',
     summary: 'A thread\'s event loop (the front process or a named request ' +
       'worker) was blocked past persistence.blockReportMs; the line lists ' +
-      'the requests and scheduler job bodies that thread had in flight and ' +
-      'the longest that finished in the window (#2614).',
+      'the requests and scheduler job bodies that thread had in flight, ' +
+      'the longest that finished in the window, and the window\'s ' +
+      'synchronous store reads on that thread by question and store ' +
+      '(#2614).',
     spec: 'none — a warning in the log' },
   { code: 'STS-STORE-0193',
     summary: 'A write was made after the operation it ran in had ended (a ' +
@@ -6701,6 +6703,30 @@ const CODES = [
       'key cannot be read, or the issue failed. The surfaces that chose it ' +
       'sign with saml.signatureAlgorithm until it is (#2696).',
     spec: 'none — the document is signed with the realm-wide algorithm' },
+  { code: 'STS-PKI-0331',
+    summary: 'A certificate authority key in the HSM that no CA holds any ' +
+      'more, past pki.hsmKeyDestroyGraceDays and its certificate\'s ' +
+      'validity, could not be destroyed in its token by the ' +
+      'pki.hsm-key-destroy job (#2354): the token is not open in this ' +
+      'process, or the module refused C_DestroyObject. The key stays in ' +
+      'the token, the entry records the error, and the next run tries ' +
+      'again.',
+    spec: 'none — nothing is answered; the scheduled run fails and is ' +
+      'audited' },
+  { code: 'STS-PKI-0332',
+    summary: 'A certificate authority key in the HSM was due for ' +
+      'destruction and is not destroyed: a CA holds it again (an operation ' +
+      'rolled back, or a row another node wrote), or it is no longer due ' +
+      '(#2354). It stays in the token, and its grace starts again once no ' +
+      'CA holds it.',
+    spec: 'none — the key is kept' },
+  { code: 'STS-PKI-0333',
+    summary: 'A certificate authority key just made in the HSM could not ' +
+      'be entered in the register of keys destroyed once superseded ' +
+      '(#2354). The CA is built as usual; the pki.hsm-key-destroy job ' +
+      'enters the key at its next run while a CA holds it, and one that no ' +
+      'CA ever held stays in the token.',
+    spec: 'none — the CA is built' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -17835,6 +17861,30 @@ const CODES = [
       'be read from the directory, so the KDC refused it as it refuses a ' +
       'disabled account, until the directory answers (#2865).',
     spec: 'RFC 4120 section 7.5.9: KDC_ERR_CLIENT_REVOKED (18)' },
+  { code: 'STS-KRB-0273',
+    summary: 'An NT-ENTERPRISE client name, in an AS-REQ or an S4U2Self, ' +
+      'named nobody: not one component, an empty user or suffix, or a ' +
+      'name no person here holds as userPrincipalName or mail whose suffix ' +
+      'is neither this realm\'s nor routed by a trust (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0274',
+    summary: 'An NT-ENTERPRISE client name is the userPrincipalName, or the ' +
+      'mail, of more than one person, so it was refused rather than ' +
+      'resolved to one of them (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_PRINCIPAL_NOT_UNIQUE (8)' },
+  { code: 'STS-KRB-0275',
+    summary: 'The directory could not be asked who an NT-ENTERPRISE client ' +
+      'name is, so the request was refused as naming nobody (#2705).',
+    spec: 'RFC 6806 section 5; RFC 4120 section 7.5.9: ' +
+      'KDC_ERR_C_PRINCIPAL_UNKNOWN (6)' },
+  { code: 'STS-KRB-0276',
+    summary: 'An AS-REQ named an NT-ENTERPRISE client whose suffix a ' +
+      'Kerberos trust routes, and was answered with a client referral to ' +
+      'that partner realm (#2705).',
+    spec: 'RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the ' +
+      'referred realm' },
   { code: 'STS-LDAP-0001',
     summary: 'An LDAP simple bind presented the reserved password this ' +
       'service refuses in every protocol.',
@@ -23354,6 +23404,11 @@ const CODES = [
     spec: 'HTTP 401 GNAP invalid_client' },
   { code: 'STS-GNAP-0014',
     summary: 'A JWK presented in GNAP does not import as a public key.',
+    spec: 'HTTP 401 GNAP invalid_client' },
+  { code: 'STS-GNAP-0015',
+    summary: 'A GNAP key\'s "cert" member carries a post-quantum public key ' +
+      'that no post-quantum JWS algorithm names, or whose bytes are not a ' +
+      'key of that algorithm.',
     spec: 'HTTP 401 GNAP invalid_client' },
   { code: 'STS-GNAP-0020',
     summary: 'A GNAP document\'s "access" member is not an array of access ' +

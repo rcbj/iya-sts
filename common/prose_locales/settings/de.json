@@ -4687,6 +4687,14 @@
     "en": "11d8e3956e8375bb",
     "text": "Wo ein NEUER Schlüssel einer Zertifizierungsstelle erzeugt wird: die Root, jede Intermediate und jede Issuing CA – die Schlüssel, die auch die CRLs und OCSP-Antworten dieses Dienstes signieren. **`auto` erzeugt sie im HSM, wenn eines konfiguriert ist** (keys.signingKeyToken nennt ein Token, das dieser Prozess geöffnet hat, und der Keystore ist persistent, wie im Produktmodus), sonst in Software; `on` verlangt das HSM und baut ohne es keine CA (STS-PKI-0313); `off` belässt sie in Software. Im HSM ist ein CA-Schlüssel sensitiv, nicht exportierbar, darf nur signieren und signiert außerhalb der Event-Loop. Ein Post-Quanten- oder hybrider CA-Schlüssel und ein Schlüssel, den das Modul nicht erzeugen kann, bleibt in Software (STS-PKI-0314). Ein bereits vorhandener CA-Schlüssel wird bei einer Änderung NICHT verschoben: Erzeugen Sie auf /admin/pki (POST /admin-api/pki/rekey-ca-into-hsm) einen neuen Schlüssel im HSM. Jeder Prozess und jeder Cluster-Knoten braucht dasselbe Token. Token-Signatur-, TLS-, Kerberos- und Datenschlüssel sind nicht betroffen (keys.signingKeyStore ist die Einstellung der Token-Signaturschlüssel)."
   },
+  "pki.hsmKeyDestroyGraceDays|label": {
+    "en": "f623f1a8b5010500",
+    "text": "Einen abgelösten CA-Schlüssel im HSM nach so vielen Tagen vernichten"
+  },
+  "pki.hsmKeyDestroyGraceDays|description": {
+    "en": "ecdbbc5679f209bf",
+    "text": "Wie lange ein CA-Schlüssel im HSM wartet, sobald keine CA ihn mehr verwendet (eine neu ausgestellte Issuing CA, ein neu aufgebauter Zweig, eine ersetzte Root, eine Neuverschlüsselung ins HSM, ein entfernter Vertrauensbereich), bevor der tägliche Job pki.hsm-key-destroy seine Schlüsselobjekte im Token vernichtet. Er wartet außerdem, bis das letzte Zertifikat, für das der Schlüssel zertifiziert wurde, abgelaufen ist, denn nichts, was die CA signiert hat, überdauert es. Die Vernichtung ist unwiderruflich und wird je Schlüssel protokolliert; 0 vernichtet nichts, und die abgelösten Schlüssel bleiben wie bisher im Token."
+  },
   "pki.maxStoredObjects|label": {
     "en": "acb13f6d8764a59e",
     "text": "Zertifikate und Schlüssel, die der Workbench-Speicher je Vertrauensbereich behält"

@@ -525,6 +525,9 @@ class CommonProperties {
   static readonly CA_RENEW_DAY_MS = 86400000;
   // common/pki.js
   static readonly CA_RENEW_KEPT = 4;
+  // common/pki.js: how long a destroyed HSM CA key stays in the register
+  // (and on the PKI page's record) after its destruction (#2354)
+  static readonly HSM_CA_KEY_DESTROYED_KEPT_DAYS = 30;
   // common/pki.js
   static readonly PINNED_RSA_MIN_BITS = 2048;
   // common/pki.js
@@ -736,6 +739,9 @@ class CommonProperties {
   static readonly SEGMENT_MAX = 24;
   // common/thread_activity.ts
   static readonly PATH_MAX = 160;
+  // common/thread_activity.ts: the kinds of synchronous store question a
+  // window counts apart; past it they are counted as one
+  static readonly THREAD_SYNC_KINDS_MAX = 64;
   // common/tls_client_certificates.js
   static readonly PKCS12_PASSWORD_MIN = 8;
   // common/tls_client_certificates.js

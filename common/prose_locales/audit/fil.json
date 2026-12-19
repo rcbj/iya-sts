@@ -419,6 +419,10 @@
     "en": "8ad540ec7802f59f",
     "text": "Ang sertipiko ng isang certificate authority ay na-renew sa sarili nitong susi"
   },
+  "audit.actions.pki.ca.hsm-key-destroy.label": {
+    "en": "8de878f2ccde0b37",
+    "text": "Nasira sa HSM ang isang napalitang certificate authority key"
+  },
   "audit.actions.tls.server-certificate.renew.label": {
     "en": "969325b4f659f810",
     "text": "Ang sertipiko ng listener ay na-renew"

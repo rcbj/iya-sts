@@ -415,5 +415,12 @@
   "caKeyInHsm": "在 HSM 中",
   "caKeyInSoftware": "在軟體中",
   "rekeyIntoHsm": "在 HSM 中更換金鑰",
-  "rekeyIntoHsmTip": "透過此 CA 的一般金鑰更換，為其提供一把在 HSM 中產生、不可匯出的新金鑰：重新簽發 Issuing CA，重建 Intermediate 的分支，以其下的每個分支一併替換 Root。舊金鑰不會被複製；它簽署的內容仍可用舊憑證驗證。"
+  "rekeyIntoHsmTip": "透過此 CA 的一般金鑰更換，為其提供一把在 HSM 中產生、不可匯出的新金鑰：重新簽發 Issuing CA，重建 Intermediate 的分支，以其下的每個分支一併替換 Root。舊金鑰不會被複製；它簽署的內容仍可用舊憑證驗證。",
+  "caKeysPendingHeading": "仍在 HSM 中的已被取代的 CA 金鑰",
+  "caKeysPendingNote": "已沒有任何 CA 持有這些金鑰。每日工作 pki.hsm-key-destroy 會在金鑰被取代滿 {days} 天且以它為基礎的最後一張憑證已過期後，在權杖中銷毀它。銷毀無法復原，並會記入稽核。",
+  "caKeysPendingOff": "已沒有任何 CA 持有這些金鑰，它們仍留在權杖中：pki.hsmKeyDestroyGraceDays 為 0。請用 HSM 本身的工具刪除它們，或設定寬限期。",
+  "thObjectLabel": "物件標籤",
+  "thSupersededAt": "被取代於",
+  "thCertifiedUntil": "認證至",
+  "thDestroyAfter": "銷毀時間不早於"
 }

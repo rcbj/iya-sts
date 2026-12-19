@@ -605,6 +605,10 @@ const ACTIONS = [
   { action: 'pki.ca.renew', category: 'service',
     label: 'A certificate authority\'s certificate was renewed over its ' +
            'own key' },
+  // #2354: a superseded CA key destroyed in its HSM token by its job.
+  { action: 'pki.ca.hsm-key-destroy', category: 'service',
+    label: 'A superseded certificate authority key was destroyed in the ' +
+           'HSM' },
   { action: 'tls.server-certificate.renew', category: 'service',
     label: 'The listener certificate was renewed' },
   { action: 'keys.credential-signer.rotate', category: 'service',

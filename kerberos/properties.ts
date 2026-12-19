@@ -107,5 +107,7 @@ class KerberosProperties {
   static readonly MIN_PASSWORD_LENGTH = 16;
   // kerberos/krb5_trusts.ts
   static readonly MAX_RECORDS = 256;
+  // kerberos/krb5_principals.js: RFC 6806 section 5's NT-ENTERPRISE
+  static readonly NT_ENTERPRISE = 10;
 }
 export = KerberosProperties;

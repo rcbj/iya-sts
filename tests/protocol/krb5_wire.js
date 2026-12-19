@@ -251,7 +251,9 @@ function errorSummary(error) {
 // that changes between the two round trips of an exchange. `etypes` replaces
 // ETYPES for a job that offers something else — only rc4-hmac, for #182's
 // product refusal.
-function asRequest(realm, username, padata, nonce, etypes) {
+// `nameType` (optional) sends the name as that type, one component —
+// NT-ENTERPRISE (10) for `kinit -E` (#2705).
+function asRequest(realm, username, padata, nonce, etypes, nameType) {
   log.debug("Entering asRequest().");
   const now = Date.now();
   log.debug("Leaving asRequest().");
@@ -263,7 +265,8 @@ function asRequest(realm, username, padata, nonce, etypes) {
       kdcOptions: [msgs.KDC_OPTION.FORWARDABLE, msgs.KDC_OPTION.RENEWABLE],
       // A service-shaped name (`host/ws1.example.com`) is several
       // components — the armor TGT for FAST is a HOST's (#173).
-      cname: String(username).indexOf("/") !== -1
+      cname: nameType ? { type: nameType, name: [username] }
+        : String(username).indexOf("/") !== -1
         ? { type: 3, name: String(username).split("/") }
         : { type: msgs.NAME_TYPE.PRINCIPAL, name: [username] },
       realm: realm,
@@ -297,6 +300,8 @@ function asRequest(realm, username, padata, nonce, etypes) {
 // password: the etype chosen is the first one the KDC offered that a key is
 // given for, and no string-to-key runs at all, which is what `kinit -k` does.
 // `opts.etypes` is the list OFFERED, in place of ETYPES (#182).
+// `opts.nameType` sends the client name as that type, NT-ENTERPRISE (10)
+// for `kinit -E` (#2705).
 // ---------------------------------------------------------------------------
 async function asExchange(transport, realm, username, opts) {
   log.debug("Entering asExchange(). " + username + "@" + realm + " over " +
@@ -308,7 +313,7 @@ async function asExchange(transport, realm, username, opts) {
   const offered = options.etypes || ETYPES;
   const bare = msgs.readKdcResponse(
     await transport.send(asRequest(realm, username, [], randomNonce(),
-                                   offered)));
+                                   offered, options.nameType)));
   out.first = bare.kind === "KRB-ERROR"
     ? { kind: bare.kind, error: errorSummary(bare.error) }
     : { kind: bare.kind };
@@ -372,7 +377,8 @@ async function asExchange(transport, realm, username, opts) {
   }];
   const nonce = randomNonce();
   const reply = msgs.readKdcResponse(
-    await transport.send(asRequest(realm, username, padata, nonce, offered)));
+    await transport.send(asRequest(realm, username, padata, nonce, offered,
+                                   options.nameType)));
   if (reply.kind === "KRB-ERROR") {
     out.second = { kind: reply.kind, error: errorSummary(reply.error) };
     log.debug("Leaving asExchange(). Refused: " + out.second.error.toString());
@@ -546,9 +552,11 @@ async function tgsExchange(transport, tgt, sname, realm, opts) {
 // session key's etype; PA-S4U-X509-USER's is the TGT session key's own
 // checksum at key usage 26 over the S4UUserID's DER.
 // ---------------------------------------------------------------------------
-async function paForUser(tgt, userName, userRealm) {
+// `nameType` (optional): NT-ENTERPRISE (10) names the user by UPN (#2705).
+async function paForUser(tgt, userName, userRealm, nameType) {
   log.debug("Entering paForUser(). " + userName + "@" + userRealm);
-  const name = { type: msgs.NAME_TYPE.PRINCIPAL, name: [userName] };
+  const name = { type: nameType || msgs.NAME_TYPE.PRINCIPAL,
+                 name: [userName] };
   const bytes = kbytes.concat([Uint8Array.from([name.type & 0xff, 0, 0, 0]),
     kbytes.utf8(userName), kbytes.utf8(userRealm), kbytes.utf8("Kerberos")]);
   const arcfour = kcrypto.etypeById(23);
@@ -560,8 +568,9 @@ async function paForUser(tgt, userName, userRealm) {
     authPackage: "Kerberos" }) };
 }
 
-// `user`: { nonce, name (optional), realm, certificate (DER, optional),
-// replyKeyUsage (optional) }. `corrupt` flips the checksum's first byte.
+// `user`: { nonce, name (optional), nameType (optional, NT-ENTERPRISE for a
+// UPN, #2705), realm, certificate (DER, optional), replyKeyUsage
+// (optional) }. `corrupt` flips the checksum's first byte.
 // `key` ({ etype, key }, optional) keys the checksum in place of the TGT's
 // session key: [MS-SFU] 2.2.2 says the Authenticator's subkey when the
 // TGS-REQ carries one (#2704), which is what MIT's `kvno -U` does.
@@ -570,7 +579,8 @@ async function paS4uX509User(tgt, user, corrupt, key) {
   const userId = asn1.encTaggedSequence([
     { tag: 0, value: asn1.encInteger(user.nonce) },
     { tag: 1, value: user.name ? msgs.encPrincipalName(
-      { type: msgs.NAME_TYPE.PRINCIPAL, name: [user.name] }) : null },
+      { type: user.nameType || msgs.NAME_TYPE.PRINCIPAL,
+        name: [user.name] }) : null },
     { tag: 2, value: asn1.encGeneralString(user.realm) },
     { tag: 3, value: user.certificate
       ? asn1.encOctetString(user.certificate) : null },
@@ -593,7 +603,8 @@ async function paS4uX509User(tgt, user, corrupt, key) {
 // verify_s4u2self_reply() verifies its checksum under the SAME key the
 // request's was made with — the subkey when one was sent — at key usage 27
 // when the reply's S4UUserID carries KERB_S4U_OPTIONS_use_reply_key_usage
-// (bit 2), 26 otherwise. Answers { present, verifies, usage }.
+// (bit 2), 26 otherwise. Answers { present, verifies, usage, name,
+// realm }: the user the reply names (#2705: the canonical one).
 async function s4uReplyVerifies(result, key) {
   log.debug("Entering s4uReplyVerifies().");
   const pa = (result.replyPadata || []).filter(function (one) {
@@ -601,7 +612,8 @@ async function s4uReplyVerifies(result, key) {
   })[0];
   if (!pa) {
     log.debug("Leaving s4uReplyVerifies(). No PA-S4U-X509-USER.");
-    return { present: false, verifies: false, usage: null };
+    return { present: false, verifies: false, usage: null, name: "",
+             realm: "" };
   }
   const outer = asn1.readTaggedSequence(asn1.readTlv(pa.value, 0).value);
   const userId = asn1.readTaggedSequence(outer[0].value);
@@ -611,8 +623,11 @@ async function s4uReplyVerifies(result, key) {
   const cksum = msgs.readChecksum(outer[1]);
   const verifies = await kcrypto.etypeById(key.etype).verifyChecksum(
     key.key, usage, outer[0].raw, cksum.checksum);
+  const named = userId[1] ? msgs.readPrincipalName(userId[1]) : null;
   log.debug("Leaving s4uReplyVerifies(). " + verifies);
-  return { present: true, verifies: !!verifies, usage: usage };
+  return { present: true, verifies: !!verifies, usage: usage,
+           name: named ? named.name.join("/") : "",
+           realm: asn1.decGeneralString(userId[2]) };
 }
 
 // PA-PAC-OPTIONS with the resource-based constrained delegation bit

@@ -28,9 +28,9 @@
 //      does the service-account rotation: it pushes first and commits after
 //   H  THE REAL ROTATIONS, REFUSED, in a child process over an ldif store:
 //      a krbtgt rotation that made its entry and could not store the key
-//      leaves no entry, and the next one works; a signing rotation refused
-//      after the refresh-token keys moved throws, and what moved stays
-//      moved and usable, in memory and at the next rotation
+//      leaves no entry, and the next one works; a signing rotation is one
+//      proposal of the whole set (#2781), refused it throws and moves
+//      nothing, and the next rotation moves every key
 //   G  CONCURRENCY: thirty items of three jobs at once, every third one
 //      failing: exactly the failed ones are undone
 // ===========================================================================
@@ -123,25 +123,34 @@ async function childMain() {
       };
       const was = kid();
       const generationOf = function () {
-        return Number(keysNow().generations.generation);
+        return Number(keysNow().generations &&
+                      keysNow().generations.generation) || 0;
       };
       // Every move of a key set is proposed through the keystore (#1392's
       // `proposeKeySet()`, which ends in `replaceKeySet()` inside the
-      // module): the refresh-token keys first, then the promotion, which is
-      // refused here.
+      // module). A rotation is ONE proposal since #2781 — the refresh-token
+      // keys and every promotion on one copy — and it is refused here.
       const replace = keystore.proposeKeySet;
+      const units = function () {
+        return helpers.signingUnitsOf(keysNow()).map(function (u) {
+          return u.unit + '=' + u.kid;
+        }).join(',');
+      };
+      // Behind the next-key mint a new set starts in the background.
+      await helpers.ensureNextGenerations('default', {});
+      const unitsWere = units();
+      const generationWas = generationOf();
       let calls = 0;
-      let between = '';
       const whys = [];
+      // Only the rotation's offer: a next-key mint the new set started in
+      // the background goes through.
       keystore.proposeKeySet = function (_realm, _keys, why) {
+        if (!/rotation of/.test(String(why))) {
+          return replace.apply(this, arguments);
+        }
         calls += 1;
         whys.push(String(why));
-        if (!between && !/refresh-token keys/.test(String(why)) &&
-            kid() !== was) {
-          between = kid();
-          return Promise.resolve({ ok: false, reason: 'the test' });
-        }
-        return replace.apply(this, arguments);
+        return Promise.resolve({ ok: false, reason: 'the test' });
       };
       let threw = null;
       try {
@@ -152,11 +161,16 @@ async function childMain() {
       } finally {
         keystore.proposeKeySet = replace;
       }
+      const between = kid();
       check(threw && errorCodes.codeOf(threw) === 'STS-KEYS-0063' &&
-            between !== was && kid() === between,
-            'H. a signing rotation refused after the refresh-token keys ' +
-            'moved throws, and the new ones stay in use',
-            JSON.stringify([String(threw), calls, was, between, kid(), whys]));
+            calls === 1 && /refresh-token keys/.test(whys[0] || '') &&
+            kid() === was && units() === unitsWere &&
+            generationOf() === generationWas,
+            'H. a signing rotation is one proposal, and refused it moves ' +
+            'nothing: the refresh-token keys and every unit keep their keys ' +
+            '(#2781)',
+            JSON.stringify([String(threw), calls, was, kid(), whys,
+                            generationWas, generationOf()]));
       const generation = generationOf();
       const again = await signing.rotate('default', { reason: 'the test' });
       check(again.rotated.length > 1 && generationOf() > generation &&
@@ -292,10 +306,10 @@ async function run(t) {
       return body.slice(0, body.indexOf(call)).slice(-300);
     };
     t.check([around('common/signing_rotation.ts', 'async rotate(realmId',
-                    'helpers.promoteGenerations('),
+                    'helpers.rotateKeySet('),
              around('common/key_renewal.ts',
                     'async rotateCredentialSignersDue(',
-                    'credentialSigner().rotateFamilyAsync('),
+                    'credentialSigner().rotateFamiliesAsync('),
              around('common/key_renewal.ts', 'async rotateEncryptionKeysDue(',
                     'keys().rotateEncryptionKeys(')].every(function (body) {
       return body && body.indexOf('writeScope.item(') < 0;

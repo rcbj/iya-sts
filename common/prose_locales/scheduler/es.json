@@ -575,6 +575,14 @@
     "en": "8879042a18ef5cc5",
     "text": "Renueva la raíz, luego cada CA intermedia y luego cada CA emisora dentro de su plazo de antelación (pki.rootRenewalLeadDays, pki.caRenewalLeadDays) con la misma clave y el mismo sujeto, de modo que todo lo que firmó se sigue verificando. Una raíz renovada se publica junto a la que reemplaza hasta que esta caduca. Una CA importada la renueva su operador."
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "Destrucción de claves de CA sustituidas en el HSM"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "Destruye una clave de CA en el HSM que ya no usa ninguna CA (una CA emisora reemitida, una rama reconstruida, una raíz sustituida, un dominio de confianza eliminado) cuando han pasado pki.hsmKeyDestroyGraceDays y ha caducado el último certificado sobre la clave, para que el token no se llene. Cada destrucción queda auditada y es irreversible."
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "Auditoría de certificados fijados"

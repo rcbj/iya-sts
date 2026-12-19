@@ -204,6 +204,11 @@ interface DirectoryHooks {
   guardWrite?(name: string, compared: string[],
               written?: string[]): Promise<{ held: boolean;
                                             conflicts?: string[] }>;
+  // WHO HOLDS A NAME (#2705): the usernames of the people whose
+  // `userPrincipalName` (`upn`) or `mail` is `value`, at most three, or null
+  // when the directory cannot answer yet. Optional: without it an
+  // NT-ENTERPRISE name resolves by its implicit UPN only.
+  peopleNamed?(kind: string, value: string): string[] | null;
 }
 
 // THE ATTRIBUTES A KEY WRITE COMPARES (#2503): the password the keys come
@@ -233,6 +238,7 @@ interface PrincipalDatabase {
     krbtgtKeys?(): Json;
     acceptorKeyMissing?(spn: string): boolean;
     personDisabled?(name: string): boolean;
+    peopleNamed?(kind: string, value: string): string[] | null;
     personSecondFactor?(name: string): Json;
     decideSignIn?(name: string, detail: Json): Promise<Json>;
     outdatedKeyRefusal?(name: string, etype: number,
@@ -1525,6 +1531,48 @@ class Krb5PersonKeys {
     return { state: 'ok', kvno: record.kvno, salt: record.salt, keys: keys,
              iterations: iterations, retained: retained,
              entryUuids: entryUuids };
+  }
+
+  // WHO A NAME IS (#2705): the people an NT-ENTERPRISE name could be, for
+  // `krb5_principals.js`'s `resolveEnterpriseName()`. `username` is the
+  // implicit UPN's question — is there a person under this name, and what
+  // is the entry's own spelling of it; `upn` and `mail` go to the
+  // directory's hook. Null is "cannot be asked", never "nobody".
+  /**
+   * The usernames of the people a name could be: by username, by
+   * `userPrincipalName` (`upn`) or by `mail`.
+   *
+   * @param kind - `username`, `upn` or `mail`
+   * @param value - the name
+   * @returns at most three usernames, or null when the directory cannot
+   *   answer
+   */
+  peopleNamed(kind: string, value: string): string[] | null {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug('Entering Krb5PersonKeys.peopleNamed(). ' + kind);
+    if (!directory) {
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). No directory.');
+      return null;
+    }
+    if (kind === 'username') {
+      if (this.personNameProblem(value)) {
+        log.debug('Leaving Krb5PersonKeys.peopleNamed(). Not a name.');
+        return [];
+      }
+      const current = directory.readPerson(value);
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). ' +
+                (current ? 'A person.' : 'Nobody.'));
+      return current ? [String(current.username || value)] : [];
+    }
+    if (typeof directory.peopleNamed !== 'function') {
+      log.debug('Leaving Krb5PersonKeys.peopleNamed(). No hook.');
+      return null;
+    }
+    const found = directory.peopleNamed(kind, value);
+    log.debug('Leaving Krb5PersonKeys.peopleNamed(). ' +
+              (found ? found.length : 'not asked'));
+    return found;
   }
 
   // A DISABLED ACCOUNT (2026-09-17): `pwdAccountLockedTime` on the person's
@@ -5094,6 +5142,8 @@ class Krb5PersonKeys {
                                   this.acceptorKeyMissing.bind(this),
                                 personDisabled:
                                   this.personDisabled.bind(this),
+                                // #2705: who an enterprise name is.
+                                peopleNamed: this.peopleNamed.bind(this),
                                 personSecondFactor:
                                   this.personSecondFactor.bind(this),
                                 // #499: the AS-REQ's risk, at the door.

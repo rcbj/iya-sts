@@ -798,7 +798,18 @@ Scope: `admin:read`.
 | `tiers[].years` | number |  |  |
 | `tree` | object |  |  |
 | `tree.caKeys` | object |  | Where each certificate authority's key lives (ASVS 5.0.0 13.3.3): `pki.caKeysInHsm` as set (`setting`) and as it resolves in this process (`inHsm`, with the token and why), and each CA's key `hsm` or `software`, its alternative (post-quantum) key's too. |
+| `tree.caKeys.destroyGraceDays` | integer |  | `pki.hsmKeyDestroyGraceDays` (#2354): how long a CA key in the HSM that no CA holds any more waits before the daily `pki.hsm-key-destroy` job destroys it in the token; 0 destroys nothing. |
 | `tree.caKeys.inHsm` | boolean |  |  |
+| `tree.caKeys.pendingDestruction` | list |  | The CA keys in the HSM that no CA holds any more and that are still in the token (#2354), each with when the job first found it superseded (`supersededAt`), the expiry of the last certificate over it (`notAfter`), when it may be destroyed (`destroyAfter`, the later of the grace's end and `notAfter`), its object label in the token, and the last error a destruction met. The Root's and the scopes asked for; a removed realm's only where every realm was asked for. |
+| `tree.caKeys.pendingDestruction[].destroyAfter` | string |  |  |
+| `tree.caKeys.pendingDestruction[].label` | string |  |  |
+| `tree.caKeys.pendingDestruction[].lastError` | string |  |  |
+| `tree.caKeys.pendingDestruction[].notAfter` | string |  |  |
+| `tree.caKeys.pendingDestruction[].objectLabel` | string |  |  |
+| `tree.caKeys.pendingDestruction[].scope` | string |  |  |
+| `tree.caKeys.pendingDestruction[].supersededAt` | string |  |  |
+| `tree.caKeys.pendingDestruction[].tier` | string |  |  |
+| `tree.caKeys.pendingDestruction[].useCase` | string, or null |  |  |
 | `tree.caKeys.setting` | one of `auto`, `on`, `off` |  |  |
 | `tree.caKeys.tiers` | list |  |  |
 | `tree.caKeys.tiers[].altLocation` | one of `hsm`, or one of `software`, or null |  |  |

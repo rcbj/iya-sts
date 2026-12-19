@@ -72,7 +72,11 @@
 //     launchers, which ask for `all`), and only from a reviewed ref: the
 //     publish job's first step, before the checkout, is the refusal its
 //     header argues, and its script, RUN here over each kind of run,
-//     refuses every ref but develop, main and M.N.x (checkReviewGate).
+//     refuses every ref but develop, main and M.N.x (checkReviewGate);
+//     and the schedule's and Mirror Images' runs publish for develop, main
+//     and every M.N.x branch that has the script, derived by a job whose
+//     token reads contents only, never written in, its script RUN here
+//     over a stand-in `gh` (checkMaintenanceBranches).
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is about
 // FILES in this repository and one shell script run over them, with the
@@ -1432,6 +1436,126 @@ function checkReviewGate(t) {
   log.debug("Leaving checkReviewGate().");
 }
 
+// THE MAINTENANCE BRANCHES ARE DERIVED, NEVER NAMED (#2854, rcbj
+// 2026-12-19): on the schedule and after Mirror Images, the `branches` job
+// hands `publish` develop, main and every M.N.x branch that carries the
+// script, read from the repository with a token that reads contents only.
+// Its script is run here with a stand-in `gh`, for each kind of run.
+const BRANCHES_STEP = '      - name: List the branches to publish for\n';
+const STUB_BRANCHES = ['develop', 'main', '1.1.x', '1.0.x', '2.0.x',
+  '10.12.x', 'feature/1.2.x', '1.2.x.evil', 'x1.2.x', 'release/1.1.x'];
+// The stand-in answers the branch list, and the script as absent on 1.0.x.
+const STUB_GH = '#!/usr/bin/env bash\n' +
+  'case "$*" in\n' +
+  '  *branches*) printf \'%s\\n\' ' + STUB_BRANCHES.join(' ') + ' ;;\n' +
+  '  *ref=1.0.x*) exit 1 ;;\n' +
+  '  *contents/tests/tools/dependency-images.sh*) exit 0 ;;\n' +
+  '  *) exit 2 ;;\n' +
+  'esac\n';
+const BRANCH_CASES = [
+  // event, github.ref_name, the list handed on
+  ['schedule', 'develop', ['develop', 'main', '1.1.x', '2.0.x', '10.12.x']],
+  ['workflow_run', 'develop',
+    ['develop', 'main', '1.1.x', '2.0.x', '10.12.x']],
+  ['push', '1.1.x', ['1.1.x']],
+  ['workflow_dispatch', 'feature/x', ['feature/x']]
+];
+
+function maintenanceBranchProblems(wf) {
+  log.debug("Entering maintenanceBranchProblems().");
+  const out = [];
+  const start = wf.indexOf('\n  branches:\n');
+  const end = wf.indexOf('\n  publish:\n');
+  if (start < 0 || end < start) {
+    out.push('there is no `branches` job before `publish`');
+    log.debug("Leaving maintenanceBranchProblems().");
+    return out;
+  }
+  const job = wf.slice(start, end + 1);
+  if (!/\n    permissions:\n      contents: read\n    [a-z]/.test(job)) {
+    out.push('the branches job\'s token is not exactly contents: read');
+  }
+  if (/secrets\./.test(job)) {
+    out.push('the branches job reads a secret');
+  }
+  const publish = wf.slice(end, wf.indexOf('\n    steps:\n', end));
+  if (!/\n    needs: branches\n/.test(publish) ||
+      publish.indexOf(
+        '        ref: ${{ fromJSON(needs.branches.outputs.refs) }}\n') < 0) {
+    out.push('publish\'s matrix is not the branches job\'s list');
+  }
+  // A branch is derived, never written in: no M.N.x name in the file.
+  const named = wf.match(/\b\d+\.\d+\.x\b/g);
+  if (named) {
+    out.push('the workflow names a maintenance branch: ' + named.join(' '));
+  }
+  const at = job.indexOf(BRANCHES_STEP);
+  const run = at < 0 ? null :
+    /\n        run: \|\n((?: {10}.*\n|\n)+)/.exec(job.slice(at));
+  if (!run) {
+    out.push('the branches job has no step "List the branches to ' +
+             'publish for" with a run block');
+    log.debug("Leaving maintenanceBranchProblems().");
+    return out;
+  }
+  const script = run[1].replace(/^ {10}/gm, '');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maint-branches-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'gh'), STUB_GH, { mode: 0o755 });
+    BRANCH_CASES.forEach(function (c) {
+      const output = path.join(dir, 'output');
+      fs.writeFileSync(output, '');
+      const r = childProcess.spawnSync('bash', ['-c', script], {
+        env: { PATH: dir + ':' + process.env.PATH, EVENT: c[0],
+               REF_NAME: c[1], REPO: 'o/r', GITHUB_OUTPUT: output },
+        encoding: 'utf8'
+      });
+      const got = /^refs=(.*)$/m.exec(fs.readFileSync(output, 'utf8'));
+      if (r.status !== 0 || !got || got[1] !== JSON.stringify(c[2])) {
+        out.push(c[0] + ' on ' + c[1] + ': ' + (got ? got[1] : 'no list') +
+                 ' (exit ' + r.status + '), should be ' +
+                 JSON.stringify(c[2]));
+      }
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  log.debug("Leaving maintenanceBranchProblems(). " + out.length);
+  return out;
+}
+
+function checkMaintenanceBranches(t) {
+  log.debug("Entering checkMaintenanceBranches().");
+  const wf = apt.read(apt.WORKFLOW);
+  const found = maintenanceBranchProblems(wf);
+  t.check(found.length === 0,
+          'the schedule and the run after Mirror Images publish for ' +
+          'develop, main and every M.N.x branch that has the script, ' +
+          'derived by a job that can read and nothing else',
+          found.join('; '));
+  const mutants = [
+    ['the old fixed matrix', wf.replace(
+      '${{ fromJSON(needs.branches.outputs.refs) }}',
+      '${{ fromJSON(\'["develop","main"]\') }}')],
+    ['a branch written in', wf.replace('refs=(develop main)',
+      'refs=(develop main 1.1.x)')],
+    ['an unanchored pattern', wf.replace("grep -E '^[0-9]+\\.[0-9]+\\.x$'",
+      "grep -E '[0-9]+\\.[0-9]+\\.x'")],
+    ['no check for the script', wf.replace('if gh api --silent', 'if true ||' +
+      ' gh api --silent')],
+    ['a token that writes', wf.replace(
+      '    permissions:\n      contents: read\n    outputs:',
+      '    permissions:\n      contents: read\n      packages: write\n' +
+      '    outputs:')]
+  ];
+  mutants.forEach(function (m) {
+    const f = m[1] === wf ? [] : maintenanceBranchProblems(m[1]);
+    t.check(f.length > 0, 'reported: the maintenance branches with ' + m[0],
+            f.join('; '));
+  });
+  log.debug("Leaving checkMaintenanceBranches().");
+}
+
 // THE SAML PEERS BUILD ON BOTH ARCHITECTURES (the merger's review of
 // #2905): an image a developer builds on arm64 installs the same pins. Each
 // line of their pip requirements names, in a trailing comment, the wheel
@@ -1630,6 +1754,7 @@ function run(t) {
   checkScratch(t);
   checkWiring(t, entries);
   checkReviewGate(t);
+  checkMaintenanceBranches(t);
   checkWheels(t);
   log.debug("Leaving run().");
 }

@@ -575,6 +575,14 @@
     "en": "8879042a18ef5cc5",
     "text": "依次续期根 CA、每个中间 CA 和每个签发 CA（在其提前期 pki.rootRenewalLeadDays、pki.caRenewalLeadDays 内），使用相同的密钥和主体，因此它签署的一切仍可验证。续期后的根证书与被替换的根证书并列发布，直到后者到期。导入的 CA 由其运营者续期。"
   },
+  "sched.jobs.pki.hsm-key-destroy.title": {
+    "en": "aa2a4e974e6865f9",
+    "text": "销毁 HSM 中已被取代的 CA 密钥"
+  },
+  "sched.jobs.pki.hsm-key-destroy.describe": {
+    "en": "5300cc4ffd708e8f",
+    "text": "当 HSM 中的某个 CA 密钥已没有任何 CA 持有（重新签发的签发 CA、重建的分支、被替换的根、已删除的信任域），且已过 pki.hsmKeyDestroyGraceDays、基于该密钥的最后一张证书也已过期时，销毁它，以免令牌被占满。每次销毁都会记入审计，且不可撤销。"
+  },
   "sched.jobs.pki.pins.audit.title": {
     "en": "3ccb80617905a1db",
     "text": "固定证书审计"

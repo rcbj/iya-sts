@@ -145,6 +145,7 @@ import certificateSubject = require('../common/certificate_subject');
 import revocationStatus = require('../common/revocation_status');
 import pki = require('../common/pki');
 import sf = require('../common/structured_fields');
+import algorithmRegistry = require('../common/crypto_impl/algorithm_registry');
 import store = require('./gnap_store');
 
 // A result in the one shape every GNAP library returns: `ok`, and either the
@@ -488,6 +489,19 @@ class GnapProof {
                           expected + '") and never "none" (RFC 9635 section ' +
                           '7.3.3).');
     }
+    // The realm's JOSE accept policy, asked here so a refusal carries its own
+    // code (keys.postQuantumSigning off is STS-KEYS-0157) rather than the
+    // "does not verify" `verifyJwsBytes()` makes of anything that throws
+    // (#2709). The same question `jwsSignatureValid()` asks again below.
+    const unaccepted = this.deps.stsCrypto.signaturePolicy
+      .acceptCause('jose', header.alg);
+    if (unaccepted) {
+      log.debug("Leaving GnapProof.checkJwsLayer(). Not accepted: " +
+                unaccepted.code);
+      return this.refusal(unaccepted.code,
+                          'the key proof cannot be accepted: ' +
+                          unaccepted.message);
+    }
     if (descriptor.format === 'jwk' && header.kid !== descriptor.jwk.kid) {
       log.debug("Leaving GnapProof.checkJwsLayer(). kid mismatch.");
       return this.refusal('STS-GNAP-0265',
@@ -727,6 +741,32 @@ class GnapProof {
     return { ok: true, verified: result.verified };
   }
 
+  // The SubjectPublicKeyInfo DER of a public AKP JWK (RFC 9964), or null when
+  // its algorithm has no X.509 spelling or its bytes make no key. Built by
+  // common/crypto.js from the registry's X.509 name for the JOSE one, as
+  // acme/acme_jws.ts's spkiOfJwk() builds it.
+  private akpSpki(jwk): Buffer | null {
+    const { log, stsCrypto } = this.deps;
+    log.debug("Entering GnapProof.akpSpki().");
+    try {
+      const x509 = String(algorithmRegistry.spelling(String(jwk.alg),
+                                                     'x509') || '');
+      if (!x509) {
+        log.debug("Leaving GnapProof.akpSpki(). No X.509 spelling.");
+        return null;
+      }
+      const der = stsCrypto.spkiFromPublicKeyPem(
+        String(stsCrypto.pqcX509PublicPem(x509,
+          Buffer.from(String(jwk.pub), 'base64url'))));
+      log.debug("Leaving GnapProof.akpSpki().");
+      return der ? Buffer.from(der) : null;
+    } catch (e) {
+      log.debug("Caught in GnapProof.akpSpki(): " + ((e && e.message) || e));
+      log.debug("Leaving GnapProof.akpSpki(). Unusable.");
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // MUTUAL TLS (section 7.3.2) — see MUTUAL TLS, TWO TRUST MODELS, above.
   // `trust` is the model in force for this caller: `pki` or `pinned`, or
@@ -792,7 +832,30 @@ class GnapProof {
       log.debug("Leaving GnapProof.verifyMtls(). Certificate matches.");
       return { ok: true, thumbprint: thumbprint, trust: model };
     }
-    if (descriptor.publicKey) {
+    if (descriptor.format === 'jwk' && descriptor.jwk &&
+        descriptor.jwk.kty === 'AKP') {
+      // A POST-QUANTUM JWK proved over MTLS (#2709): its SubjectPublicKeyInfo
+      // is the X.509 spelling of its JOSE name around the same `pub` bytes
+      // (RFC 9881, FIPS 205, RFC 10073), and the certificate's is read as the
+      // bytes its issuer signed, because node cannot load most of these keys.
+      const expected = this.akpSpki(descriptor.publicKey);
+      let presented: Buffer | null = null;
+      try {
+        presented = stsCrypto.certificateSpkiDer(
+          Buffer.from(certificate.raw).toString('base64'));
+      } catch (e) {
+        log.debug("Caught in GnapProof.verifyMtls(): " +
+                  ((e && e.message) || e));
+        // Not a certificate this reads; it carries no key to match.
+        presented = null;
+      }
+      if (expected && presented &&
+          Buffer.compare(Buffer.from(presented), expected) === 0) {
+        log.debug("Leaving GnapProof.verifyMtls(). AKP JWK matches the " +
+                  "certificate's key.");
+        return { ok: true, thumbprint: thumbprint, trust: model };
+      }
+    } else if (descriptor.publicKey) {
       // A JWK proved over MTLS: the same PUBLIC KEY, compared as
       // SubjectPublicKeyInfo. The certificate is read by `pki.js` and both
       // keys exported by `crypto.js` (#178): nothing here touches a key.
