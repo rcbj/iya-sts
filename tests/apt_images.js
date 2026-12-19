@@ -52,8 +52,8 @@
 //  7. the launchers ask the script (the corpora's and the schema-validation
 //     mode's too), and the script builds no label and no attestation into
 //     an image another is built FROM;
-//  8. the workflow publishes on a push touching any input, and by hand,
-//     never on a pull request.
+//  8. the workflow publishes on a push to develop, main or an M.N.x branch
+//     touching any input, and by hand, never on a pull request.
 //
 // WHY IN PROCESS, which tests/CLAUDE.md asks first: every claim is about
 // FILES in this repository and one shell script run over them, with the
@@ -679,14 +679,18 @@ function checkWiring(t, entries) {
     onEnd++;
   }
   const on = onStart < 0 ? '' : wfLines.slice(onStart + 1, onEnd).join('\n');
+  // On a push to an M.N.x maintenance branch too, so that a line cut from
+  // develop publishes its own tags from its own copy (#2854).
   t.check(unwatched.length === 0 &&
-          /branches: \[develop, main\]/.test(on) &&
+          /branches: \[develop, main, '\[0-9\]\+\.\[0-9\]\+\.x'\]/
+            .test(on) &&
           /workflow_dispatch:/.test(on) && !/pull_request/.test(on) &&
           /for kind in apt npm fetch; do/.test(wf) &&
           /tests\/tools\/dependency-images\.sh "\$\{kind\}" publish/
             .test(wf),
-          'the workflow publishes on a push touching any input, and by ' +
-          'hand, never on a pull request', 'unwatched: ' +
+          'the workflow publishes on a push to develop, main or M.N.x ' +
+          'touching any input, and by hand, never on a pull request',
+          'unwatched: ' +
           unwatched.join(', '));
   log.debug("Leaving checkWiring().");
 }
