@@ -2,6 +2,7 @@
 title: "PKINIT agrees a reply key with ML-KEM, and a PIV rekey asks for a post-quantum signature key"
 kind: added
 issue: 2318
+pr: 2319
 ---
 
 PKINIT may agree the reply key with ML-KEM-512, ML-KEM-768 or ML-KEM-1024,

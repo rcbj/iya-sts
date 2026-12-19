@@ -2,6 +2,7 @@
 title: An active person no longer reads as dormant after a lock is filed at another node
 kind: security
 issue: 1590
+pr: 2901
 backport: "none — the dormant-account review is new in 1.2.0"
 ---
 

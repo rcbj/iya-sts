@@ -1,7 +1,8 @@
 ---
-title: "a SPIFFE call that fails half way leaves nothing it changed"
+title: "A SPIFFE call that fails half way leaves nothing it changed"
 kind: fixed
 issue: 1590
+pr: 2911
 ---
 
 Each call to the SPIRE Server API, and each single-answer call to the

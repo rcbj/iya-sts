@@ -228,7 +228,7 @@ same 401.
 ignore unknown fields, and iya-sts refused a request member AuthZEN 1.0 does
 not define. Since 1.1.0 every AuthZEN request ignores one, as the
 `*-unknown-*-fields-ignored` modules expect
-([release notes](release-notes.md#authzen-ignores-members-it-does-not-define)).
+([release notes](../release-notes/v1.1.0.md#authzen-ignores-members-it-does-not-define)).
 
 ## Not run, and why
 

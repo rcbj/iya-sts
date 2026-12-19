@@ -2,6 +2,7 @@
 title: "A grant too large for the token register is decided at its refresh, not revoked by every policy edit"
 kind: fixed
 issue: 2393
+pr: 2394
 ---
 A token whose RFC 9396 `authorization_details` are larger than the token
 register keeps (2 KiB), at an application that enforces fine-grained

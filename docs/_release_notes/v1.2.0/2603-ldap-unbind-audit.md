@@ -1,7 +1,8 @@
 ---
-title: "the end of a bound LDAP connection is audited"
+title: "The end of a bound LDAP connection is audited"
 kind: added
 issue: 2603
+pr: 2605
 ---
 
 A bound LDAP connection is that person's directory session, and its end is

@@ -2,6 +2,7 @@
 title: "PKINIT checks Microsoft's paChecksum2"
 kind: added
 issue: 2125
+pr: 2131
 ---
 
 The KDC now checks MS-PKCA's `paChecksum2` — the request body's SHA-256,

@@ -2,6 +2,7 @@
 title: "Start a verification hands the request to a wallet"
 kind: fixed
 issue: 2501
+pr: 2502
 ---
 On the console's **Verifier request** tab, a started verification used to show
 only a one-line message. It now shows a **Hand it to a wallet** panel under

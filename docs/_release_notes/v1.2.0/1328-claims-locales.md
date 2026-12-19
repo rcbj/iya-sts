@@ -1,7 +1,8 @@
 ---
-title: "language-tagged claim values"
+title: "Language-tagged claim values"
 kind: added
 issue: 1328
+pr: 2426
 ---
 
 An authorization request's **claims_locales** parameter (OpenID Connect

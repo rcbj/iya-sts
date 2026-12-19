@@ -2,6 +2,7 @@
 title: "Per-person quotas on uploads, report results, certificates and key pairs"
 kind: security
 issue: 2321
+pr: 2373
 backport: "none — the feature is new in 1.2.0"
 ---
 What one person may store in total is now bounded, beside the cap each file

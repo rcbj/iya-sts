@@ -2,6 +2,7 @@
 title: "Every token of a revoked OAuth grant reaches the list of revoked tokens"
 kind: security
 issue: 1590
+pr: 2853
 backport: "1.1.x"
 ---
 

@@ -2,6 +2,7 @@
 title: "PKCE is compared in constant time, and outbound requests are bounded"
 kind: security
 issue: 2247
+pr: 2252
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 

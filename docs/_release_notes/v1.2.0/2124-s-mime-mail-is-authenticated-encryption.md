@@ -2,6 +2,7 @@
 title: "S/MIME mail is authenticated encryption"
 kind: behaviour-change
 issue: 2124
+pr: 2132
 ---
 
 Mail encrypted to a person's S/MIME certificate is now a CMS

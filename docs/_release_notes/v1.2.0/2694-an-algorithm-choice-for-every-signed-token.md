@@ -2,6 +2,7 @@
 title: "An algorithm choice for every token and assertion the service signs"
 kind: behaviour-change
 issue: 2694
+pr: 2700
 ---
 Everything the service signs now has an algorithm you can choose, drawn and
 set like the access token's, with a default that is what it signed before.

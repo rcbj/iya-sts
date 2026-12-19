@@ -1,7 +1,8 @@
 ---
-title: "an approval or a denial is no longer undone by the client asking for it"
+title: "An approval or a denial is no longer undone by the client asking for it"
 kind: security
 issue: 1590
+pr: 2788
 backport: "1.1.x"
 ---
 

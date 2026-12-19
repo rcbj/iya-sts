@@ -1,7 +1,8 @@
 ---
-title: "a password reset signs you out everywhere"
+title: "A password reset signs you out everywhere"
 kind: behaviour-change
 issue: 2123
+pr: 2130
 ---
 
 Setting a new password from a reset link a person asked for at

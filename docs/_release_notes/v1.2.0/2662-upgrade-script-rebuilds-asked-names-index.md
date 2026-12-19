@@ -2,6 +2,7 @@
 title: "The 1.1 upgrade script brings a store to schema version 34"
 kind: fixed
 issue: 2662
+pr: 2665
 ---
 
 `postgres/upgrade-1.1.0.sql` now rebuilds `sts_ldap_entries_asked_names`

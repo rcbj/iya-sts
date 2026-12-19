@@ -2,6 +2,7 @@
 title: "EST answers fit libest's sixteen header lines again"
 kind: fixed
 issue: 2236
+pr: 2243
 ---
 
 Cisco's libest `estclient`, the reference EST client, reads at most sixteen

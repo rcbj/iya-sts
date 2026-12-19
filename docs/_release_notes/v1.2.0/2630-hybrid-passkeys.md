@@ -1,7 +1,8 @@
 ---
-title: "hybrid post-quantum passkeys (ML-DSA-87-ES384, ML-DSA-65-ES384)"
+title: "Hybrid post-quantum passkeys (ML-DSA-87-ES384, ML-DSA-65-ES384)"
 kind: added
 issue: 2630
+pr: 2631
 ---
 A passkey may now be a hybrid of ML-DSA and ECDSA P-384, as the WebAuthn
 working group is discussing

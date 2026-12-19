@@ -1,7 +1,8 @@
 ---
-title: "encryption algorithm lists in the console are chosen, never typed"
+title: "Encryption algorithm lists in the console are chosen, never typed"
 kind: changed
 issue: 2546
+pr: 2548
 ---
 
 The console's lists of encryption algorithms are drawn like its signing

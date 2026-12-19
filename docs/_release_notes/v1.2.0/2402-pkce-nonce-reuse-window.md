@@ -2,6 +2,7 @@
 title: "In product mode, a PKCE challenge or nonce can be reused after 2 minutes, down from 10"
 kind: behaviour-change
 issue: 2402
+pr: 2422
 ---
 
 In RFC 9700 mode, this service refuses an authorization request that reuses

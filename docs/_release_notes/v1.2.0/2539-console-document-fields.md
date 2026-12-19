@@ -2,6 +2,7 @@
 title: "Console forms with a document field send it again"
 kind: fixed
 issue: 2539
+pr: 2540
 ---
 
 Since an earlier 1.2.0 development build, seven console forms were

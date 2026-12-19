@@ -2,6 +2,7 @@
 title: "The remote PEP holds the newest policy revision and reports it"
 kind: changed
 issue: 2360
+pr: 2385
 ---
 
 The remote XACML PEP container now uses the policy revisions the service

@@ -1,7 +1,8 @@
 ---
-title: "a realm removed on another node no longer fails this node's writes"
+title: "A realm removed on another node no longer fails this node's writes"
 kind: fixed
 issue: 2621
+pr: 2622
 ---
 
 On a cluster or in cells, a realm removed on one node reached the others a

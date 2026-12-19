@@ -1,7 +1,8 @@
 ---
-title: "outbound TLS offers only forward-secret suites in product mode, and named profiles map a target to its own parameters"
+title: "Outbound TLS offers only forward-secret suites in product mode, and named profiles map a target to its own parameters"
 kind: behaviour-change
 issue: 2406
+pr: 2410
 ---
 
 Every TLS connection this service makes — to the database, the secret store,
