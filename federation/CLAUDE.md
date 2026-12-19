@@ -1033,6 +1033,21 @@ cloud metadata address, and pins the connection to the address it
 checked. Until #2480 a listed host skipped `vetHost()` entirely,
 unchecked and unpinned.
 
+**The FIDO MDS3 import admits its own chain's revocation hosts (#3009,
+2026-12-19).** rcbj: "The default settings should allow risk scoring data
+to be loaded and basic functionality to work without changes." FIDO's BLOB
+is signed under GlobalSign's EV chain, and product's outbound list names
+neither `ocsp.globalsign.com` nor `crl.globalsign.com`, so under hard-fail
+every genuine BLOB was refused until an operator listed them. `verdictFor()`'s
+`admitChainHosts: true`, passed by `risk/risk_datasets.ts`'s MDS import
+alone and only for a chain that verified to the FIDO root, admits the host
+NAMES that chain's own certificates give as CRL distribution points and
+OCSP responders, for that one verdict (an AsyncLocalStorage, so a
+concurrent verdict sees none of it). It is `vetHost()`'s `chainNamed`, the
+same shape as `ownDownload` (#2619): never an IP literal, never from a
+request, and the metadata refusal, the resolved-address judgement in
+product and the pin all still apply.
+
 **The cloud metadata list is `common/cloud_metadata.ts` (#2480;
 `common/CLAUDE.md` argues it).** From #2449 until #2587 product dialled
 link-local addresses by default, so that list was all that stood between a

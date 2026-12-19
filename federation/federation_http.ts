@@ -1357,14 +1357,19 @@ class FederationHttp {
    * call. Only the three downloads pass it; it is never worked out from
    * the URL being vetted.
    *
+   * `options.chainNamed` (#3009) says the host is one a VERIFIED chain
+   * names for its own revocation, and `revocation_status.js` passes it
+   * only for a verdict its caller asked to admit them (the FIDO MDS3
+   * import). A host name, never an IP literal; the rest still applies.
+   *
    * @param hostname - the host name or IP literal
-   * @param options - `{ implicitSuffixes, ownDownload }`
+   * @param options - `{ implicitSuffixes, ownDownload, chainNamed }`
    * @returns a promise of `{ ok, address, family }`, or `{ ok: false, kind,
    *   why }` with `kind` `internal`, `public-ip`, `metadata` or `unresolved`
    */
   vetHost(hostname: unknown,
           options?: { implicitSuffixes?: readonly string[];
-                      ownDownload?: string }):
+                      ownDownload?: string; chainNamed?: boolean }):
       Promise<VettedHost> {
     const { log } = this.deps;
     const self = this;
@@ -1413,7 +1418,14 @@ class FederationHttp {
       netModule.isIP(host) === 0 && !!options && !!options.ownDownload &&
       self.ownDownloadHost(options.ownDownload) ===
         host.toLowerCase().replace(/\.$/, '');
-    if (!permit.ok && !implicit && !own) {
+    // A VERIFIED CHAIN'S OWN REVOCATION HOST (#3009): a host name the
+    // certificates of a chain that already verified give as a CRL or OCSP
+    // address, for that one verdict. The metadata refusal above, each
+    // resolved address judged in product, and the pin below still apply.
+    const chained = !permit.ok && !implicit && !own &&
+      permit.kind === 'unlisted' && netModule.isIP(host) === 0 &&
+      !!options && options.chainNamed === true;
+    if (!permit.ok && !implicit && !own && !chained) {
       log.debug("Leaving FederationHttp.vetHost(). Not permitted.");
       return Promise.resolve({ ok: false, address: '', family: 0,
         // The refusal's kind from the permit's own (#2481), never read off

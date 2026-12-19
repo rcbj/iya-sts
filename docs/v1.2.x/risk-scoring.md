@@ -815,6 +815,10 @@ names:
   ships no FIDO certificate. `risk.mdsTrustAnchors` pins a different root.
 - **Revocation.** Each certificate in the chain is checked against its CRL,
   under the same revocation policy as any other presented certificate.
+  The CRL and OCSP addresses the chain's own certificates name (GlobalSign's
+  `crl.globalsign.com` and `ocsp.globalsign.com` today) are reachable for
+  this check without an entry in `security.outboundAllowedHosts`, so product
+  mode loads FIDO's BLOB with no further settings.
 - **A serial number greater than any BLOB already processed.** An older one
   is a rollback and is refused.
 

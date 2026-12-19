@@ -1143,7 +1143,10 @@ class RiskDatasets {
       ? { status: 'unchecked (signature overridden)' }
       : await require('../common/revocation_status').verdictFor({
         leaf: verified.chainPems[0], chain: verified.chainPems.slice(1),
-        verified: true }, { external: 'fetch' });
+        // The chain's own CRL and OCSP hosts (#3009): GlobalSign's, which
+        // product's outbound list does not name, so every genuine BLOB was
+        // "of unknown status" under hard-fail until an operator listed them.
+        verified: true }, { external: 'fetch', admitChainHosts: true });
     // Under the override, a chain whose revocation status could not be
     // ESTABLISHED is loaded as an unverifiable signature is — the checkbox
     // says "its signature or signing chain" — and recorded the same way. A
