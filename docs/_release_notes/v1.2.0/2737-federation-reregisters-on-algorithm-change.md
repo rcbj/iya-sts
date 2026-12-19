@@ -2,6 +2,7 @@
 title: "A self-registered federation client registers again when its signing algorithm changes"
 kind: fixed
 issue: 2737
+pr: 2742
 ---
 
 A relationship with `fedRegister` on registered itself at the partner once,

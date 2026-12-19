@@ -1,7 +1,8 @@
 ---
-title: "an empty email or URI name constraint is read as every name of its form"
+title: "An empty email or URI name constraint is read as every name of its form"
 kind: fixed
 issue: 2800
+pr: 2803
 ---
 
 A CA certificate can hold an empty `rfc822Name` or URI name constraint,

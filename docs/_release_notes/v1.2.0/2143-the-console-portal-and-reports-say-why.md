@@ -1,7 +1,8 @@
 ---
-title: "the console, portal and reports say why they cannot open without WebCrypto"
+title: "The console, portal and reports say why they cannot open without WebCrypto"
 kind: fixed
 issue: 2143
+pr: 2145
 ---
 
 The admin console, the user portal and the reports application sign in with

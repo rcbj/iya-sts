@@ -2,6 +2,7 @@
 title: "Key generation, canonicalization and the time-stamp check pass through the crypto module"
 kind: changed
 issue: 2647
+pr: 2650
 ---
 More of the service's cryptography is now performed through its one
 cryptographic module: the key pairs made for enrolled, SPIFFE, mdoc and TLS

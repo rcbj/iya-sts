@@ -2,6 +2,7 @@
 title: "A browser LogoutRequest under the wrong NameID Format no longer ends another account's session"
 kind: security
 issue: 2767
+pr: 2768
 backport: "none — the Format comparison that caused it came with #2744, in 1.2.0"
 ---
 

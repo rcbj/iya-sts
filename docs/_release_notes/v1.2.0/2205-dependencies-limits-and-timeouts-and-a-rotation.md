@@ -1,7 +1,8 @@
 ---
-title: "dependencies, limits and timeouts, and a rotation schedule"
+title: "Dependencies, limits and timeouts, and a rotation schedule"
 kind: added
 issue: 2205
+pr: 2213
 ---
 
 A new page, [Dependencies, limits and timeouts](dependencies.md), lists every

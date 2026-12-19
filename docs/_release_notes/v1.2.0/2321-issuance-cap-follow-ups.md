@@ -2,6 +2,7 @@
 title: "Certificate caps: owed revocations, no register walk, and SSH requests that name nobody"
 kind: behaviour-change
 issue: 2321
+pr: 2382
 ---
 Follow-ups to the per-person certificate caps:
 

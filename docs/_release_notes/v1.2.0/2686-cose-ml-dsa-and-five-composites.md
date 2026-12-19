@@ -2,6 +2,7 @@
 title: "ML-DSA and five composite algorithms on every COSE surface"
 kind: added
 issue: 2686
+pr: 2690
 ---
 Every COSE surface now takes ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9964)
 and the five composites of draft-ietf-jose-pq-composite-sigs-07 that have a

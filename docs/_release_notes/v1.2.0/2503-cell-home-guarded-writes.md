@@ -1,7 +1,8 @@
 ---
-title: "a checked directory write to a visiting person is decided by their home cell"
+title: "A checked directory write to a visiting person is decided by their home cell"
 kind: fixed
 issue: 2503
+pr: 2513
 ---
 
 In a deployment of cells, a person may visit a cell other than their home

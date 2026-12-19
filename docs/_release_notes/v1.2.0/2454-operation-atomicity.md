@@ -1,7 +1,8 @@
 ---
-title: "a request's rows in one save stand or fall together"
+title: "A request's rows in one save stand or fall together"
 kind: behaviour-change
 issue: 2454
+pr: 2455
 ---
 
 When the database can never store one value a request wrote — a value too

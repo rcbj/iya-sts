@@ -1,7 +1,8 @@
 ---
-title: "evidence for a replaced FAPI client certificate"
+title: "Evidence for a replaced FAPI client certificate"
 kind: changed
 issue: 2615
+pr: 2616
 ---
 
 A FAPI 1.0 Advanced relationship's TLS client certificate now records where

@@ -1,7 +1,8 @@
 ---
-title: "key sets as truststores"
+title: "Key sets as truststores"
 kind: added
 issue: 2149
+pr: 2199
 ---
 
 A truststore may now hold a key set bound to one party: a client, a

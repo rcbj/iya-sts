@@ -1,7 +1,8 @@
 ---
-title: "a person is mailed when a credential of theirs is added or removed"
+title: "A person is mailed when a credential of theirs is added or removed"
 kind: added
 issue: 2163
+pr: 2174
 ---
 
 Until now only a password change was mailed. A person is now also told when

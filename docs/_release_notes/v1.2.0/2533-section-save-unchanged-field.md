@@ -2,6 +2,7 @@
 title: "A console section saves when a field nobody touched falls outside the signing list"
 kind: fixed
 issue: 2533
+pr: 2534
 ---
 Saving a section of the console posts every field in it. Once a realm's
 `keys.signingAlgorithms` left out a field's default — `ML-DSA-65,RS256` and

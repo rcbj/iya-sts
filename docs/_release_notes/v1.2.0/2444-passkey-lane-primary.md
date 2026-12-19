@@ -2,6 +2,7 @@
 title: "The passkey lane under the person's own handle is called primary"
 kind: changed
 issue: 2444
+pr: 2445
 ---
 
 Where a realm offers a classical and a post-quantum passkey side by side,

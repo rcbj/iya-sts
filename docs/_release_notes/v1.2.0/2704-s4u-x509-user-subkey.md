@@ -2,6 +2,7 @@
 title: "MIT Kerberos's kvno -U (S4U2Self) is accepted"
 kind: fixed
 issue: 2704
+pr: 2706
 ---
 
 The KDC checked an S4U2Self request's PA-S4U-X509-USER checksum under the

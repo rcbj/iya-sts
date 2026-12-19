@@ -1,7 +1,8 @@
 ---
-title: "an anonymous wallet keeps the scopes its offer named"
+title: "An anonymous wallet keeps the scopes its offer named"
 kind: behaviour-change
 issue: 2169
+pr: 2176
 ---
 
 A Credential Offer's pre-authorized code may be redeemed by a wallet that

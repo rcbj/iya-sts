@@ -2,6 +2,7 @@
 title: A revoked OAuth grant stays revoked on every node
 kind: security
 issue: 1590
+pr: 2810
 backport: "1.1.x"
 ---
 In a service of several nodes, a grant revoked through Grant Management, the

@@ -1,7 +1,8 @@
 ---
-title: "a rolled-back operation no longer undoes another node's change"
+title: "A rolled-back operation no longer undoes another node's change"
 kind: security
 issue: 1590
+pr: 2780
 backport: "none — the rollback of units of work (#1590) is new in 1.2.0"
 ---
 

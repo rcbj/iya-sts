@@ -1,7 +1,8 @@
 ---
-title: "relayed JWKs and OpenAPI documents are checked against their specifications, and a mismatch is logged"
+title: "Relayed JWKs and OpenAPI documents are checked against their specifications, and a mismatch is logged"
 kind: added
 issue: 2672
+pr: 2680
 ---
 
 The management, account, sign-in and report APIs relay some values whose

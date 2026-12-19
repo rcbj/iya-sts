@@ -68,10 +68,11 @@ fix that is already public. Run the tests on each branch. A fix that passes on
 Each branch has its own release notes:
 
 * on `develop`, add a file under `docs/_release_notes/v1.2.0/`;
-* on `1.1.x`, add the entry to `docs/v1.1.0/release-notes.md` (that branch
-  keeps the folder's old name), under the patch's own heading (`## 1.1.1`).
-  The site publishes the 1.1.x line from `develop`'s
-  `docs/v1.1.x/release-notes.md`, which carries the same section.
+* on `1.1.x`, write it in the pull request's description, under
+  `## 1.1.x release note`. When the patch is prepared, the note goes on the
+  patch's own page, `docs/release-notes/v1.1.1.md`. Every release has a page
+  of its own there, in one place for all release lines, and the site
+  publishes them from `develop`.
 
 ## Security fixes and older releases
 
@@ -178,8 +179,8 @@ workflow, and nothing is pushed from a workstation.
    For a maintenance branch it takes the next patch (`1.1.1` after
    `v1.1.0`). For `main` it merges `develop` and takes `develop`'s
    `VERSION`. It sets `VERSION` and the files that carry the same number,
-   writes the release's section (`## 1.1.1`) of the line's release notes
-   page, pushes a branch `release/prepare-1.1.1` and opens a pull request
+   writes the release's own release notes page
+   (`docs/release-notes/v1.1.1.md`, made when it is not there), pushes a branch `release/prepare-1.1.1` and opens a pull request
    into the line. It publishes nothing. The dry run prints the change and
    the pull request's text and pushes nothing.
 
@@ -195,9 +196,9 @@ workflow, and nothing is pushed from a workstation.
    written into the page as text.
 
    For a maintenance branch it also opens a second pull request, into
-   `develop`, from a branch `release/notes-1.1.1`. It puts the same section
-   on `develop`'s release notes page for the line, which is the page the
-   website shows, with this line under the heading:
+   `develop`, from a branch `release/notes-1.1.1`. It puts the same page
+   on `develop`, which the website is built from, with this line under the
+   heading:
 
    ```markdown
    *Prerelease: not yet published.*
@@ -280,7 +281,7 @@ It also refuses a run that has gone stale while it waited: one whose
 branch has had `VERSION` changed again since the run's commit, or has had
 a pull request merged since then with a release note for the release (a
 `## 1.1.1 release note` or `## 1.1.x release note` that is not `None`, or a
-change to the release notes page). Approving such a run would publish
+change to a release notes page). Approving such a run would publish
 `1.1.1` without what merged after it. Prepare the release again instead
 (the tool adds the newer notes; merged, its pull request starts a new run,
 or start the workflow on the line after the merge), and cancel the old run.
@@ -363,4 +364,4 @@ It waits for the approval like any other release.
 ## Related
 
 * [Repository layout](layout.md)
-* [Release notes](release-notes.md)
+* [Release notes](../release-notes/index.md)

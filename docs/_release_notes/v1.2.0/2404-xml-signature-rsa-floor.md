@@ -2,6 +2,7 @@
 title: "XML signatures from RSA keys under 2048 bits are refused in product"
 kind: behaviour-change
 issue: 2404
+pr: 2408
 ---
 **Read this before upgrading a product deployment that has a partner signing
 with a 1024-bit RSA key.** In product mode an XML signature this service

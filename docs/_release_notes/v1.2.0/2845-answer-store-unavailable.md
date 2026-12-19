@@ -2,6 +2,7 @@
 title: "Approving a device or a CIBA sign-in says to try again when the cluster store is unreachable"
 kind: fixed
 issue: 2845
+pr: 2940
 ---
 
 On a cluster, when the store every node shares could not be reached, an

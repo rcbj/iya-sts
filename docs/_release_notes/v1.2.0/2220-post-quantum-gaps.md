@@ -2,6 +2,7 @@
 title: "Post-quantum: ML-KEM S/MIME certificates issued, LDAPS serves ML-DSA, key exchange counted, SLH-DSA in the HSM and in OpenPGP"
 kind: added
 issue: 2220
+pr: 2233
 ---
 Five post-quantum gaps of the migration plan are closed (#2220, section E).
 **ML-KEM S/MIME certificates are issued**, not only uploaded: on
