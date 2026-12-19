@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "Activado, una navegación del navegador que saldría hacia una parte de confianza registrada o un socio de federación se detiene en una página que muestra la dirección, con Continuar y Cancelar. Cubre una redirección de autorización, un envío de formulario, una respuesta SAML o WS-Federation, un traspaso de federación y una redirección tras el cierre de sesión. Desactivado, esos saltos salen de inmediato, que es el valor de desarrollo. Un programa que no envía las cabeceras de navegación de un navegador sigue en cualquier caso, y una dirección de este servicio no pregunta. El modo de producto queda activado."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "Permitir que una persona omita el aviso de salida para un sitio que eligió"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "Activado, el aviso que se muestra antes de que un enlace o una redirección de protocolo salga de este servicio tiene una casilla, sin marcar, que omite el aviso para ese sitio durante el resto de la sesión una vez que la persona continúa con ella marcada. Se guarda para el sitio (su esquema, host y puerto), para la persona que inició sesión y solo para esta sesión de inicio de sesión, y se olvida al cerrar la sesión. Cancelar nunca se guarda. Desactivado, no se muestra ninguna casilla y cada aviso vuelve a preguntar."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Enmascarar los valores sensibles en la consola y el portal"

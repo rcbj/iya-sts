@@ -246,6 +246,11 @@ import AccountSets = require('./account_sets');
 // project a session onto a page, an answer or a decision read it through
 // `Session.fromRecord()` rather than off the raw record.
 import DomainClasses = require('../common/domain_classes');
+// The protocol hops' leaving notice (#2982): its Continue route is
+// registered here, and a session's remembered origins merge here. A
+// library that requires only leaves at load, so the require moves no
+// route and closes no cycle (it reaches this module lazily).
+import RedirectNotice = require('../common/redirect_notice');
 
 // The path a caller sends the browser to. Exported, because the two callers
 // build a URL out of it and a string spelled twice is a string that drifts.
@@ -292,6 +297,8 @@ const PASSWORD_CHANGE_PATH = '/authn/password-change';
  * The path every page's language chooser posts to.
  */
 const LANGUAGE_PATH = '/authn/language';
+// A held protocol hop's Continue (#2982): `RedirectNotice.CONTINUE_PATH`.
+const LEAVING_PATH = RedirectNotice.CONTINUE_PATH;
 // A SECOND FACTOR ENROLLED BECAUSE ONE IS REQUIRED (2026-09-13) — see the
 // block above `enrolmentOffered()` for why a sign-in may now enrol an
 // authenticator app where it never used to.
@@ -1831,6 +1838,14 @@ class Authn {
         });
       });
       out.oidcClients = clients;
+    }
+    // THE ORIGINS A PERSON SAID NOT TO ASK ABOUT AGAIN (#2982) are a union,
+    // as the relying-party lists are: a Continue remembered at either node
+    // stays remembered (`RedirectNotice.mergeRemembered()`, which bounds it).
+    if (Array.isArray(base.leavingRemembered) ||
+        Array.isArray(other.leavingRemembered)) {
+      out.leavingRemembered = RedirectNotice.mergeRemembered(
+        base.leavingRemembered, other.leavingRemembered);
     }
     // THE DEVICE BINDING (#725) is made once and never replaced, so a copy
     // that has one is ahead of a copy that has none whichever is the base,
@@ -22795,6 +22810,19 @@ class Authn {
       log.debug('Leaving the language chooser endpoint. ' + tag);
       return res.redirect(HttpStatus.SEE_OTHER, PageLocale.safeReturn(posted
         .value.return));
+    });
+
+    // A HELD HOP'S CONTINUE (#2982, ASVS 5.0.0 3.7.3). The notice a
+    // protocol hop stops on posts here, with a ticket only this process
+    // mints for this session and address, and a box that keeps the
+    // destination's origin on the session so this session is not asked
+    // about it again. `common/redirect_notice.ts` argues it and answers
+    // it; it is registered here because the session it writes is this
+    // module's.
+    app.post(LEAVING_PATH, (req, res) => {
+      log.debug('Entering the leaving notice continue endpoint.');
+      RedirectNotice.answerContinue(req, res, parseBody);
+      log.debug('Leaving the leaving notice continue endpoint.');
     });
 
 

@@ -72,6 +72,38 @@
 // link in new tab" from the context menu cannot be intercepted, and the
 // address is shown before it is chosen.
 //
+// A CONTINUE CAN BE REMEMBERED (#2982, rcbj 2026-12-19: "Remember this
+// decision for each user / session"). Where the shell carries
+// `data-sts-leaving-remember="on"` (`security.leavingNoticeRemember`, on by
+// default, drawn by `common/leaving_notice.ts`), the dialog has a box, not
+// ticked, "Don't ask again for <origin> during this session". Continue with
+// it ticked keeps the destination's ORIGIN — scheme, host and port, never a
+// path, never a wildcard — and a later press on a link to that origin goes
+// there as the link would have, with no dialog. Cancel, Escape and a press
+// outside keep nothing: a remembered Cancel would make a link silently
+// dead.
+//
+//   * WHERE: the tab's `sessionStorage`, one entry per realm
+//     (`sts-leaving-remembered` and the realm's path prefix), holding the
+//     subject it belongs to and at most `REMEMBER_CAP` origins, the oldest
+//     dropped. Nothing else — no token, no session id, no path.
+//   * WHOSE: the subject the runtime signed in as (the console's, the
+//     portal's and the reports application's ID Token `sub`, handed to
+//     `install()`); a page that knows nobody (the front page) keeps its own,
+//     anonymous entry. An entry written for one subject is not read for
+//     another — so a second person in the same tab is asked again — and is
+//     replaced by the next one kept.
+//   * FOR HOW LONG: the tab's session, and the sign-on session — the
+//     sign-out surface forgets every entry once a sign-out succeeds
+//     (`forget()`, `logout/web_signout.ts`), and a tab that is closed loses
+//     its sessionStorage.
+//   * THE EXCEPTIONS STAY: only a destination `decide()` says leaves is
+//     ever looked up, and a shell drawn with the setting off draws no
+//     attribute, so nothing kept is read and every outside link asks again.
+//     The server-drawn protocol notice keeps its own list on the sign-on
+//     session (`common/redirect_notice.ts`); a page with a script cannot
+//     write that one, and this one is never sent to the server.
+//
 // A `web_` MODULE (`common/CLAUDE.md` 3cl): it requires nothing, logs
 // nothing, and reaches the browser only through the objects it is handed.
 // ---------------------------------------------------------------------------
@@ -95,7 +127,8 @@ const ENGLISH: Record<string, string> = {
   'leaving.address': 'Address',
   'leaving.newTab': 'It opens in a new tab.',
   'leaving.continue': 'Continue',
-  'leaving.cancel': 'Cancel'
+  'leaving.cancel': 'Cancel',
+  'leaving.remember': 'Don\'t ask again for {origin} during this session'
 };
 
 // The catalog namespace the words are in: `browser`, which every surface's
@@ -114,6 +147,14 @@ class WebLeaving {
   // links ask (`installMarked()`), and its value.
   static readonly MARK_ATTRIBUTE = 'data-sts-leaving';
   static readonly MARK_VALUE = 'ask';
+  // The shell's switch for remembering a Continue, and its value when on.
+  static readonly REMEMBER_ATTRIBUTE = 'data-sts-leaving-remember';
+  static readonly REMEMBER_ON = 'on';
+  // The sessionStorage entry's name; the realm's path prefix follows it.
+  static readonly STORE_KEY = 'sts-leaving-remembered';
+  // How many origins one entry keeps; the oldest goes past it. The server's
+  // own list has the same bound (`CommonProperties.LEAVING_REMEMBER_CAP`).
+  static readonly REMEMBER_CAP = 32;
 
   /**
    * A list as a shell attribute carries it: comma or space separated,
@@ -213,13 +254,190 @@ class WebLeaving {
    * @param key - the key, without the namespace
    * @returns the text
    */
-  static said(t: Json, key: string): string {
+  static said(t: Json, key: string, params?: Record<string, string>):
+    string {
     const full = NAMESPACE + '.' + key;
     if (t && typeof t.has === 'function' && typeof t.text === 'function' &&
         t.has(full)) {
-      return String(t.text(full));
+      return String(t.text(full, params || {}));
     }
-    return ENGLISH[key] || key;
+    let text = ENGLISH[key] || key;
+    Object.keys(params || {}).forEach(function (name: string): void {
+      text = text.split('{' + name + '}').join(String((params || {})[name]));
+    });
+    return text;
+  }
+
+  /**
+   * Whether the shell lets a Continue be remembered.
+   *
+   * @param doc - the document
+   * @returns true where the shell drew the switch on
+   */
+  static rememberOn(doc: Json): boolean {
+    const root = doc && doc.documentElement;
+    return !!root && typeof root.getAttribute === 'function' &&
+      String(root.getAttribute(WebLeaving.REMEMBER_ATTRIBUTE) || '') ===
+        WebLeaving.REMEMBER_ON;
+  }
+
+  /**
+   * An address's origin as it is remembered: an http(s) origin, lower
+   * case, or '' for anything else.
+   *
+   * @param url - the address
+   * @returns the origin, or ''
+   */
+  static originOf(url: unknown): string {
+    try {
+      const parsed = new URL(String(url));
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return '';
+      }
+      return parsed.origin.toLowerCase();
+    } catch {
+      // Not an absolute address: nothing to remember it by.
+      return '';
+    }
+  }
+
+  /**
+   * The sessionStorage entry's name for the page's realm: the realm's path
+   * prefix (`/realm/<name>`) after the fixed name, nothing for the default
+   * realm.
+   *
+   * @param env - the browser's objects
+   * @returns the name
+   */
+  static storeKey(env: Json): string {
+    const path = String((env && env.location && env.location.pathname) ||
+                        '');
+    const realm = /^\/realm\/[^/]+/.exec(path);
+    return WebLeaving.STORE_KEY + (realm ? realm[0] : '');
+  }
+
+  /**
+   * The subject the page's runtime signed in as, or '' for nobody.
+   *
+   * @param env - the browser's objects
+   * @returns the subject
+   */
+  static subjectOf(env: Json): string {
+    const doc = env && env.document;
+    const read = doc && doc.stsLeavingSubject;
+    if (typeof read !== 'function') {
+      return '';
+    }
+    try {
+      return String(read() || '');
+    } catch {
+      // A runtime that cannot say: nobody, the anonymous entry.
+      return '';
+    }
+  }
+
+  /**
+   * The origins kept for this realm and this subject, while the shell
+   * lets a Continue be remembered; none where storage is refused.
+   *
+   * @param env - the browser's objects
+   * @returns the origins, the newest last
+   */
+  static rememberedOrigins(env: Json): string[] {
+    const store = env && env.sessionStorage;
+    if (!store || !WebLeaving.rememberOn(env.document)) {
+      return [];
+    }
+    try {
+      const kept = JSON.parse(store.getItem(WebLeaving.storeKey(env)) ||
+                              'null');
+      if (!kept || typeof kept !== 'object' ||
+          String(kept.s) !== WebLeaving.subjectOf(env) ||
+          !Array.isArray(kept.o)) {
+        return [];
+      }
+      return kept.o.filter(function (one: unknown): boolean {
+        return typeof one === 'string' && WebLeaving.originOf(one) === one;
+      }).slice(-WebLeaving.REMEMBER_CAP);
+    } catch {
+      // Storage refused or the entry is not JSON: nothing kept, so the
+      // notice asks, which is never the wrong answer.
+      return [];
+    }
+  }
+
+  /**
+   * Whether a destination's origin is kept for this realm and subject.
+   *
+   * @param env - the browser's objects
+   * @param url - the destination
+   * @returns true when the notice is not shown for it
+   */
+  static remembered(env: Json, url: string): boolean {
+    const origin = WebLeaving.originOf(url);
+    return !!origin &&
+      WebLeaving.rememberedOrigins(env).indexOf(origin) >= 0;
+  }
+
+  /**
+   * Keeps a destination's origin for this realm and subject: the newest
+   * last, the oldest dropped past the cap. An entry another subject wrote
+   * is replaced.
+   *
+   * @param env - the browser's objects
+   * @param url - the destination
+   * @returns true when it was kept
+   */
+  static remember(env: Json, url: string): boolean {
+    const origin = WebLeaving.originOf(url);
+    const store = env && env.sessionStorage;
+    if (!origin || !store || !WebLeaving.rememberOn(env.document)) {
+      return false;
+    }
+    const list = WebLeaving.rememberedOrigins(env).filter(
+      function (one: string): boolean {
+        return one !== origin;
+      });
+    list.push(origin);
+    try {
+      store.setItem(WebLeaving.storeKey(env), JSON.stringify({
+        s: WebLeaving.subjectOf(env),
+        o: list.slice(-WebLeaving.REMEMBER_CAP) }));
+      return true;
+    } catch {
+      // STORAGE REFUSED (full, or a private window that keeps none): the
+      // notice asks next time, as it would have.
+      return false;
+    }
+  }
+
+  /**
+   * Forgets every origin kept in this tab, for every realm and subject:
+   * what a sign-out does.
+   *
+   * @param env - the browser's objects
+   * @returns nothing
+   */
+  static forget(env: Json): void {
+    const store = env && env.sessionStorage;
+    if (!store) {
+      return;
+    }
+    try {
+      const names: string[] = [];
+      for (let i = 0; i < Number(store.length || 0); i++) {
+        const name = String(store.key(i) || '');
+        if (name.indexOf(WebLeaving.STORE_KEY) === 0) {
+          names.push(name);
+        }
+      }
+      names.forEach(function (name: string): void {
+        store.removeItem(name);
+      });
+    } catch {
+      // Storage refused: there was nothing it could have kept either.
+      return;
+    }
   }
 
   /**
@@ -302,6 +520,11 @@ class WebLeaving {
    * @param target - the window it would open in, or '' for this tab
    */
   static show(env: Json, t: Json, url: string, target: string): void {
+    // KEPT BY AN EARLIER CONTINUE (#2982): no dialog, straight there.
+    if (WebLeaving.remembered(env, url)) {
+      WebLeaving.go(env, url, target);
+      return;
+    }
     const newTab = target !== '';
     const doc = env.document;
     const old = doc.getElementById(WebLeaving.DIALOG_ID);
@@ -338,6 +561,23 @@ class WebLeaving {
     if (newTab) {
       add(dialog, 'p', WebLeaving.said(t, 'leaving.newTab'));
     }
+    // THE BOX (#2982): not ticked, and only where the shell lets a Continue
+    // be remembered and there is an origin to remember it by.
+    const origin = WebLeaving.originOf(url);
+    let box: Json = null;
+    if (origin && env.sessionStorage && WebLeaving.rememberOn(doc)) {
+      const row = doc.createElement('p');
+      const label = doc.createElement('label');
+      box = doc.createElement('input');
+      box.type = 'checkbox';
+      box.id = WebLeaving.DIALOG_ID + '-remember';
+      box.checked = false;
+      label.appendChild(box);
+      label.appendChild(doc.createTextNode(' ' + WebLeaving.said(t,
+        'leaving.remember', { origin: origin })));
+      row.appendChild(label);
+      dialog.appendChild(row);
+    }
     const buttons = doc.createElement('p');
     dialog.appendChild(buttons);
     const go = add(buttons, 'button', WebLeaving.said(t, 'leaving.continue'));
@@ -350,6 +590,10 @@ class WebLeaving {
     cancel.id = WebLeaving.DIALOG_ID + '-cancel';
     cancel.className = 'secondary';
     go.addEventListener('click', function (): void {
+      // Only a Continue is kept; Cancel never reaches this line.
+      if (box && box.checked) {
+        WebLeaving.remember(env, url);
+      }
       dialog.close();
       WebLeaving.go(env, url, target);
     });
@@ -411,6 +655,11 @@ class WebLeaving {
     if (!decision.leaves) {
       return false;
     }
+    // KEPT BY AN EARLIER CONTINUE (#2982): the browser follows the link as
+    // it would have, in the window it would have, and nothing is held.
+    if (WebLeaving.remembered(env, decision.url)) {
+      return false;
+    }
     event.preventDefault();
     if (typeof event.stopPropagation === 'function') {
       event.stopPropagation();
@@ -423,16 +672,23 @@ class WebLeaving {
    * Puts the notice in front of every link on the document that leaves
    * this service. Once per page.
    *
-   * @param env - the browser's objects: `document`, `window`, `location`
+   * @param env - the browser's objects: `document`, `window`, `location`,
+   *   `sessionStorage`
    * @param translator - answers the page's current translator
+   * @param subject - answers the subject the page signed in as, '' for
+   *   nobody; a page that knows nobody passes none
    */
-  static install(env: Json, translator: () => Json): void {
+  static install(env: Json, translator: () => Json,
+                 subject?: () => string): void {
     const doc = env && env.document;
     if (!doc || typeof doc.addEventListener !== 'function' ||
         doc.stsLeavingInstalled) {
       return;
     }
     doc.stsLeavingInstalled = true;
+    if (typeof subject === 'function') {
+      doc.stsLeavingSubject = subject;
+    }
     const handle = function (event: Json): void {
       WebLeaving.onPress(env, translator ? translator() : null, event);
     };

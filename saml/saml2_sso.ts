@@ -2563,7 +2563,7 @@ class Saml2Sso {
   // the POST or GET that carried the request, and no GET redraws it without
   // issuing again — it is on screen for an instant.
   private postBindingPage(destination, field, message, relayState, note,
-                          extra?, hold?) {
+                          extra?, hold?, req?) {
     const { log, xmlEscape } = this.deps.helpers;
     log.debug("Entering Saml2Sso.postBindingPage(). destination=" +
               destination);
@@ -2587,7 +2587,9 @@ class Saml2Sso {
         t.html('handoff.saml2.continueToSp') +
         '</button></div>' +
       '</form>' +
-      (hold ? RedirectNotice.cancelMarkup(t) : '') +
+      (hold ? RedirectNotice.rememberControl(req, t, String(destination),
+                                             'saml2-form') +
+              RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta">' +
       '<div>' + t.html('handoff.common.postingTo',
                        { destination: destination }) + '</div>' +
@@ -2970,7 +2972,8 @@ class Saml2Sso {
       this.sendPostBinding(res, note.title,
                            this.postBindingPage(opts.destination, opts.field,
                                                 form.message, opts.relayState,
-                                                note, form.extra, hold), t,
+                                                note, form.extra, hold,
+                                                res.req), t,
                            hold);
       log.debug("Leaving Saml2Sso.deliver(). By SimpleSign.");
       return;
@@ -2979,7 +2982,8 @@ class Saml2Sso {
                          this.postBindingPage(opts.destination, opts.field,
                                               this.encodePost(opts.xml),
                                               opts.relayState, note,
-                                              undefined, hold), t, hold);
+                                              undefined, hold, res.req), t,
+                         hold);
     log.debug("Leaving Saml2Sso.deliver(). By form POST.");
   }
 

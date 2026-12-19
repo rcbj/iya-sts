@@ -33,6 +33,7 @@
   "leaving.newTab": "Bubukas ito sa bagong tab.",
   "leaving.continue": "Magpatuloy",
   "leaving.cancel": "Kanselahin",
+  "leaving.remember": "Huwag nang magtanong muli para sa {origin} sa session na ito",
   "mask.show": "Ipakita",
   "mask.hide": "Itago",
   "mask.showLabel": "Ipakita ang halaga ng {name}",

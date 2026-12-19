@@ -5470,7 +5470,8 @@ class FederationSp {
                         { SAMLRequest: Buffer.from(built.xml, 'utf8')
                                              .toString('base64'),
                           RelayState: handle },
-                        record, contextRecord.application, hold));
+                        record, contextRecord.application, hold,
+                        res.req));
       log.debug("Leaving FederationSp.sendSaml2AuthnRequest(). HTTP POST.");
       return;
     }
@@ -5602,7 +5603,8 @@ class FederationSp {
   // A browser document navigation to a partner gets Cancel beside the
   // button it already waits on (ASVS 5.0.0 3.7.3, #2518). Absent unless
   // the notice holds, so the page a suite already reads stays the same.
-  private postBindingPage(action, fields, record, application, hold?) {
+  private postBindingPage(action, fields, record, application, hold?,
+                          req?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering FederationSp.postBindingPage().");
     const t = PageLocale.forPage({ application: application || '' });
@@ -5634,10 +5636,13 @@ class FederationSp {
                      { url: record.fedSsoUrl }) + ' ' + posts +
       '</p><p class="note">' + t.html('handoff.federation.continueTo.note') +
       '</p><form method="post" ' +
-      'action="' + xmlEscape(action) + '">' + inputs +
+      'action="' + xmlEscape(action) + '" id="federation-post-form">' +
+      inputs +
       '<button type="submit">' + t.html('handoff.federation.continueToIdp') +
       '</button></form>' +
-      (hold ? RedirectNotice.cancelMarkup(t, realms.currentPrefix() +
+      (hold ? RedirectNotice.rememberControl(req, t, String(action || ''),
+                                             'federation-post-form') +
+        RedirectNotice.cancelMarkup(t, realms.currentPrefix() +
         federation.PATHS.base) : ''), t);
   }
 

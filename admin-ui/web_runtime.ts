@@ -4471,6 +4471,10 @@ class ConsoleRuntime extends SpaClient {
     // service asks first (`common/web_leaving.ts`).
     WebLeaving.install(this.env, function () {
       return self.t;
+    }, function (): string {
+      // WHOSE "DON'T ASK AGAIN" IT READS AND KEEPS (#2982): the ID Token's
+      // `sub` this page signed in with, '' before it has.
+      return self.subject;
     });
     // A MASKED VALUE'S SHOW (ASVS 5.0.0 14.2.6): shown only once the
     // console has recorded that this administrator asked to see it — the

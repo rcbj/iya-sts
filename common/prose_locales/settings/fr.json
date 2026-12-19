@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "Activé, une navigation de navigateur qui quitterait vers une partie de confiance enregistrée ou un partenaire de fédération s’arrête sur une page qui montre l’adresse, avec Continuer et Annuler. Cela couvre une redirection d’autorisation, un envoi de formulaire, une réponse SAML ou WS-Federation, un passage à un partenaire et une redirection après la déconnexion. Désactivé, ces sauts partent aussitôt, ce qui est le défaut du développement. Un programme qui n’envoie pas les en-têtes de navigation d’un navigateur est envoyé dans les deux cas, et une adresse sur ce service ne demande pas. Le mode produit est activé par défaut."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "Permettre à une personne de passer l’avis de sortie pour un site qu’elle a choisi"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "Activé, l’avis affiché avant qu’un lien ou une redirection de protocole ne quitte ce service comporte une case, non cochée, qui passe l’avis pour ce site pendant le reste de la session une fois que la personne continue avec la case cochée. Il est conservé pour le site (son schéma, son hôte et son port), pour la personne connectée et pour cette session de connexion uniquement, et il est oublié à la déconnexion. Annuler n’est jamais conservé. Désactivé, aucune case n’est affichée et chaque avis demande de nouveau."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Masquer les valeurs sensibles dans la console et le portail"

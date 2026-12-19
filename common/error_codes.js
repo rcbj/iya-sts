@@ -9979,6 +9979,24 @@ const CODES = [
       'is not honoured for that request and is not ended.',
     spec: 'none — the door gives its own disabled refusal (STS-AUTHN-0200, ' +
       'STS-AUTHN-0201)' },
+  { code: 'STS-AUTHN-0643',
+    summary: 'A Continue on a held protocol hop\'s leaving notice was ' +
+      'posted to /authn/leaving from a page of another site (its Origin ' +
+      'or Sec-Fetch-Site). The notice is this service\'s own page, so ' +
+      'nothing is remembered and the browser is not sent anywhere (#2982).',
+    spec: 'HTTP 403, plain text' },
+  { code: 'STS-AUTHN-0644',
+    summary: 'A Continue was posted to /authn/leaving by a browser with no ' +
+      'signed-in session in this realm: it ended, was signed out, or the ' +
+      'cookie was not sent. A Continue ticket belongs to one session ' +
+      '(#2982).',
+    spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0645',
+    summary: 'A Continue posted to /authn/leaving carried no ticket, or one ' +
+      'that is not this session\'s or this realm\'s, has expired ' +
+      '(five minutes), or names nothing Continue may follow. Only this ' +
+      'service mints one, for the address the notice showed (#2982).',
+    spec: 'HTTP 400, plain text' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',

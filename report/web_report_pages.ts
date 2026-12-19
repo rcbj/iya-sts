@@ -3555,6 +3555,10 @@ class ReportRuntime extends SpaClient {
     // service asks first (`common/web_leaving.ts`).
     WebLeaving.install(this.env, function (): any {
       return self.t;
+    }, function (): string {
+      // WHOSE "DON'T ASK AGAIN" IT READS AND KEEPS (#2982): the ID Token's
+      // `sub` this page signed in with, '' before it has.
+      return self.subject;
     });
     this.env.document.addEventListener('click', function (event: any): void {
       // THE TAB'S OWN STORAGE GOES FIRST (#1440, ASVS 5.0.0 14.3.1): the

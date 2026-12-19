@@ -33,6 +33,7 @@
   "leaving.newTab": "Den öppnas i en ny flik.",
   "leaving.continue": "Fortsätt",
   "leaving.cancel": "Avbryt",
+  "leaving.remember": "Fråga inte igen om {origin} under den här sessionen",
   "mask.show": "Visa",
   "mask.hide": "Dölj",
   "mask.showLabel": "Visa värdet för {name}",

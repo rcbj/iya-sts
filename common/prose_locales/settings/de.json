@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "Eingeschaltet hält eine Browser-Navigation, die zu einer registrierten Relying Party oder einem Verbundpartner führen würde, auf einer Seite an, die die Adresse zeigt, mit Fortfahren und Abbrechen. Das umfasst eine Autorisierungsweiterleitung, einen Formularversand, eine SAML- oder WS-Federation-Antwort, eine Verbundübergabe und eine Weiterleitung nach der Abmeldung. Ausgeschaltet gehen diese Sprünge sofort, und das ist der Standard in der Entwicklung. Ein Programm, das keine Navigationskopfzeilen eines Browsers sendet, wird so oder so weitergeleitet, und eine Adresse auf diesem Dienst fragt nicht. Der Produktmodus ist standardmäßig eingeschaltet."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "Eine Person den Hinweis beim Verlassen für eine gewählte Website überspringen lassen"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "Eingeschaltet hat der Hinweis, der erscheint, bevor ein Link oder eine Protokollweiterleitung diesen Dienst verlässt, ein nicht angekreuztes Kästchen, das den Hinweis für diese Website für den Rest der Sitzung überspringt, sobald die Person mit angekreuztem Kästchen fortfährt. Es gilt für die Website (ihr Schema, ihren Host und ihren Port), für die angemeldete Person und nur für diese Anmeldesitzung, und es wird bei der Abmeldung vergessen. Abbrechen wird nie gemerkt. Ausgeschaltet wird kein Kästchen gezeigt, und jeder Hinweis fragt erneut."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Sensible Werte in der Konsole und im Portal maskieren"

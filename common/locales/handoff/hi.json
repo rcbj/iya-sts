@@ -12,6 +12,8 @@
   "common.leaving.held": "जब तक आप जारी नहीं रखते, कुछ नहीं भेजा जाता। रद्द करें यहीं रहता है।",
   "common.leaving.continue": "जारी रखें",
   "common.leaving.cancel": "रद्द करें",
+  "common.leaving.remember": "इस सत्र के दौरान <code>{origin}</code> के लिए फिर से न पूछें",
+  "common.leaving.continueRemember": "जारी रखें, और इस सत्र के दौरान {origin} के लिए फिर से न पूछें",
   "saml2.continueToSp": "सेवा प्रदाता पर जारी रखें",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, बाइट-दर-बाइट यथावत लौटाया गया",
   "saml2.relayStateNone": "RelayState: अनुरोध में कोई नहीं था, इसलिए कोई नहीं लौटाया जाता",

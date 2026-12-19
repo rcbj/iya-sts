@@ -12,6 +12,8 @@
   "common.leaving.held": "Ingenting skickas förrän du fortsätter. Avbryt stannar här.",
   "common.leaving.continue": "Fortsätt",
   "common.leaving.cancel": "Avbryt",
+  "common.leaving.remember": "Fråga inte igen om <code>{origin}</code> under den här sessionen",
+  "common.leaving.continueRemember": "Fortsätt och fråga inte igen om {origin} under den här sessionen",
   "saml2.continueToSp": "Fortsätt till tjänsteleverantören",
   "saml2.relayStateEchoed": "RelayState: <code>{relayState}</code>, returnerad byte för byte",
   "saml2.relayStateNone": "RelayState: begäran hade ingen, så ingen returneras",
