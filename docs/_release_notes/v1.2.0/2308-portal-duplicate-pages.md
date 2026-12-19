@@ -2,6 +2,7 @@
 title: "The portal no longer lists Security keys and OpenPGP beside Tokens and keys"
 kind: changed
 issue: 2308
+pr: 2311
 ---
 
 How I sign in keeps Tokens and keys for hardware tokens, one-time code

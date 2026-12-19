@@ -748,7 +748,7 @@ for a PEP, so on the new default each would be refused (`STS-XACML-0289`,
 401).
 
 **The 1.1.0 upgrade script keeps them working.** `postgres/upgrade-1.0.0.sql`
-and `mariadb/upgrade-1.0.0.sql` ([Release notes](release-notes.md#110))
+and `mariadb/upgrade-1.0.0.sql` ([Release notes](../release-notes/v1.1.0.md))
 store `xacml.pepAuthentication` = `either` in every realm that has at least
 one registered remote PEP — an entry under that realm's `ou=peps` — and only
 where the realm stores no value of its own:

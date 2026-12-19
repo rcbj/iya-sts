@@ -1,7 +1,8 @@
 ---
-title: "the mutual TLS direct name is the service's, and a certificate transfer is bound to its browser"
+title: "The mutual TLS direct name is the service's, and a certificate transfer is bound to its browser"
 kind: security
 issue: 2478
+pr: 2494
 backport: "none — the direct mutual-TLS name is new in 1.2.0"
 ---
 

@@ -1,7 +1,8 @@
 ---
-title: "every algorithm list in the console is chosen, never typed"
+title: "Every algorithm list in the console is chosen, never typed"
 kind: changed
 issue: 2527
+pr: 2528
 ---
 
 The console no longer asks anybody to type an algorithm identifier. A

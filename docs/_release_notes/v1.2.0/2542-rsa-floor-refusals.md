@@ -2,6 +2,7 @@
 title: "A key under the RSA floor is named as such: ACME badPublicKey, and no sub-floor key pair issued"
 kind: fixed
 issue: 2542
+pr: 2544
 ---
 
 In product, where `keys.peerRsaMinBits` is 3072:

@@ -2,6 +2,7 @@
 title: A token pasted on the console to revoke or restore is never kept
 kind: security
 issue: 2863
+pr: 2871
 backport: "1.1.x"
 ---
 

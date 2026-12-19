@@ -2,6 +2,7 @@
 title: "Making a person a service account clears a password change they owed"
 kind: changed
 issue: 2236
+pr: 2237
 ---
 `POST /admin-api/users/set-service-account` (and the console's
 **Service account** tab) now clears a pending password change (`pwdReset`)

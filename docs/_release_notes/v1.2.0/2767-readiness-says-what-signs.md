@@ -2,6 +2,7 @@
 title: "Cryptography: the post-quantum tab shows what each surface signs with now, outside the default settings too"
 kind: fixed
 issue: 2767
+pr: 2769
 ---
 
 In some configurations, **Signatures, surface by surface** on the

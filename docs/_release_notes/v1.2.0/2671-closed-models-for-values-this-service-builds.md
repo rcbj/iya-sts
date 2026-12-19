@@ -2,6 +2,7 @@
 title: "Four more answers have closed models: what this service builds is no longer free-form"
 kind: behaviour-change
 issue: 2671
+pr: 2677
 ---
 Four values in the Management API's answers were free-form, though this
 service builds each of them, and now have closed models:

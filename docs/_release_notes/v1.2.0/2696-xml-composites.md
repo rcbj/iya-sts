@@ -1,7 +1,8 @@
 ---
-title: "composite ML-DSA and composite ML-KEM on every XML surface"
+title: "Composite ML-DSA and composite ML-KEM on every XML surface"
 kind: added
 issue: 2696
+pr: 2703
 ---
 WS-Trust, SAML 2.0, SAML 1.1 and WS-Federation can now sign XML with
 ML-DSA-65-ES384 or ML-DSA-87-ES384 (RFC 10073 composites of ML-DSA and ECDSA

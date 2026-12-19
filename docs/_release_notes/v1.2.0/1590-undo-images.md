@@ -1,7 +1,8 @@
 ---
-title: "a request that fails no longer signs people out or leaves half a change"
+title: "A request that fails no longer signs people out or leaves half a change"
 kind: fixed
 issue: 1590
+pr: 2791
 ---
 
 When a request failed with a server error and was undone:

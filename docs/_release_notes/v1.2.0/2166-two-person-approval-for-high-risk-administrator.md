@@ -1,7 +1,8 @@
 ---
-title: "two-person approval for high-risk administrator acts"
+title: "Two-person approval for high-risk administrator acts"
 kind: added
 issue: 2166
+pr: 2192
 ---
 
 A realm can now require a second administrator for its highest-risk acts

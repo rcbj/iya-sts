@@ -2,6 +2,7 @@
 title: "WS-Trust, post-quantum on every leg, in one video"
 kind: added
 issue: 2699
+pr: 2701
 ---
 
 A new page, [WS-Trust, post-quantum on every leg, in one

@@ -2,6 +2,7 @@
 title: "The verifier reads the status of its own realm's mdoc locally"
 kind: fixed
 issue: 2716
+pr: 2720
 ---
 When the OpenID4VP verifier checked an mdoc that its own realm had issued, it
 fetched the mdoc's Status List Token from the realm's own public URL. As a

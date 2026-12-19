@@ -2,6 +2,7 @@
 title: "How the videos are made, and the tools each one used"
 kind: changed
 issue: 2778
+pr: 2779
 ---
 
 A new page, [How the videos are made](how-the-videos-are-made.md), says how

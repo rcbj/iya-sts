@@ -17,14 +17,16 @@
 // notes*). This holds:
 //
 //   1. each fragment's name, and its front matter: a title, a known kind,
-//      an issue that is the number its name starts with, and nothing else
-//      but an optional `heading`;
+//      an issue that is the number its name starts with, a `pr` when it
+//      names one (a number), and nothing else but `backport`;
 //   2. its body: present, no heading at the page's own levels, and every
 //      relative link naming a page of the latest version;
 //   3. no two fragments drawing the same heading (the anchor would be
 //      ambiguous), and no slug used for two issues;
-//   4. the page: the loop is there, over this folder and the same kinds, and
-//      no 1.2.0 entry is left inline;
+//   4. the page: the loop is there, over this folder and the same kinds,
+//      drawing a `###` heading per group and a `####` heading per note
+//      (rcbj, 2026-12-18: Security, Behaviour changes, New features,
+//      Changes, Fixes, Dependencies), and no 1.2.0 entry is left inline;
 //   5. the collection is declared in _config.yml, never output;
 //   6. a `security` fragment says which maintained releases need the fix
 //      too (`backport`, rcbj 2026-12-16): one or more maintenance branches
@@ -55,19 +57,23 @@ const ROOT = path.join(__dirname, '..');
 // version's page is static text and is never checked (docs/CLAUDE.md).
 const DOCS = path.join(ROOT, 'docs', 'v1.2.x');
 const FRAGMENTS = path.join(ROOT, 'docs', '_release_notes', 'v1.2.0');
-const PAGE = path.join(DOCS, 'release-notes.md');
+// Each release has a page of its own (rcbj, 2026-12-18), in one place for
+// every line: 1.2.0's is the one that gathers the notes.
+const PAGES = path.join(ROOT, 'docs', 'release-notes');
+const PAGE = path.join(PAGES, 'v1.2.0.md');
 const CONFIG = path.join(ROOT, 'docs', '_config.yml');
 
-// The kinds, in the order the page draws them, with the label each
-// heading starts with.
+// The kinds, in the order the page draws them, with each group's heading
+// (rcbj, 2026-12-18).
 const KINDS = {
-  'behaviour-change': 'Behaviour change',
   security: 'Security',
-  added: 'New',
-  changed: 'Changed',
-  fixed: 'Fixed'
+  'behaviour-change': 'Behaviour changes',
+  added: 'New features',
+  changed: 'Changes',
+  fixed: 'Fixes',
+  dependency: 'Dependencies'
 };
-const KEYS = { title: true, kind: true, issue: true, heading: true,
+const KEYS = { title: true, kind: true, issue: true, pr: true,
                backport: true };
 // `backport`: maintenance branches (`1.1.x, 1.0.x`), or `none — ` and a
 // reason.
@@ -126,11 +132,12 @@ function parse(text) {
   return { fields: fields, body: m[2], problems: problems };
 }
 
-// The heading the page draws for a fragment.
+// The heading the page draws for a fragment: the tool's, so the page and
+// the fold cannot disagree.
 function headingOf(fields) {
   log.debug("Entering headingOf().");
   log.debug("Leaving headingOf().");
-  return fields.heading || (KINDS[fields.kind] + ': ' + fields.title);
+  return notesTool.headingOf(fields);
 }
 
 function checkFragments(t) {
@@ -174,8 +181,14 @@ function checkFragments(t) {
                'does (backport: "none — the code is new in 1.2.0"), not ' +
                JSON.stringify(f.backport));
     }
-    if (f.heading !== undefined && !String(f.heading).trim()) {
-      bad.push(file + ': an empty heading');
+    if (f.pr !== undefined && !/^[1-9][0-9]*$/.test(String(f.pr))) {
+      bad.push(file + ': pr ' + JSON.stringify(f.pr) + ' is not a pull ' +
+               'request number');
+    }
+    if (typeof f.title === 'string' && /^[a-z]/.test(f.title) &&
+        !/^[a-z0-9@][\w.@/-]*\s+v?\d+(?:\.\d+)+\b/.test(f.title)) {
+      bad.push(file + ': the title starts with a capital (a package and ' +
+               'its version keep their case): ' + f.title);
     }
     const body = p.body.trim();
     if (!body) {
@@ -226,9 +239,10 @@ function checkPage(t) {
   log.debug("Entering checkPage().");
   const lines = fs.readFileSync(PAGE, 'utf8').split('\n');
   const s = lines.indexOf('## 1.2.0');
-  const e = lines.indexOf('## 1.1.0');
-  t.check(s > 0 && e > s, 'the page has its 1.2.0 and 1.1.0 sections',
-          s + ' ' + e);
+  const e = lines.length;
+  t.check(s > 0 && lines.slice(s + 1).every(function (l) {
+    return !/^## /.test(l);
+  }), 'the page has its 1.2.0 section and no other', String(s));
   const section = lines.slice(s + 1, e);
   const text = section.join('\n');
   t.check(/site\.release_notes\s*\|\s*where_exp:[^\n]*'\/v1\.2\.0\/'/
@@ -245,14 +259,63 @@ function checkPage(t) {
             'the page labels ' + k + ' "' + KINDS[k] + '"');
   });
   const inline = section.filter(function (line) {
-    return /^#{3,6}\s+\S/.test(line) && !/^#+\s+\{%/.test(line);
+    return /^#{3,6}\s+\S/.test(line) && !/^#+\s+\{[{%]/.test(line);
   });
   t.check(inline.length === 0, 'no 1.2.0 entry is left inline on the page',
           inline.join(' | '));
   t.check(section.filter(function (line) {
-    return /^### \{%/.test(line);
-  }).length === 1, 'the loop draws each note under one heading of its own');
+    return /^### \{\{ rn_label \}\}$/.test(line);
+  }).length === 1 && section.filter(function (line) {
+    return /^#### \{\{ rn\.title \}\}/.test(line);
+  }).length === 1 && /rn_group\.size > 0/.test(text),
+  'the loop draws a group\'s heading only when it has notes, and each ' +
+  'note under a #### heading of its own');
+  t.check(/#### \{\{ rn\.title \}\}\{% if rn\.pr %\} \(\[#\{\{ rn\.pr \}\}\]/
+    .test(text) && /replace: "<h4", "<h5"/.test(text),
+  'each note\'s heading ends with its pull request, and a heading in its ' +
+  'body is drawn a level down');
+  t.check(text.indexOf('replace: \'href="\', \'href="../v1.2.x/\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.2.x/http\', \'href="http\'') >= 0 &&
+    text.indexOf('replace: \'href="../v1.2.x/#\', \'href="#\'') >= 0,
+  'a note\'s relative link, written beside docs/v1.2.x/, is pointed there ' +
+  'from the release\'s own page');
   log.debug("Leaving checkPage().");
+}
+
+/**
+ * EVERY RELEASE HAS A PAGE OF ITS OWN (rcbj, 2026-12-18): each
+ * docs/release-notes/vM.N.O.md carries its release and the order the
+ * site's lists sort by in its front matter, and one `## M.N.O` section,
+ * its own. A line's old release-notes.md only sends the reader on.
+ */
+function checkReleasePages(t) {
+  log.debug("Entering checkReleasePages().");
+  const files = fs.readdirSync(PAGES).filter(function (f) {
+    return /^v.*\.md$/.test(f);
+  });
+  t.check(files.length >= 4 && fs.existsSync(path.join(PAGES, 'index.md')),
+          'docs/release-notes/ has an index and a page per release',
+          files.join(' '));
+  files.forEach(function (f) {
+    const release = f.replace(/^v/, '').replace(/\.md$/, '');
+    const text = fs.readFileSync(path.join(PAGES, f), 'utf8');
+    const skel = notesTool.skeleton(release);
+    const sections = text.split('\n').filter(function (l) {
+      return /^## /.test(l);
+    });
+    t.check(text.indexOf(skel.split('\n# ')[0]) === 0 &&
+            sections.length === 1 && sections[0] === '## ' + release,
+            f + ' carries its release, its order and its one section',
+            sections.join(' | '));
+  });
+  ['v1.2.x', 'v1.1.x', 'v1.0.0'].forEach(function (d) {
+    const old = fs.readFileSync(path.join(ROOT, 'docs', d,
+      'release-notes.md'), 'utf8');
+    t.check(old.indexOf('../release-notes/index.md') >= 0 &&
+            !/^## /m.test(old),
+            d + '/release-notes.md sends the reader to the release pages');
+  });
+  log.debug("Leaving checkReleasePages().");
 }
 
 function checkConfig(t) {
@@ -275,7 +338,7 @@ function checkFolded(t) {
   const got = notesTool.section(text, '1.2.0');
   t.check(got.ok, 'the folded 1.2.0 section is text (no loop) and not ' +
           'empty', got.ok ? '' : got.problem);
-  t.check(got.ok && /^### \S/m.test(got.text),
+  t.check(got.ok && /^#### \S/m.test(got.text),
           'the folded 1.2.0 section holds its entries');
   log.debug("Leaving checkFolded().");
 }
@@ -289,14 +352,28 @@ function checkFold(t) {
   log.debug("Entering checkFold().");
   const text = fs.readFileSync(PAGE, 'utf8');
   const folded = notesTool.fold(text, '1.2.0',
-    path.join(ROOT, 'docs', '_release_notes'));
+    path.join(ROOT, 'docs', '_release_notes'), '../v1.2.x/');
   const want = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
-    return '### ' + headingOf(f.fields);
+    return '#### ' + headingOf(f.fields);
   });
   const got = folded.ok ? notesTool.section(folded.text, '1.2.0') : folded;
   const drawn = got.ok ? got.text.split('\n').filter(function (l) {
+    return /^#### \S/.test(l);
+  }) : [];
+  const groups = got.ok ? got.text.split('\n').filter(function (l) {
     return /^### \S/.test(l);
   }) : [];
+  const present = Object.keys(KINDS).filter(function (k) {
+    return notesTool.fragmentsIn(FRAGMENTS).some(function (f) {
+      return f.fields.kind === k;
+    });
+  }).map(function (k) {
+    return '### ' + KINDS[k];
+  });
+  t.check(groups.join('|') === present.join('|'),
+          'the fold draws a ### heading for each group that has notes, in ' +
+          'the order Security, Behaviour changes, New features, Changes, ' +
+          'Fixes, Dependencies', groups.join(' | '));
   const order = Object.keys(KINDS);
   const kinds = notesTool.fragmentsIn(FRAGMENTS).map(function (f) {
     return order.indexOf(f.fields.kind);
@@ -324,6 +401,7 @@ function run(t) {
     checkFold(t);
   }
   checkConfig(t);
+  checkReleasePages(t);
   const kind = parse('---\ntitle: "A: b"\nkind: security   # comment\n' +
                      'issue: 7\n---\nBody.\n');
   t.check(kind.fields.kind === 'security' && kind.fields.title === 'A: b' &&

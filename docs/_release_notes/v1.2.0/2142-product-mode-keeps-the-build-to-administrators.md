@@ -1,7 +1,8 @@
 ---
-title: "product mode keeps the build to administrators"
+title: "Product mode keeps the build to administrators"
 kind: changed
 issue: 2142
+pr: 2158
 ---
 
 In product mode the page footer no longer shows the version and its build

@@ -2,6 +2,7 @@
 title: "A refused DID key generation leaves an application's keys as they were"
 kind: fixed
 issue: 2737
+pr: 2742
 ---
 
 When the store refused the private half of a generated DID key, the new

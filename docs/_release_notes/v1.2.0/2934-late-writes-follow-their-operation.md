@@ -2,6 +2,7 @@
 title: What a write sets off is rolled back with the operation that made it
 kind: fixed
 issue: 2934
+pr: 2937
 ---
 
 Some writes have consequences that are recorded a moment later, such as

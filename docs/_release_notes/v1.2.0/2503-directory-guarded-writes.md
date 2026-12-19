@@ -1,7 +1,8 @@
 ---
-title: "a directory write that depends on what it read is decided by the store"
+title: "A directory write that depends on what it read is decided by the store"
 kind: fixed
 issue: 2503
+pr: 2505
 ---
 
 Some directory writes are only correct while the entry is unchanged since it

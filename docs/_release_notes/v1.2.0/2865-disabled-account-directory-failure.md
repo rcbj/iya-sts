@@ -2,6 +2,7 @@
 title: A disabled account stays refused when the directory cannot be read
 kind: security
 issue: 2865
+pr: 2874
 backport: "1.1.x"
 ---
 When the directory could not be read, the check of whether an account is

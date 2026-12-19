@@ -2,6 +2,7 @@
 title: "The directory's service description says it keeps referential integrity"
 kind: fixed
 issue: 1671
+pr: 2743
 ---
 `GET /admin/ldap/service` and `GET /admin-api/ldap/service` now answer
 `referentialIntegrity: true`. Group membership has been kept to entries

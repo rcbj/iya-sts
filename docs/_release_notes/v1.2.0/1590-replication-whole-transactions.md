@@ -1,7 +1,8 @@
 ---
-title: "in a cluster, other nodes receive one transaction's changes together"
+title: "In a cluster, other nodes receive one transaction's changes together"
 kind: fixed
 issue: 1590
+pr: 2907
 ---
 
 Each node in a cluster reads other nodes' changes from the shared change

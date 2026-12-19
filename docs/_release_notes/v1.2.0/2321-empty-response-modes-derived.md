@@ -2,6 +2,7 @@
 title: "An empty response-mode list stands for what the response types need, in product"
 kind: behaviour-change
 issue: 2321
+pr: 2374
 ---
 
 In product mode, an OAuth client whose `oauthResponseMode` lists nothing —

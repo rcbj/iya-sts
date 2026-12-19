@@ -68,7 +68,7 @@ rest of version 33 and stores the values that keep an upgraded deployment
 behaving as it did; the 1.2.0 service refuses to start without the audit
 table, because its application role cannot create it. It refuses a store
 below version 32: run `upgrade-1.0.0.sql` first. MariaDB's counterpart is
-`mariadb/upgrade-1.1.0.sql`. The [release notes](release-notes.md) say what
+`mariadb/upgrade-1.1.0.sql`. The [release notes](../release-notes/index.md) say what
 each stored value is for.
 
 | Version | What it added |
