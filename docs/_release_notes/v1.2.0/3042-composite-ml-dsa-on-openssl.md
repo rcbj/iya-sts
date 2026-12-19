@@ -2,6 +2,7 @@
 title: "Composite ML-DSA signatures are verified and pre-hashed by OpenSSL"
 kind: security
 issue: 3042
+pr: 3050
 backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
 ---
 
