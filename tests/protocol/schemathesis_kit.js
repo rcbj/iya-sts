@@ -2179,9 +2179,133 @@ function selectedSurfaces() {
   return wanted;
 }
 
+// ---------------------------------------------------------------------------
+// THE LANES ONE RUNNER TAKES (#3022, 2026-12-19). The mode is five lanes: a
+// realm lane per profile (named by its realm, `fuzz-base`, `fuzz-9700`,
+// `fuzz-21`), the remote PEP's lane (`pep`) and the default-realm service
+// cell (`service`). Run 50451653742 ran all five on one 4-vCPU runner and
+// hit the mode's 300-minute bound in the service cell: the three admin-api
+// cells overlapped for 11,609 s, and the service cell, which waits for
+// them, never finished. CI therefore gives the lanes runners of their own
+// (tests.yml's fuzz rows, `lanes`): one realm per runner, and the PEP lane
+// with the service cell. STS_SCHEMATHESIS_LANES names a runner's lanes,
+// exactly, comma separated; empty or unset is every lane, which is what a
+// bare ./run-tests.sh --modes=fuzz still runs. A lane not named is not
+// provisioned. It is INTERSECTED with STS_SCHEMATHESIS_SURFACES, as the
+// mode's job filter is with --only.
+//
+// What the split costs, and why it is still the same matrix: every cell runs
+// exactly once across the runners, each against a stack of its own built
+// from the same images. The realms were already isolated from each other
+// (each its own tree, keys and policies), and the service cell already ran
+// after every realm cell so nothing it did could reach one; on a runner of
+// its own it follows nothing. What is no longer exercised is only the
+// OVERLAP: three realms' fuzzing in one process at once, which was the
+// cause of the starvation the heavy gate (above) was added to bound.
+// ---------------------------------------------------------------------------
+const PEP_LANE = "pep";
+const SERVICE_LANE = "service";
+
+// Every lane's name, in the order run() starts them.
+function laneNames() {
+  log.debug("Entering laneNames().");
+  const names = PROFILES.map(function (profile) {
+    return profile.realm;
+  }).concat([PEP_LANE, SERVICE_LANE]);
+  log.debug("Leaving laneNames().");
+  return names;
+}
+
+// The lanes a caller named, or null for every lane. Throws on a name that
+// is not a lane, so a typo in a workflow fails rather than fuzzing nothing.
+function selectedLanes() {
+  log.debug("Entering selectedLanes().");
+  const raw = String(process.env.STS_SCHEMATHESIS_LANES || "").trim();
+  if (!raw) {
+    log.debug("Leaving selectedLanes(). Every lane.");
+    return null;
+  }
+  const known = laneNames();
+  const wanted = {};
+  raw.split(",").forEach(function (one) {
+    const name = one.trim();
+    if (name) {
+      wanted[name] = true;
+    }
+  });
+  const unknown = Object.keys(wanted).filter(function (name) {
+    return known.indexOf(name) < 0;
+  });
+  if (unknown.length) {
+    log.debug("Leaving selectedLanes(). Throwing.");
+    throw new Error("STS_SCHEMATHESIS_LANES names " + unknown.join(", ") +
+      ", which is not a lane. The lanes are " + known.join(", ") + ".");
+  }
+  log.debug("Leaving selectedLanes(). " + Object.keys(wanted).join(","));
+  return wanted;
+}
+
+// The surface filter, checked: null for every surface, or the keys named.
+// Throws on a key that is not a surface.
+function checkedSurfaces() {
+  log.debug("Entering checkedSurfaces().");
+  const only = selectedSurfaces();
+  if (!only) {
+    log.debug("Leaving checkedSurfaces(). Every surface.");
+    return null;
+  }
+  const known = {};
+  SURFACES.concat(pep.allPepSurfaces()).forEach(function (one) {
+    known[one.key] = true;
+  });
+  known[SERVICE_CELL.key] = true;
+  const unknown = Object.keys(only).filter(function (key) {
+    return !known[key];
+  });
+  if (unknown.length) {
+    log.debug("Leaving checkedSurfaces(). Throwing.");
+    throw new Error("STS_SCHEMATHESIS_SURFACES names " +
+      unknown.join(", ") + ", which is not a surface. The surfaces are " +
+      Object.keys(known).join(", ") + ".");
+  }
+  log.debug("Leaving checkedSurfaces().");
+  return only;
+}
+
+// The cells run() would drive under the two filters, as `lane/key` strings,
+// without touching a stack: what the job reads to decline a runner whose
+// filters leave it nothing (a dispatch's `fuzz_surfaces` naming only realm
+// surfaces leaves the pep,service runner empty), and what the plan test
+// holds. Throws as the two filters do.
+function plannedCells() {
+  log.debug("Entering plannedCells().");
+  const only = checkedSurfaces();
+  const lanes = selectedLanes();
+  const planned = [];
+  function add(lane, cells) {
+    if (lanes && !lanes[lane]) {
+      return;
+    }
+    cells.forEach(function (cell) {
+      if (!only || only[cell.key]) {
+        planned.push(lane + "/" + cell.key);
+      }
+    });
+  }
+  PROFILES.forEach(function (profile) {
+    add(profile.realm, realmCells());
+  });
+  add(PEP_LANE, pep.PEP_CELLS);
+  add(SERVICE_LANE, [SERVICE_CELL]);
+  log.debug("Leaving plannedCells(). " + planned.length);
+  return planned;
+}
+
 // The whole matrix: every surface of every realm profile. Resolves the list
 // of per-(realm, surface) results. `STS_SCHEMATHESIS_SURFACES` narrows it
 // to the named cells; the realms are still provisioned.
+// `STS_SCHEMATHESIS_LANES` narrows it to the named lanes (#3022, above),
+// and a realm not named is not provisioned.
 async function run(serviceBase, options) {
   log.debug("Entering run().");
   const opts = options || {};
@@ -2196,22 +2320,14 @@ async function run(serviceBase, options) {
   const onResult = typeof opts.onResult === "function"
     ? opts.onResult : function () {};
   const results = [];
-  const only = selectedSurfaces();
+  const only = checkedSurfaces();
   if (only) {
-    const known = {};
-    SURFACES.concat(pep.allPepSurfaces()).forEach(function (one) {
-      known[one.key] = true;
-    });
-    known[SERVICE_CELL.key] = true;
-    const unknown = Object.keys(only).filter(function (key) {
-      return !known[key];
-    });
-    if (unknown.length) {
-      throw new Error("STS_SCHEMATHESIS_SURFACES names " +
-        unknown.join(", ") + ", which is not a surface. The surfaces are " +
-        Object.keys(known).join(", ") + ".");
-    }
     say("[schemathesis] running only " + Object.keys(only).join(", ") + ".");
+  }
+  const lanes = selectedLanes();
+  if (lanes) {
+    say("[schemathesis] this runner's lanes (STS_SCHEMATHESIS_LANES): " +
+      Object.keys(lanes).join(", ") + ".");
   }
   function record(result) {
     results.push(result);
@@ -2290,6 +2406,10 @@ async function run(serviceBase, options) {
   // registered and holding its token — a cell of its own in the verdict.
   async function runPepLane() {
     log.debug("Entering runPepLane().");
+    if (lanes && !lanes[PEP_LANE]) {
+      log.debug("Leaving runPepLane(). Not this runner's lane.");
+      return;
+    }
     const wanted = pep.PEP_CELLS.filter(function (one) {
       return !only || only[one.key];
     });
@@ -2354,16 +2474,21 @@ async function run(serviceBase, options) {
     }
     log.debug("Leaving runPepLane().");
   }
-  await Promise.all([boundedMap(PROFILES, realmConcurrency(), runRealm),
+  const realms = PROFILES.filter(function (profile) {
+    return !lanes || lanes[profile.realm];
+  });
+  await Promise.all([boundedMap(realms, realmConcurrency(), runRealm),
     runPepLane()]);
   // THE DEFAULT-REALM SERVICE CELL, LAST (#1299): the admin-api surface against
   // the default realm with a SERVICE admin token, so the ~86 service-level
   // operations every realm cell's realm token is refused (STS-API-0112) are
   // fuzzed. Run after every realm cell so a service op that disrupts the
   // process cannot wedge a realm's cell; a failure here is this cell's error
-  // and ends nothing (the realm cells have all run). Skipped only when a
-  // surface filter is set and does not name this cell exactly.
-  if (!only || only[SERVICE_CELL.key]) {
+  // and ends nothing (the realm cells have all run). Skipped when a surface
+  // filter is set and does not name this cell exactly, or when the runner's
+  // lanes leave out `service` (#3022).
+  if ((!only || only[SERVICE_CELL.key]) &&
+      (!lanes || lanes[SERVICE_LANE])) {
   try {
     const serviceAdmin = await provisionServiceAdmin(serviceBase, say);
     let result;
@@ -2421,6 +2546,11 @@ module.exports = {
   knownChecks: knownChecks,
   validate: validate,
   realmCells: realmCells,
+  laneNames: laneNames,
+  selectedLanes: selectedLanes,
+  plannedCells: plannedCells,
+  PEP_LANE: PEP_LANE,
+  SERVICE_LANE: SERVICE_LANE,
   pepBudgetArgs: pepBudgetArgs,
   openApiPathOf: openApiPathOf,
   extractRows: extractRows,
