@@ -11978,7 +11978,12 @@ class AdminApi {
       // The remote PEPs' monitor (#1760) draws GET /admin-api/xacml/peps,
       // which `mirrors` names in a sentence of four pages; the index reads
       // one page per `mirrors`, so the drawing is named here as well.
-      getXacmlPeps: ['/admin/xacml/pep/monitor']
+      getXacmlPeps: ['/admin/xacml/pep/monitor'],
+      // Monitoring → Shared Signals → Overview (#3002) draws the answer of
+      // GET /admin-api/ssf, composed with /admin-api/caep and /admin-api/risc
+      // (`admin-ui/web_pages.ts`); its `mirrors` is Protocols' page, so the
+      // drawing is named here — no new operation reads the same counters.
+      getSsf: ['/admin/ssf/overview']
     };
     Object.keys(DRAWN_ON).forEach(function (id) {
       byId(id).drawnOn = DRAWN_ON[id].slice(0);
