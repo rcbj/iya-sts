@@ -821,10 +821,11 @@ const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
   '/openpgp/:action', '/kerberos/trusts/:action',
   '/kerberos/claims/:action',
   '/claim-providers/:action', '/ssf/:action', '/listeners/:action',
-  '/audit-export/:action',
-  // #1395: deciding who joins a realm is an administrator's act on a person
-  '/registration/approve', '/registration/reject'];
+  '/audit-export/:action'];
 const RECENT_SIGN_IN_ACTIONS = {
+  // #1395: deciding who joins a realm is an administrator's act on a
+  // person. One row of two actions since #3064.
+  '/registration/:action': ['approve', 'reject'],
   '/kerberos/principals/:action': ['rotate-krbtgt', 'rotate-krbtgt-invalidate',
     'reset-person-keytab'],
   // #2247

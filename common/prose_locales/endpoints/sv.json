@@ -1403,19 +1403,15 @@
     "en": "0bfec3f0ea768f2c",
     "text": "Pending self-registrations"
   },
-  "endpoints.route./admin-api/registration/approve.name": {
-    "en": "8953eb05d27f2630",
-    "text": "Approve a self-registration"
-  },
-  "endpoints.route./admin-api/registration/reject.name": {
-    "en": "43dc4a5c193538de",
-    "text": "Reject a self-registration"
+  "endpoints.route./admin-api/registration/:action.name": {
+    "en": "bb772e2d1aa470ce",
+    "text": "Approve or reject a self-registration"
   },
   "endpoints.route./admin-api/registration/links.name": {
     "en": "63ea49fc85b0d4c8",
     "text": "Linked provider subjects"
   },
-  "endpoints.route./admin-api/registration/links/revoke.name": {
+  "endpoints.route./admin-api/registration/links/:action.name": {
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },

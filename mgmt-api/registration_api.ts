@@ -34,6 +34,9 @@ import DomainMap = require('../common/domain_map');
 // One registration act on one person at a time (#1395's review). A library:
 // it requires the claim registry and the store when an act asks.
 import RegistrationLock = require('../common/registration_lock');
+// Types a row of actions by its operations (#1579); changes nothing at run
+// time.
+import ApiRows = require('../common/api_rows');
 
 type Json = any;
 
@@ -723,6 +726,25 @@ class RegistrationApi {
   }
 
   /**
+   * Refuses an action this resource does not have, naming the ones it does
+   * (#3064): the sentence every `/:action` row writes, which the parity
+   * checks read.
+   *
+   * @param res - the response
+   * @param asked - the action asked for
+   * @param known - the sentence naming the known actions
+   * @returns nothing
+   */
+  unknownAction(res: Json, asked: string, known: string): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering RegistrationApi.unknownAction().");
+    codes.mark(res, 'STS-SREG-0049');
+    this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
+      errors: ['Unknown action "' + asked + '". ' + known] });
+    log.debug("Leaving RegistrationApi.unknownAction().");
+  }
+
+  /**
    * The five operations.
    *
    * @returns the route rows
@@ -757,32 +779,34 @@ class RegistrationApi {
             failed(res, e);
           });
         } },
-      { method: 'POST', path: BASE + '/approve',
-        tag: 'Directory', operationId: 'postRegistrationApprove',
-        mirrors: 'POST /admin/registration',
+      // TWO ACTIONS ON ONE ROW (#3064): `/:action`, as every other family's
+      // actions are, so an unknown action is refused 400 with the sentence
+      // naming the two (`tests/protocol/sts_admin_api_operations.js` reads
+      // it) rather than falling through to Express's 404.
+      ApiRows.actions({ method: 'POST', route: BASE + '/:action',
+        tag: 'Directory', mirrors: 'POST /admin/registration',
         handler: function (req, res): void {
+          const asked = String((req.params && req.params.action) || '');
+          if (asked !== 'approve' && asked !== 'reject') {
+            self.unknownAction(res, asked, 'There are two: approve, reject.');
+            return;
+          }
           if (!self.writer(res)) {
             return;
           }
-          self.approve(res, parseBody(req) || {}).then(function (): void {
+          const body = parseBody(req) || {};
+          const act = asked === 'approve' ? self.approve(res, body)
+            : self.reject(res, body);
+          act.then(function (): void {
             return;
           }, function (e: Json): void {
             failed(res, e);
           });
-        } },
-      { method: 'POST', path: BASE + '/reject',
-        tag: 'Directory', operationId: 'postRegistrationReject',
-        mirrors: 'POST /admin/registration',
-        handler: function (req, res): void {
-          if (!self.writer(res)) {
-            return;
-          }
-          self.reject(res, parseBody(req) || {}).then(function (): void {
-            return;
-          }, function (e: Json): void {
-            failed(res, e);
-          });
-        } },
+        },
+        actions: [
+          { action: 'approve', operationId: 'postRegistrationApprove' },
+          { action: 'reject', operationId: 'postRegistrationReject' }
+        ] }),
       { method: 'GET', path: BASE + '/links',
         tag: 'Directory', operationId: 'getRegistrationLinks',
         mirrors: 'GET /admin/registration',
@@ -797,15 +821,23 @@ class RegistrationApi {
             failed(res, e);
           });
         } },
-      { method: 'POST', path: BASE + '/links/revoke',
-        tag: 'Directory', operationId: 'postRegistrationLinksRevoke',
-        mirrors: 'POST /admin/registration',
+      // One action, on a row of its own for `/:action`'s reason above.
+      ApiRows.actions({ method: 'POST', route: BASE + '/links/:action',
+        tag: 'Directory', mirrors: 'POST /admin/registration',
         handler: function (req, res): void {
+          const asked = String((req.params && req.params.action) || '');
+          if (asked !== 'revoke') {
+            self.unknownAction(res, asked, 'The one is: revoke.');
+            return;
+          }
           if (!self.writer(res)) {
             return;
           }
           self.revoke(res, parseBody(req) || {});
-        } }
+        },
+        actions: [
+          { action: 'revoke', operationId: 'postRegistrationLinksRevoke' }
+        ] })
     ];
     log.debug("Leaving RegistrationApi.buildRoutes().");
     return ROUTES;

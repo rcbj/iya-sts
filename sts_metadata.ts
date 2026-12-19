@@ -7761,25 +7761,21 @@ const ENDPOINTS: EndpointEntry[] = [
           'approval, or inactive, with the Self-service settings. An ' +
           'administrator can list them after the master switch is off. ' +
           'Mirrors GET /admin/registration.' },
-  { path: '/admin-api/registration/approve', group: 'Management API',
-    name: 'Approve a self-registration', specs: ['openapi'],
-    effect: 'approves a pending or inactive registration',
-    what: 'NON-SPEC (#1395). Sets the person active when their mail is ' +
-          'already verified or they were awaiting approval or inactive, ' +
-          'and pending-verification when mail is still unverified. ' +
-          'Mirrors POST /admin/registration.' },
-  { path: '/admin-api/registration/reject', group: 'Management API',
-    name: 'Reject a self-registration', specs: ['openapi'],
-    effect: 'rejects a pending or inactive registration',
-    what: 'NON-SPEC (#1395). Sets the registration status to rejected. ' +
-          'It does not set pwdAccountLockedTime. Mirrors POST ' +
-          '/admin/registration.' },
+  { path: '/admin-api/registration/:action', group: 'Management API',
+    name: 'Approve or reject a self-registration', specs: ['openapi'],
+    effect: 'approves or rejects a pending or inactive registration',
+    what: 'NON-SPEC (#1395). approve and reject, with { username }. ' +
+          'approve sets the person active when their mail is already ' +
+          'verified or they were awaiting approval or inactive, and ' +
+          'pending-verification when mail is still unverified. reject ' +
+          'sets the registration status to rejected and does not set ' +
+          'pwdAccountLockedTime. Mirrors POST /admin/registration.' },
   { path: '/admin-api/registration/links', group: 'Management API',
     name: 'Linked provider subjects', specs: ['openapi'],
     what: 'NON-SPEC (#1395). Federation links recorded on directory ' +
           'entries, for Directory → Registration. Mirrors GET ' +
           '/admin/registration.' },
-  { path: '/admin-api/registration/links/revoke', group: 'Management API',
+  { path: '/admin-api/registration/links/:action', group: 'Management API',
     name: 'Revoke a linked provider subject', specs: ['openapi'],
     effect: 'removes one federation link from a person',
     what: 'NON-SPEC (#1395). Removes the link the body names. Mirrors ' +
