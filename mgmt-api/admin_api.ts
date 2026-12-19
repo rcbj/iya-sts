@@ -9599,7 +9599,40 @@ class AdminApi {
                          'case-insensitive substring of the username, either ' +
                          'key handle or an issuer either profile asserts as. ' +
                          '`personsPaging.total` is then the count that ' +
-                         'matched, and `personsSearch` echoes it.' }
+                         'matched, and `personsSearch` echoes it.' },
+          // EACH AUTHORITY'S TWO LISTS, BY NAMES THAT ARE A PATTERN (#3025).
+          // One name per authority (`ca-<scope segment>-<ca>-issuedPage`),
+          // so they are declared the way OpenAPI declares a family of names:
+          // one object, exploded into the query, its members matched by
+          // `patternProperties` (`ClosedSets.memberOfExploded()`). Until
+          // this they were refused as undeclared (STS-API-0142), and the
+          // console dropped them, so no authority's list could be searched
+          // or turned past its first page. The `as any` is the same
+          // WIDENING as the first row's: the rows before it carry no
+          // `style` or `explode`, and TypeScript took the type from them.
+          { name: 'revocationLists', in: 'query', required: false,
+            style: 'form', explode: true,
+            // The patterns are `admin-ui/web_pki.ts`'s
+            // REVOCATION_LIST_PARAM, split by what the name holds.
+            schema: { type: 'object',
+              patternProperties: {
+                '^ca-[a-z0-9_-]{1,120}-(issued|orphans)Page$':
+                  { type: 'integer', minimum: 1 },
+                '^ca-[a-z0-9_-]{1,120}-(issued|orphans)q$':
+                  { type: 'string', maxLength: 200,
+                    pattern: '^[^\\u0000-\\u001F\\u007F]*$' } },
+              additionalProperties: false },
+            description: 'Each authority\'s two revocation lists, paged ' +
+                         'and searched by names of their own: ' +
+                         '`ca-<scope segment>-<ca>-issuedPage` and ' +
+                         '`…-orphansPage` (which page, five rows a page), ' +
+                         'and `ca-<scope segment>-<ca>-issuedq` and ' +
+                         '`…-orphansq` (a case-insensitive substring of ' +
+                         'the serial, the subject, the name or the reason, ' +
+                         'applied before the paging). The list\'s name is ' +
+                         'each authority\'s `listName`. This parameter\'s ' +
+                         'own name is never sent: its members are the ' +
+                         'query\'s names.' } as any
         ]),
         handler: function (req, res) {
           log.debug("Entering the management API PKI endpoint.");

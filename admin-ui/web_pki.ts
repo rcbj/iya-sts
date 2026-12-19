@@ -51,6 +51,10 @@ const REVOCATION_LIST_PARAM =
  * A static utility class; it holds no state and takes no dependencies.
  */
 class PkiPage {
+  // The names each authority's lists are paged and searched by, which
+  // `GET /admin-api/pki` declares as `revocationLists` (#3025).
+  static readonly REVOCATION_LIST_PARAM: RegExp = REVOCATION_LIST_PARAM;
+
   /**
    * Draws the page's body from its view.
    *

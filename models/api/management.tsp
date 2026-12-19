@@ -34239,6 +34239,15 @@ op `getScim`(@js(#{`maxLength`:512,`examples`:#["no-such-client"]}) `parameters/
         `required`:false,
         `schema`:null,
         `description`:"Narrows the People table before it is paged: a case-insensitive substring of the username, either key handle or an issuer either profile asserts as. `personsPaging.total` is then the count that matched, and `personsSearch` echoes it."
+      },
+      #{
+        `name`:"revocationLists",
+        `in`:"query",
+        `required`:false,
+        `style`:"form",
+        `explode`:true,
+        `schema`:null,
+        `description`:"Each authority's two revocation lists, paged and searched by names of their own: `ca-<scope segment>-<ca>-issuedPage` and `…-orphansPage` (which page, five rows a page), and `ca-<scope segment>-<ca>-issuedq` and `…-orphansq` (a case-insensitive substring of the serial, the subject, the name or the reason, applied before the paging). The list's name is each authority's `listName`. This parameter's own name is never sent: its members are the query's names."
       }
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
@@ -34249,6 +34258,7 @@ op `getPki`(@js(#{`minimum`:1,`maximum`:5}) `parameters/0/schema`: integer,
   @js(#{`maxLength`:200}) `parameters/3/schema`: string,
   `parameters/4/schema`: "all" | "shown",
   @js(#{`maxLength`:200}) `parameters/5/schema`: string,
+  @js(#{`$raw`:#{`type`:"object",`patternProperties`:#{`^ca-[a-z0-9_-]{1,120}-(issued|orphans)Page$`:#{`type`:"integer",`minimum`:1},`^ca-[a-z0-9_-]{1,120}-(issued|orphans)q$`:#{`type`:"string",`maxLength`:200,`pattern`:"^[^\\u0000-\\u001F\\u007F]*$"}},`additionalProperties`:false}}) `parameters/6/schema`: unknown,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
     `chain`?: `ChainValue`;
