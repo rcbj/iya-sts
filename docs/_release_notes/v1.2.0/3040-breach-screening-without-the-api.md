@@ -2,6 +2,7 @@
 title: "Breached-password screening checks a bundled list when Pwned Passwords cannot be reached"
 kind: security
 issue: 3040
+pr: 3051
 backport: "none — a new setting and a bundled data file are a feature, not a 1.1.x patch"
 ---
 
