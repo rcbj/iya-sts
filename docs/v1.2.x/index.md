@@ -126,6 +126,7 @@ each. The box in the header searches this version.
 **Start here** —
 [Getting started](getting-started.md) ·
 [Release notes](../release-notes/index.md) ·
+[Support policy](support-policy.md) ·
 [Certifications](certifications.md) ·
 [Architecture](architecture.md) ·
 [Where a request waits](request-path.md) ·
@@ -455,4 +456,6 @@ otherwise. See [federation](federation.md) and
 The source, the issues and the releases are on
 [GitHub](https://github.com/rcbj/iya-sts).
 [Release notes](../release-notes/index.md) records what changed in this version.
+[Support policy](support-policy.md) says which release lines receive fixes, and
+until when.
 [Certifications](certifications.md) records what has been certified.

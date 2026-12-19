@@ -271,6 +271,17 @@ html[data-theme="dark"] .theme-toggle-to-light { display: inline; }
   font-weight: 600;
 }
 
+/* A long-term support line's label (#2992), shaped like the status. */
+.version-lts {
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--doc-line);
+  border-radius: 4px;
+  background: var(--doc-header);
+  color: var(--doc-text);
+  font-weight: 600;
+}
+
 // The line an older version's pages open with (_layouts/default.html).
 .version-notice {
   margin: 8px 0 20px;
