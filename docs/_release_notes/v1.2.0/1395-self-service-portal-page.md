@@ -2,6 +2,7 @@
 title: "The user portal has a self-service page"
 kind: added
 issue: 1395
+pr: 2954
 ---
 
 A realm that turns self-service on now gives a signed-in person a page
