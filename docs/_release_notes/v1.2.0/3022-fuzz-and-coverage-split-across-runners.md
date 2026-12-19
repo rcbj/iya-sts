@@ -2,6 +2,7 @@
 title: "The fuzz mode and the coverage run are split across CI runners so a full run reports"
 kind: fixed
 issue: 3022
+pr: 3034
 ---
 
 A full test run on GitHub Actions had stopped reporting two of its parts.
