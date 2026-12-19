@@ -406,6 +406,7 @@
   "endpoints.route./admin-api/ldap/service.name": "What the directory IS, right now",
   "endpoints.route./admin-api/wstrust.name": "WS-Trust settings",
   "endpoints.route./admin-api/wsfed.name": "WS-Federation settings",
+  "endpoints.route./admin-api/wsfed/:action.name": "WS-Federation relying party actions",
   "endpoints.route./admin-api/tls.name": "TLS / mutual TLS settings",
   "endpoints.route./admin-api/tls/key-exchange.name": "TLS key exchange negotiated",
   "endpoints.route./admin-api/tls/trust.name": "Client-certificate truststore",

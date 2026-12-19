@@ -2723,6 +2723,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "GET /admin/wsfed JSON रूप में: एकमात्र wsfed.* सेटिंग, wauth का उत्तर कैसे दिया जाता है (स्टेप-अप, जहाँ सत्र उसे पूरा नहीं कर सकता) और यह कि wreqptr का कभी विसंदर्भन नहीं होता। केवल पढ़ने के लिए।"
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC। एक क्रिया, upload-metadata (#2993): किसी रिलाइंग पार्टी का WS-Federation 1.2 मेटाडेटा, चिपकाया या अपलोड किया गया और कभी प्राप्त नहीं किया गया, उसके एप्लिकेशन पर ग्रहण किया जाता है। fed:ApplicationServiceType भूमिका की एन्क्रिप्शन कुंजी samlEncryptionCertificate बनती है, और उसका PassiveRequestorEndpoint उत्तर पता, जहाँ प्रविष्टि में कोई नहीं है। POST /admin/wsfed को प्रतिबिंबित करता है।"
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "LDAP निर्देशिका में लिखता है — एप्लिकेशन प्रविष्टि, एक ही सहेजने में"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "GET /admin/tls JSON रूप में: tls.* सेटिंग, सभी केवल-पुनरारंभ, क्योंकि प्रमाणपत्र ढाला जाता है और सॉकेट कुछ भी सुनने से पहले बंध जाते हैं। मुख्य पोर्ट HTTPS है या नहीं, यह global.https है, प्रक्रिया की अपनी सेटिंग के साथ /admin-api/config पर। केवल पढ़ने के लिए।"

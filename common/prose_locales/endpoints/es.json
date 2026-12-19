@@ -1627,6 +1627,10 @@
     "en": "87ba4432c64fb34a",
     "text": "Ajustes de WS-Federation"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "Acciones de partes que confían de WS-Federation"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "Ajustes de TLS / TLS mutuo"

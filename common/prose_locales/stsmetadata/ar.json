@@ -2723,6 +2723,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "GET /admin/wsfed عبر JSON: إعداد wsfed.* الوحيد، وكيف يُجاب عن wauth (تصعيد حيث لا تستطيع الجلسة تلبيته) وأن wreqptr لا يُفك مرجعه أبدًا. للقراءة فقط."
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC. إجراء واحد، upload-metadata (#2993): بيانات تعريف WS-Federation 1.2 لطرف معتمد، تُلصق أو تُرفع ولا تُجلب أبدًا، تُستهلك على تطبيقه. يصبح مفتاح التشفير في الدور fed:ApplicationServiceType هو samlEncryptionCertificate، ويصبح PassiveRequestorEndpoint الخاص به عنوان الرد حيث لا يملك المدخل عنوانًا. يعكس POST /admin/wsfed."
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "يكتب إلى دليل LDAP — مدخل التطبيق، في حفظ واحد"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "GET /admin/tls عبر JSON: إعدادات tls.*، وجميعها عند إعادة التشغيل فقط لأن الشهادة تُسكّ والمقابس تُربط قبل أن يستمع أي شيء. ما إذا كان المنفذ الرئيسي HTTPS هو global.https، على /admin-api/config مع إعدادات العملية نفسها. للقراءة فقط."

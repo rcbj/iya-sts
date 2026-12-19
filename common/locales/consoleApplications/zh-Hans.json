@@ -287,6 +287,7 @@
   "a2.protocolFamilies": "协议系列",
   "a2.cfgHeading": "其配置",
   "a2.primaryNameFolded": "此名称就是标识符。另一个名称（第二个 client_id、entityID 或其他协议族出示的名称）位于高级视图中。",
+  "a2.wsfedMetadataNote": "WS-Federation 1.2 元数据（一个 fed:ApplicationServiceType 角色）。其 entityID 必须是此应用程序的 wtrealm。其加密密钥成为令牌加密所用的证书，其 PassiveRequestorEndpoint 在没有回复地址时成为回复地址。如果被拒绝，则不会有任何改变。",
   "a2.cfgNoteA": "每个协议一个选项卡，各有自己的“保存”，位于此应用所声明的协议系列旁边。有六个或以上字段的选项卡默认打开<strong>简化视图</strong>，即应用通常需要的字段；其<strong>高级视图</strong>显示所有字段，简化视图隐藏的字段在保存选项卡时会保留其值。<strong>保存</strong>只写入该选项卡上更改的内容：单个值会被设置，空值会被清除；列表中删去的值会被移除，新增的值会被添加。列表每个值一个输入框，用 + 添加，用垃圾桶删除；每个存在的输入框都必须有值。<em>Every protocol</em> 上的委托列表在您编辑时会打开搜索——其他应用或领域中的组——每页五个结果，每个都有“添加”；<code>appMayAct</code> 搜索人员或应用，“使用”会用所选条目的 DN 替换其唯一值。具有固定取值集合的字段会提供可选项。这些表单写入的条目与 <code>ldapmodify</code> 写入的相同，RFC 9700 模式会在下一个请求时读取它。允许调用它的 Web 来源（CORS，<code>appCorsOrigin</code>）不在此处：它们在",
   "a2.cfgNoteB": "选项卡中编辑；使用它所需持有的角色（<code>appRequiredRole</code>）也不在此处，而是在",
   "a2.cfgNoteC": "选项卡中。",

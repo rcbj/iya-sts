@@ -2723,6 +2723,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "以 JSON 提供的 GET /admin/wsfed：唯一的 wsfed.* 設定、wauth 如何被回應（工作階段無法滿足時進行升級驗證），以及 wreqptr 絕不會被解參照。唯讀。"
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "非規範。一個操作，upload-metadata（#2993）：依賴方的 WS-Federation 1.2 中繼資料，貼上或上傳而從不擷取，被取用到其應用程式上。fed:ApplicationServiceType 角色的加密金鑰成為 samlEncryptionCertificate，其 PassiveRequestorEndpoint 在項目沒有回覆位址時成為回覆位址。對應 POST /admin/wsfed。"
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "寫入 LDAP 目錄——應用程式項目，一次儲存"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "以 JSON 提供的 GET /admin/tls：tls.* 設定，全部僅能在重新啟動時生效，因為憑證是在任何東西開始接聽之前產生、通訊端也在那時繫結。「主」連接埠是否使用 HTTPS 由 global.https 決定，它與程序本身的設定一起位於 /admin-api/config。唯讀。"

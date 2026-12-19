@@ -24,7 +24,10 @@
 //      (development) and realm `w2981p` (PRODUCT, whose relationships seal
 //      their keys) each hold one WS-Federation relationship to it, whose
 //      metadata supplies the wtrealm, the reply address and the encryption
-//      certificate the identity provider's application entry is given;
+//      certificate the identity provider's application entry is given —
+//      since #2993 by CONSUMING that document (`ws-federation/
+//      rp_metadata.ts`, the action `POST /admin-api/wsfed/upload-metadata`
+//      mirrors), not by copying values out of it;
 //   b. for each relying party, a SAML 1.1 token (the default) and a SAML 2.0
 //      token (`tokenType=saml2`) arrive ENCRYPTED — an EncryptedData or an
 //      EncryptedAssertion under aes256-gcm and rsa-oaep, no assertion in
@@ -187,11 +190,6 @@ function childMain() {
         return row.errorCode === code;
       }).length;
     };
-    const pemOf = function (b64) {
-      return '-----BEGIN CERTIFICATE-----\n' +
-        String(b64).replace(/\s+/g, '').match(/.{1,64}/g).join('\n') +
-        '\n-----END CERTIFICATE-----\n';
-    };
 
     // --- a. the parties ------------------------------------------------------
     const idpMeta = await browser(port).go('GET',
@@ -258,17 +256,32 @@ function childMain() {
         certificate: ((/X509Certificate>([^<]+)</.exec(encryption) || [])[1] ||
                       '').replace(/\s+/g, '')
       };
+      // THE IDENTITY PROVIDER READS THAT DOCUMENT (#2993): the application
+      // is made with its wtrealm and nothing else, and the relying party's
+      // own WS-Federation metadata, consumed through the admin action
+      // `POST /admin-api/wsfed/upload-metadata` mirrors, supplies the
+      // encryption certificate and the reply address.
       const registered = applications.createApplication({
-        identifier: rp.entityId, protocols: ['wsfed'],
-        fields: { wsfedReplyUrl: [rp.acs],
-                  samlEncryptionCertificate: pemOf(rp.certificate) } });
+        identifier: rp.entityId, protocols: ['wsfed'] });
+      const consumed = actions.wsfedAction({ action: 'upload-metadata',
+        rp: rp.entityId, document: meta.text }, { actor: 'wte-admin' });
+      const entry = applications.get(rp.entityId);
+      const fields = (entry && entry.fields) || {};
+      const held = [].concat(fields.samlEncryptionCertificate || [])[0];
       note(rp.ok && rp.entityId && rp.acs && rp.certificate &&
-           registered && registered.ok,
+           registered && registered.ok && consumed && consumed.ok &&
+           consumed.certificateUse === 'encryption' &&
+           consumed.replyUrlState === 'added' &&
+           String(held || '').replace(/\s+/g, '') === rp.certificate &&
+           [].concat(fields.wsfedReplyUrl || []).join(' ') === rp.acs,
            'a1. (' + realm + '/' + id + ': the relationship publishes its ' +
-           'wtrealm, its reply address and its encryption certificate, and ' +
-           'the identity provider registers them)',
+           'wtrealm, its reply address and its encryption certificate in ' +
+           'its WS-Federation metadata, and the identity provider consumes ' +
+           'that document onto the application)',
            JSON.stringify([rp.errors, rp.entityId, rp.acs,
-                           registered && registered.errors]).slice(0, 600));
+                           registered && registered.errors,
+                           consumed && (consumed.errors || consumed.message)])
+             .slice(0, 800));
       return rp;
     };
     const devRp = await relyingParty(SP_DEV, false, REL, false);

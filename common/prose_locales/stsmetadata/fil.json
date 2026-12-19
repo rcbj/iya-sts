@@ -2723,6 +2723,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "GET /admin/wsfed sa JSON: ang nag-iisang wsfed.* setting, kung paano sinasagot ang wauth (isang step-up kapag hindi ito matugunan ng session) at na hindi kailanman dine-dereference ang wreqptr. Read-only."
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC. Isang aksyon, upload-metadata (#2993): ang WS-Federation 1.2 metadata ng isang relying party, na idinikit o in-upload at hindi kailanman kinuha, ay kinokonsumo sa application nito. Ang encryption key ng role na fed:ApplicationServiceType ay nagiging samlEncryptionCertificate, at ang PassiveRequestorEndpoint nito ang reply address kung wala pa ang entry. Sinasalamin ang POST /admin/wsfed."
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "sumusulat sa LDAP directory — ang entry ng application, sa iisang pag-save"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "GET /admin/tls sa JSON: ang mga tls.* setting, lahat ay restart-only dahil mina-mint ang certificate at bina-bind ang mga socket bago may makinig. Kung HTTPS ang MAIN port ay global.https, nasa /admin-api/config kasama ang sariling mga setting ng process. Read-only."

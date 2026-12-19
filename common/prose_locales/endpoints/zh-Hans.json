@@ -1627,6 +1627,10 @@
     "en": "87ba4432c64fb34a",
     "text": "WS-Federation 设置"
   },
+  "endpoints.route./admin-api/wsfed/:action.name": {
+    "en": "c30d16a036a52dab",
+    "text": "WS-Federation 依赖方操作"
+  },
   "endpoints.route./admin-api/tls.name": {
     "en": "96b20b887882a558",
     "text": "TLS / 双向 TLS 设置"

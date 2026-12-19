@@ -1664,6 +1664,32 @@ class SpMetadata {
 
   // Verify a document's signature against any of `anchors`: the aggregate's
   // own signature where it has one, else this entity's. `{ ok, why }`.
+  // THE SAME CHECK, FOR A WS-FEDERATION RELYING PARTY'S DOCUMENT (#2993).
+  // `ws-federation/rp_metadata.ts` reads a different role out of the same
+  // SAML metadata container, and its signature is the container's: an
+  // enveloped ds:Signature on the EntityDescriptor, or on an aggregate's
+  // root. So it asks this verifier rather than holding a second one, and
+  // hands it the members `parse()` would have: `signed`, `rootSigned`,
+  // `aggregate`, `rootElement` and `entityXml`.
+  /**
+   * Verifies a metadata document's own signature against trust anchors, for a
+   * caller that parsed the document itself.
+   *
+   * @param xml - the document as given
+   * @param parsed - `signed`, `rootSigned`, `aggregate`, `rootElement` and
+   *   `entityXml`, as `parse()` answers them
+   * @param anchors - base64 DER certificates, `trustAnchorsFor()`'s answer
+   * @returns `{ ok, why, anchor }`
+   */
+  verifyMetadataSignature(xml: string, parsed: any,
+                          anchors: string[]): Record<string, any> {
+    const { log } = this.deps.helpers;
+    log.debug("Entering SpMetadata.verifyMetadataSignature().");
+    const verdict = this.verifyAgainst(String(xml), parsed, anchors || []);
+    log.debug("Leaving SpMetadata.verifyMetadataSignature(). " + verdict.ok);
+    return verdict;
+  }
+
   private verifyAgainst(xml, parsed, anchors) {
     const { stsCrypto } = this.deps;
     const { log } = this.deps.helpers;
@@ -2555,6 +2581,7 @@ export = {
   freshness: slot.forward('freshness'),
   durationMs: slot.forward('durationMs'),
   trustAnchorsFor: slot.forward('trustAnchorsFor'),
+  verifyMetadataSignature: slot.forward('verifyMetadataSignature'),
   realmAnchorValues: slot.forward('realmAnchorValues'),
   anchorProblems: slot.forward('anchorProblems'),
   mdqUrlFor: slot.forward('mdqUrlFor'),

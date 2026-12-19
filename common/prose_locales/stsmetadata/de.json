@@ -2723,6 +2723,14 @@
     "en": "e3cd97b55f4c752c",
     "text": "GET /admin/wsfed über JSON: die eine Einstellung wsfed.*, wie wauth beantwortet wird (ein Step-up, wo die Sitzung es nicht erfüllen kann) und dass wreqptr nie dereferenziert wird. Nur lesend."
   },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.what": {
+    "en": "df3764117bcb6a80",
+    "text": "NON-SPEC. Eine Aktion, upload-metadata (#2993): die WS-Federation-1.2-Metadaten einer Relying Party, eingefügt oder hochgeladen und nie abgerufen, werden in ihre Anwendung übernommen. Der Verschlüsselungsschlüssel der Rolle fed:ApplicationServiceType wird samlEncryptionCertificate, und ihr PassiveRequestorEndpoint die Antwortadresse, wo der Eintrag keine hat. Spiegelt POST /admin/wsfed."
+  },
+  "stsmetadata.endpoints./admin-api/wsfed/:action.effect": {
+    "en": "fc6248851fc66682",
+    "text": "schreibt in das LDAP-Verzeichnis — den Anwendungseintrag, in einem Speichervorgang"
+  },
   "stsmetadata.endpoints./admin-api/tls.what": {
     "en": "019419feb342ad45",
     "text": "GET /admin/tls über JSON: die Einstellungen tls.*, sämtlich nur beim Neustart, weil das Zertifikat geprägt und die Sockets gebunden werden, bevor irgendetwas lauscht. Ob der HAUPT-Port HTTPS ist, entscheidet global.https, auf /admin-api/config bei den eigenen Einstellungen des Prozesses. Nur lesend."

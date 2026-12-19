@@ -8415,6 +8415,18 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'GET /admin/wsfed over JSON: the one wsfed.* setting, how wauth ' +
           'is answered (a step-up where the session cannot meet it) and that ' +
           'wreqptr is never dereferenced. Read-only.' },
+  { path: '/admin-api/wsfed/:action', group: 'Management API',
+    name: 'WS-Federation relying party actions',
+    specs: ['ws-federation', 'saml2-metadata'],
+    effect: 'writes to the LDAP directory — the application entry, in one ' +
+            'save',
+    what: 'NON-SPEC. One action, upload-metadata (#2993): a relying ' +
+          'party\'s WS-Federation 1.2 metadata, pasted or uploaded and ' +
+          'never fetched, consumed onto its application. The ' +
+          'fed:ApplicationServiceType role\'s encryption key becomes ' +
+          'samlEncryptionCertificate, and its PassiveRequestorEndpoint ' +
+          'the reply address where the entry has none. Mirrors POST ' +
+          '/admin/wsfed.' },
   { path: '/admin-api/tls', group: 'Management API', name: 'TLS / mutual TLS ' +
       'settings',
     specs: ['rfc8446', 'rfc5280', 'openapi'],

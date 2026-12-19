@@ -438,12 +438,69 @@ RSTR in `wresult`, WS-Trust 1.3 section 4.4 leaves what
   The refusal is `wsfedError()`'s page, since section 13 has no error
   response; nothing is posted to the relying party.
 
-**What is not here**: WS-Federation relying-party METADATA consumption — a
-`fed:ApplicationServiceType` role's `use="encryption"` KeyDescriptor —
-which would fill the attribute the way SAML 2.0 metadata does. Today an
-administrator sets it on the entry (console, `/admin-api`'s applications
-`samlEncryptionCertificate`, or a SAML metadata upload).
-`tests/wsfed_token_encryption.js` holds the rest.
+**The certificate can come from the relying party's own metadata since
+#2993** — the next section. `tests/wsfed_token_encryption.js` holds the
+rest, and since #2993 its relying parties are registered by consuming
+their `/federation/metadata/{id}` documents rather than by copying values
+out of them.
+
+## A RELYING PARTY'S OWN METADATA IS CONSUMED ONTO ITS ENTRY (#2993, 2026-12-19)
+
+rcbj on #2993 (#2981's follow-up): "support it where the spec allows".
+`rp_metadata.ts` (class `WsFedRpMetadata`, a library built by
+`protocol_stack.ts` after `saml/sp_metadata`) is `sp_metadata.ts`'s
+`upload()`/`consume()` for WS-Federation 1.2 section 3.1's relying party
+role, reached by `admin_actions.wsfedAction()` — the console form on the
+application's WS-Federation tab (`POST /admin/wsfed`) and
+`POST /admin-api/wsfed/upload-metadata` (`uploadWsFedMetadata`), the one
+action on `/admin-api/wsfed/:action`. Its header argues each rule; in
+short:
+
+* **Read**: the one `md:RoleDescriptor` whose `xsi:type` resolves (by its
+  prefix's binding, not its spelling) to `fed:ApplicationServiceType`
+  (section 3.1.2.5) and whose `protocolSupportEnumeration` names the
+  federation namespace. **`fed:RelyingPartyServiceType` is read the same
+  way because the ticket names it, and it is NON-SPEC**: section 3.1.2
+  defines no such type. An `EntitiesDescriptor` is read for this
+  application's one entity, as SAML's is.
+* **Written, in one save** (`applications.consumeWsFedMetadataFields()`):
+  the `use="encryption"` key, else an unqualified one (SAML metadata
+  2.4.1.1), never a `use="signing"` one, as `samlEncryptionCertificate`,
+  held to the same paranoid registration check as every other write of it;
+  and the first `fed:PassiveRequestorEndpoint` (section 3.1.13) as
+  `wsfedReplyUrl` **only where the entry has none** — decided on the record
+  being saved, so a second consumption finds the first's address. Nothing
+  else: no copy of the document, no validUntil or cacheDuration, because
+  nothing refreshes it.
+* **Refused, nothing written**: no such application or not declared for
+  WS-Federation (`STS-WSFED-0035`), over `saml2.spMetadataMaxBytes`
+  (`0036`), unusable — not XML, no such role, the namespace not named
+  (`0037`), an entityID that is not a wtrealm of the entry (`0038`),
+  expired (`0039`), a signature that verifies against no trust anchor when
+  one is configured (`0040`), an explicit encryption key the token cannot
+  be encrypted to — RSA, EC and ML-KEM can (`0041`), the entry would not
+  take it (`0042`). The action's own refusals are `STS-ADMIN-1134`, the
+  API's fallback `STS-API-0152`. An unqualified key that cannot be
+  encrypted to is passed over and reported in `skipped`, since it may be a
+  signing key.
+* **The signature** (section 3.1.15: the provider SHOULD sign) is checked
+  against SAML's anchors — the entry's `samlSpMetadataSigningCertificate`
+  and the realm's `saml2.metadataTrustAnchors` — by `sp_metadata.ts`'s
+  verifier (`verifyMetadataSignature()`, added for this). With none it is
+  `signed-not-verified`. SAML's paranoid-PKI branch is not copied: it
+  decides documents nobody asked for and pins signing keys, and this one is
+  always an administrator's and registers no signing key.
+* **Nothing is fetched.** SAML 2.0's upload fetches nothing either; its
+  refresh and MDQ import dial an operator's URL, and WS-Federation has no
+  such attribute or query profile, so a URL form would be a new outbound
+  surface (`federation/CLAUDE.md`) for no specification's sake.
+
+`tests/wsfed_rp_metadata.js` holds what is written and refused, the
+signature and the action's refusals; `tests/wsfed_token_encryption.js` a1
+consumes this service's own relying party documents (development, product,
+an EC key) and its b and d complete the encrypted sign-ins;
+`tests/admin_api_action_actor.js` 6d calls it through the `/admin-api`
+handler.
 
 ## What no test covers yet
 
