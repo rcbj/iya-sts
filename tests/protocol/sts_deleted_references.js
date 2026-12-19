@@ -521,6 +521,10 @@ async function test() {
     domain: REALM + ".example.net", name: "Deleted references " + STAMP },
     "created the realm");
   await person(BINDER);
+  // A rename and a member change are protected fields (#2971), refused to
+  // a bind without Admin Write in every mode: the binder holds it.
+  await ok(API + "/rbac/grant", { username: BINDER, role: "write" },
+           "granted " + BINDER + " Admin Write");
   await conferral();
   await aPerson();
   await aGroup();
