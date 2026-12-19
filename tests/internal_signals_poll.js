@@ -164,6 +164,19 @@ function child() {
     note(streams.queueOf(receivers.streamFor(ADMIN)).length === 0,
          'P3. and the queue is empty: an acknowledged SET is off it',
          streams.queueOf(receivers.streamFor(ADMIN)).length);
+    // #2614: the run added up where its synchronous steps held the thread.
+    const figures = receivers.lastPollFigures() || {};
+    note(figures.sets === 45 && figures.requests === first.requests &&
+         figures.takeMs > 0 && figures.verifyMs > 0 && figures.actMs >= 0 &&
+         figures.recordMs > 0 && figures.auditMs >= 0 &&
+         figures.verifyMs + figures.actMs + figures.recordMs +
+           figures.auditMs <= figures.takeMs + 1 &&
+         figures.waitingMax === 45 && figures.surfaces >= 2 &&
+         /^admin-console in realm /.test(figures.longestSetWhere),
+         'P3. and the run counted where it spent its thread: forty-five ' +
+         'SETs taken, each step\'s time inside the taking, the requests ' +
+         'it waited on, the most waiting on one stream',
+         JSON.stringify(figures));
     note(ours.length === 45 && ours.every(function (one) {
       return one.via === 'poll' && one.verified === true &&
              one.audienceOk && one.issuerOk && one.typOk;
@@ -244,6 +257,22 @@ function child() {
     note(!away.ok && away.status === 0 && away.errorCode === 'STS-SSF-0142',
          'P6. pollOwn() dials this process\'s own loopback origin and ' +
          'nothing else', JSON.stringify(away));
+
+    // --- P6b (#2614) ----------------------------------------------------
+    const quiet = { started: 0, scanMs: 300, surfaces: 3, waitingMax: 2,
+      requests: 2, waitMs: 40, sets: 2, takeMs: 600, verifyMs: 100,
+      actMs: 200, recordMs: 100, auditMs: 100, longestSetMs: 350,
+      longestSetWhere: 'admin-console in realm default' };
+    const busy = Object.assign({}, quiet, { takeMs: 9000, actMs: 8000,
+                                            longestSetMs: 8500 });
+    const below = receivers.reportPollFigures(quiet);
+    const above = receivers.reportPollFigures(busy);
+    note(below === '' && /held its thread for 9300 ms of synchronous work/
+           .test(above) && /acting on them 8000 ms/.test(above) &&
+         /the longest SET 8500 ms \(admin-console in realm default\)/
+           .test(above) && /waited 40 ms on 2 poll request/.test(above),
+         'P6b. a run whose synchronous steps held the thread under a ' +
+         'second says nothing; one over says where, step by step', above);
 
     // --- P7 ------------------------------------------------------------
     const scheduler = require(ROOT + '/cluster/scheduler');

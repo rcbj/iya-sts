@@ -32,7 +32,12 @@
 //      start and its duration; a short run logs nothing at info; a
 //      per-process run names this thread;
 //   G. `persistence.blockReportMs` is a per-process row, 5000 by default,
-//      that 0 is legal for; STS-STORE-0192 is in the table.
+//      that 0 is legal for; STS-STORE-0192 is in the table;
+//   H. the window's synchronous store reads (#2614's second part): each
+//      question a `SyncQuery` bridge asks on this thread is counted with its
+//      wait, by name — and a `minted.*` question by the store it read, never
+//      a value asked about — the kinds that waited longest first, the
+//      number of kinds bounded, the line saying so, and the window reset.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -43,6 +48,7 @@ const { Worker } = require('worker_threads');
 const ROOT = path.join(__dirname, '..');
 const kit = require('./scheduler_kit');
 const ThreadActivity = require(ROOT + '/common/thread_activity');
+const SyncQuery = require(ROOT + '/common/sync_query');
 
 const log = require('bunyan').createLogger({ name: 'thread_activity',
   level: process.env.LOG_LEVEL || 'info' });
@@ -349,6 +355,65 @@ async function run(t) {
             'G2: and that is what is read');
     t.check(table.isKnown('STS-STORE-0192'),
             'G3: STS-STORE-0192 is in the table');
+  }
+
+  // -------------------------------------------------------------------------
+  t.log.info('=== H. the window\'s synchronous store reads ===');
+  {
+    ThreadActivity.resetForTest();
+    let r = ThreadActivity.report('', false);
+    t.check(r.syncCount === 0 && r.syncMs === 0 && r.syncWaits.length === 0 &&
+            / no synchronous store read\.$/.test(ThreadActivity.describe(r)),
+            'H1: a window with no synchronous read says so',
+            ThreadActivity.describe(r));
+    const bridge = new SyncQuery({
+      backend: path.join(__dirname, 'sync_query_kit.js'),
+      timeoutMs: function () {
+        return 2000;
+      } });
+    try {
+      bridge.query('slow', [60, 'a']);
+      bridge.query('slow', [60, 'b']);
+      bridge.query('echo', ['c']);
+    } finally {
+      await bridge.stop();
+    }
+    r = ThreadActivity.report('', false);
+    const slow = r.syncWaits[0] || {};
+    t.check(r.syncCount === 3 && r.syncMs >= 110 && slow.what === 'slow' &&
+            slow.count === 2 && slow.ms >= 110 && slow.longestMs >= 55 &&
+            r.syncWaits.length === 2 && r.syncWaits[1].what === 'echo',
+            'H2: every question a bridge asks on this thread is counted ' +
+            'with its wait, by name, the longest-waiting kind first',
+            JSON.stringify(r));
+    ThreadActivity.noteSyncWait('minted.byIndex',
+                                ['ssf_streams.queued', 'acme', 'abc'], 7);
+    ThreadActivity.noteSyncWait('minted.read', ['not a store name!', 'x'], 3);
+    ThreadActivity.noteSyncWait('directory.byUid', ['alice'], 5);
+    r = ThreadActivity.report('', false);
+    const names = r.syncWaits.map(function (one) {
+      return one.what;
+    });
+    const text = ThreadActivity.describe(r);
+    t.check(names.indexOf('minted.byIndex ssf_streams.queued') >= 0 &&
+            text.indexOf('acme') < 0 && text.indexOf('alice') < 0 &&
+            text.indexOf('not a store name') < 0,
+            'H3: a minted question is named with its store and nothing ' +
+            'else; no other argument reaches the line', text);
+    t.check(/; and in the window, 6 synchronous store read\(s\), \d+ ms waited in all \(slow 2x \d+ ms, longest \d+ ms; /
+              .test(text),
+            'H4: the line gives the count, the total and each kind', text);
+    for (let i = 0; i < 80; i++) {
+      ThreadActivity.noteSyncWait('kind' + i, [], 1);
+    }
+    r = ThreadActivity.report('', true);
+    t.check(r.syncCount === 86,
+            'H5: every read is counted however many kinds there are',
+            String(r.syncCount));
+    r = ThreadActivity.report('', false);
+    t.check(r.syncCount === 0 && r.syncMs === 0 && r.syncWaits.length === 0,
+            'H6: a report that resets the window starts the reads again',
+            JSON.stringify(r));
   }
   log.debug('Leaving run().');
 }

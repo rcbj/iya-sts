@@ -736,6 +736,9 @@ class CommonProperties {
   static readonly SEGMENT_MAX = 24;
   // common/thread_activity.ts
   static readonly PATH_MAX = 160;
+  // common/thread_activity.ts: the kinds of synchronous store question a
+  // window counts apart; past it they are counted as one
+  static readonly THREAD_SYNC_KINDS_MAX = 64;
   // common/tls_client_certificates.js
   static readonly PKCS12_PASSWORD_MIN = 8;
   // common/tls_client_certificates.js
