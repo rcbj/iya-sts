@@ -344,3 +344,28 @@ Alice, her password and her authenticator app, and the demo application's config
 | Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
 
 Alice's first sign-in, where she chose her password and set up her authenticator app, was made by the recording script off camera, as was the wait while the city database loaded in the background.
+
+### Federation between two trust realms, one video per protocol {#federation-videos}
+
+[Federation between two trust realms, in five videos](federation-videos.md)
+
+| Step | Tool |
+|---|---|
+| Service recorded | iya-sts 1.2.0 in a Docker container, in product mode, a fresh instance for each video, with two trust realms in it |
+| Client recorded | Payroll, the development companion's demonstration application, in a Docker container of its own, a public OpenID Connect client of the service-provider realm |
+| Browser control and screen capture | Google Chrome (headless for the administrator, a visible window for Alice, because product mode refuses a headless browser's sign-in on risk), driven by Node.js scripts over the Chrome DevTools Protocol (the `ws` package), and captured with its own screencast (`Page.startScreencast`). HR Cloud's WS-Federation metadata is uploaded on camera through the console's form (`DOM.setFileInputFiles`), so no file dialog appears |
+| Second factor | `oathtool`, for the authenticator app's codes |
+| Narration | [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 text-to-speech, voice `af_heart`, run locally through `kokoro-onnx`. The voice is synthetic. |
+| Captions, title cards and frames | Python with Pillow, in the DejaVu fonts |
+| Encoding | FFmpeg: H.264 video (`libx264`) and AAC audio, in an MP4 at 30 frames a second |
+| Scripting | Claude Code, Anthropic's coding agent, wrote and ran the recording scripts |
+
+Made by the recording script, off camera:
+
+* **Alice's first sign-in**, where she chose her password and set up her authenticator app;
+* **the two outbound settings** that let one realm dial the other over the back channel;
+* **Payroll's registration** at HR Cloud and its container;
+* **Acme's signing certificate**, read from Acme's metadata for the field it is pasted into;
+* **the client secret** generated on camera, which the script read off the page into a file for the field it is pasted into, so it is shown blurred.
+
+The five scripts are one generator with a part per protocol, so the five videos share their shots wherever the protocols do.
