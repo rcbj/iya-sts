@@ -20045,8 +20045,9 @@ const CODES = [
     summary: 'A Shared Signals act on a federation relationship was ' +
       'refused: an unknown signals-* action, no such service-provider-side ' +
       'relationship, no issuer or credential configured, an unsupported ' +
-      'delivery, a stream already held, a bad status or subject, or no ' +
-      'stream yet (#153, #373).',
+      'delivery, a stream already held, a bad status or subject, no ' +
+      'stream yet (#153, #373), or the relationship removed while a ' +
+      'discovery or a stream act waited (#1590, #2890).',
     spec: 'console / /admin-api refusal (HTTP 400)' },
   { code: 'STS-SSF-0114',
     summary: 'A federation partner\'s Shared Signals configuration could ' +
