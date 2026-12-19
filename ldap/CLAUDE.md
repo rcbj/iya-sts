@@ -339,9 +339,9 @@ from `listen()`* is the rule this is an instance of.
    rule stated elsewhere in this service that doing it would contradict. (A
    third, not refusing a member that names nothing, ended on 2026-11-10: see
    `membersNamingNothing()` below.)
-   It does not write `memberOf` onto the person — nothing here maintains that
-   attribute and `admin_rbac.js` refuses a revoke of a membership held that
-   way, so this would be the one door creating a fact no other door can undo.
+   It does not write `memberOf` onto the person ITSELF — since #1622 the
+   group's write does, for every door alike (*The back-links*, below), and a
+   door writing it as well would be a second definition of one fact.
    And it does not nest-expand, because nothing in this service walks a group
    tree and a function that flattened on the way in would claim a feature that
    is not here. **It is idempotent**, which is `admin_rbac.js`'s `grant()`
@@ -370,9 +370,11 @@ from `listen()`* is the rule this is an instance of.
    do referential integrity before 2026-11-10, so an older store may hold one;
    since then a write may not add one and a delete takes its DN out of every
    group), a member that is
-   itself a **group** (nesting is shown, never expanded — nothing here walks it),
-   and an entry whose own `memberOf` names a group that does not list it back
-   (nothing here maintains `memberOf`; it is not even a standard attribute). Note
+   and a member that is
+   itself a **group** (nesting is shown, never expanded — nothing here walks it).
+   The third, an entry whose own `memberOf` named a group that did not list it
+   back (the *Claimed* column), went with #1622: such a value is no
+   membership and grants nothing (rcbj, 2026-12-19). Note
    also that `memberUid` holds a bare name where `member` and `uniqueMember` hold a
    DN — resolving the three alike is how every `posixGroup` member gets reported as
    dangling.
@@ -716,7 +718,7 @@ ldif or multi-cell service is unchanged.
     lookups, the group index, the listings and a search answer as a whole
     directory does (rcbj, 2026-09-29; `tests/directory_window.js` section J
     compares the two modes).
-  - `memberOfClaims()` (#352's claims index), `holdingAny()` and
+  - `holdingAny()` and
     `holdersWithValues()` visit the holders only (`eachHolderOfAny()`);
     `personRows()` pages `ou=users` read-only; `batchHasChildren()` asks
     `hasChildren()`; `countDeviceEntries()` and `personCount()` are
@@ -760,7 +762,7 @@ ldif or multi-cell service is unchanged.
     watchdog in the postgres modes (`tests/subjects_resolved_together.js`).
   - `eachHolderOfAny()` for a walk that acts only on holders of an attribute
     (`withAttribute`, paged): consent, claim-source tokens, self-issued
-    subjects, federation links, claimed memberships, delegation flags, a
+    subjects, federation links, the back-link repair, delegation flags, a
     person attribute's holders, Kerberos key infos; `anybodyHoldsACredential()`
     asks `anyWithAttribute`.
   - **`holdersAsync(kind, attribute, names)` — the holders for a SCHEDULER
@@ -1475,6 +1477,114 @@ were kept OR the store filled the over-fetch, so a page of excluded rows can
 never answer "that is everybody" (`delegateCandidatesOfPage()`). In memory
 the realm's people are already held (`personRows()`), and the match is exact.
 
+## The back-links: `memberOf` AND `stsMemberOfRole` (#1622, 2026-12-18)
+
+**THE DIRECTORY KEEPS BOTH ENDS OF A MEMBERSHIP.** Until #1622 nothing
+maintained `memberOf`: it was whatever a client wrote, `groupsOfUser()` and
+`admin_rbac.ts` honoured it as a CLAIM, and `/admin/groups` reported the
+disagreement. Since then, as Active Directory's back-link and OpenLDAP's
+`memberof` overlay do, every entry carries:
+
+* **`memberOf`**: the DN of every group whose `member`, `uniqueMember` or
+  `memberUid` lists it, DIRECTLY. Nesting is not expanded — a group in a
+  group carries the outer group itself, and its members do not.
+* **`stsMemberOfRole`** (this service's, OID arc 1623): the DN of every role
+  under `ou=roles` that names it — a person by `roleMemberUser`, an
+  application by `roleMemberApplication`, a group by its `cn` in
+  `roleMemberGroup`. Direct only: holding a role THROUGH a group puts the link
+  on the group.
+* **`stsBackLinkVersion`** on the realm's base entry (OID arc 1622): `1` once
+  the realm's directory has been brought to the scheme. Seeded at `1`; a store
+  from before #1622 has none.
+
+`ldap/back_links.ts` is the library and its header the design. The rules
+that are not obvious from it:
+
+1. **IT IS DERIVED AT THE THREE NOTES EVERY MEMBERSHIP WRITE ALREADY PASSES,
+   NEVER IN `touchDirectory()`.** `putEntry()` calls `place()` (an overwrite
+   carries the entry's own links whatever the caller handed in, the
+   `entryUUID` arrangement; a create starts with the roles already naming
+   it), and `noteMembershipChange()` / `noteRoleChange()` call
+   `groupWritten()` / `roleWritten()` with the before and after. Every door
+   reaches one of those — the console, `/admin-api`, SCIM, roles.js, an LDAP
+   add, modify, delete or modifyDN (a rename passes `renamedFrom`), the typed
+   deletes, and #1613's clean-up on a member's delete. `touchDirectory()` is
+   ALSO the change-log applier's only call, and a replicated row must not be
+   derived again: the node that changed the membership wrote the links in
+   the same flush.
+2. **THE EDITS ARE IN THE WRITE'S UNIT.** Each member is edited in place and
+   named to `touchDirectory(dn)` in the same synchronous turn as the write
+   that caused it, so `persistence.atomicUnits` takes its before-image with
+   the membership's and a rollback takes both back.
+3. **SEVERAL NODES: MERGED BY VALUE, THEN REPAIRED.** `memberof` and
+   `stsmemberofrole` are in `persistence/directory_merge.js`'s `MULTI`, so
+   two nodes adding one entry to two groups keep both. What a race can still
+   leave — a link to a group one node deleted while another added the member
+   — is taken out by the scheduler job **`ldap.back-link-repair`** (cluster,
+   per realm, daily, Run now), which sets every link to what the groups and
+   roles say. A member's rename is followed by `refresh()` (its role links
+   name it by a name the rename may have moved), and so is an overwrite or
+   LDAP modify that moved a `uid`, `stsPseudonym`, `appIdentifier` or `cn`.
+4. **CELLS: A PROJECTION IS NEVER WRITTEN.** Its `memberOf` is the home
+   cell's answer (`common/cell_sessions.ts`), and a projection write strips
+   `memberof` and `stsmemberofrole` both. A group's person members are its
+   cell half (`persistence/tiers.js`, `splitGroup()`), so a resident's link
+   is written in the cell that holds both the resident and that half. A group
+   deleted in another cell leaves this cell's residents linked until this
+   cell's repair runs, as it leaves the cell half until the next load.
+5. **NO CLIENT WRITES THEM, IN EVERY MODE.** All three are in
+   `ALWAYS_PROTECTED_OPERATIONAL`: an LDAP add or modify naming one is
+   `constraintViolation` (STS-LDAP-0076). The bulk import already refused
+   `memberOf` (STS-LDAP-0156). An INTERNAL create keeps a value it is handed
+   (that is how a test stands up a store from before #1622); no door passes
+   one.
+6. **THE UPGRADE DROPS, IT NEVER PROMOTES (rcbj's decision, 2026-12-19:
+   "a client application should never write its own memberOf entry. Group
+   membership information held in the group and user objects should be
+   protected fields that only properly authenticated sessions with the
+   admin:write (scope) / ADMIN_WRITE role should be able to update").** A
+   store from before #1622 holds client-written `memberOf` values that
+   granted their group until then. The realm's first repair (no
+   `stsBackLinkVersion` on the base entry) drops every value no group's
+   member list backs — never `addGroupMember()` — and writes one audit row
+   per dropped value, `directory.memberof-dropped` (target the entry,
+   `detail.entry` and `detail.group`), so an administrator can add back a
+   membership that was real; it logs the count once (STS-LDAP-0307) and sets
+   the version. Nothing can refuse a drop, so the realm is always upgraded by
+   that run. A repair after it records nothing: a disagreement then is a race
+   and the group is the authority. Not a SQL upgrade script: the rows are a
+   directory's, and the job runs on every store mode alike.
+7. **A PERSON'S OWN `memberOf` IS BELIEVED NOWHERE (the same decision).**
+   `groupsOfUser()` answers only the groups that list the person — its
+   `viaMemberOf` rows are gone, so `admin_rbac.ts` grants no console role
+   and a groups claim carries no group on one — with ONE exception: a cell
+   **projection** (origin `projection:<home>`), whose `memberOf` is the
+   groups its home listed it in, written by home's `projectionOf()` and by no
+   client; its rows carry `via: ['memberOf']`. Retired with it:
+   `groups.claimFromMemberOf` and `appGroupsClaimFromMemberOf` (rows kept,
+   ignored, STS-REG-0381 once per process, so an older `env/` still starts),
+   `memberOfClaims()` and `claimedMembersOf()`, the roster's claimed members
+   and `STS-ADMIN-0586`, and `/admin/groups`' *Claimed* column with
+   `claimedCount`, `claimed` and `claimedPaging` (`claimedPage` is still
+   accepted, and ignored). `securityNeedOf()` no longer reads `memberOf`: no
+   client can write it. `tests/directory_back_links.js` section G holds a
+   self-written `memberOf` naming the console role groups to granting nothing,
+   in development and in product mode.
+
+**Cost.** A group write edits each member whose membership changed, and
+nothing else; a role write each holder. A create asks the role-name index
+(rebuilt on `ou=roles`' clock) and, only while the group index is current,
+the index's `byMember`. The repair walks the holders of `memberof` (an asked
+name, indexed on postgres) and of `stsmemberofrole`, which is NOT in
+`persistence/directory_queries.js`'s `ASKED_ATTRIBUTES` — adding it is a new
+index expression and a schema version, owed if the daily walk shows up.
+
+`tests/directory_back_links.js` holds every write, the refusals, the upgrade
+(the drops and their audit rows) and the repair, forty interleaved changes,
+two nodes merged, the library against stubs (each edit inside the write's
+turn, a projection untouched), and a self-written `memberOf` granting nothing
+in either mode.
+
 ## `entryUUID`: THE ONE THING ABOUT AN ENTRY THAT NEVER CHANGES, AND A PERSON'S `sub` (2026-09-14)
 
 **A person's `sub` is `urn:uuid:<entryUUID>` in both modes**, and a SCIM resource's `id`
@@ -1976,12 +2086,10 @@ one statement; the function's own comment names the statement.
   `rdnPage` of the direct children of `ou=users` and drops projections and
   entries with no `uid`. The order is the RDN's, which for `uid=<name>` is
   that name, and the cursor answered in `next` is that RDN.
-* **`memberOfClaims()`**: who claims each group through their own `memberOf`,
-  one walk for every group, kept on `directoryVersion` (a `memberOf` can be on
-  any entry, the base included, which no container clock covers).
-  `claimedMembersOf()` was a walk of the realm per group, and `/admin/groups`
-  and the roster asked it once per group and per role. The list's member
-  counts are a Map lookup per value (`memberPresenceOf()`), not a resolution.
+* **The list's member counts** are a Map lookup per value
+  (`memberPresenceOf()`), not a resolution. (`memberOfClaims()`, the one
+  walk that answered who claimed each group through their own `memberOf`,
+  went with that column in #1622.)
 * **`/admin/ldap/directory`** sorts `{ dn, origin }` with one collator and
   copies the attributes of the shown rows only (`directoryRowOf()`); a `q`
   that the DN does not decide is the one thing that still looks inside an
@@ -2039,10 +2147,9 @@ by a read.
 a membership write touches exactly one group entry, so its contributions to
 `byMember` and `byDn` could be withdrawn and re-added rather than the whole
 thing rebuilt. That is a real piece of work rather than a stamp, because the
-membership is asserted from BOTH ends and this service deliberately does not
-reconcile them (see `claimedMembersOf()`), so an incremental update has to
-handle a group that names a person and a person who names a group as two
-separate edits. It was not attempted on 2026-09-07; the three fixes above were,
+membership's back-links (`memberOf`, `stsMemberOfRole`, #1622) are edited
+in the same turn, so an incremental update has to withdraw and re-add a
+group's contributions without disturbing the links `back_links.ts` writes. It was not attempted on 2026-09-07; the three fixes above were,
 and this is the measurement that says where the next one would go.
 
 ## THE CONSOLE GATE'S REMEMBERED USERNAMES (#880; its review, 2026-11-13)
@@ -3811,12 +3918,12 @@ an unchanged hash written back, are handled before any of that. A refusal is
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
 Write rule: an entry under a Directory → Policies container, the role's
 group (`admin.securityGroup`), a policy reference attribute on an add or a
-modify, a `memberOf` naming that group (a grant, since `admin_rbac.ts`
-honours both directions), and a holder's entry other than the bound DN's
+modify, and a holder's entry other than the bound DN's
 own need the Security Administrator's role (`rolesGrant(roles,
 'security')`), held through the default realm's roster or the operation's
 realm's — Admin Write or not; anybody else is refused `STS-LDAP-0203`.
-Product mode only, as the rest of this rule. The add and the modify pass
+Product mode only, as the rest of this rule. (A `memberOf` naming that group
+was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
 

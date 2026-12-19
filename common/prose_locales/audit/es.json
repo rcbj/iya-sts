@@ -867,6 +867,10 @@
     "en": "bcd2a9278e87d9d7",
     "text": "Una conexión con bind se cerró sin un Unbind"
   },
+  "audit.actions.directory.memberof-dropped.label": {
+    "en": "82d47475cb605d9e",
+    "text": "La actualización de memberOf eliminó un valor que una entrada había escrito para sí misma y que su grupo no listaba"
+  },
   "audit.actions.application.create.label": {
     "en": "24f5ef2da42260cf",
     "text": "Se vio una aplicación por primera vez"

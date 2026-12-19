@@ -37,6 +37,18 @@
 // .../export` answers the export as a file the portal saves. Every form
 // on the page posts to one of the operations below; `portal/CLAUDE.md`,
 // *`/portal/self-service`*, argues the rest.
+//
+// IN THE PERSON'S LANGUAGE (#1395, rcbj 2026-12-19): every answer's
+// sentence is `portalSelfService.say.*` through the portal's translator,
+// as the other portal operations answer (`say()`); an audit row's note
+// stays English. An attribute value's refusal too (rcbj, 2026-12-19): the
+// editor library names the rule it applied, and the sentence is
+// `say.editor.<rule>`.
+//
+// MARKETING BOTH WAYS (rcbj, 2026-12-19): an opt-in beside the withdrawal
+// (`acceptMarketing()`), each a versioned line appended under the person's
+// registration lock, a change to what is already their choice writing
+// nothing (`marketingChange()`).
 // ===========================================================================
 
 import helpers = require('../common/helpers');
@@ -61,7 +73,6 @@ const FIELD = 'That field cannot be set.';
 const NOT_YOURS = 'That session is not one of yours.';
 const DELETED = 'Deletion was requested. This account is disabled, and ' +
   'removal waits for the retention period.';
-const EXPORTED = 'Your data was exported.';
 const EXPORT_FILE = 'account-export.json';
 
 const PROFILE_BODY = ModelZod.body('account', 'postSelfServiceProfile');
@@ -72,6 +83,8 @@ const LINK_BODY = ModelZod.body('account', 'postSelfServiceLinksStart');
 const DELETE_BODY = ModelZod.body('account', 'postSelfServiceDeletion');
 const MARKET_BODY = ModelZod.body('account',
   'postSelfServiceMarketingWithdraw');
+const MARKET_ACCEPT_BODY = ModelZod.body('account',
+  'postSelfServiceMarketingAccept');
 const SESSION_BODY = ModelZod.body('account', 'postSelfServiceSessionsEnd');
 
 // Names an export must not carry. Compared in lower case.
@@ -290,7 +303,8 @@ class PortalRegistration {
     }
     this.note('registration.refuse', 'STS-SREG-0001', 'refused',
       caller.username, UNAVAILABLE, { operation: operation });
-    ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0001', UNAVAILABLE);
+    ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0001',
+      this.say(ctx, caller, 'unavailable'));
     log.debug("Leaving PortalRegistration.open(). Off.");
     return false;
   }
@@ -415,7 +429,8 @@ class PortalRegistration {
     log.debug("Entering PortalRegistration.notStored().");
     this.note(action, 'STS-SREG-0015', 'refused', caller.username,
       NOT_STORED, {});
-    ctx.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015', NOT_STORED);
+    ctx.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0015',
+      this.say(ctx, caller, 'notStored'));
     log.debug("Leaving PortalRegistration.notStored().");
   }
 
@@ -452,14 +467,15 @@ class PortalRegistration {
     if (!allow || !bag || typeof bag !== 'object' || Array.isArray(bag)) {
       this.note('registration.refuse', 'STS-SREG-0010', 'refused', who,
         FIELD, {});
-      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010', FIELD);
+      ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010',
+        this.say(ctx, caller, 'field'));
       log.debug("Leaving PortalRegistration.updateProfile(). No allowlist.");
       return;
     }
     const names = Object.keys(bag);
     if (!names.length) {
       ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-        'Name an attribute to change.');
+        this.say(ctx, caller, 'nameAttribute'));
       log.debug("Leaving PortalRegistration.updateProfile(). Empty.");
       return;
     }
@@ -471,13 +487,14 @@ class PortalRegistration {
       if (!name || allow.indexOf(name) < 0) {
         this.note('registration.refuse', 'STS-SREG-0010', 'refused', who,
           FIELD, { attribute: name });
-        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010', FIELD);
+        ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0010',
+          this.say(ctx, caller, 'field'));
         log.debug("Leaving PortalRegistration.updateProfile(). Forbidden.");
         return;
       }
       if (seenNames[name]) {
         ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-          'The field "' + name + '" is named twice.');
+          this.say(ctx, caller, 'namedTwice', { name: name }));
         log.debug("Leaving PortalRegistration.updateProfile(). Twice.");
         return;
       }
@@ -488,7 +505,7 @@ class PortalRegistration {
       for (let j = 0; j < list.length; j += 1) {
         if (typeof list[j] !== 'string') {
           ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-            'The field "' + name + '" is not text.');
+            this.say(ctx, caller, 'notText', { name: name }));
           log.debug("Leaving PortalRegistration.updateProfile(). Shape.");
           return;
         }
@@ -505,13 +522,23 @@ class PortalRegistration {
         // A check that throws refuses the whole change, as a bad value.
         log.debug("Caught in PortalRegistration.updateProfile(): " +
           ((e && e.message) || e));
-        checked = { error: 'The field "' + name + '" could not be checked.' };
+        checked = { error: 'The field "' + name + '" could not be checked.',
+                    reason: { key: 'unchecked', params: { name: name } } };
       }
       if (!checked || checked.error !== undefined) {
-        const sentence = checked && checked.error
-          ? String(checked.error) : FIELD;
+        // THE EDITOR'S REFUSAL IN THE PERSON'S LANGUAGE (rcbj, 2026-12-19):
+        // the library names the rule it applied (`reason`), and the
+        // sentence is `portalSelfService.say.editor.<key>`. Its English
+        // stays on the audit row, as every note here is English; a refusal
+        // with no reason is ours, `say.field`.
+        const reason = checked && checked.reason;
+        const sentence = reason &&
+            PortalRegistration.EDITOR_REASONS.indexOf(reason.key) >= 0
+          ? this.say(ctx, caller, 'editor.' + reason.key, reason.params)
+          : this.say(ctx, caller, 'field');
         this.note('registration.refuse', 'STS-SREG-0005', 'refused', who,
-          sentence, { attribute: name });
+          checked && checked.error ? String(checked.error) : sentence,
+          { attribute: name });
         ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005', sentence);
         log.debug("Leaving PortalRegistration.updateProfile(). Value.");
         return;
@@ -556,7 +583,7 @@ class PortalRegistration {
       return;
     }
     ctx.json(res, HttpStatus.OK, { ok: true,
-      message: 'Your profile was updated.' });
+      message: this.say(ctx, caller, 'profileUpdated') });
     log.debug("Leaving PortalRegistration.updateProfile().");
   }
 
@@ -705,7 +732,7 @@ class PortalRegistration {
         written = credentials.removeTotp(who);
       } else {
         ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-          'Name a password, a passkey or an authenticator app.');
+          this.say(ctx, caller, 'nameMechanism'));
         log.debug("Leaving PortalRegistration.removeMechanism(). Kind.");
         return;
       }
@@ -728,7 +755,7 @@ class PortalRegistration {
     this.note('registration.unlink', '', 'success', who,
       'A mechanism was removed.', { kind: kind });
     ctx.json(res, HttpStatus.OK, { ok: true,
-      message: 'That mechanism was removed.' });
+      message: this.say(ctx, caller, 'mechanismRemoved') });
     log.debug("Leaving PortalRegistration.removeMechanism().");
   }
 
@@ -755,7 +782,7 @@ class PortalRegistration {
     const subject = String(body.subject || '').trim();
     if (!relationship) {
       ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-        'Name the provider to disconnect.');
+        this.say(ctx, caller, 'nameDisconnect'));
       log.debug("Leaving PortalRegistration.unlink(). No relationship.");
       return;
     }
@@ -799,7 +826,7 @@ class PortalRegistration {
           'That provider is not connected.',
           { relationship: relationship });
         ctx.refuse(res, HttpStatus.CONFLICT, 'STS-FED-0108',
-          'That provider is not connected.');
+          this.say(ctx, caller, 'notConnected'));
         log.debug("Leaving PortalRegistration.unlink(). Not carried.");
         return;
       }
@@ -812,7 +839,7 @@ class PortalRegistration {
     this.note('registration.unlink', '', 'success', who,
       'A provider was disconnected.', { relationship: relationship });
     ctx.json(res, HttpStatus.OK, { ok: true,
-      message: 'That provider was disconnected.' });
+      message: this.say(ctx, caller, 'disconnected') });
     log.debug("Leaving PortalRegistration.unlink().");
   }
 
@@ -839,7 +866,7 @@ class PortalRegistration {
     const relationship = String(body.relationship || '').trim();
     if (!relationship) {
       ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-        'Name the provider to connect.');
+        this.say(ctx, caller, 'nameConnect'));
       log.debug("Leaving PortalRegistration.linkStart(). No provider.");
       return undefined;
     }
@@ -851,7 +878,7 @@ class PortalRegistration {
     const signOn = caller.signOn;
     if (!caller.sessionId || !signOn) {
       ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-PORTAL-0610',
-        'Sign in again and name the provider to connect.');
+        this.say(ctx, caller, 'signInAgainName'));
       log.debug("Leaving PortalRegistration.linkStart(). No session.");
       return undefined;
     }
@@ -863,7 +890,7 @@ class PortalRegistration {
         'A provider connection was refused for the session\'s risk.',
         { relationship: relationship, risk: level });
       ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-PORTAL-0611',
-        'Sign in again before you connect a provider.');
+        this.say(ctx, caller, 'signInAgainConnect'));
       log.debug("Leaving PortalRegistration.linkStart(). Risk " + level);
       return undefined;
     }
@@ -891,7 +918,7 @@ class PortalRegistration {
         asked.indexOf('://') >= 0 || asked.indexOf('\\') >= 0;
       if (bad) {
         ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-          'That return address is not on this service.');
+          this.say(ctx, caller, 'returnAddress'));
         log.debug("Leaving PortalRegistration.linkStart(). Back.");
         return undefined;
       }
@@ -908,7 +935,7 @@ class PortalRegistration {
         self.note('registration.refuse', 'STS-SREG-0016', 'refused', who,
           UNAVAILABLE, { relationship: relationship });
         return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0016',
-          UNAVAILABLE);
+          self.say(ctx, caller, 'unavailable'));
       }
       if (started.cookie) {
         res.append('Set-Cookie', started.cookie);
@@ -944,7 +971,7 @@ class PortalRegistration {
     const who = caller.username;
     if (!body || body.confirm !== true) {
       ctx.refuse(res, HttpStatus.BAD_REQUEST, 'STS-SREG-0005',
-        'Say confirm to ask for deletion.');
+        this.say(ctx, caller, 'confirmDeletion'));
       log.debug("Leaving PortalRegistration.requestDeletion(). Confirm.");
       return;
     }
@@ -986,9 +1013,39 @@ class PortalRegistration {
       who, DELETED, {});
     // `signedOut`: the account is disabled now, so the hosted page signs
     // the browser out rather than asking for a page it will be refused.
-    ctx.json(res, HttpStatus.OK, { ok: true, message: DELETED,
+    ctx.json(res, HttpStatus.OK, { ok: true,
+                                   message: this.say(ctx, caller, 'deleted'),
                                    signedOut: true });
     log.debug("Leaving PortalRegistration.requestDeletion().");
+  }
+
+  /**
+   * A person's own sentence on this page (#1395): the answers of these
+   * operations are worded in the person's language, as every other portal
+   * operation's are (`portalSelfService.say.*`). Audit rows stay English.
+   *
+   * @param ctx - the account API helpers
+   * @param caller - the signed-in person
+   * @param key - the sentence's key under `portalSelfService.say`
+   * @param params - its parameters
+   * @returns the sentence
+   */
+  // The rules the editor library names (`ldap/person_editor.ts`'s
+  // `checkCreateValues()`), each a `say.editor.<rule>` sentence in every
+  // base catalog; another is answered `say.field`.
+  static readonly EDITOR_REASONS: string[] = ['several', 'tooLong',
+    'control', 'unchecked', 'policy', 'format.country', 'format.date',
+    'format.language', 'format.uri', 'format.dn', 'format.integer',
+    'format.boolean', 'format.email'];
+
+  private say(ctx: AccountContext, caller: AccountCaller, key: string,
+              params?: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.say(). " + key);
+    const out = ctx.translatorFor(caller.username)
+      .text('portalSelfService.say.' + key, params || {});
+    log.debug("Leaving PortalRegistration.say().");
+    return out;
   }
 
   /**
@@ -998,45 +1055,150 @@ class PortalRegistration {
    * @param res - the response
    * @param caller - the signed-in person
    * @param body - the checked body
-   * @returns nothing
+   * @returns a promise of nothing
    */
   withdrawMarketing(ctx: AccountContext, res: Json, caller: AccountCaller,
-                    body: Json): void {
+                    body: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering PortalRegistration.withdrawMarketing().");
-    if (!this.open(ctx, res, caller, 'withdrawMarketing')) {
-      log.debug("Leaving PortalRegistration.withdrawMarketing(). Off.");
+    log.debug("Leaving PortalRegistration.withdrawMarketing().");
+    return this.marketingChange(ctx, res, caller, body, false);
+  }
+
+  /**
+   * Appends a marketing consent line: the opt-in a person who did not
+   * accept at registration, or withdrew since, gives on the self-service
+   * page (#1395, rcbj 2026-12-19). Offered while `selfService.marketingConsent`
+   * is on.
+   *
+   * @param ctx - the account API helpers
+   * @param res - the response
+   * @param caller - the signed-in person
+   * @param body - the checked body
+   * @returns a promise of nothing
+   */
+  acceptMarketing(ctx: AccountContext, res: Json, caller: AccountCaller,
+                  body: Json): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.acceptMarketing().");
+    log.debug("Leaving PortalRegistration.acceptMarketing().");
+    return this.marketingChange(ctx, res, caller, body, true);
+  }
+
+  // ONE MARKETING CHOICE, EITHER WAY (#1395). A VERSIONED LINE — `<stamp>
+  // marketing <version>` for an opt-in, `<stamp> marketing-withdrawn
+  // <version>` for a withdrawal, the version the page or the caller names,
+  // `1` and `withdrawn` where none is — appended, never replacing an
+  // earlier one, so the record says what was agreed when.
+  //
+  // TWO TABS AT ONCE (rcbj's concurrency rule): the read of the person's
+  // latest line and the append are one act under the person's
+  // registration lock, on every node. A change to what is already the
+  // person's choice appends nothing and answers the same success, so two
+  // tabs opting in at once write one line, and an opt-in racing a
+  // withdrawal ends as whichever took the lock last — each line in the
+  // order its act held it. A lock that cannot be taken is STS-SREG-0047.
+  private async marketingChange(ctx: AccountContext, res: Json,
+                                caller: AccountCaller, body: Json,
+                                accept: boolean): Promise<void> {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.marketingChange(). " + accept);
+    if (!this.open(ctx, res, caller,
+                   accept ? 'acceptMarketing' : 'withdrawMarketing')) {
+      log.debug("Leaving PortalRegistration.marketingChange(). Off.");
       return;
     }
     const who = caller.username;
     let version = String(body && body.version || '').trim();
     if (!version) {
-      version = 'withdrawn';
+      version = accept ? '1' : 'withdrawn';
     }
     version = version.replace(/[\r\n]/g, '').slice(0, 128);
     const line = PortalRegistration.generalized(this.deps.now()) +
-      ' marketing-withdrawn ' + version;
-    let facts: Json = null;
-    try {
-      facts = this.deps.directory().setRegistrationFacts(who, {
-        consent: [line]
+      (accept ? ' marketing ' : ' marketing-withdrawn ') + version;
+    const self = this;
+    const done = await RegistrationLock.withLock(who,
+      async function (): Promise<Json> {
+        log.debug("Entering PortalRegistration.marketingChange().locked().");
+        const lines = self.consentLinesOf(who);
+        if (lines === null) {
+          log.debug("Leaving PortalRegistration.marketingChange()." +
+            "locked(). Unread.");
+          return { ok: false };
+        }
+        if (PortalRegistration.marketingAccepted(lines) === accept &&
+            (accept || PortalRegistration.marketingAnswered(lines))) {
+          log.debug("Leaving PortalRegistration.marketingChange()." +
+            "locked(). Already so.");
+          return { ok: true, wrote: false };
+        }
+        let facts: Json = null;
+        try {
+          facts = self.deps.directory().setRegistrationFacts(who, {
+            consent: [line]
+          });
+        } catch (e) {
+          log.debug("Caught in PortalRegistration.marketingChange(): " +
+            ((e && e.message) || e));
+          facts = null;
+        }
+        log.debug("Leaving PortalRegistration.marketingChange().locked().");
+        return facts && facts.ok !== false ? { ok: true, wrote: true }
+                                          : { ok: false };
       });
-    } catch (e) {
-      log.debug("Caught in PortalRegistration.withdrawMarketing(): " +
-        ((e && e.message) || e));
-      facts = null;
+    if (done && done.locked) {
+      this.note('registration.refuse', 'STS-SREG-0047', 'refused', who,
+        'A marketing-consent change could not take the person\'s lock.',
+        { kind: accept ? 'marketing' : 'marketing-withdrawn',
+          locked: String(done.locked) });
+      ctx.refuse(res, HttpStatus.CONFLICT, 'STS-SREG-0047',
+        this.say(ctx, caller, 'busy'));
+      log.debug("Leaving PortalRegistration.marketingChange(). Busy.");
+      return;
     }
-    if (!facts || facts.ok === false) {
+    if (!done || done.ok !== true) {
       this.notStored(ctx, res, caller, 'registration.consent');
-      log.debug("Leaving PortalRegistration.withdrawMarketing(). Not " +
+      log.debug("Leaving PortalRegistration.marketingChange(). Not " +
         "stored.");
       return;
     }
-    this.note('registration.consent', '', 'success', who,
-      'Marketing consent was withdrawn.', { kind: 'marketing-withdrawn' });
+    if (done.wrote) {
+      this.note('registration.consent', '', 'success', who,
+        accept ? 'Marketing consent was given.'
+               : 'Marketing consent was withdrawn.',
+        { kind: accept ? 'marketing' : 'marketing-withdrawn',
+          version: version });
+    }
     ctx.json(res, HttpStatus.OK, { ok: true,
-      message: 'Marketing consent was withdrawn.' });
-    log.debug("Leaving PortalRegistration.withdrawMarketing().");
+      message: this.say(ctx, caller,
+                        accept ? 'marketingAccepted' : 'marketingWithdrawn') });
+    log.debug("Leaving PortalRegistration.marketingChange().");
+  }
+
+  /**
+   * The person's consent lines.
+   *
+   * @param who - the person
+   * @returns the lines, or null when the entry cannot be read
+   */
+  private consentLinesOf(who: string): string[] | null {
+    const { log } = this.deps;
+    log.debug("Entering PortalRegistration.consentLinesOf().");
+    let lines: string[] | null = null;
+    try {
+      const entry = this.deps.directory().existingUserEntry(who);
+      if (entry) {
+        const held = DomainMap.fieldOf('PersonRecord', 'registrationConsent',
+          entry.attributes || {}) as Json;
+        lines = (Array.isArray(held) ? held : []).map(String);
+      }
+    } catch (e) {
+      log.debug("Caught in PortalRegistration.consentLinesOf(): " +
+        ((e && e.message) || e));
+      lines = null;
+    }
+    log.debug("Leaving PortalRegistration.consentLinesOf().");
+    return lines;
   }
 
   /**
@@ -1156,7 +1318,8 @@ class PortalRegistration {
       'The account was exported.', {});
     const text = JSON.stringify(Object.assign({ username: who }, record),
       null, 2) + '\n';
-    ctx.json(res, HttpStatus.OK, { ok: true, message: EXPORTED,
+    ctx.json(res, HttpStatus.OK, { ok: true,
+      message: this.say(ctx, caller, 'exported'),
       files: [{ name: EXPORT_FILE, mime: 'application/json',
                 base64: Buffer.from(text, 'utf8').toString('base64') }] });
     log.debug("Leaving PortalRegistration.exportDownload().");
@@ -1164,8 +1327,9 @@ class PortalRegistration {
 
   /**
    * Which marketing line is the person's latest: true when it is an
-   * acceptance (`<stamp> marketing 1`), false when it is a withdrawal or
-   * there is none.
+   * acceptance (`<stamp> marketing <version>`: registration's `1`, or the
+   * version an opt-in on the self-service page named), false when it is a
+   * withdrawal, `marketing 0`, or there is none.
    *
    * @param lines - the registration consent lines
    * @returns whether marketing is accepted now
@@ -1176,7 +1340,7 @@ class PortalRegistration {
     (Array.isArray(lines) ? lines : []).forEach(function (line: Json): void {
       const parts = String(line || '').trim().split(/\s+/);
       if (parts[1] === 'marketing') {
-        accepted = parts[2] === '1';
+        accepted = !!parts[2] && parts[2] !== '0';
       } else if (parts[1] === 'marketing-withdrawn') {
         accepted = false;
       }
@@ -1184,6 +1348,25 @@ class PortalRegistration {
     helpers.log.debug("Leaving PortalRegistration.marketingAccepted(). " +
       accepted);
     return accepted;
+  }
+
+  /**
+   * Whether the person has any marketing line at all: an answer, either
+   * way, to tell an explicit "no" from never having been asked.
+   *
+   * @param lines - the registration consent lines
+   * @returns whether a marketing or marketing-withdrawn line is held
+   */
+  static marketingAnswered(lines: Json): boolean {
+    helpers.log.debug("Entering PortalRegistration.marketingAnswered().");
+    const answered = (Array.isArray(lines) ? lines : [])
+      .some(function (line: Json): boolean {
+        const kind = String(line || '').trim().split(/\s+/)[1];
+        return kind === 'marketing' || kind === 'marketing-withdrawn';
+      });
+    helpers.log.debug("Leaving PortalRegistration.marketingAnswered(). " +
+      answered);
+    return answered;
   }
 
   /**
@@ -1220,7 +1403,7 @@ class PortalRegistration {
       sessions: { offered: false, readable: true, rows: [] },
       deletion: { offered: false },
       exportOffered: false,
-      marketing: { offered: false, accepted: false }
+      marketing: { offered: false, accepted: false, canAccept: false }
     };
     if (!view.enabled) {
       ctx.json(res, HttpStatus.OK, view);
@@ -1260,20 +1443,16 @@ class PortalRegistration {
     view.deletion = { offered: may('requestDeletion') };
     view.exportOffered = may('export');
     if (may('withdrawMarketing')) {
-      let lines: Json = [];
-      try {
-        const entry = this.deps.directory().existingUserEntry(who);
-        lines = DomainMap.fieldOf('PersonRecord', 'registrationConsent',
-          (entry && entry.attributes) || {}) || [];
-      } catch (e) {
-        // Not read is not accepted: the withdraw button is not drawn, and
-        // the operation itself still answers a person who asks it.
-        log.debug("Caught in PortalRegistration.selfServiceView(): " +
-          ((e && e.message) || e));
-        lines = [];
-      }
+      // Not read is not accepted: neither form is drawn, and the
+      // operations themselves still answer a person who asks them.
+      const lines = this.consentLinesOf(who) || [];
       const accepted = PortalRegistration.marketingAccepted(lines);
-      view.marketing = { offered: accepted, accepted: accepted };
+      // THE OPT-IN (#1395, rcbj 2026-12-19) beside the withdrawal: offered
+      // to a person who has not accepted, while the realm offers marketing
+      // consent at all.
+      const canAccept = !accepted && may('acceptMarketing');
+      view.marketing = { offered: accepted || canAccept, accepted: accepted,
+                         canAccept: canAccept };
     }
     ctx.json(res, HttpStatus.OK, view);
     log.debug("Leaving PortalRegistration.selfServiceView().");
@@ -1420,7 +1599,8 @@ class PortalRegistration {
     if (!id || !mine) {
       this.note('registration.refuse', 'STS-SREG-0023', 'refused',
         caller.username, NOT_YOURS, {});
-      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0023', NOT_YOURS);
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0023',
+        this.say(ctx, caller, 'notYours'));
       log.debug("Leaving PortalRegistration.endSession(). Not theirs.");
       return;
     }
@@ -1435,12 +1615,13 @@ class PortalRegistration {
     if (!ended) {
       this.note('registration.refuse', 'STS-SREG-0023', 'refused',
         caller.username, NOT_YOURS, {});
-      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0023', NOT_YOURS);
+      ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-SREG-0023',
+        this.say(ctx, caller, 'notYours'));
       log.debug("Leaving PortalRegistration.endSession(). Gone.");
       return;
     }
     ctx.json(res, HttpStatus.OK, { ok: true,
-      message: 'That session was ended.' });
+      message: this.say(ctx, caller, 'sessionEnded') });
     log.debug("Leaving PortalRegistration.endSession().");
   }
 
@@ -1532,8 +1713,17 @@ class PortalRegistration {
         handler: function (req, res, caller: AccountCaller,
                            input): unknown {
           void req;
-          self.withdrawMarketing(ctx, res, caller, input.body);
-          return undefined;
+          return self.withdrawMarketing(ctx, res, caller, input.body);
+        } },
+      // THE OPT-IN (#1395, rcbj 2026-12-19), the withdrawal's twin.
+      { method: 'POST', path: base + '/marketing/accept',
+        operationId: 'postSelfServiceMarketingAccept', access: 'person',
+        recentAuth: true,
+        body: MARKET_ACCEPT_BODY,
+        handler: function (req, res, caller: AccountCaller,
+                           input): unknown {
+          void req;
+          return self.acceptMarketing(ctx, res, caller, input.body);
         } },
       { method: 'GET', path: base + '/export',
         operationId: 'getSelfServiceExport', access: 'person',

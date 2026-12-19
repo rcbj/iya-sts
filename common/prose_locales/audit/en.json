@@ -216,6 +216,7 @@
   "audit.actions.directory.bind.label": "A bind",
   "audit.actions.directory.unbind.label": "A bound connection ended with an Unbind",
   "audit.actions.directory.disconnect.label": "A bound connection closed without an Unbind",
+  "audit.actions.directory.memberof-dropped.label": "The memberOf upgrade dropped a value an entry had written for itself that its group did not list",
   "audit.actions.application.create.label": "An application was seen for the first time",
   "audit.actions.application.secret-revealed.label": "A credential of an application was revealed to an administrator",
   "audit.actions.application.export.label": "An application was exported to an LDIF file",

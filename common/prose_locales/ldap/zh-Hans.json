@@ -740,8 +740,8 @@
     "text": "AuthZEN 访问请求回调（#1180）：此客户端作为 AuthZEN PEP 可指定为访问请求 callback.endpoint 的 https URL——每个值一个，须完全匹配。指定其他任何 URL 的请求都会被拒绝；本服务绝不会仅凭请求中的 URL 就向其发起回调。由管理员设置，绝不由调用方设置。"
   },
   "applications.schema.attributes.appAuthzenCallbackConfig.what": {
-    "en": "ef3c61a4ecc70072",
-    "text": "AUTHZEN 回调重试（#1202）：一条已登记的回调 URL，以及为它覆盖 authzen.callbackAttempts 和 authzen.callbackBackoffS 的尝试次数与退避。值是该 URL，然后是 attempts=N（1 到 20）和 backoff=S（60 到 86400），二者可只写其一或都写。该 URL 也必须是一个 appAuthzenCallbackUri 值。缺省时，该 URL 使用领域的设置。由管理员设置，绝不由调用方设置。"
+    "en": "7f51a7867c109eda",
+    "text": "AUTHZEN 回调重试（#1202）：一条已登记的回调 URL，以及为它覆盖 authzen.callbackAttempts 和 authzen.callbackBackoffS 的尝试次数与退避。值是该 URL，然后是 attempts=N（1 到 20）、backoff=S（60 到 86400）和 subscribe，可写其中任意几项；在 authzen.accessRequestStandingCallbacks 开启时，subscribe（#2022，最多一个 URL）使该 URL 成为对该应用程序未附带回调提交的每个访问申请的常设订阅。该 URL 也必须是一个 appAuthzenCallbackUri 值。缺省时，该 URL 使用领域的设置。由管理员设置，绝不由调用方设置。"
   },
   "applications.schema.attributes.oauthStepUpAcrValues.what": {
     "en": "9255177cf4802d85",
@@ -1168,8 +1168,8 @@
     "text": "声明中携带每个组的名称还是完整 DN，覆盖 groups.claimValue。依赖方确实各不相同：一个按 `cn` 匹配，下一个则是针对 LDAP DN 编写的。"
   },
   "applications.schema.attributes.appGroupsClaimFromMemberOf.what": {
-    "en": "a49254d4644665d9",
-    "text": "为此应用从何处读取组，覆盖 groups.claimFromMemberOf——此人的 memberOf 属性，或对组容器的搜索。在此目录中两者一致；区分它们是值得的，因为真实目录的 memberOf 可能滞后。"
+    "en": "2b12b14d43e5c22a",
+    "text": "已停用并被忽略（#1622）。它曾覆盖 groups.claimFromMemberOf，后者也随之停用：个人自身的 memberOf 从不被信任，因此无论此处为何值，组声明都携带列出此人的组。携带它的条目仍可加载；请将其删除。"
   },
   "applications.schema.attributes.wsfedAssertionLifetimeMin.what": {
     "en": "9a4a30909e2c05ca",

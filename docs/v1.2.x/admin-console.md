@@ -1329,12 +1329,11 @@ next identity provider will send DNs — has never run that code.
   always got.
 * **Membership is read per token and never cached**: an `ldapmodify` changes
   the very next token.
-* **Both membership rules are read** — `member`, `uniqueMember` and
-  `memberUid` from the group's side, and the person's own `memberOf`.
-  `groups.claimFromMemberOf` (on by default) decides whether a `memberOf` a
-  group does not return counts; either way the group must exist here, since a
-  `memberOf` naming nothing must not invent a group. A group listing a DN that
-  is not stored still counts from the group's side.
+* **Membership is what the group lists** — `member`, `uniqueMember` and
+  `memberUid`. The person's own `memberOf` is the directory's back-link of
+  those groups and grants nothing of its own (1.2.0); `groups.claimFromMemberOf`,
+  which chose whether a `memberOf` the group did not return counted, is
+  retired and ignored. A group listing a DN that is not stored still counts.
 * **`groups.claimValue` chooses `cn` or the whole DN**, because an OIDC
   provider usually sends names and Active Directory sends DNs.
 * **A large claim is referenced, not cut** (`groups.claimMaxBytes`, 4096

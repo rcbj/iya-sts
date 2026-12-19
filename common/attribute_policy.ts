@@ -39,7 +39,7 @@
 //
 // **NEVER OFFERED**: `userPassword` (a person may be created with an
 // activation link and no password — the credential is the password policy's
-// question), the binary rows, `memberOf` (it grants console roles) and every
+// question), the binary rows, `memberOf` (the directory's back-link) and every
 // `sts*` attribute (credentials and this service's own records). They are not
 // in the person editor's universe, which is where the offered list comes from.
 //

@@ -325,6 +325,8 @@ declare namespace IyaDomain {
     entryDN?: string;
     stsEntryUuidAlias?: string[];
     memberOf?: string[];
+    memberOfRole?: string[];
+    backLinkVersion?: string;
   }
 
   /**
@@ -350,6 +352,7 @@ declare namespace IyaDomain {
     userinfoUrl?: string;
     emailsUrl?: string;
     jwks?: string;
+    accessTokenAudience?: string;
     trustAnchor?: string;
     signingCertificate?: string;
     responseMode?: string;

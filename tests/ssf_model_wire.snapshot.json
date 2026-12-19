@@ -960,6 +960,36 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+      "name": "Access Request Finished",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it.",
+      "offered": true,
+      "members": [
+       {
+        "name": "task_id",
+        "required": true,
+        "what": "The access request's task id, as its Task Handle names it."
+       },
+       {
+        "name": "status",
+        "required": true,
+        "what": "How it finished."
+       },
+       {
+        "name": "status_endpoint",
+        "required": true,
+        "what": "The task's status endpoint, which the PEP reads with its own credential for the result."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it finished, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -1782,6 +1812,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -1853,6 +1884,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -1886,6 +1918,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -1919,6 +1952,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -1983,6 +2017,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -2036,6 +2071,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -2069,6 +2105,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_delivered": [
@@ -2102,6 +2139,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "delivery": {
@@ -2166,6 +2204,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -2199,6 +2238,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -2232,6 +2272,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -2339,6 +2380,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -2372,6 +2414,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -2405,6 +2448,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -2490,6 +2534,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -2523,6 +2568,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -2556,6 +2602,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -4579,6 +4626,36 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+      "name": "Access Request Finished",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it.",
+      "offered": true,
+      "members": [
+       {
+        "name": "task_id",
+        "required": true,
+        "what": "The access request's task id, as its Task Handle names it."
+       },
+       {
+        "name": "status",
+        "required": true,
+        "what": "How it finished."
+       },
+       {
+        "name": "status_endpoint",
+        "required": true,
+        "what": "The task's status endpoint, which the PEP reads with its own credential for the result."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it finished, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -5401,6 +5478,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5472,6 +5550,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5505,6 +5584,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -5538,6 +5618,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -5602,6 +5683,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -5655,6 +5737,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -5688,6 +5771,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_delivered": [
@@ -5721,6 +5805,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "delivery": {
@@ -5785,6 +5870,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5818,6 +5904,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -5851,6 +5938,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -5958,6 +6046,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -5991,6 +6080,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -6024,6 +6114,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -6109,6 +6200,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -6142,6 +6234,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -6175,6 +6268,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -8198,6 +8292,36 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+      "name": "Access Request Finished",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it.",
+      "offered": true,
+      "members": [
+       {
+        "name": "task_id",
+        "required": true,
+        "what": "The access request's task id, as its Task Handle names it."
+       },
+       {
+        "name": "status",
+        "required": true,
+        "what": "How it finished."
+       },
+       {
+        "name": "status_endpoint",
+        "required": true,
+        "what": "The task's status endpoint, which the PEP reads with its own credential for the result."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it finished, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -9020,6 +9144,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9091,6 +9216,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9124,6 +9250,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9157,6 +9284,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -9221,6 +9349,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -9274,6 +9403,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_requested": [
@@ -9307,6 +9437,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "events_delivered": [
@@ -9340,6 +9471,7 @@
       "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
       "urn:iya:sts:secevent:event-type:tls-certificate-changed",
       "urn:iya:sts:secevent:event-type:pep-policies-changed",
+      "urn:iya:sts:secevent:event-type:access-request-finished",
       "urn:iya:sts:secevent:event-type:announcement"
      ],
      "delivery": {
@@ -9404,6 +9536,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9437,6 +9570,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9470,6 +9604,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -9577,6 +9712,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9610,6 +9746,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9643,6 +9780,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -9728,6 +9866,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_requested": [
@@ -9761,6 +9900,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "events_delivered": [
@@ -9794,6 +9934,7 @@
      "urn:iya:sts:secevent:event-type:spiffe-authority-rotated",
      "urn:iya:sts:secevent:event-type:tls-certificate-changed",
      "urn:iya:sts:secevent:event-type:pep-policies-changed",
+     "urn:iya:sts:secevent:event-type:access-request-finished",
      "urn:iya:sts:secevent:event-type:announcement"
     ],
     "delivery": {
@@ -11830,6 +11971,36 @@
       ]
      },
      {
+      "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+      "name": "Access Request Finished",
+      "family": "sts",
+      "subject": "required",
+      "what": "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it.",
+      "offered": true,
+      "members": [
+       {
+        "name": "task_id",
+        "required": true,
+        "what": "The access request's task id, as its Task Handle names it."
+       },
+       {
+        "name": "status",
+        "required": true,
+        "what": "How it finished."
+       },
+       {
+        "name": "status_endpoint",
+        "required": true,
+        "what": "The task's status endpoint, which the PEP reads with its own credential for the result."
+       },
+       {
+        "name": "event_timestamp",
+        "required": false,
+        "what": "When it finished, in seconds since the epoch."
+       }
+      ]
+     },
+     {
       "uri": "urn:iya:sts:secevent:event-type:announcement",
       "name": "Announcement",
       "family": "sts",
@@ -13729,7 +13900,7 @@
    "verdict": {
     "ok": false,
     "errors": [
-     "\"urn:nope\" is not an event type this service knows. The ones it does are: https://schemas.openid.net/secevent/ssf/event-type/verification, https://schemas.openid.net/secevent/ssf/event-type/stream-updated, https://schemas.openid.net/secevent/caep/event-type/session-revoked, https://schemas.openid.net/secevent/caep/event-type/session-established, https://schemas.openid.net/secevent/caep/event-type/session-presented, https://schemas.openid.net/secevent/caep/event-type/token-claims-change, https://schemas.openid.net/secevent/caep/event-type/credential-change, https://schemas.openid.net/secevent/caep/event-type/assurance-level-change, https://schemas.openid.net/secevent/caep/event-type/device-compliance-change, https://schemas.openid.net/secevent/caep/event-type/risk-level-change, https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required, https://schemas.openid.net/secevent/risc/event-type/account-purged, https://schemas.openid.net/secevent/risc/event-type/account-disabled, https://schemas.openid.net/secevent/risc/event-type/account-enabled, https://schemas.openid.net/secevent/risc/event-type/identifier-changed, https://schemas.openid.net/secevent/risc/event-type/identifier-recycled, https://schemas.openid.net/secevent/risc/event-type/credential-compromise, https://schemas.openid.net/secevent/risc/event-type/opt-in, https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated, https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled, https://schemas.openid.net/secevent/risc/event-type/opt-out-effective, https://schemas.openid.net/secevent/risc/event-type/recovery-activated, https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed, https://schemas.openid.net/secevent/risc/event-type/sessions-revoked, urn:iya:sts:secevent:event-type:signing-key-rotated, urn:iya:sts:secevent:event-type:kerberos-tickets-invalidated, urn:iya:sts:secevent:event-type:federation-key-rotated, urn:iya:sts:secevent:event-type:spiffe-authority-rotated, urn:iya:sts:secevent:event-type:tls-certificate-changed, urn:iya:sts:secevent:event-type:pep-policies-changed, urn:iya:sts:secevent:event-type:announcement."
+     "\"urn:nope\" is not an event type this service knows. The ones it does are: https://schemas.openid.net/secevent/ssf/event-type/verification, https://schemas.openid.net/secevent/ssf/event-type/stream-updated, https://schemas.openid.net/secevent/caep/event-type/session-revoked, https://schemas.openid.net/secevent/caep/event-type/session-established, https://schemas.openid.net/secevent/caep/event-type/session-presented, https://schemas.openid.net/secevent/caep/event-type/token-claims-change, https://schemas.openid.net/secevent/caep/event-type/credential-change, https://schemas.openid.net/secevent/caep/event-type/assurance-level-change, https://schemas.openid.net/secevent/caep/event-type/device-compliance-change, https://schemas.openid.net/secevent/caep/event-type/risk-level-change, https://schemas.openid.net/secevent/risc/event-type/account-credential-change-required, https://schemas.openid.net/secevent/risc/event-type/account-purged, https://schemas.openid.net/secevent/risc/event-type/account-disabled, https://schemas.openid.net/secevent/risc/event-type/account-enabled, https://schemas.openid.net/secevent/risc/event-type/identifier-changed, https://schemas.openid.net/secevent/risc/event-type/identifier-recycled, https://schemas.openid.net/secevent/risc/event-type/credential-compromise, https://schemas.openid.net/secevent/risc/event-type/opt-in, https://schemas.openid.net/secevent/risc/event-type/opt-out-initiated, https://schemas.openid.net/secevent/risc/event-type/opt-out-cancelled, https://schemas.openid.net/secevent/risc/event-type/opt-out-effective, https://schemas.openid.net/secevent/risc/event-type/recovery-activated, https://schemas.openid.net/secevent/risc/event-type/recovery-information-changed, https://schemas.openid.net/secevent/risc/event-type/sessions-revoked, urn:iya:sts:secevent:event-type:signing-key-rotated, urn:iya:sts:secevent:event-type:kerberos-tickets-invalidated, urn:iya:sts:secevent:event-type:federation-key-rotated, urn:iya:sts:secevent:event-type:spiffe-authority-rotated, urn:iya:sts:secevent:event-type:tls-certificate-changed, urn:iya:sts:secevent:event-type:pep-policies-changed, urn:iya:sts:secevent:event-type:access-request-finished, urn:iya:sts:secevent:event-type:announcement."
     ],
     "warnings": []
    }
@@ -15157,6 +15328,58 @@
   },
   {
    "kind": "row",
+   "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+   "name": "Access Request Finished",
+   "family": "sts",
+   "subject": "required",
+   "required": [
+    "task_id",
+    "status",
+    "status_endpoint"
+   ],
+   "members": [
+    {
+     "name": "task_id",
+     "required": true,
+     "type": "string",
+     "what": "The access request's task id, as its Task Handle names it."
+    },
+    {
+     "name": "status",
+     "required": true,
+     "type": "enum",
+     "values": [
+      "approved",
+      "denied",
+      "expired",
+      "cancelled",
+      "failed"
+     ],
+     "what": "How it finished."
+    },
+    {
+     "name": "status_endpoint",
+     "required": true,
+     "type": "string",
+     "what": "The task's status endpoint, which the PEP reads with its own credential for the result."
+    },
+    {
+     "name": "event_timestamp",
+     "required": false,
+     "type": "number",
+     "what": "When it finished, in seconds since the epoch."
+    }
+   ],
+   "generated": {
+    "task_id": "",
+    "status": "approved",
+    "status_endpoint": "",
+    "event_timestamp": "<epoch>"
+   },
+   "what": "NON-SPEC, this service's own (#2022), pending the AuthZEN drafts: the CALLBACK companion permits deployment-level event subscriptions and leaves them to companion specifications, none of which exists. An AuthZEN access request the application named by the subject submitted finished: approved, denied, expired, cancelled or failed. It carries NO result and no approval: the PEP reads the task's status endpoint, with its own credential, before it enforces anything. Sent once per status across the cluster, to the streams the application owns, while authzen.accessRequestSignals is on and the application's ssfAllowedEvents allows it."
+  },
+  {
+   "kind": "row",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
    "name": "Announcement",
    "family": "sts",
@@ -15519,6 +15742,13 @@
   {
    "kind": "transmit",
    "mode": "development",
+   "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "development",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
    "ok": true,
    "errors": []
@@ -15736,6 +15966,13 @@
   {
    "kind": "transmit",
    "mode": "product",
+   "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "product",
    "uri": "urn:iya:sts:secevent:event-type:announcement",
    "ok": true,
    "errors": []
@@ -15947,6 +16184,13 @@
    "kind": "transmit",
    "mode": "defects",
    "uri": "urn:iya:sts:secevent:event-type:pep-policies-changed",
+   "ok": true,
+   "errors": []
+  },
+  {
+   "kind": "transmit",
+   "mode": "defects",
+   "uri": "urn:iya:sts:secevent:event-type:access-request-finished",
    "ok": true,
    "errors": []
   },

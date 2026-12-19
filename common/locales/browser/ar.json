@@ -33,6 +33,7 @@
   "leaving.newTab": "يُفتح في علامة تبويب جديدة.",
   "leaving.continue": "متابعة",
   "leaving.cancel": "إلغاء",
+  "leaving.remember": "لا تسأل مرة أخرى عن {origin} خلال هذه الجلسة",
   "mask.show": "إظهار",
   "mask.hide": "إخفاء",
   "mask.showLabel": "إظهار قيمة {name}",

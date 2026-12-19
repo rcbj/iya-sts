@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "चालू होने पर, ब्राउज़र नेविगेशन जो पंजीकृत रिलाइंग पार्टी या फ़ेडरेशन साथी की ओर जाता, उस पते को दिखाने वाले पृष्ठ पर रुकता है, जारी रखें और रद्द करें के साथ। इसमें प्राधिकरण पुनर्निर्देशन, फ़ॉर्म पोस्ट, SAML या WS-Federation उत्तर, फ़ेडरेशन हैंड-ऑफ़ और साइन-आउट के बाद का पुनर्निर्देशन आता है। बंद होने पर ये छलांग तुरंत निकल जाती हैं, जो विकास का डिफ़ॉल्ट है। जो प्रोग्राम ब्राउज़र के नेविगेशन हेडर नहीं भेजता, उसे दोनों स्थितियों में आगे भेजा जाता है, और इस सेवा का पता नहीं पूछता। उत्पाद मोड डिफ़ॉल्ट रूप से चालू है।"
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "किसी व्यक्ति को उनकी चुनी हुई साइट के लिए छोड़ने की सूचना छोड़ने दें"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "चालू होने पर, किसी लिंक या प्रोटोकॉल रीडायरेक्ट के इस सेवा को छोड़ने से पहले दिखाई जाने वाली सूचना में एक बॉक्स होता है, जिस पर निशान नहीं लगा होता, जो व्यक्ति के उस पर निशान लगाकर जारी रखने के बाद सत्र के शेष समय के लिए उस साइट की सूचना छोड़ देता है। यह साइट (उसकी स्कीम, होस्ट और पोर्ट), साइन इन किए हुए व्यक्ति और केवल इस साइन-ऑन सत्र के लिए रखा जाता है, और साइन आउट पर भुला दिया जाता है। रद्द करें कभी नहीं रखा जाता। बंद होने पर कोई बॉक्स नहीं दिखाया जाता और हर सूचना फिर से पूछती है।"
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "कंसोल और पोर्टल में संवेदनशील मान छिपाएँ"
@@ -9855,6 +9863,14 @@
     "en": "35e36ca0ed814838",
     "text": "AuthZEN Access Request Catalog प्रोफ़ाइल, खंड 8 (#2022) के Catalog Item सदस्य: किसी अधिकार का risk_level और owner, advice के entitlement-risk और entitlement-owner (value|text) से, और granted: true जहाँ subject के पास पहले से उसका एक सक्रिय अनुमोदन है जो उसी कॉलर ने उसी tuple के लिए माँगा था। PEP के लिए केवल जानकारी, कभी निर्णय नहीं। authzen.accessRequestCatalogs आवश्यक है। बंद होने पर item केवल उसका मान और लेबल होता है।"
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "एक्सेस अनुरोधों पर आश्रित कैटलॉग"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog प्रोफ़ाइल के scope_params (#2022): जहाँ advice entitlement-scope items (entitlement|value|label) देता है, वहाँ Catalogs Document एक दूसरा फ़ील्ड requested_access.entitlement_scope नामित करता है, जिसका Catalog Endpoint चुने गए अधिकार से सीमित होता है (स्वीकृत एकमात्र scope पैरामीटर), और सबमिशन को उस अधिकार के लिए उसके items में से एक चुनना होगा। अनुमोदन इसे विश्वसनीय तथ्य के रूप में नीति तक ले जाता है। authzen.accessRequestCatalogs आवश्यक है। बंद होने पर advice के items अनदेखे किए जाते हैं।"
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "एक्सेस अनुरोधों में कार्य करने वाले पक्ष"
@@ -9870,6 +9886,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "किसी actor के अनुसार अनुमोदन की रूटिंग (#2022, AuthZEN Actor Delegation प्रोफ़ाइल, खंड 3): जहाँ किसी अनुरोध-योग्य अस्वीकृति का advice approver-actor-owners का नाम लेता है, वहाँ इस क्षेत्र के हर उस एप्लिकेशन या सेवा खाते के स्वामी, जिसका नाम अनुरोध की सत्यापित client.actor श्रृंखला लेती है, भी अनुमोदक होते हैं: सूचीबद्ध, मेल द्वारा सूचित और एक्सेस-नियंत्रण नीति के अंतर्गत पात्र। authzen.accessRequestActor आवश्यक है। बंद होने पर वह advice किसी को रूट नहीं होता।"
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "एक्सेस अनुरोधों पर actor assertions"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "actor श्रृंखला का इस सेवा का अपना प्रमाण (#2022), AuthZEN Actor Delegation प्रोफ़ाइल आने तक: client.actor.assertion, एक JWT जिसका iss श्रृंखला (sub, फिर act) की पुष्टि करता है, जिसका audience इस क्षेत्र का एक्सेस अनुरोध एंडपॉइंट है, azp सबमिट करने वाला PEP, अधिकतम दस मिनट जीवित, एक बार उपयोग किया जाता है। उन कुंजी सेटों के विरुद्ध जाँचा जाता है जिन्हें authzen-actor-assertion truststore उपयोग-मामला नामित करता है और जो actor-issuer:<iss> से बंधे हैं। authzen.accessRequestActor आवश्यक है। बंद होने पर सदस्य अनदेखा किया जाता है।"
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9894,6 +9918,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "एक थोक एक्सेस अनुरोध में अधिकतम कितने items हो सकते हैं (#1204)। हर एक authzen.accessRequestMaxPending में गिना जाता है।"
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "एक्सेस अनुरोधों की स्थायी सदस्यताएँ"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "इस सेवा की अपनी परिनियोजन-स्तर की ईवेंट सदस्यता (#2022), AuthZEN ड्राफ़्ट आने तक: set-callbacks में subscribe चिह्नित किसी एप्लिकेशन का callback URL (अधिकतम एक) उस हर एक्सेस अनुरोध का हर ईवेंट प्राप्त करता है जिसे एप्लिकेशन अपने callback के बिना सबमिट करता है, अनुरोध के callback की तरह भेजा और पुनः आज़माया जाता है, पूरे क्लस्टर में प्रति ईवेंट एक बार। बंद होने पर चिह्न रखा जाता है और अनदेखा किया जाता है।"
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Shared Signals पर एक्सेस अनुरोध ईवेंट"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Shared Signals पर इस सेवा की अपनी परिनियोजन-स्तर की ईवेंट सदस्यता (#2022), AuthZEN ड्राफ़्ट आने तक: किसी एप्लिकेशन द्वारा सबमिट किया गया हर एक्सेस अनुरोध समाप्त होने पर urn:iya:sts:secevent:event-type:access-request-finished उन streams को भेजता है जिनका स्वामी एप्लिकेशन है, पूरे क्लस्टर में प्रति स्थिति एक बार। यह task और उसका स्थिति एंडपॉइंट ले जाता है, परिणाम कभी नहीं। बंद होने पर कुछ नहीं भेजा जाता।"
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11212,12 +11252,12 @@
     "text": "क्या प्रत्येक मान समूह का सामान्य नाम (`developers`) है या उसका पूरा DN (`cn=developers,ou=groups,dc=example,dc=com`)। दोनों वह हैं जो किसी का वास्तविक पहचान प्रदाता करता है — OIDC प्रदाता आमतौर पर नाम भेजता है और Active Directory DN भेजता है — और जिस क्लाइंट ने उनमें से केवल एक को पढ़ा है उसने दूसरा पथ कभी नहीं चलाया।"
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "प्रविष्टि के अपने memberOf पर विश्वास करें"
+    "en": "3ce1c3f52d3c2951",
+    "text": "प्रविष्टि के अपने memberOf पर विश्वास करें (सेवानिवृत्त, अनदेखा)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "क्या व्यक्ति के अपने `memberOf` द्वारा नामित समूह सदस्यता गिना जाए जब समूह प्रविष्टि उन्हें वापस सूचीबद्ध न करे। इस निर्देशिका में कुछ भी memberOf बनाए नहीं रखता — यह मानक विशेषता भी नहीं है — इसलिए उसे लिखने वाला क्लाइंट ठीक वही असहमति बनाता है, और /admin/groups आंशिक रूप से उसे दिखाने के लिए है। यह सेटिंग तय करती है कि टोकन किस पक्ष पर विश्वास करे। डिफ़ॉल्ट रूप से चालू, क्योंकि जिस क्लाइंट ने memberOf लिखा और कोई क्लेम नहीं पाया उसे कारण नहीं बताया गया; बंद होने पर समूह प्रविष्टि ही एकमात्र प्राधिकार रहती है। दोनों तरह समूह को यहाँ मौजूद होना होगा — कुछ भी न नामित करने वाला memberOf टोकन में डालने के लिए समूह नहीं गढ़ता।"
+    "en": "2fb69449ede4dcb2",
+    "text": "2026-12-19 को सेवानिवृत्त और अनदेखा किया गया। व्यक्ति के अपने memberOf पर कभी विश्वास नहीं किया जाता: निर्देशिका इसे उन समूहों से बनाए रखती है जो उसे सूचीबद्ध करते हैं, कोई क्लाइंट इसे नहीं लिख सकता, और समूह दावा केवल उन समूहों को ले जाता है जो व्यक्ति को सूचीबद्ध करते हैं। सेटिंग अभी भी स्वीकार है, इसलिए जो कॉन्फ़िगरेशन इसे नाम देता है वह प्रारंभ होता रहता है; चालू होने पर यह कुछ नहीं बदलता और प्रति प्रक्रिया एक बार लॉग होता है (STS-REG-0381)। इसे हटाएँ।"
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14558,6 +14598,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "शर्तें बदलने पर फिर से पूछें"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "जिस व्यक्ति की दर्ज स्वीकृति में शर्तों या गोपनीयता सूचना का वह संस्करण है जो अभी आवश्यक संस्करण से पुराना है, उससे साइन-इन स्क्रीन पर साइन इन करने के बाद, सत्र शुरू होने से पहले, नया संस्करण स्वीकार करने को कहा जाता है। अस्वीकार करने पर कोई सत्र शुरू नहीं होता। जिस व्यक्ति की कोई स्वीकृति दर्ज नहीं है, उससे नहीं पूछा जाता। इसके लिए सेल्फ़-सर्विस चालू होना चाहिए।"
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

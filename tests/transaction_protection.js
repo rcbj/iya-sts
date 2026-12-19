@@ -32,7 +32,8 @@ function run(t) {
       'decideAccessRequest', 'enrolKey', 'issueSshCertificate',
       'linkClaimSource', 'makeKeytab', 'postEmail',
       'postSelfServiceDeletion', 'postSelfServiceLinksStart',
-      'postSelfServiceLinksUnlink', 'postSelfServiceMarketingWithdraw',
+      'postSelfServiceLinksUnlink', 'postSelfServiceMarketingAccept',
+      'postSelfServiceMarketingWithdraw',
       'postSelfServiceMechanismsRemove', 'postSelfServiceProfile',
       'postSelfServiceSessionsEnd', 'postTransactionsProbe',
       'postTransactionsProbeNavigation', 'removeIssuedCredential', 'removeKey',
@@ -63,6 +64,7 @@ function run(t) {
     ],
     authn: [
       'answerConsent', 'changePassword', 'checkCode', 'checkEmailedCode',
+      'answerTerms',
       'checkFactorPassword', 'chooseRoles', 'chooseSignOutAccount',
       'confirmAppEnrolment', 'finishPasskeyStep',
       'postAuthnRegisterNative', 'postAuthnRegisterStart',

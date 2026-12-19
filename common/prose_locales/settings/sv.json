@@ -411,6 +411,14 @@
     "en": "04e34ff1f243978f",
     "text": "På stannar en webbläsarnavigering som skulle lämna mot en registrerad förlitande part eller en federationspartner på en sida som visar adressen, med Fortsätt och Avbryt. Det omfattar en auktoriseringsomdirigering, ett formulär, ett SAML- eller WS-Federation-svar, en federationsöverlämning och en omdirigering efter utloggning. Av lämnar de genast, vilket är standard i utveckling. Ett program som inte skickar en webbläsares navigeringshuvuden skickas vidare i båda fallen, och en adress på den här tjänsten frågar inte. Produktläge är på som standard."
   },
+  "security.leavingNoticeRemember|label": {
+    "en": "a19ac8774e413a99",
+    "text": "Låt en person hoppa över lämnameddelandet för en webbplats som de har valt"
+  },
+  "security.leavingNoticeRemember|description": {
+    "en": "0c3d6194b33f522a",
+    "text": "På har meddelandet som visas innan en länk eller en protokollomdirigering lämnar den här tjänsten en ruta, inte ikryssad, som hoppar över meddelandet för den webbplatsen under resten av sessionen när personen fortsätter med den ikryssad. Det sparas för webbplatsen (dess schema, värd och port), för den inloggade personen och endast för den här inloggningssessionen, och det glöms vid utloggning. Avbryt sparas aldrig. Av visas ingen ruta och varje meddelande frågar igen."
+  },
   "security.maskSensitiveValues|label": {
     "en": "b348c1e0e4552861",
     "text": "Maskera känsliga värden i konsolen och portalen"
@@ -9855,6 +9863,14 @@
     "en": "35e36ca0ed814838",
     "text": "Catalog Item-medlemmarna i AuthZEN Access Request Catalog-profilen, avsnitt 8 (#2022): en behörighets risk_level och owner, från advicens entitlement-risk och entitlement-owner (value|text), och granted: true där subjektet redan har ett gällande godkännande av den, begärt av samma anropare för samma tupel. Informativt för PEP:en, aldrig ett beslut. Kräver authzen.accessRequestCatalogs. Av: en post är bara sitt värde och sin etikett."
   },
+  "authzen.accessRequestCatalogScopes|label": {
+    "en": "ec39e55d00b93d67",
+    "text": "Beroende katalog i åtkomstbegäranden"
+  },
+  "authzen.accessRequestCatalogScopes|description": {
+    "en": "e1210d7ae2325f9a",
+    "text": "AuthZEN Access Request Catalog-profilens scope_params (#2022): där advicen ger entitlement-scope-poster (entitlement|value|label) namnger Catalogs Document ett andra fält, requested_access.entitlement_scope, vars Catalog Endpoint avgränsas av den valda behörigheten (den enda scope-parameter som accepteras), och en inlämning måste välja en av dess poster för den behörigheten. Godkännandet för den till policyn som ett betrott faktum. Kräver authzen.accessRequestCatalogs. Av: advicens poster ignoreras."
+  },
   "authzen.accessRequestActor|label": {
     "en": "746cf58e932ffdab",
     "text": "Agerande parter i åtkomstbegäranden"
@@ -9870,6 +9886,14 @@
   "authzen.accessRequestActorRouting|description": {
     "en": "54d24710f5958249",
     "text": "Dirigering av godkännandet efter en aktör (#2022, AuthZEN Actor Delegation-profilen, avsnitt 3): där advicen i ett begärbart avslag nämner approver-actor-owners är ägarna till varje program eller tjänstekonto i den här sfären som begärans verifierade client.actor-kedja nämner också godkännare: listade, aviserade per e-post och behöriga enligt åtkomstkontrollpolicyn. Kräver authzen.accessRequestActor. Av: den advicen dirigeras till ingen."
+  },
+  "authzen.accessRequestActorAssertions|label": {
+    "en": "5b1526053ebdca2c",
+    "text": "Aktörsintyg i åtkomstbegäranden"
+  },
+  "authzen.accessRequestActorAssertions|description": {
+    "en": "26d8af826bc92265",
+    "text": "Den här tjänstens eget bevis för en aktörskedja (#2022), i väntan på AuthZEN Actor Delegation-profilen: client.actor.assertion, en JWT vars iss går i god för kedjan (sub, sedan act), med den här sfärens endpoint för åtkomstbegäranden som audience, azp den inlämnande PEP:en, giltig högst tio minuter, förbrukad en gång. Verifieras mot de nyckeluppsättningar som truststore-användningsfallet authzen-actor-assertion namnger och som är bundna till actor-issuer:<iss>. Kräver authzen.accessRequestActor. Av: medlemmen ignoreras."
   },
   "authzen.accessRequestBulk|label": {
     "en": "626b8aa6d7729f4b",
@@ -9894,6 +9918,22 @@
   "authzen.accessRequestMaxBulkItems|description": {
     "en": "9a1f15e576f964cb",
     "text": "Det största antalet poster en åtkomstbegäran i klump får ha (#1204). Var och en räknas mot authzen.accessRequestMaxPending."
+  },
+  "authzen.accessRequestStandingCallbacks|label": {
+    "en": "49630dd225b3d97a",
+    "text": "Stående prenumerationer på åtkomstbegäranden"
+  },
+  "authzen.accessRequestStandingCallbacks|description": {
+    "en": "9b7b1455ab1efb54",
+    "text": "Den här tjänstens egen händelseprenumeration på driftsättningsnivå (#2022), i väntan på AuthZEN-utkasten: ett programs callback-URL markerad subscribe i set-callbacks (högst en) tar emot varje händelse för varje åtkomstbegäran som programmet lämnar in utan egen callback, skickad och omförsökt som en begärans callback, en gång per händelse i hela klustret. Av: markeringen behålls och ignoreras."
+  },
+  "authzen.accessRequestSignals|label": {
+    "en": "e912f754e1f4bb1d",
+    "text": "Händelser för åtkomstbegäranden via Shared Signals"
+  },
+  "authzen.accessRequestSignals|description": {
+    "en": "f3ea982b3b753b3f",
+    "text": "Den här tjänstens egen händelseprenumeration på driftsättningsnivå via Shared Signals (#2022), i väntan på AuthZEN-utkasten: varje åtkomstbegäran som ett program lämnat in skickar urn:iya:sts:secevent:event-type:access-request-finished till de strömmar programmet äger när den är klar, en gång per status i hela klustret. Den bär uppgiften och dess status-endpoint, aldrig resultatet. Av: inget skickas."
   },
   "authzen.callbackAttempts|label": {
     "en": "386af3a6b939029e",
@@ -11212,12 +11252,12 @@
     "text": "Om varje värde är gruppens common name (`developers`) eller hela dess DN (`cn=developers,ou=groups,dc=example,dc=com`). Båda är vad någons verkliga identitetsleverantör gör — en OIDC-leverantör skickar vanligen namn och Active Directory skickar DN — och en klient som bara har tolkat det ena har aldrig kört den andra vägen."
   },
   "groups.claimFromMemberOf|label": {
-    "en": "cd2591644e4a0713",
-    "text": "Tro på en posts egen memberOf"
+    "en": "3ce1c3f52d3c2951",
+    "text": "Tro på en posts egen memberOf (pensionerad, ignoreras)"
   },
   "groups.claimFromMemberOf|description": {
-    "en": "5f61809aa07c4db6",
-    "text": "Om en grupp som anges av PERSONENS egen `memberOf` räknas som medlemskap när gruppposten inte listar personen tillbaka. Inget i den här katalogen underhåller memberOf — det är inte ens ett standardattribut — så en klient som skriver det skapar precis den oenigheten, och /admin/groups finns delvis för att VISA den. Den här inställningen avgör vilken sida av den en token tror på. På som standard, eftersom en klient som skrev memberOf och inte fick något anspråk inte har fått veta något om varför; av är hur gruppposten förblir den enda auktoriteten. I båda fallen måste gruppen FINNAS här — en memberOf som inte anger någonting hittar inte på en grupp att lägga i en token."
+    "en": "2fb69449ede4dcb2",
+    "text": "PENSIONERAD 2026-12-19 OCH IGNORERAS. En persons egen memberOf tros aldrig: katalogen håller den utifrån de grupper som listar personen, ingen klient får skriva den, och ett gruppanspråk bär de grupper som listar en person och inget annat. Inställningen accepteras fortfarande, så en konfiguration som nämner den startar ändå; påslagen ändrar den ingenting och loggas en gång per process (STS-REG-0381). Ta bort den."
   },
   "groups.claimMaxBytes|label": {
     "en": "c2a99644d1978aa0",
@@ -14558,6 +14598,14 @@
   "selfService.marketingConsent|description": {
     "en": "636c457d9f5ad8eb",
     "text": "Registration may offer an optional marketing checkbox. It does not deny registration. Withdrawal stays available after this is turned off, while Self-service stays on."
+  },
+  "selfService.reacceptance|label": {
+    "en": "1b0053d7409359a6",
+    "text": "Fråga igen när villkoren ändras"
+  },
+  "selfService.reacceptance|description": {
+    "en": "0ba0534a718ef5ae",
+    "text": "En person vars registrerade godkännande anger en äldre version av villkoren eller integritetsmeddelandet än den som krävs nu ombeds godkänna den nya efter inloggningen på inloggningsskärmen, innan sessionen startar. Att avböja startar ingen session. En person utan registrerat godkännande tillfrågas inte. Kräver att självbetjäning är på."
   },
   "selfService.botProtection|label": {
     "en": "1b0937939011505a",

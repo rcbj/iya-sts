@@ -107,11 +107,11 @@ namespace IyaSts.Directory;
   // group membership as Active Directory and most directories in the wild
   // implement it, and it has never been standardised —
   // draft-ietf-ldapext-memberof expired. It cannot go in this service's own
-  // list either, because this service did not invent it: a client writes it,
-  // and /admin/groups reports the disagreement when an entry's own memberOf
-  // names a group that does not list it back. NOTHING HERE MAINTAINS IT — that
-  // page says so, and the spelling being conventional must not be read as the
-  // attribute being managed.
+  // list either, because this service did not invent it. SINCE #1622 THE
+  // DIRECTORY MAINTAINS IT from the groups' own lists, as Active Directory's
+  // back-link and OpenLDAP's memberof overlay do, and no client writes it
+  // (`ldap/back_links.ts`). Until then a client wrote it and /admin/groups
+  // reported the disagreement.
   "memberOf",
 
   // SCHAC, the SCHema for ACademia (REFEDS), whose OIDs are under
@@ -393,6 +393,11 @@ namespace IyaSts.Directory;
   // write these; they are operational, like stsProvisionedBy.
   "stsRegistrationStatus", "stsRegistrationApprovedAt",
   "stsRegistrationConsent", "stsDeletionRequestedAt",
+  // THE BACK-LINKS (#1622). `memberOf`'s pair for the roles: every role entry
+  // that names this one. And on a realm's base entry, the back-link scheme
+  // its directory has been brought to. The directory writes both, from the
+  // roles and the repair; an LDAP client cannot (`ldap/back_links.ts`).
+  "stsMemberOfRole", "stsBackLinkVersion",
   // A LOGIN NAME BESIDE THE UID (#644). The live values are what
   // usernameKeysOf indexes. The pending triple is one address waiting for
   // /portal/verify-pseudonym, and it is not a name until that link is spent.

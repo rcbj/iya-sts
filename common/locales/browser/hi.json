@@ -33,6 +33,7 @@
   "leaving.newTab": "यह एक नए टैब में खुलता है।",
   "leaving.continue": "जारी रखें",
   "leaving.cancel": "रद्द करें",
+  "leaving.remember": "इस सत्र के दौरान {origin} के लिए फिर से न पूछें",
   "mask.show": "दिखाएँ",
   "mask.hide": "छिपाएँ",
   "mask.showLabel": "{name} का मान दिखाएँ",

@@ -1449,6 +1449,61 @@ token says a client was AUTHORIZED, not that a person signed in just now. It is
 supported because real deployments do it, and **it warns on every sign-in**,
 because doing it silently would be this repository teaching the mistake.
 
+### A PARTNER'S JWT ACCESS TOKEN IS HELD TO RFC 9068 (#2980, 2026-12-19)
+
+**Where the relationship reads the person off a JWT access token, it is that
+token's RESOURCE SERVER, and RFC 9068 section 4 is what a resource server
+must check.** `finishOauth2()` did steps 2, 3 and 5 through
+`verifyForeignJwt()` (issuer, signature, expiry) and not steps 1 and 4, so a
+token the partner minted for ANY of its APIs — or an ID Token signed by the
+same key — signed a person in here. `FederationSp.accessTokenRefusal()` now
+does both, after the signature, in every mode (oauth-oidc/CLAUDE.md 3ah's
+reasoning: the profile is what the token IS, and this service's own resource
+servers check it in every mode too):
+
+| Step | Refusal |
+|---|---|
+| 1, the header `typ` is `at+jwt`, read and compared through `jwt_access_token.ts` (RFC 7515 4.1.9's case and `application/` rules) | `STS-FED-0272` |
+| 4, `aud` contains `fedAccessTokenAudience`, compared WHOLE (an array is any-of) | `STS-FED-0273` |
+| 4 with nothing to compare — the field cleared while a sign-in was at the partner | `STS-FED-0274` |
+
+**`fedAccessTokenAudience` HAS NO DEFAULT, AND THE KEYS WITHOUT IT ARE NOT
+READY.** Nothing here can be derived: section 3's default audience is the
+authorization server's choice and unknown to the client, and `fedClientId`
+names the client, not a resource — a token addressed to its own client is
+exactly the confusion step 4 exists to stop. So `readinessOf()` names the
+field once `fedJwks` or `fedJwksUri` is set on an `oauth2` relationship (the
+keys are what select the JWT path; without them the token goes to
+`fedUserinfoUrl` and is never read, and nothing changes there). That turned
+existing relationships of this kind not-ready on upgrade, and was meant to:
+the alternative was a default that let the gap stay open.
+
+**ONE VALUE, NOT A LIST.** A relationship is one resource server with one
+identifier, and the identifier is also what is ASKED for (below); a list
+would widen what is accepted to tokens addressed to several APIs, which is
+the thing being closed.
+
+**THE AUDIENCE IS ASKED FOR AS WELL AS CHECKED, WHERE THE SPECIFICATION
+ALLOWS IT.** An absolute URI with no fragment is sent as RFC 8707's
+`resource` in the authorization request (`authorizationParams()`) and the
+token request (`redeemCode()`), through `FederationSp.resourceIndicatorOf()`
+— the standard way to have a token minted for a resource. A partner that does
+not implement RFC 8707 ignores it (RFC 6749 section 3.1), and one that does
+and does not know the resource answers `invalid_target`, which is right: the
+token it would otherwise mint could not pass step 4. **A value that is not an
+absolute URI is checked and NOT sent**, because RFC 8707 section 2 takes
+nothing else and sending it would be an invalid request; partners address
+tokens by an API's name too — this service's own authorization server does,
+when a scope names another application's client id (oauth-oidc/CLAUDE.md,
+*A SCOPE THAT NAMES ANOTHER APPLICATION IS AN AUDIENCE TOO*), so a
+relationship to an iya-sts realm whose `fedScope` names `hrcloud-api` sets
+the audience to `hrcloud-api`. `resource` is not added to
+`RESERVED_AUTHORIZE_PARAMS`: an administrator's `fedAuthorizeParams`
+`resource=` is still sent where this service sends none, and never beside
+the one it does (`authorizationParams()` sets its own first).
+
+Tests: `tests/federation_jit.js` 7c-7j.
+
 ---
 
 ## THE ERROR AND OUTCOME PAGES OF THIS SERVICE'S OWN FLOWS (#580, 2026-10-12)

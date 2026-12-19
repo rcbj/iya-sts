@@ -33,6 +33,7 @@
   "leaving.newTab": "它將在新分頁中開啟。",
   "leaving.continue": "繼續",
   "leaving.cancel": "取消",
+  "leaving.remember": "本次工作階段期間不再詢問 {origin}",
   "mask.show": "顯示",
   "mask.hide": "隱藏",
   "mask.showLabel": "顯示 {name} 的值",

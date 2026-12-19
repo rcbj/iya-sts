@@ -235,6 +235,10 @@
     "en": "e5d612d3437f7654",
     "text": "Las claves públicas del socio como documento JWKS, textualmente. Se lee ANTES que fedJwksUri y nunca se actualiza, así que una relación que lleva esto no hace ninguna solicitud saliente de claves."
   },
+  "fed.schema.attributes.fedAccessTokenAudience.what": {
+    "en": "50a52dbedba3ae5b",
+    "text": "SOLO OAUTH 2.0 SIMPLE, Y OBLIGATORIO CUANDO fedJwks O fedJwksUri ESTÁ DEFINIDO (#2980). El identificador que esta relación espera para sí misma en el claim aud de un token de acceso JWT: la sección 4 de RFC 9068 convierte a la parte que confía en el servidor de recursos del token, y un servidor de recursos DEBE rechazar un token cuyo aud no contenga su propio identificador (STS-FED-0273), y uno cuyo typ de cabecera no sea at+jwt (STS-FED-0272). Sin él, un token que el socio emitió para cualquiera de sus otras API iniciaría aquí la sesión de una persona, así que una relación que lee tokens de acceso JWT no está lista hasta que se define. Un URI absoluto se envía además como parámetro resource de RFC 8707 en las solicitudes de autorización y de token, la forma estándar de pedir al socio esa audiencia; cualquier otro valor (un socio que dirige los tokens al nombre de una API o a un scope) se comprueba y no se envía, porque RFC 8707 solo admite un URI absoluto. Los tokens de acceso opacos leídos mediante fedUserinfoUrl no se ven afectados."
+  },
   "fed.schema.attributes.fedTrustAnchor.what": {
     "en": "c2b143ccd681914e",
     "text": "SOLO OPENID CONNECT. El Entity Identifier de uno de los Trust Anchors de este dominio (/admin/oidfed). Si se establece, el OP nombrado por fedPeer se resuelve a través de su Trust Chain hasta ese ancla, sus endpoints y claves son los metadatos openid_provider que avala la cadena, y este servicio se registra con él AUTOMÁTICAMENTE con su propio Entity Identifier, firmando sus solicitudes y su autenticación en el endpoint de token con su clave ES256 — así que fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId y fedClientSecret no se leen. Si está vacío, la relación se configura a mano como siempre."

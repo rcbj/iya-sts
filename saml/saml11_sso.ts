@@ -1539,7 +1539,8 @@ class Saml11Sso {
   // IN THE PERSON'S LANGUAGE (#539), the words only: `note.t` is the page's
   // translator. No language chooser: the page is drawn mid-flow and no GET
   // redraws it without issuing again — it is on screen for an instant.
-  private postProfilePage(destination, message, target, note, hold?) {
+  private postProfilePage(destination, message, target, note, hold?,
+                          req?) {
     const { log, xmlEscape } = this.deps;
     log.debug("Entering Saml11Sso.postProfilePage(). destination=" +
               destination);
@@ -1559,7 +1560,9 @@ class Saml11Sso {
         t.html('handoff.common.continueToRp') +
         '</button></div>' +
       '</form>' +
-      (hold ? RedirectNotice.cancelMarkup(t) : '') +
+      (hold ? RedirectNotice.rememberControl(req, t, String(destination),
+                                             'saml11-form') +
+              RedirectNotice.cancelMarkup(t) : '') +
       '<div class="meta">' +
       '<div>' + t.html('handoff.common.postingTo',
                        { destination: destination }) + '</div>' +
@@ -1803,7 +1806,8 @@ class Saml11Sso {
                          this.postProfilePage(opts.destination,
                                               Buffer.from(response.xml, 'utf8')
                                                     .toString('base64'),
-                                              opts.target, note, hold), t,
+                                              opts.target, note, hold,
+                                              res.req), t,
                          hold);
     log.debug("Leaving Saml11Sso.deliver(). By form POST.");
   }

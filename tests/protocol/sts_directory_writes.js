@@ -23,10 +23,10 @@
 //      the create; SCIM's door refusing a dangling member as well; the add
 //      idempotent (`changed: false`, one value); no group made as a side
 //      effect, no member added to a person, an empty name refused; the
-//      person never given memberOf; and the group's own mail — set at the
-//      create, refused when not an address (STS-LDAP-0177), set, replaced
-//      and cleared by cn or DN, idempotent, and refused for a group that is
-//      not there (STS-LDAP-0050).
+//      person given memberOf naming the group (#1622); and the group's own
+//      mail — set at the create, refused when not an address
+//      (STS-LDAP-0177), set, replaced and cleared by cn or DN, idempotent,
+//      and refused for a group that is not there (STS-LDAP-0050).
 //   B. A SCIM BULK OF DELETES (tests/directory_bulk_delete.js): every
 //      operation's own status in order (a missing id 404, a person the same
 //      Bulk already deleted 404); the holder of a sign-on session signed
@@ -608,12 +608,17 @@ async function groupMembers(r) {
                 { group: "", member: "dgw-alice-" + STAMP }, null, null,
                 "naming no group");
 
-  log.info("=== A6. nothing is written onto the person ===");
+  log.info("=== A6. the person gains its back-link, and only it ===");
   const held = await read(alice);
   const stored = await read(group.dn);
-  check("the PERSON gained no memberOf", function () {
+  check("the PERSON gained memberOf naming the group (#1622), and only it",
+        function () {
     assert.ok(held, "alice's entry did not read back");
-    assert.ok(!held.memberof, JSON.stringify(Object.keys(held)));
+    const plain = function (dn) {
+      return String(dn).toLowerCase().replace(/,\s+/g, ",");
+    };
+    assert.deepStrictEqual((held.memberof || []).map(plain), [plain(group.dn)],
+                           JSON.stringify(held.memberof));
   });
   check("and the group carries one entryDN at most — never a stored copy " +
         "beside the synthesised one", function () {
