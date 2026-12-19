@@ -2,6 +2,7 @@
 title: "An active-active node logs what its read barrier did for a request when that is worth knowing"
 kind: changed
 issue: 2101
+pr: 3052
 ---
 In `cluster.mode=active-active`, a node now writes an info line starting
 `cluster barrier pass:` when a request waited 250 ms or more for the node
