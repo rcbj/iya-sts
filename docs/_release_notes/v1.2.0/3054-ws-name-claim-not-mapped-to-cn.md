@@ -2,6 +2,7 @@
 title: "Federation no longer maps the AD FS name claim onto cn"
 kind: changed
 issue: 3054
+pr: 3055
 ---
 
 A federation relationship no longer maps
