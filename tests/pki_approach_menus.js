@@ -435,8 +435,11 @@ async function run(t) {
     const html = PkiPage.certificateColumn({ workbench: wb }, wb.draft, tKit);
     const tag = (html.match(/<p class="pki-sig-hint"[^>]*>[^<]*<\/p>/) ||
                  [''])[0];
+    const noneTag = (html.match(/<p class="pki-approach-none"[^>]*>/) ||
+                     [''])[0];
     log.debug("Leaving hintFor().");
     return { shown: !!tag && !/ hidden>/.test(tag), tag: tag,
+             noneShown: !!noneTag && !/ hidden>/.test(noneTag),
              issuer: wb.issuers.filter(function (one) {
                return one.id === signers[issuerIndex];
              })[0] || {} };
@@ -463,6 +466,32 @@ async function run(t) {
   t.check(!hintFor('composite', 3).shown,
           'nor a composite issuer under Composite',
           hintFor('composite', 3).tag);
+  let bothShown = 0;
+  let drawn = 0;
+  for (const modeId of MODES) {
+    for (let i = 0; i < signers.length; i++) {
+      const one = hintFor(modeId, i);
+      drawn += 1;
+      if (one.shown && one.noneShown) {
+        bothShown += 1;
+        t.check(false, 'at most one of the two lines under ' + modeId +
+                ' with signer ' + i, one.tag);
+      }
+    }
+  }
+  t.check(drawn > 0 && bothShown === 0,
+          'at most one of the two lines under the menu is visible, on every ' +
+          'approach and signer: the hint hides the empty menu\'s line',
+          drawn + ' drawn, ' + bothShown + ' with both');
+  const rsaPure = hintFor('pure', 0);
+  t.check(rsaPure.shown && !rsaPure.noneShown,
+          'an RSA issuer under Pure shows the hint and not the old line',
+          rsaPure.tag);
+  const mldsaClassical = hintFor('classical', 2);
+  t.check(!mldsaClassical.shown && mldsaClassical.noneShown,
+          'an ML-DSA issuer under Classical only keeps the old line: the ' +
+          'menu is empty and no post-quantum family is allowed',
+          mldsaClassical.tag);
   const ownKey = PkiPage.signerHintText(PkiPage.signerShortfall(
     PkiPage.menusOf(authoring.view(PARITY, rootDraft(PARITY, 'any'))),
     'any', 'root-ca', '', 'rsa-3072'), tKit);

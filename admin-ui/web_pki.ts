@@ -587,13 +587,18 @@ class PkiPage {
               ? '' : t.text('consolePki.cannotSignUnderApproach')));
         }
       }
+      // One of the two lines at most (#3100): the hint says what the empty
+      // menu's line says, more specifically, so the old line is kept only
+      // where the hint does not apply.
+      const said = hint
+        ? PkiPage.signerHintText(PkiPage.signerShortfall(menus, modeId,
+            String(profile ? profile.value : ''),
+            String(issuer ? issuer.value : ''), keyAlg), t)
+        : '';
       if (none) {
-        none.hidden = sigs.length > 0;
+        none.hidden = sigs.length > 0 || !!said;
       }
       if (hint) {
-        const said = PkiPage.signerHintText(PkiPage.signerShortfall(menus,
-          modeId, String(profile ? profile.value : ''),
-          String(issuer ? issuer.value : ''), keyAlg), t);
         WebSafeDom.text(hint, said);
         hint.hidden = !said;
       }
@@ -904,8 +909,9 @@ class PkiPage {
       '</div>' +
       // Said under the menu, not left to the issue's refusal (#3091), and
       // shown or hidden by `wire()` as the menus are redrawn.
+      // Hidden while the line below says the same thing more specifically.
       '<p class="pki-approach-none" data-pki-sig-none' +
-        (wb.signatureAlgorithms.length ? ' hidden' : '') + '>' +
+        (wb.signatureAlgorithms.length || sigHint ? ' hidden' : '') + '>' +
         t.html('consolePki.noSignatureUnderApproach') + '</p>' +
       // Why the menu is narrower than the approach, when it is (#3100):
       // drawn here and redrawn by `wire()` beside the line above.
