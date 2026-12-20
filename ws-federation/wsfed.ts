@@ -3307,7 +3307,12 @@ class WsFederation {
          .send(AUTOPOST_SCRIPT);
     });
 
-    app.get(PASSIVE_PATH, this.passiveRequestor.bind(this));
+    // The doors that refuse a repeated parameter in their own shape are
+    // declared to `common/protocol_repeats.ts` on the line that registers
+    // them; every other path under /wsfed is refused by its prefix-wide
+    // check (#3077).
+    app.get(ProtocolRepeats.door('GET', PASSIVE_PATH),
+            this.passiveRequestor.bind(this));
 
     // 13.2.1 allows the sign-in request as a form POST as well as a GET, and
     // there is one thing to know about it: the session cookie is SameSite=Lax,
@@ -3316,14 +3321,17 @@ class WsFederation {
     // alternative is SameSite=None, which requires Secure, which this service
     // cannot promise (`global.https` can be off). See authn.js's
     // startSession(), which owns the cookie.
-    app.post(PASSIVE_PATH, this.passiveRequestor.bind(this));
+    app.post(ProtocolRepeats.door('POST', PASSIVE_PATH),
+             this.passiveRequestor.bind(this));
 
     // IDENTITY-PROVIDER-INITIATED SIGN-IN (#426, #712): the relying party in
     // the path, or as `?wtrealm=` for an identifier a segment carries badly.
     // GET only — it is a link a person follows, and `initiate()` argues the
     // rest.
-    app.get(INITIATE_PATH, this.initiate.bind(this));
-    app.get(INITIATE_PATH + '/:rp', this.initiate.bind(this));
+    app.get(ProtocolRepeats.door('GET', INITIATE_PATH),
+            this.initiate.bind(this));
+    app.get(ProtocolRepeats.door('GET', INITIATE_PATH + '/:rp'),
+            this.initiate.bind(this));
 
     app.get('/FederationMetadata/2007-06/FederationMetadata.xml',
             (req, res) => {

@@ -644,8 +644,8 @@
     "text": "En parameter som upprepas i frågesträngen eller i brödtexten, eller anges i båda, slås samman: brödtexten vinner över frågan, och det sista av ett upprepat formulärfält räknas."
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "Den avvisas med HTTP 400 (STS-CORE-0173), på protokollets felsida, eller som invalid_request vid slutpunkten för back-channel-utloggning."
+    "en": "ee99882a4e1b7ae2",
+    "text": "Den avvisas med HTTP 400 (STS-CORE-0173): på protokollets felsida vid en slutpunkt som har en, som invalid_request vid slutpunkten för utloggning via bakkanal, och som ren text på varje annan sökväg under /saml2, /saml11 och /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

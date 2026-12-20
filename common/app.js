@@ -1759,6 +1759,22 @@ app.use(function (req, res, next) {
 app.use(validation.guard());
 
 // ---------------------------------------------------------------------------
+// A SAML OR WS-FEDERATION PARAMETER GIVEN MORE THAN ONCE, ON A PATH NO DOOR
+// JUDGES (#3077, ASVS 5.0.0 15.3.7). In product, every path under `/saml2`,
+// `/saml11` and `/wsfed` refuses a parameter repeated in the query, in a form
+// body, or in both (STS-CORE-0173); the doors that answer in a protocol's own
+// shape declare themselves and are stepped round. `common/protocol_repeats.ts`
+// argues it.
+//
+// **HERE, AND NOT AT ITS PRE-#3041 PLACE ABOVE THE POOL**: there it ran in a
+// front process that had read no body, which is how it missed every repeat
+// inside a POST. Below the pool it runs in the process that answers; below the
+// body parsers it reads the body; below the call log its refusal is recorded;
+// above every route, which is the only place a middleware can cover them.
+// ---------------------------------------------------------------------------
+app.use(require('./protocol_repeats').middleware());
+
+// ---------------------------------------------------------------------------
 // A PERSON CREATED IN A SERVICE DEPLOYED AS CELLS (#98 D1): the console's
 // new-user form and `POST /admin-api/users/create` claim the login name in the
 // global routing index before anything is created, and a creation naming a

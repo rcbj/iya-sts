@@ -29,19 +29,56 @@
 // families and counts nothing.
 //
 // **Each door refuses in its own protocol's shape** — the SAML, WS-Federation
-// or federation error page, or the back-channel logout's JSON — so this file
-// only FINDS a repeat. It was a middleware ahead of the request pool until
-// #3041, answering text/plain for all three paths and none of `/federation`.
+// or federation error page, or the back-channel logout's JSON. It was a
+// middleware ahead of the request pool until #3041, answering text/plain for
+// all three paths and none of `/federation`.
 //
-// A leaf: it requires `helpers.js` and `mode.js` only, registers nothing, and
-// holds no state — every call reads the one request it is handed.
+// **AND EVERY OTHER PATH UNDER `/saml2`, `/saml11` AND `/wsfed` IS STILL
+// REFUSED, BY ONE CHECK (#3077, rcbj's decision of 2026-12-19: keep every
+// path the older check protected).** #3041 moved the refusal into the doors
+// and left the paths with no door unchecked: the metadata documents, the
+// SOAP back channels (`/saml2/ars`, `/saml2/aa`, `/saml11/responder`), the
+// scripts and the description pages. `middleware()` is that one check,
+// installed by `app.js` below the body parsers and the call log — so it runs
+// in the process that ANSWERS the request, a worker or the front, with the
+// body read, and its refusal is on the call log — and above every route.
+//
+// **A door's own shape wins because the check STEPS ASIDE for a door**: each
+// door declares its route here (`door()`) on the line that registers it, and
+// a request a door's route will match is left to that door, so nothing is
+// refused twice or in two shapes. A declaration that is missing costs the
+// door its shape (the request is refused here, text/plain), never the
+// refusal. The match mirrors express's: case-insensitive, an optional
+// trailing slash, `:name` one non-empty segment.
+//
+// **The body counts here only when it is a form** (urlencoded or multipart):
+// the paths left to this check read SOAP or nothing, and an XML envelope read
+// as a form names whatever stands before an `=` after an `&amp;`, which is
+// no parameter of anything. A door counts any body it parses as a form.
+//
+// Requires `helpers.js`, `mode.js`, `error_codes.js` and `http_status.ts`,
+// registers nothing. Its one piece of state is the list of doors, written
+// while the routes are registered — before the process listens, in every
+// process that registers them, the front and each worker alike — and only
+// read once requests arrive; node runs both on the one thread, so it needs
+// no lock. Every other call reads only the request it is handed.
 // ---------------------------------------------------------------------------
 
+import errorCodes = require('./error_codes');
 import helpers = require('./helpers');
+import HttpStatus = require('./http_status');
 import mode = require('./mode');
 
 // The longest parameter name a refusal repeats back, on a page or a log line.
 const NAME_LIMIT = 64;
+
+// The three families whose every path is checked. Case-insensitive, as
+// express routes.
+const PATHS = /^\/(?:saml2|saml11|wsfed)(?:\/|$)/i;
+
+// The doors that refuse a repeat in their own shape: a method and the route's
+// path as a pattern, written by `door()` at route registration.
+const DOORS: Array<{ method: string, pattern: RegExp }> = [];
 
 class ProtocolRepeats {
   /**
@@ -186,6 +223,96 @@ class ProtocolRepeats {
     helpers.log.debug("Leaving ProtocolRepeats.refusedOf(). " +
                       (name ? 'A repeat.' : 'None.'));
     return name;
+  }
+
+  /**
+   * Declares a door that refuses a repeat in its own shape, so the
+   * prefix-wide check leaves its requests to it. Called on the line that
+   * registers the route, with the same path.
+   *
+   * @param method - `GET` or `POST` (a GET door is a HEAD door too)
+   * @param route - the express path, `:name` for one segment
+   * @returns the route, unchanged
+   */
+  static door(method: string, route: string): string {
+    helpers.log.debug("Entering ProtocolRepeats.door(). " + method + " " +
+                      route);
+    const pattern = new RegExp('^' + String(route).split('/')
+      .map(function (segment) {
+        return segment.charAt(0) === ':' ? '[^/]+'
+          : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }).join('/') + '/?$', 'i');
+    DOORS.push({ method: String(method).toUpperCase(), pattern: pattern });
+    helpers.log.debug("Leaving ProtocolRepeats.door(). " + DOORS.length +
+                      " door(s).");
+    return route;
+  }
+
+  /**
+   * Whether a door declared with `door()` will answer this request.
+   *
+   * @param req - the request
+   * @returns true when a door judges its repeats
+   */
+  static judgedByDoor(req: any): boolean {
+    helpers.log.debug("Entering ProtocolRepeats.judgedByDoor().");
+    const method = String((req && req.method) || '').toUpperCase();
+    const asked = method === 'HEAD' ? 'GET' : method;
+    const at = String((req && req.path) || '');
+    const found = DOORS.some(function (one) {
+      return one.method === asked && one.pattern.test(at);
+    });
+    helpers.log.debug("Leaving ProtocolRepeats.judgedByDoor(). " + found);
+    return found;
+  }
+
+  /**
+   * The names in a POST's body when it is a form, urlencoded or multipart;
+   * nothing for any other body (see the header).
+   *
+   * @param req - the request
+   * @returns the names in order
+   */
+  static formNamesOf(req: any): string[] {
+    helpers.log.debug("Entering ProtocolRepeats.formNamesOf().");
+    const type = String((req && req.headers &&
+                         req.headers['content-type']) || '');
+    if (!/^\s*(?:application\/x-www-form-urlencoded|multipart\/form-data)/i
+        .test(type)) {
+      helpers.log.debug("Leaving ProtocolRepeats.formNamesOf(). Not a form.");
+      return [];
+    }
+    const names = ProtocolRepeats.bodyNamesOf(req);
+    helpers.log.debug("Leaving ProtocolRepeats.formNamesOf(). " +
+                      names.length + " field(s).");
+    return names;
+  }
+
+  // A HOT PATH: every request passes it, so no Entering/Leaving pair, which
+  // would drown the log. It stops at the path test for everything but the
+  // three families, and at the mode for those in development.
+  static middleware() {
+    return function protocolRepeats(req: any, res: any,
+                                    next: () => void): void {
+      if (!PATHS.test(String(req.path || '')) ||
+          !mode.refusesRepeatedProtocolParameters() ||
+          ProtocolRepeats.judgedByDoor(req)) {
+        next();
+        return;
+      }
+      const name = ProtocolRepeats.repeatedIn(
+        ProtocolRepeats.namesIn(ProtocolRepeats.rawQueryOf(req)),
+        ProtocolRepeats.formNamesOf(req)).slice(0, NAME_LIMIT);
+      if (!name) {
+        next();
+        return;
+      }
+      // Recorded as the doors record it: the code on the response, which
+      // the call log writes on the request's row.
+      errorCodes.mark(res, 'STS-CORE-0173');
+      res.status(HttpStatus.BAD_REQUEST).type('text/plain')
+        .send('A parameter may be given only once.\n');
+    };
   }
 }
 

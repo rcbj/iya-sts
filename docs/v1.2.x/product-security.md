@@ -561,7 +561,9 @@ session cookie) needs Admin Read to read and Admin Write to write.
 * **A repeated SAML, WS-Federation or federation parameter is refused** —
   repeated in the query string, repeated in a form body, or given in both —
   with HTTP 400 (`STS-CORE-0173`) on the protocol's error page, and
-  `invalid_request` at the back-channel logout endpoint. Development merges
+  `invalid_request` at the back-channel logout endpoint. Every other path
+  under `/saml2`, `/saml11` and `/wsfed` — the metadata documents, the SOAP
+  endpoints, the scripts — refuses one too, as plain text. Development merges
   them, the body winning. See [SAML 2.0](saml2-sso.md),
   [SAML 1.1](saml11.md), [WS-Federation](ws-federation.md) and
   [Federation](federation.md).

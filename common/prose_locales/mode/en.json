@@ -160,7 +160,7 @@
   "mode.requirements.strict-protocol-input.product": "A repeated token parameter is refused, a partner's Logout Token must be typed logout+jwt unless federation.allowUntypedLogoutToken is on, forwarded addresses need global.trustedProxies, and an internal error's text stays in the log.",
   "mode.requirements.repeated-protocol-parameters.what": "A SAML, WS-Federation or federation request gives each parameter once",
   "mode.requirements.repeated-protocol-parameters.development": "A parameter repeated in the query string or the body, or given in both, is merged: the body wins over the query, and the last of a repeated form field counts.",
-  "mode.requirements.repeated-protocol-parameters.product": "It is refused with HTTP 400 (STS-CORE-0173), on the protocol's error page, or as invalid_request at the back-channel logout endpoint.",
+  "mode.requirements.repeated-protocol-parameters.product": "It is refused with HTTP 400 (STS-CORE-0173): on the protocol's error page at an endpoint that has one, as invalid_request at the back-channel logout endpoint, and as plain text on every other path under /saml2, /saml11 and /wsfed.",
   "mode.requirements.no-known-secrets.what": "Logs and the database hold no well-known secrets",
   "mode.requirements.no-known-secrets.development": "At debug level the log carries whole requests and responses, and the database may use a demonstration password.",
   "mode.requirements.no-known-secrets.product": "Request logs leave out credentials and bodies at every level, a signed token or assertion is logged by its size and digest only, and a default database password stops the service unless persistence.allowDefaultDatabasePassword is on.",

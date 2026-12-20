@@ -644,8 +644,8 @@
     "text": "Un parámetro repetido en la cadena de consulta o en el cuerpo, o dado en ambos, se fusiona: el cuerpo prevalece sobre la consulta, y cuenta el último de un campo de formulario repetido."
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "Se rechaza con HTTP 400 (STS-CORE-0173), en la página de error del protocolo, o como invalid_request en el punto final de cierre de sesión back-channel."
+    "en": "ee99882a4e1b7ae2",
+    "text": "Se rechaza con HTTP 400 (STS-CORE-0173): en la página de error del protocolo en un punto de conexión que la tenga, como invalid_request en el punto de conexión de cierre de sesión por canal posterior, y como texto sin formato en cualquier otra ruta bajo /saml2, /saml11 y /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

@@ -644,8 +644,8 @@
     "text": "在查詢字串或本文中重複、或在兩者中都提供的參數會被合併：本文優先於查詢，重複表單欄位以最後一個為準。"
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "它會以 HTTP 400 (STS-CORE-0173) 被拒絕，顯示在協定的錯誤頁面上，或在反向通道登出端點以 invalid_request 傳回。"
+    "en": "ee99882a4e1b7ae2",
+    "text": "以 HTTP 400（STS-CORE-0173）拒絕：在有協定錯誤頁的端點上顯示該錯誤頁，在反向通道登出端點上作為 invalid_request 傳回，在 /saml2、/saml11 和 /wsfed 下的其他所有路徑上以純文字傳回。"
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

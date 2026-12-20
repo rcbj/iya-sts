@@ -644,8 +644,8 @@
     "text": "Un paramètre répété dans la chaîne de requête ou dans le corps, ou fourni dans les deux, est fusionné : le corps l'emporte sur la requête, et la dernière occurrence d'un champ de formulaire répété compte."
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "Il est refusé avec HTTP 400 (STS-CORE-0173), sur la page d'erreur du protocole, ou comme invalid_request au point de terminaison de déconnexion back-channel."
+    "en": "ee99882a4e1b7ae2",
+    "text": "Il est refusé avec HTTP 400 (STS-CORE-0173) : sur la page d'erreur du protocole à un point de terminaison qui en a une, en tant que invalid_request au point de terminaison de déconnexion par canal arrière, et en texte brut sur tout autre chemin sous /saml2, /saml11 et /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

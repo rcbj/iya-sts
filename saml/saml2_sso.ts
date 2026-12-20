@@ -821,21 +821,25 @@ class Saml2Sso {
     app.get(METADATA_PATH, serveMetadata);
     app.get(METADATA_PATH + '/:sp', serveMetadata);
 
-    app.get(SSO_PATH, singleSignOn);
-    app.get(SSO_PATH + '/:sp', singleSignOn);
+    // Each door that refuses a repeated parameter in its own shape is
+    // declared to `common/protocol_repeats.ts` on the line that registers it;
+    // every other path here is refused by its prefix-wide check (#3077).
+    app.get(ProtocolRepeats.door('GET', SSO_PATH), singleSignOn);
+    app.get(ProtocolRepeats.door('GET', SSO_PATH + '/:sp'), singleSignOn);
     // The HTTP POST binding (section 3.5). The one thing to know about it is
     // decision 2: this handler holds the request and turns it into a GET,
     // because the session cookie is SameSite=Lax and does not arrive on a
     // cross-site POST.
-    app.post(SSO_PATH, singleSignOn);
-    app.post(SSO_PATH + '/:sp', singleSignOn);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH), singleSignOn);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH + '/:sp'), singleSignOn);
 
     // IDENTITY-PROVIDER-INITIATED SSO (#189): a GET a link on this service,
     // or a portal, sends a browser to; see unsolicitedSignOn().
     const unsolicitedSignOn = SigningFailure.guard(
       this.unsolicitedSignOn.bind(this), toPage);
-    app.get(UNSOLICITED_PATH, unsolicitedSignOn);
-    app.get(UNSOLICITED_PATH + '/:sp', unsolicitedSignOn);
+    app.get(ProtocolRepeats.door('GET', UNSOLICITED_PATH), unsolicitedSignOn);
+    app.get(ProtocolRepeats.door('GET', UNSOLICITED_PATH + '/:sp'),
+            unsolicitedSignOn);
 
     // THE ATTRIBUTE AUTHORITY (#189), SOAP like the resolver below.
     const attributeQuery = SigningFailure.guard(
@@ -887,10 +891,10 @@ class Saml2Sso {
       log.debug("Leaving the artifact resolution service description page.");
     });
 
-    app.get(SLO_PATH, singleLogout);
-    app.get(SLO_PATH + '/:sp', singleLogout);
-    app.post(SLO_PATH, singleLogout);
-    app.post(SLO_PATH + '/:sp', singleLogout);
+    app.get(ProtocolRepeats.door('GET', SLO_PATH), singleLogout);
+    app.get(ProtocolRepeats.door('GET', SLO_PATH + '/:sp'), singleLogout);
+    app.post(ProtocolRepeats.door('POST', SLO_PATH), singleLogout);
+    app.post(ProtocolRepeats.door('POST', SLO_PATH + '/:sp'), singleLogout);
 
     log.debug("Leaving Saml2Sso.registerRoutes().");
   }
