@@ -2,6 +2,7 @@
 title: "The Certificate Workbench says why the Signature Algorithm menu is shorter than the approach"
 kind: changed
 issue: 3100
+pr: 3101
 ---
 
 On Protocols → PKI, the Signature Algorithm menu lists only the signatures
