@@ -24010,7 +24010,7 @@ function admit224BitClientSignature(cert, hash, where) {
   const raw = cert && /** @type {any} */ (cert).raw
     ? /** @type {any} */ (cert).raw : cert;
   const key = Buffer.isBuffer(raw) || raw instanceof Uint8Array
-    ? nodeCrypto.createHash('sha256').update(raw).digest('hex') : String(raw);
+    ? digest('sha256', raw, 'hex') : String(raw);
   if (!weakHashAdmitted.has(key)) {
     if (weakHashAdmitted.size >= WEAK_HASH_ADMITTED_ENTRIES) {
       weakHashAdmitted.delete(weakHashAdmitted.values().next().value);
