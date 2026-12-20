@@ -11089,8 +11089,12 @@ handshake signature (`tls.signatureAlgorithms`); and PKINIT refuses a SHA-224
 as OpenSSL judges it at the handshake** (`socket.authorized`): OpenSSL, not
 the registry, checks those signatures, and its default security level admits
 112 bits, so a SHA-224 link under an anchor this service trusts was not shown
-refused by #3037. GNAP's interaction hash may still name `sha3-224` (RFC 9635
-section 4.2.3, a hash over values the client holds, not a signature).
+refused by #3037. **#3070 settled it** (`tls/CLAUDE.md`, *A CLIENT CHAIN
+SIGNED OVER A 224-BIT HASH*): in product such a chain is demoted after the
+handshake, by `crypto.certificate224BitSignature()` and not through the
+registry, which still has no `x509` row for either hash. GNAP's interaction
+hash may still name `sha3-224` (RFC 9635 section 4.2.3, a hash over values
+the client holds, not a signature).
 
 **What is published reads the same answers**, through `helpers.narrowSigningAlgs()`
 and `narrowAcceptedLists()`. With nothing configured they leave a document alone,

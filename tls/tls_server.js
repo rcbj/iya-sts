@@ -3957,6 +3957,120 @@ function nonNistCurvePeerCertificate(socket) {
   return read ? read.problem : '';
 }
 
+// ---------------------------------------------------------------------------
+// A CLIENT CHAIN SIGNED OVER A 224-BIT HASH IS NOT VERIFIED IN PRODUCT (#3070,
+// ASVS 5.0.0 11.4.3; #3037 made SHA-224 and SHA3-224 weak for XML).
+//
+// OpenSSL verifies the chain at the handshake at its default security level,
+// 1, which allows 112 bits — so a link signed sha224WithRSAEncryption or
+// ecdsa-with-SHA224 verifies, and `socket.authorized` is true. Level 2 also
+// allows 112 bits, and level 3 would refuse RSA-2048 and change this
+// listener's own handshake with it; `sigalgs` narrows the handshake's
+// signature schemes, not what OpenSSL accepts inside a chain. So the rule is
+// asked here, of the chain the guard above has already read once — what the
+// client sent, completed from the listener's anchors — on every listener
+// registered through `trustClientCertificatesOn()`: the main port, the
+// custom listeners, LDAPS and the debugger's.
+//
+// Every certificate but a self-issued top is asked: the top is an anchor,
+// whose own signature nothing relies on (`pathRuleProblem()` skips it for
+// the same reason). One signed over SHA-224 or SHA3-224 makes the
+// connection UNVERIFIED — `authorized` false, `authorizationError` naming
+// the link, `STS-TLS-0104` — and leaves it open, as `holdToPathRules()`
+// does: a certificate binds an RFC 8705 token whoever vouched for it.
+// Every reader of a client certificate reads `socket.authorized` after
+// this, the request pool's forwarded flag and LDAPS' `fromSocket()` among
+// them. Development is unchanged (`usesBrokenAlgorithms()`, the predicate
+// #3037's XML rule answers to).
+//
+// A RESUMED SESSION hands over the leaf alone, with OpenSSL's verdict of the
+// full handshake, so an Intermediate's signature cannot be asked again. The
+// demotion is therefore written down with the hold's own record,
+// `revocation_status.rememberHold(leaf, false)`, which other nodes pull: a
+// resumption of a demoted chain is demoted (`STS-TLS-0058`), here and — under
+// paranoid PKI mode — by `resumedProblem()` as well. A session resumed on
+// another node before the record reaches it is the window paranoid mode's
+// wait closes (`tls.resumedChainWaitMs`); outside paranoid mode it is open
+// for that long, which is the curve guard's arrangement too.
+//
+// Shared state: none of its own. The record is `revocation_status`'s map,
+// written from this process's one thread, last write wins, and replicated
+// the way that module replicates it.
+// ---------------------------------------------------------------------------
+/**
+ * Marks a connection whose verified client chain carries a SHA-224 or
+ * SHA3-224 signature as unverified, in product mode.
+ *
+ * @param socket - the TLS socket
+ * @param read - `readPeerChain()`'s answer for it
+ * @param label - the listener's name, for the log and the audit row
+ * @returns the problem described, or ''
+ */
+function demoteWeakHashChain(socket, read, label) {
+  log.debug("Entering demoteWeakHashChain().");
+  if (serviceMode.usesBrokenAlgorithms() || !read || !read.chain.length ||
+      socket.authorized !== true) {
+    log.debug("Leaving demoteWeakHashChain(). Not asked.");
+    return '';
+  }
+  const leafRaw = read.chain[0].raw;
+  let resumed = false;
+  try {
+    resumed = typeof socket.isSessionReused === 'function' &&
+              socket.isSessionReused();
+  } catch (e) {
+    log.debug("Caught in demoteWeakHashChain(): " + ((e && e.message) || e));
+    resumed = false;
+  }
+  const relied = read.selfIssuedTop ? read.chain.slice(0, -1) : read.chain;
+  let problem = '';
+  relied.some(function (cert, depth) {
+    const hash = stsCrypto.certificate224BitSignature(cert);
+    if (hash) {
+      problem = (depth ? 'the certificate at depth ' + depth : 'the leaf') +
+        ' (' + String(cert.subject).replace(/\n/g, ', ') + ') is signed ' +
+        'over ' + hash;
+    }
+    return !!hash;
+  });
+  let code = 'STS-TLS-0104';
+  if (!problem && resumed && revocationStatus.rememberedHold(leafRaw) ===
+      false) {
+    problem = 'its full handshake was refused, and this session resumes it';
+    code = 'STS-TLS-0058';
+  }
+  if (!problem) {
+    // A full handshake that holds clears an earlier demotion of the same
+    // leaf (an Intermediate re-issued over SHA-256); under paranoid PKI mode
+    // `holdToPathRules()` writes its own verdict after this, and it stands.
+    if (!resumed && revocationStatus.rememberedHold(leafRaw) === false) {
+      revocationStatus.rememberHold(leafRaw, true);
+    }
+    log.debug("Leaving demoteWeakHashChain(). Held.");
+    return '';
+  }
+  socket.authorized = false;
+  socket.authorizationError = (code === 'STS-TLS-0104'
+    ? 'ERR_STS_WEAK_SIGNATURE: ' : 'ERR_STS_PATH_RULES: ') + problem;
+  if (!resumed) {
+    revocationStatus.rememberHold(leafRaw, false);
+  }
+  log.warn(errorCodes.tag(code) + 'tls: a client certificate chain on ' +
+           label + ' from ' + (socket.remoteAddress || 'an unknown ' +
+           'address') + ' verified with OpenSSL and is treated as ' +
+           'unverified: ' + problem + '. In product mode a signature over ' +
+           'a 224-bit hash is not relied on (#3070).');
+  // STS-TLS-0104, or STS-TLS-0058 for a resumed session of a demoted chain.
+  audit.failure(code, {
+    protocol: 'TLS', channel: 'tls', target: label,
+    summary: 'a client certificate chain was treated as unverified: ' +
+             problem,
+    outcome: 'refused'
+  });
+  log.debug("Leaving demoteWeakHashChain(). Demoted.");
+  return problem;
+}
+
 /**
  * Closes, on a TLS listener, every connection whose client certificate chain
  * uses a curve outside the NIST set, audited under `STS-TLS-0035`.
@@ -3997,6 +4111,7 @@ function refuseNonNistCurveCertificatesOn(server, label) {
         log.debug("Leaving getPeerCertificate() (read once).");
         return memo[key];
       };
+      demoteWeakHashChain(socket, read, label);
       return;
     }
     socket.getPeerCertificate = function () {

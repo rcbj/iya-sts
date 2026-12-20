@@ -407,7 +407,11 @@ function spoilsOnPurpose() {
 // `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms`
 // (`signature_policy.ts`'s `refusesWeak()`). SHA-224 and SHA3-224 joined it
 // with #3037 (2026-12-19, ASVS 5.0.0 11.4.3): their 112 bits of collision
-// resistance are under the 256-bit hash a signature is owed.
+// resistance are under the 256-bit hash a signature is owed. And #3070 the
+// same day: a TLS client certificate chain with a signature over either is
+// treated as unverified in product (`tls/tls_server.js`,
+// `demoteWeakHashChain()`; STS-TLS-0104), and such an X509-SVID refused
+// (STS-SPIFFE-0160). No list admits one there.
 //
 // AND THREE MORE SINCE #202 (2026-09-24), which no setting governs: a JWS
 // verified with an RSA key under 2048 bits or an HMAC key shorter than its
@@ -439,7 +443,8 @@ function spoilsOnPurpose() {
  * signatures, RSA PKCS#1 v1.5 key transport, MD5 in HTTP Digest, rc4-hmac, and
  * undersized JOSE keys and weak XML ECDSA curves; and whether a weak signature
  * row no list names (RIPEMD-160, SHA-224, SHA3-224) is accepted (#2584,
- * #3037).
+ * #3037), and a TLS client certificate chain signed over SHA-224 or SHA3-224
+ * verified (#3070).
  *
  * @returns true in development mode
  */
@@ -3742,7 +3747,8 @@ const REQUIREMENTS = [
                  'scim.digestMd5 on offers and accepts MD5 in SCIM\'s HTTP ' +
                  'Digest. Every one is off unless set. A RIPEMD-160, ' +
                  'SHA-224 or SHA3-224 XML signature or DigestMethod is ' +
-                 'accepted and recorded as weak.',
+                 'accepted and recorded as weak. A TLS client certificate ' +
+                 'chain with a SHA-224 or SHA3-224 signature verifies.',
     product: 'Each weak value is IGNORED where it is read (logged once, ' +
              'STS-CORE-0106) and refused on write (STS-CORE-0103, and ' +
              'STS-REG-0193 on an application): XML is signed with the ' +
@@ -3760,10 +3766,14 @@ const REQUIREMENTS = [
              'signature or DigestMethod is refused (STS-KEYS-0275) unless ' +
              'saml.acceptedSignatureAlgorithms or ' +
              'saml.acceptedDigestAlgorithms names it, and accepted then with ' +
-             'a warning logged once (STS-KEYS-0276).',
+             'a warning logged once (STS-KEYS-0276). A TLS client ' +
+             'certificate chain with a SHA-224 or SHA3-224 signature is ' +
+             'treated as unverified (STS-TLS-0104), and such an X509-SVID ' +
+             'is refused (STS-SPIFFE-0160).',
     where: 'saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, ' +
            'common/signature_policy.ts, common/pki.js, ' +
-           'common/applications.js, scim/scim_auth.ts' },
+           'common/applications.js, scim/scim_auth.ts, tls/tls_server.js, ' +
+           'spiffe/spiffe_auth.ts, common/forwarded_client_certificate.ts' },
   // #202 (2026-09-24), found by C2SP Wycheproof's json_web_key vectors.
   { id: 'jose-key-sizes',
     what: 'A JWS is verified only with a key of the size RFC 7518 requires',

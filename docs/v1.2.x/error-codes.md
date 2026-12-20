@@ -4286,6 +4286,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0157` | A tpm_devid attestation was refused: the key in the DevID public area the attestation key certified is not the key in the DevID certificate. | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0158` | A tpm_devid attestation was refused: the attestation key's public area lacks one of the object attributes an attestation key carries (sign, restricted, fixedTPM, fixedParent). | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE and what it changed was rolled back, for the client to retry (#1590). | gRPC UNAVAILABLE |
+| `STS-SPIFFE-0160` | In product mode, an X509-SVID presented to the SPIRE Server API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). Development mode accepts it. | gRPC PERMISSION_DENIED |
 
 ## STS-TLS
 
@@ -4352,7 +4353,7 @@ Raised from: tls/.
 | `STS-TLS-0055` | GET /tls/sign-in started no session for a verified client certificate from an outside certificate authority that is stored in userCertificate on more than one entry of the realm, so it names nobody (#1061). | HTTP 200, session.started false |
 | `STS-TLS-0056` | A stored client-truststore anchor is one the admission rule now refuses. It is kept, reported as unadmittable on /admin/tls/trust and logged once at restore; an operator removes it (#1360). | none (logged) |
 | `STS-TLS-0057` | A block of tls.trustAnchorsFile is one the admission rule refuses under paranoid PKI mode, and was left out of the truststore (#1360). | none (logged) |
-| `STS-TLS-0058` | A resumed TLS session's client certificate was demoted under paranoid PKI mode: its full handshake was refused, or no record of it reached this process within tls.resumedChainWaitMs. The next full handshake settles it (#1360). | none (logged): the certificate is treated as unverified |
+| `STS-TLS-0058` | A resumed TLS session's client certificate was demoted: under paranoid PKI mode its full handshake was refused, or no record of it reached this process within tls.resumedChainWaitMs (#1360); in product mode, its full handshake was demoted for a signature over a 224-bit hash (STS-TLS-0104). The next full handshake settles it. | none (logged): the certificate is treated as unverified |
 | `STS-TLS-0059` | GET /tls/sign-in was asked for by a browser other than as a navigation typed by the person or sent from this origin, in product (ASVS 5.0.0 3.5.3). | HTTP 403 |
 | `STS-TLS-0060` | A certificate sign-in started no session because the person owes a second factor. | HTTP 200 |
 | `STS-TLS-0061` | A TLS listener already held its bound of connections that failed at the TLS layer, so another was closed at once rather than held for its alert to be read, and the TCP reset could discard the alert (tls/alert_close.ts, 2026-11-13). | none (logged): the connection closes with its alert sent |
@@ -4398,6 +4399,7 @@ Raised from: tls/.
 | `STS-TLS-0101` | GET or POST /tls/sign-in failed after placement: the placement rejected, or answering the certificate sign-in threw (#2478). Answered 500 unless something was already sent; a navigation token claimed by the request is released. | HTTP 500 { signedIn: false, error: server_error }; the code is not in the body |
 | `STS-TLS-0102` | global.mtlsBaseUrl was set or cleared while a trust realm other than the default was ambient. It is the service's, never one realm's (#2478), and only a service administrator in the default realm may change it. | HTTP 400 { ok: false, errors } |
 | `STS-TLS-0103` | A list of TLS server certificate algorithms names two of one key type — two RSA sizes, or two ECDSA curves — which one listener cannot serve: OpenSSL keeps one certificate per key type, so the second would replace the first (#2681). Refused at a write of a custom listener's certificateAlgorithms (and by tls.certificateAlgorithms' write rule), and at startup for tls.certificateAlgorithms from the environment or a file, which stops the service. | HTTP 400 { ok: false, errors }, nothing written; at startup, logged (fatal) and the process exits |
+| `STS-TLS-0104` | In product mode, a TLS client certificate chain OpenSSL verified carries a signature over SHA-224 or SHA3-224 (the leaf or any certificate above it but a self-issued anchor), a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). OpenSSL's default security level allows it at the handshake. The connection stays open and the certificate is treated as unverified on the main port, a custom listener, LDAPS and the debugger listener; it may still bind an RFC 8705 token. Development mode accepts it. | none (logged and audited): the certificate is treated as unverified |
 
 ## STS-VC
 
