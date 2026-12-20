@@ -2,6 +2,7 @@
 title: "A repeated parameter is refused on every SAML and WS-Federation path again, metadata and SOAP included"
 kind: security
 issue: 3077
+pr: 3079
 backport: "1.1.x"
 ---
 In product mode a parameter given more than once — repeated in the query
