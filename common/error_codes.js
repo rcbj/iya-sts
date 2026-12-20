@@ -6729,6 +6729,21 @@ const CODES = [
       'enters the key at its next run while a CA holds it, and one that no ' +
       'CA ever held stays in the token.',
     spec: 'none — the CA is built' },
+  { code: 'STS-PKI-0334',
+    summary: 'The Certificate Workbench was asked to issue with a key ' +
+      'algorithm its cryptographic approach does not offer — a classical ' +
+      'key under Pure post-quantum or Composite, or a post-quantum one ' +
+      'under Classical (#3091). Nothing was generated.',
+    spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
+  { code: 'STS-PKI-0335',
+    summary: 'The Certificate Workbench was asked to sign a certificate ' +
+      'with a signature algorithm its cryptographic approach does not ' +
+      'allow — an RSA or ECDSA issuer under Pure post-quantum, for one ' +
+      '(#3091). The sentence names the signatures the signing key can ' +
+      'make under the approach, or says it can make none.',
+    spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
+      'errors}' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

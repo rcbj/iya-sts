@@ -2711,8 +2711,12 @@ class PkiAdmin {
     }
     if (action === 'apply-profile') {
       const draft = authoring.draftFrom(body);
-      const applied = authoring.applyProfile(draft,
-                                             String(body.pki_profile || ''));
+      // The approach is applied with the profile (#3091): the Apply button
+      // beside it is this action, and it used to leave a key algorithm the
+      // approach does not offer in the draft it handed back, so the issue
+      // that followed it was refused (STS-PKI-0334) by its own form.
+      const applied = authoring.narrowToApproach(undefined,
+        authoring.applyProfile(draft, String(body.pki_profile || ''))).draft;
       log.debug('Leaving PkiAdmin.pkiAction(). The profile was applied.');
       return { ok: true, draft: applied,
                why: 'The extension boxes, the default validity and the ' +

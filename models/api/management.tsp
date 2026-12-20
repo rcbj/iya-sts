@@ -8286,6 +8286,9 @@ namespace IyaSts.Api.Management {
     `keyAlgorithms`?: `WithIdLabelKind2`;
     `alternativeKeyAlgorithms`?: `WithIdLabelKind2`;
     `signatureAlgorithms`?: (WithIdLabelWeakEtc4)[];
+    `everyKeyAlgorithm`?: `WithIdLabelKind2`;
+    `everySignatureAlgorithm`?: (WithIdLabelWeakEtc4)[];
+    `signaturesByKey`?: Record<(string)[]>;
     `signerLabel`?: string;
     `keystoreFormats`?: (string)[];
     `keyUsageBits`?: (WithNameWhat)[];
