@@ -2,6 +2,7 @@
 title: "Role owners can again add and remove the members of roles they own"
 kind: fixed
 issue: 3072
+pr: 3074
 ---
 
 Protected directory fields (#2971) had stopped a role's owners from
