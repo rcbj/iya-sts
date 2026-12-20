@@ -35612,7 +35612,12 @@ const CODES = [
       'field (#2971): a person\'s uid, cn and sn, which only a principal ' +
       'holding ADMIN_WRITE in the realm may update, in every mode. Nothing ' +
       'was written.',
-    spec: 'HTTP 403 naming the fields' }
+    spec: 'HTTP 403 naming the fields' },
+  { code: 'STS-SREG-0049',
+    summary: 'A POST to /admin-api/registration/:action or ' +
+      '/admin-api/registration/links/:action named an action the resource ' +
+      'does not have (#3064). Nothing was read or written.',
+    spec: 'HTTP 400 "Unknown action", naming the actions there are' }
   // ===== END ===============================================================
 ];
 

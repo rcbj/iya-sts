@@ -154,7 +154,7 @@ function childMain() {
       '/admin-api/kerberos/claims/:action',
       '/admin-api/claim-providers/:action', '/admin-api/ssf/:action',
       '/admin-api/listeners/:action', '/admin-api/audit-export/:action',
-      '/admin-api/registration/approve', '/admin-api/registration/reject'];
+      '/admin-api/registration/:action'];
     // Every tag and route above must name something that is there, or a
     // rename would leave its family empty and this table green.
     const tagsSeen = {};

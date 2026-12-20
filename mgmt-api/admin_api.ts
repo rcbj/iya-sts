@@ -821,10 +821,11 @@ const RECENT_SIGN_IN_ROUTES = ['/keys/:action', '/encryption/:action',
   '/openpgp/:action', '/kerberos/trusts/:action',
   '/kerberos/claims/:action',
   '/claim-providers/:action', '/ssf/:action', '/listeners/:action',
-  '/audit-export/:action',
-  // #1395: deciding who joins a realm is an administrator's act on a person
-  '/registration/approve', '/registration/reject'];
+  '/audit-export/:action'];
 const RECENT_SIGN_IN_ACTIONS = {
+  // #1395: deciding who joins a realm is an administrator's act on a
+  // person. One row of two actions since #3064.
+  '/registration/:action': ['approve', 'reject'],
   '/kerberos/principals/:action': ['rotate-krbtgt', 'rotate-krbtgt-invalidate',
     'reset-person-keytab'],
   // #2247
@@ -12011,7 +12012,12 @@ class AdminApi {
       // The remote PEPs' monitor (#1760) draws GET /admin-api/xacml/peps,
       // which `mirrors` names in a sentence of four pages; the index reads
       // one page per `mirrors`, so the drawing is named here as well.
-      getXacmlPeps: ['/admin/xacml/pep/monitor']
+      getXacmlPeps: ['/admin/xacml/pep/monitor'],
+      // Monitoring → Shared Signals → Overview (#3002) draws the answer of
+      // GET /admin-api/ssf, composed with /admin-api/caep and /admin-api/risc
+      // (`admin-ui/web_pages.ts`); its `mirrors` is Protocols' page, so the
+      // drawing is named here — no new operation reads the same counters.
+      getSsf: ['/admin/ssf/overview']
     };
     Object.keys(DRAWN_ON).forEach(function (id) {
       byId(id).drawnOn = DRAWN_ON[id].slice(0);

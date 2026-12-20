@@ -662,11 +662,16 @@ async function child() {
                          { provider: 'google' }) : null;
 
   // S5
-  out.s5 = adminApi.ROUTES.filter(function (row) {
+  // One row of two actions since #3064: each action is asked by name.
+  out.s5 = [];
+  adminApi.ROUTES.filter(function (row) {
     return row.method === 'POST' &&
-      /\/registration\/(approve|reject)$/.test(String(row.path));
-  }).map(function (row) {
-    return String(adminApi.AdminApi.recentSignInFamilyOf(row, ''));
+      String(row.route || row.path) === '/admin-api/registration/:action';
+  }).forEach(function (row) {
+    ['approve', 'reject'].forEach(function (action) {
+      out.s5.push(String(adminApi.AdminApi.recentSignInFamilyOf(row,
+                                                                action)));
+    });
   });
 
 
@@ -2093,7 +2098,7 @@ async function run(t) {
           'D9. a profile write waits for the person\'s registration lock',
           say(got.d9profile));
   t.check(got.s5.length === 2 && got.s5.every(function (family) {
-    return /^\/registration\/(approve|reject)$/.test(family);
+    return /^\/registration\/:action (approve|reject)$/.test(family);
   }), 'S5. approve and reject ask for a recent administrator sign-in',
           say(got.s5));
   t.check(say(got.r74) === say([202, 202, 202, 429]),

@@ -17,8 +17,10 @@
 //   b. a sign-in with a known User-Agent sends session-established whose
 //      fp_ua is the base64url SHA-256 of that header — a fingerprint, not the
 //      header — and leaves the person holding live tokens;
-//   c. a SCIM change to their family name sends token-claims-change carrying
-//      family_name and its new value, about the PERSON (iss_sub);
+//   c. a SCIM change to their given name sends token-claims-change carrying
+//      given_name and its new value, about the PERSON (iss_sub) — the given
+//      name, because the family name (`sn`) is a protected field since
+//      #2978 and a SCIM caller without ADMIN_WRITE may not change it;
 //   d. adding them to a group sends token-claims-change carrying the groups
 //      claim as the whole new list;
 //   e. the same change for a person who holds nothing live sends nothing;
@@ -338,7 +340,7 @@ async function test() {
     await ok(realmApi + "/users/create", { username: who, invent: false,
       credential: "password",
       password: who === ALICE ? ownPassword.temporaryFor(PASSWORD) : PASSWORD,
-      attributes: { cn: "CAEP " + who, givenName: "CAEP", sn: "Before",
+      attributes: { cn: "CAEP " + who, givenName: "Before", sn: "CAEP",
                     mail: who + "@caep145.test" } }, "created " + who);
   }
   await ownPassword.ownPassword(realmBase, ALICE, PASSWORD,
@@ -407,26 +409,31 @@ async function test() {
     assert.strictEqual(ev.fp_ua, fingerprint, JSON.stringify(ev));
   });
 
-  log.info("=== c. a SCIM change to the family name ===");
+  // THE GIVEN NAME, NOT THE FAMILY NAME (#2978): `sn` is a protected field,
+  // which only a principal holding ADMIN_WRITE may update, and this SCIM
+  // caller is a provisioning client, not an administrator. `givenName` is
+  // not protected and is released as given_name, so the same door still
+  // moves a profile claim.
+  log.info("=== c. a SCIM change to the given name ===");
   const scimId = SUBJECTS[ALICE].slice("urn:uuid:".length);
   const patched = await send(realmBase + "/scim/v2/Users/" + scimId, {
     method: "PATCH", headers: Object.assign({ "Content-Type":
       "application/scim+json" }, scimAuth),
     body: JSON.stringify({ schemas:
       ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-      Operations: [{ op: "replace", path: "name.familyName",
+      Operations: [{ op: "replace", path: "name.givenName",
                      value: "After" }] }) });
   check("the PATCH is applied", function () {
     assert.ok(patched.status === HttpStatus.OK || patched
       .status === HttpStatus.NO_CONTENT,
               patched.status + " " + patched.raw.slice(0, 300));
   });
-  found = await waitFor(token, streamId, "family_name change",
+  found = await waitFor(token, streamId, "given_name change",
     function (set) {
       const ev = eventOf(set, "token-claims-change");
-      return !!ev && ev.claims && ev.claims.family_name === "After";
+      return !!ev && ev.claims && ev.claims.given_name === "After";
     });
-  check("token-claims-change carries family_name with its new value, " +
+  check("token-claims-change carries given_name with its new value, " +
         "about the person", function () {
     assert.ok(found.hit, JSON.stringify(found.seen).slice(0, 1200));
     assert.ok(aboutUser(found.hit, ALICE), JSON.stringify(found.hit.sub_id));

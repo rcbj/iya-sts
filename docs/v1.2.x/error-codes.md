@@ -7516,6 +7516,7 @@ Raised from: common/registration_policy.ts, common/registration_gate.ts, common/
 | `STS-SREG-0046` | A person with new terms to accept signed in through a door that cannot draw the terms step (federation, a wallet, SPNEGO, a certificate). The session started; they are asked at their next sign-in at the sign-in screen. | log only |
 | `STS-SREG-0047` | A marketing-consent change on /account-api/self-service (an opt-in or a withdrawal) could not take the person's registration lock: another act on the account held it, or the claim store could not be asked. Nothing was written. | HTTP 409 "Another change to this account is being made." |
 | `STS-SREG-0048` | A person's own profile edit on the portal named a protected field (#2971): a person's uid, cn and sn, which only a principal holding ADMIN_WRITE in the realm may update, in every mode. Nothing was written. | HTTP 403 naming the fields |
+| `STS-SREG-0049` | A POST to /admin-api/registration/:action or /admin-api/registration/links/:action named an action the resource does not have (#3064). Nothing was read or written. | HTTP 400 "Unknown action", naming the actions there are |
 
 ## Adding a code
 
