@@ -2,6 +2,7 @@
 title: "A post-quantum mdoc is accepted by every worker as soon as it is issued"
 kind: fixed
 issue: 3068
+pr: 3069
 ---
 
 With request workers, the ML-DSA-87 Issuing Authority CA and the post-quantum

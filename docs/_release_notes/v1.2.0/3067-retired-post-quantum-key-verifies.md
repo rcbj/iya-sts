@@ -2,6 +2,7 @@
 title: "A token signed before its post-quantum key rotated is accepted again"
 kind: fixed
 issue: 3067
+pr: 3069
 ---
 
 When a realm's ML-DSA or SLH-DSA JOSE signing key rotated, the old key stayed
