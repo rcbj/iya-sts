@@ -567,6 +567,26 @@ choices it makes:
   rotation refetch) for 64 invented `kid`s, one for a failing set. The path
   is a private const, not a `pub const *_PATH`, because `tests/model_pep.js`
   reads those as paths this PEP SERVES.
+* **The key set is fetched BY THE POLL, not by the nudge (#2559,
+  2026-12-20).** `admit()` runs before `POST /notify` is answered, so a
+  fetch there put a round trip to the PDP (two, on an unknown `kid`) inside
+  the PDP's own `xacml.pepNotifyTimeoutMs`, 2000 ms by default. The first
+  nudge after a start, and the first after every five-minute expiry, paid
+  it: on a loaded cluster run it took longer than the bound, and the PDP
+  correctly recorded a nudge this PEP went on to act on as *did not answer
+  within 2000ms*. `Pep::warm_nudge_keys()`, called after each poll's pull,
+  asks `NudgeAuth::warm()` → `Authenticator::refresh_ahead()`: while this
+  PEP is registered and has a notify URL in force, a set that is missing or
+  has less than `warm_ahead()` of its life left (two poll intervals, at
+  least a minute, at most half the TTL) is fetched with nobody waiting —
+  the same single flight, the same floor after a failure, and a failure
+  said at debug (`STS-XPEP-0088`) because nobody is waiting on it. What a
+  nudge is verified against is unchanged: a fresh set, and one refetch for
+  an unknown `kid`, so a key rotation still costs the first nudge after it
+  a fetch. `a_warmed_key_set_answers_a_nudge_without_a_fetch` holds it.
+  **The service's 2000 ms was right and is unchanged**: the PEP's contract
+  is to answer at once and pull afterwards, and a round trip to the PDP is
+  not "at once".
 * **The algorithm**: `jwt::SUPPORTED` (RS, PS, ES, 256–512), the header
   `typ` `pep-nudge+jwt` (so an ID Token the realm issued to a client named
   like this PEP is not a nudge). The service signs with the first of its

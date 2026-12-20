@@ -255,6 +255,18 @@ pub fn claims_problem(
     }
 }
 
+/// How much of a key set's life must be left for the poll to leave it
+/// alone: two poll intervals, so the set is refreshed before it goes stale
+/// rather than after, at least a minute and at most half the set's life,
+/// so a long poll interval cannot make every poll fetch.
+pub fn warm_ahead(poll_interval_ms: u64) -> std::time::Duration {
+    let floor = 60_000;
+    let ceiling = JWKS_TTL_MS / 2;
+    std::time::Duration::from_millis(
+        poll_interval_ms.saturating_mul(2).clamp(floor, ceiling),
+    )
+}
+
 impl NudgeAuth {
     pub fn new(client: PdpClient) -> NudgeAuth {
         NudgeAuth {
@@ -262,6 +274,26 @@ impl NudgeAuth {
             seen: Mutex::new(HashMap::new()),
             said: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// THE KEY SET FETCHED BEFORE A NUDGE NEEDS IT (#2559). `admit()`
+    /// runs before `POST /notify` is answered, and the PDP waits for that
+    /// answer only `xacml.pepNotifyTimeoutMs` (2000 ms by default) before
+    /// it records the nudge as undelivered. A set that had to be fetched
+    /// there put a round trip to the PDP — two on an unknown `kid` —
+    /// inside that bound: on a loaded cluster run it took longer, and a
+    /// nudge this PEP went on to act on was recorded as never delivered.
+    /// So the poll warms it (`main.rs`): while this PEP is registered and
+    /// has a notify URL in force, a set that is missing or has less than
+    /// [`warm_ahead`] of its [`JWKS_TTL_MS`] left is fetched on the poll,
+    /// with nobody waiting. What is verified, and against what, is
+    /// unchanged: a nudge still takes a set that is fresh, and a `kid`
+    /// the set does not hold is still fetched for once.
+    pub async fn warm(&self, pdp_url: &str, poll_interval_ms: u64) {
+        let uri = format!("{}{}", pdp_url.trim_end_matches('/'), JWKS_SUFFIX);
+        self.keys
+            .refresh_ahead(&uri, warm_ahead(poll_interval_ms))
+            .await;
     }
 
     /// The `jti` recorded if it has not been seen, under ONE lock: the
@@ -438,6 +470,19 @@ mod tests {
         json!({ "iss": "https://elsewhere:443/realm/r1/", "aud": "pep-1",
                 "iat": now, "exp": now + 60, "jti": "j1",
                 "event": NUDGE_EVENT })
+    }
+
+    #[test]
+    fn the_poll_refreshes_the_key_set_before_it_goes_stale() {
+        use std::time::Duration;
+        // Two poll intervals, at least a minute, at most half the life.
+        assert_eq!(warm_ahead(5_000), Duration::from_secs(60));
+        assert_eq!(warm_ahead(45_000), Duration::from_secs(90));
+        assert_eq!(warm_ahead(600_000), Duration::from_millis(JWKS_TTL_MS / 2));
+        assert_eq!(
+            warm_ahead(u64::MAX),
+            Duration::from_millis(JWKS_TTL_MS / 2)
+        );
     }
 
     #[test]

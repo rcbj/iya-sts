@@ -2958,6 +2958,16 @@ async function theNudgeIsDelivered(polledMs) {
   // The ASSERTION IS UNCHANGED: it must still say the PEP answered 20x. Only
   // the reading is retried, which is what `until()` exists for and what every
   // other cross-process claim in this file already does.
+  //
+  // "DID NOT ANSWER WITHIN 2000ms" HERE WAS THE PEP, NOT THE PDP (#2559,
+  // 2026-12-20). The PEP verifies a nudge's signature before it answers, and
+  // the first nudge it ever got fetched the realm's key set from the PDP to
+  // do it — a round trip inside `xacml.pepNotifyTimeoutMs`, which a loaded
+  // cluster run took longer than. The PDP recorded that correctly and the
+  // PEP converged by polling; the PEP now fetches the key set on its poll
+  // (`xacml-pep/CLAUDE.md`, *THE NUDGE IS SIGNED*). This section is the one
+  // place that proves a nudge crosses the network, so a nudge recorded as
+  // undelivered stays a failure here, and the timeout stays the default.
   // ---------------------------------------------------------------------
   const recorded = await until(
     "the PDP to record the nudge's outcome on the PEP's row",
@@ -3031,7 +3041,16 @@ async function theNudgeIsDelivered(polledMs) {
     // it; what this check refuses is a nudged pull that found nothing.
     const nudgeChanged = holding.lastNudgeResult === "changed" &&
       Date.parse(holding.lastNudgeAt) >= started - 1000;
-    const pollFirst = holding.lastChangeCause === "poll" &&
+    // A HEARTBEAT IS THE PEP'S OTHER CLOCK, AND IT MAY WIN THE SAME RACE
+    // (#2559). A heartbeat whose answer says the PEP is no longer current
+    // pulls at once (`main.rs`, `sync.pull("heartbeat")`), so a beat landing
+    // between the save and the nudge's pull brings the change exactly as a
+    // poll would, and records "heartbeat". The PEP's record was right; this
+    // check named only one of its two timers. What it still refuses is a
+    // nudged pull that found nothing it had not already been given.
+    const ownClock = holding.lastChangeCause === "poll" ||
+      holding.lastChangeCause === "heartbeat";
+    const pollFirst = ownClock &&
       holding.lastNudgeResult === "unchanged" &&
       Date.parse(holding.lastNudgeAt) >= Date.parse(holding.lastChangeAt);
     assert.ok(byNudge || nudgeChanged || pollFirst,

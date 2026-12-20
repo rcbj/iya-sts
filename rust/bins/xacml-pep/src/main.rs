@@ -464,6 +464,7 @@ async fn start(options: Options, info: version::VersionInfo) {
     }
 
     let poll_sync = sync.clone();
+    let poll_pep = pep.clone();
     let poll_proxy = proxy.clone();
     let poll_listeners = listener_set.clone();
     let poll_options = options.clone();
@@ -475,11 +476,15 @@ async fn start(options: Options, info: version::VersionInfo) {
         },
         move || {
             let sync = poll_sync.clone();
+            let pep = poll_pep.clone();
             let proxy = poll_proxy.clone();
             let listeners = poll_listeners.clone();
             Box::pin(async move {
                 sync.register_if_needed().await;
                 let ok = sync.pull("poll").await;
+                // The key set a nudge is verified with, fetched here so
+                // `POST /notify` need not (#2559).
+                pep.warm_nudge_keys().await;
                 listeners
                     .apply(
                         &sync.listener_definitions(),
