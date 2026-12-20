@@ -2,6 +2,7 @@
 title: "A new SCIM User or Group has meta.lastModified equal to meta.created"
 kind: fixed
 issue: 3093
+pr: 3096
 ---
 
 A User or Group created over SCIM could be answered with a `meta.lastModified`
