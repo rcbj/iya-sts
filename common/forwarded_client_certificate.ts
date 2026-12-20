@@ -406,8 +406,10 @@ class ForwardedClientCertificate {
   // has no row for SHA-224 and throws "Unsupported signature algorithm": the
   // certificate was refused already, in both modes, for a reason nobody
   // chose. In product the refusal is this one, and names the hash. A
-  // self-issued certificate is skipped, as the handshake's rule skips its
-  // anchor: its own signature is not what anything relies on.
+  // self-signed certificate above the leaf is skipped, as the handshake's
+  // rule skips its anchor: its own signature is not what anything relies on.
+  // `certificateSelfSigned()` and not node's `checkIssued()`, which is a
+  // path function only the door calls (tests/certificate_trust_callers.js).
   // -------------------------------------------------------------------------
   /**
    * Why a forwarded certificate or chain is refused for a signature over a
@@ -427,8 +429,8 @@ class ForwardedClientCertificate {
       }
       let selfIssued = false;
       try {
-        const cert = c.parseCertificate(ders[i]);
-        selfIssued = i > 0 && cert.checkIssued(cert);
+        selfIssued = i > 0 &&
+          c.certificateSelfSigned(c.parseCertificate(ders[i])) === true;
       } catch (e) {
         log.debug("Caught in ForwardedClientCertificate.weakHashProblem(): " +
                   ((e && e.message) || e));

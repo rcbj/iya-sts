@@ -100,14 +100,15 @@ function writeExtensions(dir) {
 }
 
 // A certificate issued by `issuer` (or self-signed when it is null), signed
-// over `digest`, with `section`'s extensions. `keyArgs` makes its key.
+// over `digest`, with `section`'s extensions. `keyArgs` makes its key; RSA
+// is 3072 bits, so product's keys.peerRsaMinBits is not what refuses it.
 function issue(dir, ext, name, issuer, digest, section, keyArgs, sigopts) {
   log.debug("Entering issue(). " + name);
   const key = path.join(dir, name + '.key');
   const csr = path.join(dir, name + '.csr');
   const crt = path.join(dir, name + '.crt');
   openssl(['req', '-new', '-nodes'].concat(keyArgs ||
-    ['-newkey', 'rsa:2048'], ['-keyout', key, '-out', csr,
+    ['-newkey', 'rsa:3072'], ['-keyout', key, '-out', csr,
     '-subj', '/CN=' + name]));
   const signer = issuer
     ? ['-CA', issuer.crtFile, '-CAkey', issuer.keyFile, '-set_serial',
