@@ -1497,7 +1497,7 @@ const FIXED_STEPS = {
     'Check the release is still this run\'s': '6bc64807a0892799',
     'Log in to GitHub Container Registry': '4c70401e4c1517bc',
     'Tag the release in git': '8d6019ef90607456',
-    'Publish the GitHub release': '264c22aef9e937de',
+    'Publish the GitHub release': 'b3be77cfd44759d5',
     'Mark the GitHub release the latest': 'eb4455d251fd9fb2'
   },
   'release-published.yml/floats': {

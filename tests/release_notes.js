@@ -391,6 +391,52 @@ function checkFold(t) {
   log.debug("Leaving checkFold().");
 }
 
+/**
+ * The GitHub release's title (#2992): ` LTS` after it exactly when the
+ * release's line has `lts: true`, on this tree's versions file and on
+ * written ones; the title as it always was where there is no file or no
+ * row, and nothing for a malformed release or version.
+ */
+function checkTitle(t) {
+  log.debug("Entering checkTitle().");
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-title-'));
+  const file = path.join(dir, 'versions.yml');
+  fs.writeFileSync(file, '# lts: true in a comment counts for nothing\n' +
+    '- { folder: v2.0.x, label: "2.0.x", lts: true }\n' +
+    '- { folder: v1.9.x, label: "1.9.x", note: "lts: true" }\n' +
+    '- { folder: v1.8.x, label: "1.8.x", lts: false }\n');
+  const title = notesTool.titleOf;
+  const cases = [
+    [title('2.0.3', '2.0.3.20270101000000', file),
+      'v2.0.3 (2.0.3.20270101000000) LTS'],
+    [title('1.9.0', '1.9.0.1', file), 'v1.9.0 (1.9.0.1)'],
+    [title('1.8.0', '1.8.0.1', file), 'v1.8.0 (1.8.0.1)'],
+    [title('3.0.0', '3.0.0.1', file), 'v3.0.0 (3.0.0.1)'],
+    [title('1.2.0', '1.2.0.1', path.join(dir, 'absent.yml')),
+      'v1.2.0 (1.2.0.1)'],
+    [title('1.2.0', '1.3.0.1', file), ''],
+    [title('1.2', '1.2.0.1', file), ''],
+    [title('1.2.0', '1.2.0.x', file), '']
+  ];
+  fs.rmSync(dir, { recursive: true, force: true });
+  const wrong = cases.filter(function (c) {
+    return c[0] !== c[1];
+  });
+  t.check(wrong.length === 0, 'the release title carries LTS exactly when ' +
+          'its line has lts: true', JSON.stringify(wrong));
+  const here = notesTool.titleOf('1.2.0', '1.2.0.1',
+    path.join(ROOT, 'docs', '_data', 'versions.yml'));
+  t.check(here === 'v1.2.0 (1.2.0.1) LTS', '1.2.x, the first LTS line, ' +
+          'is titled LTS from this tree\'s versions file', here);
+  const flow = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
+    'build-container.yml'), 'utf8');
+  t.check(/release-prepare-notes\.js title \\\n\s*"\$\{RELEASE_TAG\}" "\$\{VERSION\}"\)"/
+            .test(flow) && flow.indexOf('--title "${title}"') >= 0,
+          'build-container.yml publishes the release under that title');
+  log.debug("Leaving checkTitle().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   if (!fs.existsSync(FRAGMENTS) &&
@@ -404,6 +450,7 @@ function run(t) {
   }
   checkConfig(t);
   checkReleasePages(t);
+  checkTitle(t);
   const kind = parse('---\ntitle: "A: b"\nkind: security   # comment\n' +
                      'issue: 7\n---\nBody.\n');
   t.check(kind.fields.kind === 'security' && kind.fields.title === 'A: b' &&
