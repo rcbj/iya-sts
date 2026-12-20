@@ -1845,6 +1845,15 @@ things in this module's policy, all fixed here.
   `common/forwarded_client_certificate.ts` the forwarded chain, because
   neither passes this guard. `tests/tls_weak_hash_client_chain.js` holds all
   of it.
+  **ONE SETTING ADMITS SUCH A CHAIN IN PRODUCT (#3081, rcbj 2026-12-20)**:
+  `tls.acceptSha224ClientCertificates`, off by default in every mode, for a
+  partner whose CA cannot re-issue yet. It is read in ONE place,
+  `crypto.admit224BitClientSignature()`, which all three doors ask before
+  they refuse a link, so it cannot open one door and leave another shut. A
+  link it admits is logged as weak (`STS-TLS-0105`) once per certificate
+  and process, keyed by the certificate's SHA-256 in a bounded per-process
+  set (`WEAK_HASH_ADMITTED_ENTRIES`): once, so a partner's every connection
+  is not a line, and never silently. Development never asks it.
 * **A RESUMED SESSION MEETS THE CHAIN GUARDS' VERDICT ON ANY NODE (#3082,
   rcbj 2026-12-20).** Both guards above, the hash guard and #212's curve
   guard, ask the whole chain at a full handshake and cannot at a resumption,

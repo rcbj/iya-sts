@@ -7559,6 +7559,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Une session TLS reprise ne transmet à ce service que le certificat client ; la chaîne qu’a vérifiée sa poignée de main complète est répliquée depuis le nœud qui l’a vue. Lorsqu’une session reprend ici avant l’arrivée de cette chaîne, une requête l’attend jusqu’à ce nombre de millisecondes, en interrogeant le stockage entre-temps ; au-delà, elle continue sans elle, et un contrôle de révocation qui a besoin de la chaîne répond comme il le ferait pour une chaîne qu’il ne peut pas construire. 0 n’attend jamais."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Accepter les certificats client signés en SHA-224"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "45561842ba369940",
+    "text": "Indique si le mode produit accepte une chaîne de certificats client TLS dans laquelle le certificat feuille, ou un certificat au-dessus autre que l'ancre, est signé sur SHA-224 ou SHA3-224, un hachage offrant 112 bits de résistance aux collisions là où une signature en exige 256 (ASVS 5.0.0 11.4.3). Désactivé, la valeur par défaut, une telle chaîne est traitée comme non vérifiée (STS-TLS-0104), un tel X509-SVID est refusé (STS-SPIFFE-0160) et un tel certificat transmis est refusé. Activé, les trois l'acceptent, et chaque certificat ainsi accepté est journalisé une fois comme faible (STS-TLS-0105). Ce réglage n'existe que pour un partenaire dont l'autorité de certification ne peut pas encore réémettre en SHA-256 ou mieux : laissez-le désactivé, et désactivez-le de nouveau dès que le partenaire a réémis. Le mode développement accepte ces chaînes quelle que soit la valeur de ce réglage."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "Fichier des ancres de confiance des certificats client"

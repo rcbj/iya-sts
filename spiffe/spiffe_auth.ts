@@ -1284,9 +1284,12 @@ class SpiffeAuth {
     // handshake allowed it too. Only the leaf: this check walks no chain, and
     // the authority it is matched against is an anchor. Development is
     // unchanged.
+    // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a
+    // warning, as at every other door.
     const weakHash = this.deps.mode.usesBrokenAlgorithms() ? ''
       : crypto.certificate224BitSignature(leaf);
-    if (weakHash) {
+    if (weakHash && !crypto.admit224BitClientSignature(leaf, weakHash,
+                                                       'the SPIFFE APIs')) {
       log.debug('Leaving SpiffeAuth.verifyPresentedCertificate(). Signed ' +
                 'over ' + weakHash + '.');
       return { ok: false,

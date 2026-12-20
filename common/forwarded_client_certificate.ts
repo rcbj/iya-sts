@@ -436,7 +436,11 @@ class ForwardedClientCertificate {
                   ((e && e.message) || e));
         selfIssued = false;
       }
-      if (!selfIssued) {
+      // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a
+      // warning, as at a handshake.
+      if (!selfIssued &&
+          !c.admit224BitClientSignature(ders[i], hash,
+                                        'a forwarded certificate')) {
         log.debug("Leaving ForwardedClientCertificate.weakHashProblem(). " +
                   hash + " at " + i + ".");
         return (i ? 'the certificate at depth ' + i : 'its leaf') +
