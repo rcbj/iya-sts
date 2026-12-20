@@ -1635,6 +1635,9 @@ refused when that store is full, rather than forgetting a live token.
 With no `actor_token`, an exchange is **impersonation**: the token that comes
 back names the subject and nothing else. With an `actor_token` it is
 **delegation**, and the token carries a nested `act` claim naming the actor.
+The `act` chain begins with the original client and gives every entry an
+`iss`, as the Ena and MITRE token-chaining profiles have it
+([Delegation](delegation.md#act-who-acted)).
 Both are recorded on `/admin/delegation`. `audience` and `resource` may be used
 together. A refresh token comes back when the client asks with
 `requested_token_type=urn:ietf:params:oauth:token-type:refresh_token`, or as

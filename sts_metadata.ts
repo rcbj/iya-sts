@@ -2158,6 +2158,54 @@ const SPECS: Spec[] = [
               'Missing: requested_token_type other than access and refresh ' +
               'tokens is answered with an access token, and SAML ' +
               'assertions are not exchanged.' },
+  // THE TWO TOKEN-CHAINING PROFILES THE `act` CHAIN IS BUILT TO (#3097).
+  // #443 made the chain begin with the original client, Ena's section 2.4.1;
+  // #471 put an `iss` in every entry, MITRE's PR 21-1421 and PR 21-1422.
+  // They are two documents, cited separately in oauth2.ts as here.
+  { id: 'ena-oauth2-chaining',
+    name: 'Ena OAuth 2.0 Token Exchange Profile for Chaining Identity and ' +
+          'Authorization (draft)',
+    where: 'Ena Infrastructure working group (Sweden)',
+    url: 'https://ena-infrastructure.github.io/specifications/' +
+         'ena-oauth2-chaining.html',
+    coverage: 'partial: section 2, chaining within one domain — the ' +
+              'exchange takes the inbound access token as subject_token, ' +
+              'issues for one registered target (invalid_target ' +
+              'otherwise), keeps the subject, and writes section 2.4.1\'s ' +
+              'act chain: the exchanging party outermost, each earlier ' +
+              'actor nested, and the chain beginning with the original ' +
+              'client application, taken from the subject_token\'s ' +
+              'client_id (#443). The act chain decides nothing, as the ' +
+              'profile requires. Every entry also carries iss (#471), ' +
+              'which the profile allows. Departures: a refresh token is ' +
+              'issued when requested_token_type asks for one, under ' +
+              'oauth2.tokenExchangeRefreshToken (set it to never for the ' +
+              'profile\'s default), and may_act is the person\'s own ' +
+              'stsMayAct rather than the requesting client. Missing: ' +
+              'section 3, chaining across domains — an exchange asking for ' +
+              'requested_token_type jwt is answered with an access token, ' +
+              'not a JWT authorization grant for another authorization ' +
+              'server, and the target side, an RFC 7523 grant from a ' +
+              'declared issuer, has not been checked against section 3.4.' },
+  { id: 'mitre-token-chaining',
+    name: 'MITRE Token and Identity Chaining Between Protected Resources ' +
+          'Using OAuth Token Exchange (PR 21-1421, PR 21-1422)',
+    where: 'MITRE',
+    url: 'https://mitre.org/sites/default/files/2021-11/pr-21-1421-token-' +
+         'and-identity-chaining-between-protected-resources-in-a-single-' +
+         'icam-ecosystem-using-oauth-token-exchange.pdf',
+    coverage: 'partial: the act claim of PR 21-1421 section 2.4.1 and PR ' +
+              '21-1422 section 3.1.1.1 — act names the party that ' +
+              'presented the token with a sub and an iss identifying this ' +
+              'authorization server, a prior act is copied in nested, and ' +
+              'where there is none the original client (the ' +
+              'subject_token\'s client_id) is added nested with its own ' +
+              'iss (#443, #471). GNAP derivation writes the same chain ' +
+              '(#526). Missing: the rest of both profiles, including the ' +
+              'Enterprise Mission Tailored OAuth 2.0 Profile they extend, ' +
+              'has not been checked against this service, and PR ' +
+              '21-1422\'s exchange between authorization servers of ' +
+              'different ICAM ecosystems is not implemented.' },
   { id: 'oidc-ciba', name: 'OpenID Connect Client-Initiated Backchannel ' +
                            'Authentication Flow — Core 1.0',
     where: 'OpenID Foundation',
@@ -10544,7 +10592,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'for a client that registered none, product does not — and ' +
           'state goes back with it. Refusals are pages, not JSON.' },
   { path: '/oauth2/token', group: 'OAuth 2.0 / OIDC', name: 'Token endpoint',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'rfc9396', 'oid4vci', 'rfc9449',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+            'mitre-token-chaining', 'rfc9396', 'oid4vci', 'rfc9449',
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',
             'rfc8705', 'rfc8707', 'rfc7523', 'rfc7522', 'rfc9068',
@@ -10664,7 +10713,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'the ones this process has actually served.' },
   { path: '/:as/oauth2/token', group: 'OAuth 2.0 / OIDC',
     name: 'Token endpoint (a named authorization server)',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'rfc9396', 'rfc9449', 'rfc9700',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+            'mitre-token-chaining', 'rfc9396', 'rfc9449', 'rfc9700',
             'rfc8414'],
     what: 'The same grants the unprefixed token endpoint performs, ' +
           'restricted to the ones THIS authorization server advertises in ' +

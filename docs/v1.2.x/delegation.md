@@ -488,6 +488,16 @@ On a **delegation**, the access token carries RFC 8693 section 4.1's `act`:
 
 `act` is a reserved claim name: a custom claim cannot set or replace it.
 
+**The chain follows two token-chaining profiles of RFC 8693.** That it
+begins with the original client is section 2.4.1 of the
+[Ena OAuth 2.0 Token Exchange Profile for Chaining Identity and
+Authorization](https://ena-infrastructure.github.io/specifications/ena-oauth2-chaining.html) (a draft, from the working group of Ena, Sweden's
+digital infrastructure). The `iss` in every entry is MITRE's
+[PR 21-1421](https://mitre.org/sites/default/files/2021-11/pr-21-1421-token-and-identity-chaining-between-protected-resources-in-a-single-icam-ecosystem-using-oauth-token-exchange.pdf) (section 2.4.1, one ICAM ecosystem) and
+[PR 21-1422](https://mitre.org/sites/default/files/2021-11/pr-21-1422-token-and-identity-chaining-between-protected-resources-in-a-multiple-icam-ecosystem-using-oauth-token-exchange.pdf) (section 3.1.1.1, several). Both profiles, like RFC 8693,
+say the chain records who acted and decides nothing. What each covers, and
+what it leaves out, is on [Specifications](specifications.md).
+
 ### `may_act`: who may act
 
 An access token about a person whose entry carries `stsMayAct` (or an
