@@ -993,6 +993,21 @@ holds each fix in process. What they found, and where each fix lives:
   SCIM create writes exactly what was sent — no persona, no /admin/vc fill —
   which is what a client checking its own round trip needs. The job turns it
   off in its realm.
+* **A NEW RESOURCE'S `lastModified` WAS SOMETIMES A SECOND AFTER ITS `created`**
+  (#3093, 2026-12-20; RFC 7643 section 3.1 says they are equal until the
+  first change). A create read the clock more than once: every whole-entry
+  writer in `ldap_server.js` (`writePerson()`, `writeGroupEntry()` and
+  eighteen more) took `created` before `putEntry()` and the modifyTimestamp
+  after it, and a User create is three writes — `createUser()` (with its
+  persona fill), `writePerson()` merging the resource over it, and the claim
+  fill. They were a second apart only across a second boundary, so the
+  harness failed one run in many. A new entry now takes one instant
+  (`stampWritten()`), and the create's own later writes say
+  `completesCreate`, which keeps the modifyTimestamp at the
+  createTimestamp while the entry still says it was never modified
+  (`stampModified()`). `tests/scim_created_equals_last_modified.js` holds it
+  under a clock that moves a second at every reading, so it fails every time
+  rather than one run in many.
 
 **WHAT IS STILL NOT DONE, ON PURPOSE**: `active` is always said and so cannot
 be removed (above, *`active` IS THE ACCOUNT'S DISABLED STATE*); there is no

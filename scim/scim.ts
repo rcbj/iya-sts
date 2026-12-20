@@ -2990,10 +2990,18 @@ class Scim {
         // A `cn` derived above where the entry held none is the service's
         // filling of an empty name, not the caller's change of one
         // (`ProtectedFields.filling()`).
+        // `completesCreate` (#3093): on a create this write is the create's
+        // second half, so the entry keeps ONE instant for createTimestamp
+        // and modifyTimestamp — RFC 7643 section 3.1's `lastModified` equal
+        // to `created` on a resource nobody has modified. They were two
+        // readings of the clock, a few milliseconds and sometimes a second
+        // boundary apart (`stampWritten()` in ldap_server.js argues it).
+        const completesCreate = !!createdHere;
         const writePersonNow = (): any => {
           const write = (): any => {
             return directory.writePerson(dn, converted.attributes,
-                                         { mailSource: 'scim' });
+                                         { mailSource: 'scim',
+                                           completesCreate });
           };
           return cnDerived ? ProtectedFields.filling(['cn'], write) : write();
         };
@@ -3039,7 +3047,9 @@ class Scim {
         // sweep is still right for the two callers that mean every entry and
         // wrong for every caller that means one.
         if (!existing && this.inventOnCreate()) {
-          directory.populateVcAttributesAt(dn);
+          // Still the create (#3093): what it fills does not move
+          // `meta.lastModified` off `meta.created`.
+          directory.populateVcAttributesAt(dn, { completesCreate: true });
         }
 
         // ONLY THE UPDATE IS RECORDED HERE. createUser() writes its own
