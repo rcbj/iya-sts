@@ -660,6 +660,60 @@ async function sectionsIn(t, mode) {
             'group is refused its members',
             JSON.stringify([secRoster, rosterOwner, rosterWrite]));
 
+    // D18–D20. WHO ADDS A SECURITY ADMINISTRATOR (rcbj, 2026-12-19: "the
+    // security administrator should be able to add other security
+    // administrators"). The roster's group is the source of a person's
+    // SECURITY_ADMIN; D8 is the add by a Security Administrator who holds
+    // no Admin Write, D9 the removal, unchanged.
+    const other = 'pf-sec2-' + mode;
+    person(t, other);
+    const secAdds = grantAs(asSec, 'security');
+    const addedOther = ProtectedFields.as(asSec, function () {
+      return adminRbac.grant(other, 'security',
+                             { via: 'api', actor: sec, realm: realmId });
+    });
+    const otherHolds = adminRbac.rolesOf(other, realmId).security === true;
+    const removedOther = ProtectedFields.as(asSec, function () {
+      return adminRbac.revoke(other, 'security',
+                              { via: 'api', actor: sec, realm: realmId });
+    });
+    const grantRow = audit.list().filter(function (event) {
+      return event.action === 'admin.role.change' &&
+        String(event.actor || '') === sec &&
+        JSON.stringify([event.summary, event.detail]).indexOf(other) >= 0;
+    });
+    t.check(!!secAdds && secAdds.ok === true && !!addedOther &&
+            addedOther.ok === true && otherHolds &&
+            !!removedOther && removedOther.ok === true &&
+            adminRbac.rolesOf(other, realmId).security !== true &&
+            grantRow.length >= 2,
+            'D18. (' + mode + ') a Security Administrator without Admin ' +
+            'Write adds another, audited as who added whom, and removes ' +
+            'one as before', JSON.stringify([addedOther, removedOther,
+                                             grantRow.length]));
+    adminRbac.revoke('pf-joe-' + mode, 'security',
+                     { via: 'test', actor: 'test', realm: realmId });
+    const elsewhere = api.writePrincipalFor({ locals: { apiCaller: {
+      name: sec, scopes: ['admin:security'] } } }, { sub: sec },
+      'pf-elsewhere-' + mode);
+    const fromElsewhere = ProtectedFields.as(elsewhere, function () {
+      return adminRbac.grant(other, 'security',
+                             { via: 'api', actor: sec, realm: realmId });
+    });
+    t.check(!!fromElsewhere && fromElsewhere.ok === false &&
+            fromElsewhere.reason === 'protected-field' &&
+            adminRbac.rolesOf(other, realmId).security !== true,
+            'D19. (' + mode + ') a token of another realm adds nobody to ' +
+            'this realm\'s Security Administrators',
+            JSON.stringify(fromElsewhere));
+    const ownerOfRoster = grantAs(ownerToken(own), 'security');
+    t.check(!!ownerOfRoster && ownerOfRoster.ok === false &&
+            ownerOfRoster.reason === 'protected-field' &&
+            adminRbac.rolesOf('pf-joe-' + mode, realmId).security !== true,
+            'D20. (' + mode + ') an owner of the roster group who is not a ' +
+            'Security Administrator adds nobody to it',
+            JSON.stringify(ownerOfRoster));
+
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(
       accountApi.AccountApi.defaultDeps());

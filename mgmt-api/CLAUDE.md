@@ -3429,7 +3429,15 @@ a console role, so `/admin/rbac`'s grant is how a person comes to hold it).
 asks SECURITY_ADMIN at the write as
 `holdsAdminWrite()` asks ADMIN_WRITE. Another role, another group (the
 Admin Write group included) or a name is still refused;
-`tests/protected_fields.js` D3–D9.
+`tests/protected_fields.js` D3–D9. **rcbj confirmed it on 2026-12-19**: "the
+security administrator should be able to add other security
+administrators" — with no Admin Write, audited as `admin.role.change` naming
+the actor. Removal is unchanged (the same token; the gate's #645 rule
+refuses Admin Write alone, `STS-API-0138`). **A realm's Security
+Administrator acts in that realm only**: the grant also requires the token's
+realm to be the default realm (the service roster) or the realm being
+written, asked at the write beside the gate's `realmTokenRefusal()`
+(D18–D20).
 
 **AN OWNER CHANGES THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19, after
 #2978).** #2978 left the portal's owner edits (#607) refused for every role,

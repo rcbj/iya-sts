@@ -14393,7 +14393,13 @@ class AdminApi {
         return holdsNow('ADMIN_WRITE');
       },
       mayChange: function (dn: string, fields: string[]): boolean {
-        if (scopes.indexOf('admin:security') >= 0 &&
+        // A realm's Security Administrator adds and removes them in that
+        // realm only; the default realm's roster is the service's, over
+        // every realm (rcbj, 2026-12-19). The gate's `realmTokenRefusal()`
+        // says the same; this is asked again at the write.
+        const inRealm = tokenRealm === realms.DEFAULT_ID ||
+          tokenRealm === realms.currentId();
+        if (scopes.indexOf('admin:security') >= 0 && inRealm &&
             AdminApi.isSecurityAdminMembers(dn, fields) &&
             holdsNow(SecurityOperations.REGISTER_ROLE)) {
           return true;

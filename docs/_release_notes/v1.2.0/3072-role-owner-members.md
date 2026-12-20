@@ -13,4 +13,7 @@ again for a role or a group they own, while it is open to its owners
 Security Administrator role (`SECURITY_ADMIN`) and the console's roster
 groups are the exception: their members can still be changed only with
 Admin Write (or by a Security Administrator), even by one of their
-owners. Every other protected field is unchanged. See [LDAP, Protected fields](ldap.md#protected-fields).
+owners. A Security Administrator can still add other Security
+Administrators without holding Admin Write. A realm's Security
+Administrator can do this only in that realm. Every other protected field
+is unchanged. See [LDAP, Protected fields](ldap.md#protected-fields).
