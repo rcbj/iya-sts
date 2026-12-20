@@ -3,7 +3,7 @@ title: "In product mode, a SHA-224 or SHA3-224 XML signature or digest is refuse
 kind: security
 issue: 3037
 pr: 3049
-backport: "none — hardening beyond what 1.1.0 promised, not a fault in it"
+backport: "1.1.x"
 ---
 
 In product mode, an XML signature whose SignatureMethod is RSA-SHA224,
