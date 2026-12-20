@@ -495,8 +495,8 @@ function parseRecord(text, username) {
 }
 
 // The id a private value belongs to, without opening it where it is sealed:
-// a sealed value is opened only when the private key itself is asked for.
-// Null for a sealed value, which the caller resolves by opening it.
+// a sealed value is opened only by `write()` and `revoke()`, which have to
+// know which key pair it belongs to. Null for a sealed value.
 function privateIdOf(text) {
   log.debug("Entering privateIdOf().");
   if (isSealed(text)) {
@@ -580,33 +580,34 @@ function keyPairState(record) {
 
 // ---------------------------------------------------------------------------
 // ONE PROFILE'S KEY PAIRS OUT OF THE ATTRIBUTES ALREADY READ, newest first,
-// each with its state. **`openKeys` FALSE LEAVES THE PRIVATE KEYS OUT** — not
-// opened and not copied sealed either — and it is what `holders()` and every
-// page pass: a report of who holds which key pair is answered by public
-// halves, and opening the private ones cost a `keystore.open()` per key per
-// page view (#352). `privateKeyHeld` is answered either way, from the id a
-// plain value carries and, for a sealed value, from the count of them.
+// each with its state. **NO PRIVATE KEY IS OPENED HERE, OR COPIED SEALED**
+// (#3038, 2026-12-19). It took an `openKeys` flag until then, and
+// `recordFor()` passed it true, so verifying an assertion a person signed
+// unsealed every private key that person held — plaintext PEM in a request
+// worker, for a check that reads public keys and certificates only (ASVS
+// 5.0.0 11.7.2). No caller used what was opened: the grant, the person's
+// page and the issue, revoke and upload doors read the public halves and
+// whether the person exists. #352 had already taken the flag out of
+// `holders()` and every page for the cost of a `keystore.open()` per key.
+// `privateKeyHeld` is answered from the id a plain value carries and, for a
+// sealed value, from the count of them. The two places a sealed private
+// value is still opened are `write()` and `revoke()`, which have to learn
+// which key pair it belongs to in order to keep or drop it.
 // ---------------------------------------------------------------------------
-function keysOf(name, raw, purpose, openKeys, scope) {
+function keysOf(name, raw, purpose, scope) {
   log.debug('Entering keysOf(). purpose=' + purpose);
   const names = KEY_PAIR_ATTRIBUTES[purpose];
   const privates = valuesOf(raw[names.privateKey]);
-  const opened = {};
+  const plainIds = {};
   let sealedUnopened = 0;
   privates.forEach(function (text) {
     const id = privateIdOf(text);
     if (id) {
-      opened[id] = openKeys ? (parseRecord(text, name) || {}).pem || '' : true;
+      plainIds[id] = true;
       return;
     }
-    if (!openKeys) {
+    if (id === null) {
       sealedUnopened += 1;
-      return;
-    }
-    const plain = openValue(text, name);
-    const parsed = plain ? parseRecord(plain, name) : null;
-    if (parsed) {
-      opened[String(parsed.id)] = String(parsed.pem || '');
     }
   });
   const rows = valuesOf(raw[names.keys]).map(function (text) {
@@ -622,20 +623,16 @@ function keysOf(name, raw, purpose, openKeys, scope) {
       state: state.state,
       revokedAt: state.revokedAt,
       reason: state.reason,
-      // A sealed value names no id until it is opened, so a page that did
-      // not open them reads "held" for every issued key pair that is not
-      // revoked while any sealed value is there — which is what the writer
+      // A sealed value names no id until it is opened, and nothing here
+      // opens one, so this reads "held" for every issued key pair that is
+      // not revoked while any sealed value is there — which is what the writer
       // keeps true: an issued key pair's private half is written with it and
       // dropped when it is revoked or forgotten.
-      privateKeyHeld: Object.prototype.hasOwnProperty.call(opened,
+      privateKeyHeld: Object.prototype.hasOwnProperty.call(plainIds,
                                                            String(record.id)) ||
-                      (!openKeys && issued && sealedUnopened > 0 &&
+                      (issued && sealedUnopened > 0 &&
                        (state.state === 'valid' || state.state === 'expired'))
     });
-    if (openKeys) {
-      row.privateKeyPem = typeof opened[row.id] === 'string'
-        ? opened[row.id] : '';
-    }
     return row;
   });
   rows.sort(function (a, b) {
@@ -653,10 +650,8 @@ function keysOf(name, raw, purpose, openKeys, scope) {
 // ---------------------------------------------------------------------------
 /**
  * Reads what one person holds: declared issuers and both profiles' key pairs,
- * each with its state, private keys opened.
- *
- * A sealed private key that will not open is logged (STS-OAUTH-0088) and its
- * key pair reported with no private key.
+ * each with its state. Public halves only: no private key is opened, and none
+ * is in the record (#3038).
  *
  * @param username - the person's username
  * @returns the record — `keys.jwt` and `keys.saml` (newest first), `hasKeyPair`
@@ -678,15 +673,16 @@ function recordFor(username) {
     return null;
   }
   log.debug('Leaving recordFor().');
-  return recordOf(name, raw, true);
+  return recordOf(name, raw);
 }
 
 // ---------------------------------------------------------------------------
 // ONE PERSON'S RECORD OUT OF THE ATTRIBUTES ALREADY READ, which is
 // `recordFor()`'s body since #352 (2026-09-29) so that `holders()` can build
-// the same record out of a walk without a second read per person.
+// the same record out of a walk without a second read per person. Public
+// halves only, for every caller (#3038).
 // ---------------------------------------------------------------------------
-function recordOf(name, raw, openKeys) {
+function recordOf(name, raw) {
   log.debug('Entering recordOf(). username=' + name);
   let scope = '';
   try {
@@ -695,8 +691,8 @@ function recordOf(name, raw, openKeys) {
     log.debug("Caught in recordOf(): " + ((e && e.message) || e));
     scope = '';
   }
-  const keys = { jwt: keysOf(name, raw, 'jwt', openKeys, scope),
-                 saml: keysOf(name, raw, 'saml', openKeys, scope) };
+  const keys = { jwt: keysOf(name, raw, 'jwt', scope),
+                 saml: keysOf(name, raw, 'saml', scope) };
   const valid = function (one) {
     return one.state === 'valid';
   };
@@ -768,7 +764,7 @@ function listFor(username, purpose) {
     log.debug("Caught in listFor(): " + ((e && e.message) || e));
     scope = '';
   }
-  const rows = keysOf(name, raw, id, false, scope);
+  const rows = keysOf(name, raw, id, scope);
   log.debug('Leaving listFor(). ' + rows.length + ' key pair(s).');
   return rows;
 }
@@ -1101,7 +1097,7 @@ function write(username, record, opts) {
   const id = String(purpose === 'saml' ? record.certificateThumbprint
                                        : record.kid);
   const nowMs = Date.now();
-  const held = keysOf(name, raw, purpose, false, scope);
+  const held = keysOf(name, raw, purpose, scope);
   // What stays: everything not expired, and not the record this one replaces.
   const kept = held.filter(function (one) {
     return one.id !== id && one.state !== 'expired';
@@ -1237,8 +1233,8 @@ function write(username, record, opts) {
 
 // Whether a person by that name has an entry in the ambient realm: the
 // question a door asks before it asks anything else about them, kept apart
-// from "holds nothing", which `recordFor()` answers by opening every private
-// key.
+// from "holds nothing", which `recordFor()` answers by reading every key
+// pair's public half.
 /**
  * Whether a person by that name has an entry in this realm's ou=users.
  *
@@ -1461,7 +1457,7 @@ function revoke(username, purpose, handle, reasonId, opts) {
     log.debug("Caught in revoke(): " + ((e && e.message) || e));
     scope = '';
   }
-  const rows = raw ? keysOf(name, raw, id, false, scope) : [];
+  const rows = raw ? keysOf(name, raw, id, scope) : [];
   const serial = /^[0-9A-Fa-f:]+$/.test(wanted) ? normalSerial(wanted) : '';
   const mine = rows.filter(function (one) {
     return one.id === wanted ||
@@ -1588,8 +1584,8 @@ function revoke(username, purpose, handle, reasonId, opts) {
 // The directory's `holdingAny()`: the people holding any of the four
 // attributes that make somebody a row here (either profile's key pairs or
 // declared issuer), with their raw values, in the one walk the directory
-// makes anyway — and the record built from those values with `openKeys`
-// false, so no private key is opened or even copied. A directory that offers
+// makes anyway — and the record built from those values, which opens no
+// private key and copies none (`keysOf()`). A directory that offers
 // no `holdingAny()` — an older filler, or a test's stub — is walked the old
 // way, still without an unseal.
 // ---------------------------------------------------------------------------
@@ -1613,12 +1609,12 @@ function holders() {
     found = (directory.holdingAny([ISSUER_ATTRIBUTE,
       KEY_PAIR_ATTRIBUTES.jwt.present, SAML_ISSUER_ATTRIBUTE,
       KEY_PAIR_ATTRIBUTES.saml.present]) || []).map(function (one) {
-      return recordOf(String(one.username), one.attributes || {}, false);
+      return recordOf(String(one.username), one.attributes || {});
     });
   } else {
     found = (directory.persons() || []).map(function (name) {
       const raw = directory.read(String(name || ''));
-      return raw ? recordOf(String(name), raw, false) : null;
+      return raw ? recordOf(String(name), raw) : null;
     });
   }
   const out = [];

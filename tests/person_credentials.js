@@ -172,9 +172,10 @@ async function runBody(t) {
             'the SAML private key is on the sealed list beside the JWT one');
     // HELD, so that section 3's "it is gone" is about a key that was there.
     // Without this a write that never wrote the private key passes the file.
-    t.check(/PRIVATE KEY/.test(samlHeld.privateKeyPem || ''),
-            'and the issued private key IS on the entry, opened for this ' +
-            'register');
+    t.check(samlHeld.privateKeyHeld && !('privateKeyPem' in samlHeld),
+            'and the issued private key IS on the entry — the record says it ' +
+            'is held and does not carry it, because no reader of a person\'s ' +
+            'record opens one (#3038)');
     // THE MODEL WHILE A PRIVATE KEY IS HELD, which is the only state in which
     // it could leak one — asked here rather than only at the end, where every
     // key pair on the entry is an upload with no private key to leak.

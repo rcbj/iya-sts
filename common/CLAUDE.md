@@ -9302,14 +9302,26 @@ holder, to build a list that carries no private key. It asks the directory's
 optional `holdingAny(names)` instead — every person holding any of the two
 issuer declarations or the two `present` attributes, with those raw values, in
 the directory's own order, in one walk (#349's `withAttribute()` under
-`ou=users`, one statement) — and builds each record through `recordOf(...,
-openKeys false)`, which leaves the private keys out altogether rather than
-copying them sealed. The test that makes somebody a row is the old one, applied
-to the same record, so the rows and their order are unchanged; a directory
-without `holdingAny()` is walked the old way, still without an unseal.
-`recordFor()` itself still opens, because its callers — the grant, `clear()`,
-`write()` — need the key or its absence. `tests/certificate_listing_bounds.js`
-holds both.
+`ou=users`, one statement) — and builds each record through `recordOf()`,
+which leaves the private keys out altogether rather than copying them sealed.
+The test that makes somebody a row is the old one, applied to the same record,
+so the rows and their order are unchanged; a directory without `holdingAny()`
+is walked the old way, still without an unseal.
+`tests/certificate_listing_bounds.js` holds both.
+
+**AND NEITHER DOES `recordFor()` (#3038, 2026-12-19; ASVS 5.0.0 11.7.2).** It
+still opened every private key a person held after #352, on the claim that its
+callers needed the key or its absence; none did. The RFC 7523 grant (directly
+and through `issuerFor()`, which the RFC 7522 grant shares) reads the public
+keys and certificates, the person's credentials page reads `privateKeyHeld`,
+and `/admin-api`'s issue, revoke and upload doors only asked whether the person
+exists — they ask `entryExists()` now. So verifying an assertion a person
+signed unsealed every private key that person held, into a request worker, for
+nothing. `keysOf()` and `recordOf()` lost their `openKeys` flag: no reader of a
+person's record opens a seal, and the two places a sealed private value is
+still opened are `write()` and `revoke()`, to learn which key pair it belongs
+to.
+`tests/rfc7523_person_record_opens_nothing.js` holds it.
 
 
 ### THE REALM WATCHER ASKS AND DOES NOT TAKE (2026-09-12)
