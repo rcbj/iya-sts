@@ -2,6 +2,7 @@
 title: "Replacing the Root answers once the main port presents the new chain"
 kind: fixed
 issue: 3102
+pr: 3103
 ---
 `POST /admin-api/pki/build-root` (and **Replace the Root** on
 **Protocols → PKI**) could answer before the main port presented a
