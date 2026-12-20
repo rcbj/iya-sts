@@ -215,6 +215,8 @@ function oldHolders(register) {
     return keys.map(function (one) {
       const copy = Object.assign({}, one);
       delete copy.privateKeyPem;
+      // #3036's marker, which holders() leaves out of its closed model.
+      delete copy.privateKeyKept;
       return copy;
     });
   };
@@ -339,7 +341,8 @@ async function drawPage(query) {
 // Writes an issued key pair to a person with the private half SEALED, as it
 // is wherever the key-encryption key persists — the state the old register
 // opened on every page view. The seal is a stand-in for the length of the
-// write only.
+// write only. Since #3036 a person's private half is not stored at all, so
+// nothing reaches the stand-in; it stays so the seeding is the same write.
 function writeSealed(name, record, purpose) {
   log.debug("Entering writeSealed().");
   const persists = keystore.persists;
@@ -419,7 +422,8 @@ async function seedRealm(t) {
     }
   }
   t.equal(holders.length, HOLDERS + SAML_HOLDERS,
-          'and ' + holders.length + ' of them hold a key pair, SEALED');
+          'and ' + holders.length + ' of them hold a key pair (with no ' +
+          'private half since #3036; the stand-in seal is never reached)');
   log.debug("Leaving seedRealm().");
   return names;
 }

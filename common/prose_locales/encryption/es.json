@@ -128,12 +128,12 @@
     "text": "Quien las tenga puede crear, modificar y eliminar cuentas en el proveedor de identidad remoto. Selladas en reposo cuando las claves persisten y OCULTAS a todo lector, como la credencial de un destino de secretos: solo se abren para la solicitud que las usa."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "Los pares de claves de firma de aserciones que `/admin/pki` emite a una PERSONA — `stsAssertionPrivateKey` (2026-09-11) y, para RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "La mitad privada de un par de claves de firma de aserciones que una versión ANTERIOR emitió a una PERSONA — `stsAssertionPrivateKey` y, para RFC 7522, `stsSamlAssertionPrivateKey`. Desde #3036 el par de claves de una persona se entrega una vez y su mitad privada no se guarda"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "El mismo mecanismo que el de la aplicación de arriba y deliberadamente no uno nuevo, con una diferencia que es un hecho sobre los dos titulares: la clave privada de una aplicación se ABRE para un lector que llegó a través de `applications.js`, y nada dibuja la entrada de una persona a través de un módulo que abriría la suya — así que esta se entrega UNA VEZ, por el acto que la crea, y es texto cifrado en todas partes después. La alternativa era una página de la consola que imprimiera la clave privada de una persona en cada visita."
+    "en": "872f5df65ed47dd8",
+    "text": "El mismo mecanismo que el de la aplicación de arriba. Nada la abre para usarla: solo las puertas de emisión y revocación, para saber a qué par de claves pertenece un valor y así conservarlo o descartarlo. Una copia se deja en su sitio en vez de borrarse al actualizar, por decisión del propietario en #3036, y se va con su par de claves."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",

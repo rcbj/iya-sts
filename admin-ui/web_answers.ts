@@ -2185,10 +2185,10 @@ class WebAnswers {
                            t.text('consoleAnswers.done'));
     return kit.note(kit.esc(message).replace(/\*\*(.+?)\*\*/g,
                                              '<strong>$1</strong>')) +
+      // NOT KEPT (#3036): the entry holds the public half only, so this is
+      // the one showing there will ever be.
       kit.warn('<p>' + t.html('consoleAnswers.person.warn', {
-          person: String(result.person),
-          attribute: saml ? 'stsSamlAssertionPrivateKey'
-                          : 'stsAssertionPrivateKey' }) + '</p>' +
+          person: String(result.person) }) + '</p>' +
         (saml
           // THE RFC 7522 SHAPE: what the person signs is an <Assertion>.
           ? '<p>' + t.html('consoleAnswers.person.saml', {
