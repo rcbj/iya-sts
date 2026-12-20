@@ -11196,6 +11196,11 @@ What is not frozen at the full handshake: the leaf's fields, its window included
 are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
+**The chain guards' verdict rides on the same row, in a field of its own
+(#3082):** `guards`, written by `tls_server.js`'s `holdChainGuardVerdict()`,
+and in product a resumed session with none here waits for it the same way
+outside paranoid mode too. It is not `held`, so it can never stand in for the
+path rules' verdict; `tls/CLAUDE.md` argues it.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS
