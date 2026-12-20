@@ -18307,6 +18307,12 @@ const CODES = [
       'in models/spiffe/*.tsp do not declare (#1579). The status is sent ' +
       'as it was: this is a model gap to close.',
     spec: 'none (recorded only; the status is unchanged)' },
+  { code: 'STS-SPIFFE-0160',
+    summary: 'In product mode, an X509-SVID presented to the SPIRE Server ' +
+      'API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit ' +
+      'hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). ' +
+      'Development mode accepts it.',
+    spec: 'gRPC PERMISSION_DENIED' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
@@ -18616,10 +18622,11 @@ const CODES = [
       '(#1360).',
     spec: 'none (logged)' },
   { code: 'STS-TLS-0058',
-    summary: 'A resumed TLS session\'s client certificate was demoted under ' +
-      'paranoid PKI mode: its full handshake was refused, or no record of it ' +
-      'reached this process within tls.resumedChainWaitMs. The next full ' +
-      'handshake settles it (#1360).',
+    summary: 'A resumed TLS session\'s client certificate was demoted: under ' +
+      'paranoid PKI mode its full handshake was refused, or no record of it ' +
+      'reached this process within tls.resumedChainWaitMs (#1360); in ' +
+      'product mode, its full handshake was demoted for a signature over a ' +
+      '224-bit hash (STS-TLS-0104). The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +
@@ -18649,6 +18656,17 @@ const CODES = [
       'at every door that asks it; each door refuses it under its own code ' +
       'for a certificate that is not an identity.',
     spec: 'none (logged): the door\'s own refusal' },
+  { code: 'STS-TLS-0104',
+    summary: 'In product mode, a TLS client certificate chain OpenSSL ' +
+      'verified carries a signature over SHA-224 or SHA3-224 (the leaf or ' +
+      'any certificate above it but a self-issued anchor), a 224-bit hash ' +
+      'this service does not rely on (#3070, ASVS 5.0.0 11.4.3). OpenSSL\'s ' +
+      'default security level allows it at the handshake. The connection ' +
+      'stays open and the certificate is treated as unverified on the main ' +
+      'port, a custom listener, LDAPS and the debugger listener; it may ' +
+      'still bind an RFC 8705 token. Development mode accepts it.',
+    spec: 'none (logged and audited): the certificate is treated as ' +
+      'unverified' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +

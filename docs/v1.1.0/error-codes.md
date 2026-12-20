@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5788** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5790** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -76,8 +76,8 @@ is an ordinary outcome.
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
 * [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 87
-* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 155
-* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 63
+* [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
+* [TLS and client certificates (`STS-TLS`)](#sts-tls) — 64
 * [OpenID4VCI, OpenID4VP and DID (`STS-VC`)](#sts-vc) — 178
 * [Shared Signals, CAEP and RISC (`STS-SSF`)](#sts-ssf) — 142
 * [Risk scoring (`STS-RISK`)](#sts-risk) — 55
@@ -3970,6 +3970,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0153` | The SPIRE Server API could not be given a TLS identity under paranoid PKI mode, so its address was not bound plain (#1360). | none: the address does not answer, and GET /spiffe says so |
 | `STS-SPIFFE-0154` | A SPIFFE answer — a Workload API, SPIRE Server API or Broker API message a handler handed grpc-js, a bundle, a minted JWT-SVID's header or claims — carried a member its model in models/spiffe/*.tsp does not name (protobufjs drops it without a word), a value of a type the field does not take, or lacked one the model requires (#1579). The answer is sent as it was built: the model describes the wire and does not reshape it, so this is a model gap or a defect to close. | none (recorded only; the answer is unchanged) |
 | `STS-SPIFFE-0155` | A SPIFFE gRPC call ended with a status its service and method in models/spiffe/*.tsp do not declare (#1579). The status is sent as it was: this is a model gap to close. | none (recorded only; the status is unchanged) |
+| `STS-SPIFFE-0160` | In product mode, an X509-SVID presented to the SPIRE Server API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). Development mode accepts it. | gRPC PERMISSION_DENIED |
 
 ## STS-TLS
 
@@ -4036,12 +4037,13 @@ Raised from: tls/.
 | `STS-TLS-0055` | GET /tls/sign-in started no session for a verified client certificate from an outside certificate authority that is stored in userCertificate on more than one entry of the realm, so it names nobody (#1061). | HTTP 200, session.started false |
 | `STS-TLS-0056` | A stored client-truststore anchor is one the admission rule now refuses. It is kept, reported as unadmittable on /admin/tls/trust and logged once at restore; an operator removes it (#1360). | none (logged) |
 | `STS-TLS-0057` | A block of tls.trustAnchorsFile is one the admission rule refuses under paranoid PKI mode, and was left out of the truststore (#1360). | none (logged) |
-| `STS-TLS-0058` | A resumed TLS session's client certificate was demoted under paranoid PKI mode: its full handshake was refused, or no record of it reached this process within tls.resumedChainWaitMs. The next full handshake settles it (#1360). | none (logged): the certificate is treated as unverified |
+| `STS-TLS-0058` | A resumed TLS session's client certificate was demoted: under paranoid PKI mode its full handshake was refused, or no record of it reached this process within tls.resumedChainWaitMs (#1360); in product mode, its full handshake was demoted for a signature over a 224-bit hash (STS-TLS-0104). The next full handshake settles it. | none (logged): the certificate is treated as unverified |
 | `STS-TLS-0059` | GET /tls/sign-in was asked for by a browser other than as a navigation typed by the person or sent from this origin, in product (ASVS 5.0.0 3.5.3). | HTTP 403 |
 | `STS-TLS-0060` | A certificate sign-in started no session because the person owes a second factor. | HTTP 200 |
 | `STS-TLS-0061` | A TLS listener already held its bound of connections that failed at the TLS layer, so another was closed at once rather than held for its alert to be read, and the TCP reset could discard the alert (tls/alert_close.ts, 2026-11-13). | none (logged): the connection closes with its alert sent |
 | `STS-TLS-0062` | A server-side TLS socket has no raw socket under it (TLSSocket._parent), so a connection that fails at the TLS layer is closed at once and its alert can be lost to the TCP reset (tls/alert_close.ts, 2026-11-13). | none (logged once) |
 | `STS-TLS-0063` | A certificate this realm issued names its holder as a service account (urn:sts:sa:<name>, #1827), and in its realm that entry is not a service account, or there is none. The TLS client gate (tls_client_certificates.js identityOf()) refuses it as an identity at every door that asks it; each door refuses it under its own code for a certificate that is not an identity. | none (logged): the door's own refusal |
+| `STS-TLS-0104` | In product mode, a TLS client certificate chain OpenSSL verified carries a signature over SHA-224 or SHA3-224 (the leaf or any certificate above it but a self-issued anchor), a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). OpenSSL's default security level allows it at the handshake. The connection stays open and the certificate is treated as unverified on the main port, a custom listener, LDAPS and the debugger listener; it may still bind an RFC 8705 token. Development mode accepts it. | none (logged and audited): the certificate is treated as unverified |
 
 ## STS-VC
 
