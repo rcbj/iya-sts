@@ -1063,7 +1063,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted model WithUseCaseKeyAlgorithmsDefaultKeyAlg { `useCase`?: string; `keyAlgorithms`?: (string)[]; `defaultKeyAlg`?: string }
 
-@hoisted model WithIdLabelWeakEtc4 { `id`?: string; `label`?: string; `weak`?: boolean; `kind`?: NullableString }
+@hoisted model WithIdLabelWeakEtc4 { `id`?: string; `label`?: string; `weak`?: boolean; `kind`?: NullableString; `family`?: string }
 
 @hoisted model WithOkMessageErrorsEtc45 { `ok`: boolean; `message`?: string; `errors`?: (string)[]; `label`?: string }
 
@@ -2476,6 +2476,7 @@ model XacmlPepListenerTuningFields {
     `subject`?: string;
     `keyAlg`?: string;
     `notAfter`?: string;
+    `signsUnderApproach`?: boolean;
     `hasAlternativeKey`?: boolean
   })[];
 

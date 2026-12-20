@@ -24,6 +24,7 @@ import kit = require('./web_kit');
 import CertificateDialogView = require('./web_certificate_dialog');
 import PqcBadgeView = require('./web_pqc_badge');
 import SettingsForms = require('./web_settings');
+import WebSafeDom = require('../common/web_safe_dom');
 
 type Json = any;
 
@@ -266,6 +267,14 @@ class PkiPage {
   static selectField(draft: Json, name: Json, label: Json, title: Json,
                       options: Json, extra?: Json) {
     const current = String(draft[name] === undefined ? '' : draft[name]);
+    return '<label' + kit.tip(title) + '>' + esc(label) +
+      ' <select name="' + esc(name) + '"' + (extra || '') + '>' +
+      PkiPage.optionsHtml(options, current) + '</select></label> ';
+  }
+
+  // A select's options, grouped: what `selectField()` draws inside the
+  // select, and what `wire()` draws again when the menus narrow (#3091).
+  static optionsHtml(options: Json, current: string) {
     let html = '';
     let group = null;
     options.forEach(function (one) {
@@ -285,9 +294,246 @@ class PkiPage {
     if (group) {
       html += '</optgroup>';
     }
-    return '<label' + kit.tip(title) + '>' + esc(label) +
-      ' <select name="' + esc(name) + '"' + (extra || '') + '>' + html +
-      '</select></label> ';
+    return html;
+  }
+
+  // ---------------------------------------------------------------------
+  // THE TWO ALGORITHM MENUS, NARROWED BY THE APPROACH (#3091).
+  //
+  // Choosing Pure post-quantum left the Signature Algorithm menu offering
+  // RSA and ECDSA: the menu was the signing key's list and nothing else,
+  // and redrawing even the Key Algorithm menu took a second button that
+  // also re-applied the profile. The functions below are pure, over the
+  // view (`everyKeyAlgorithm`, `everySignatureAlgorithm`,
+  // `signaturesByKey`, the approaches, profiles and issuers), and are what
+  // the page draws the menus with AND what `wire()` redraws them with when
+  // a select changes, so the first drawing and every redrawing are one
+  // reading. The rule is `common/pki_authoring.ts`'s
+  // (`approachAllowsSignature()`, `keyAlgorithms()`): a classical
+  // algorithm where the approach admits classical ones, a post-quantum one
+  // only of the families it names. `tests/pki_approach_menus.js` holds
+  // these answers to the model's for every approach, key and issuer.
+  // ---------------------------------------------------------------------
+  static approachOf(menus: Json, modeId: string) {
+    return (menus.pqModes || []).filter(function (one) {
+      return one.id === modeId;
+    })[0] || (menus.pqModes || [])[0] || {};
+  }
+
+  static approachAllows(mode: Json, row: Json) {
+    return row.kind !== 'pqc'
+      ? !!mode.classical
+      : (mode.families || []).indexOf(row.family) >= 0;
+  }
+
+  // The key algorithms an approach offers, in the registry's order.
+  static keyRowsFor(menus: Json, modeId: string) {
+    const mode = PkiPage.approachOf(menus, modeId);
+    return (menus.everyKeyAlgorithm || []).filter(function (one) {
+      return PkiPage.approachAllows(mode, one);
+    });
+  }
+
+  // The key whose signature the certificate carries: the subject's own under
+  // a self-signed profile or with no issuer chosen, otherwise the issuer's —
+  // `signerDescriptorFor()`'s rule.
+  static signerKeyAlg(menus: Json, profileId: string, issuerId: string,
+                      keyAlg: string) {
+    const profile = (menus.profiles || []).filter(function (one) {
+      return one.id === profileId;
+    })[0] || {};
+    if (profile.selfSigned) {
+      return keyAlg;
+    }
+    const issuer = (menus.issuers || []).filter(function (one) {
+      return one.id === issuerId;
+    })[0];
+    return issuer ? String(issuer.keyAlg || '') : keyAlg;
+  }
+
+  // The signatures a key can make that the approach allows, in the
+  // encoder's order for that key.
+  static signatureRowsFor(menus: Json, modeId: string, signerKey: string) {
+    const mode = PkiPage.approachOf(menus, modeId);
+    const byId: Json = {};
+    (menus.everySignatureAlgorithm || []).forEach(function (one) {
+      byId[one.id] = one;
+    });
+    const ids = (menus.signaturesByKey || {})[signerKey] || [];
+    return ids.map(function (id) {
+      return byId[id];
+    }).filter(function (one) {
+      return !!one && PkiPage.approachAllows(mode, one);
+    });
+  }
+
+  // Whether a key can make any signature the approach allows: what the
+  // Signed By menu marks an issuer with.
+  static keySignsUnder(menus: Json, modeId: string, keyAlg: string) {
+    return PkiPage.signatureRowsFor(menus, modeId, keyAlg).length > 0;
+  }
+
+  static workbenchKeyOptions(rows: Json, t: Json) {
+    return rows.map(function (one) {
+      return { value: one.id, group: one.family,
+               label: one.label +
+                      (one.slow ? t.text('consolePki.slowToGenerate') : '') +
+                      (one.tlsUsable === false
+                        ? t.text('consolePki.notForTls') : '') +
+                      (one.signs ? '' : t.text('consolePki.cannotSign')) };
+    });
+  }
+
+  static workbenchSignatureOptions(rows: Json, t: Json) {
+    return [{ value: '', label: t.text('consolePki.sigRightOneSigning') }]
+      .concat(rows.map(function (one) {
+        return { value: one.id,
+                 label: one.label + (one.weak
+                   ? t.text('consolePki.weakOnPurpose') : '') };
+      }));
+  }
+
+  static workbenchIssuerOptions(wb: Json, menus: Json, modeId: string,
+                                 t: Json) {
+    return [{ value: '', label: wb.issuers.length
+      ? t.text('consolePki.chooseOne') : t.text('consolePki.noCaYet') }]
+      .concat(wb.issuers.map(function (one) {
+        return { value: one.id,
+                 label: one.label +
+                   (PkiPage.keySignsUnder(menus, modeId, one.keyAlg)
+                     ? '' : t.text('consolePki.cannotSignUnderApproach')) };
+      }));
+  }
+
+  // The facts the menus are redrawn from, carried on the form as one
+  // attribute: the view's, and nothing the page did not already draw.
+  static menusOf(wb: Json) {
+    return {
+      pqModes: (wb.pqModes || []).map(function (one) {
+        return { id: one.id, classical: !!one.classical,
+                 families: one.families || [] };
+      }),
+      profiles: (wb.profiles || []).map(function (one) {
+        return { id: one.id, selfSigned: !!one.selfSigned };
+      }),
+      issuers: (wb.issuers || []).map(function (one) {
+        return { id: one.id, keyAlg: one.keyAlg || '' };
+      }),
+      everyKeyAlgorithm: wb.everyKeyAlgorithm || [],
+      everySignatureAlgorithm: wb.everySignatureAlgorithm || [],
+      signaturesByKey: wb.signaturesByKey || {}
+    };
+  }
+
+  // A key algorithm to fall back to when the approach no longer offers the
+  // one chosen: its first that signs and is quick to generate
+  // (`narrowToApproach()`'s choice).
+  static preferredKey(rows: Json) {
+    const pick = rows.filter(function (one) {
+      return one.signs && !one.slow;
+    })[0] || rows.filter(function (one) {
+      return one.signs;
+    })[0] || rows[0];
+    return pick ? String(pick.id) : '';
+  }
+
+  /**
+   * Redraws the workbench's Key Algorithm and Signature Algorithm menus, and
+   * marks the issuers, whenever the approach, the key algorithm, the issuer
+   * or the profile changes (#3091). The server holds the same rule
+   * (`issue-certificate` refuses what the approach does not allow), so this
+   * only keeps the page from offering it.
+   *
+   * @param env - the runtime's environment
+   * @param t - the page's translator
+   * @param changed - called after a redraw, a form changed
+   * @returns nothing
+   */
+  static wire(env: Json, t: Json, changed: () => void): void {
+    const doc = env && env.document;
+    if (!doc || typeof doc.querySelectorAll !== 'function') {
+      return;
+    }
+    const forms = doc.querySelectorAll('form[data-pki-menus]');
+    for (let i = 0; i < forms.length; i++) {
+      PkiPage.wireForm(forms[i], t, changed);
+    }
+  }
+
+  static wireForm(form: Json, t: Json, changed: () => void): void {
+    let menus: Json;
+    try {
+      menus = JSON.parse(String(form.getAttribute('data-pki-menus') || ''));
+    } catch (e) {
+      // A form whose facts do not read keeps the menus the server drew; the
+      // Apply button still redraws them.
+      void e;
+      return;
+    }
+    const field = function (name: string): Json {
+      return form.elements && form.elements.namedItem
+        ? form.elements.namedItem(name) : null;
+    };
+    const mode = field('pki_pq_mode');
+    const key = field('pki_key_alg');
+    const sig = field('pki_sig_alg');
+    const issuer = field('pki_issuer');
+    const profile = field('pki_profile');
+    if (!mode || !key || !sig) {
+      return;
+    }
+    const none = form.querySelector ? form.querySelector('[data-pki-sig-none]')
+      : null;
+    const redraw = function (): void {
+      const modeId = String(mode.value || '');
+      const keys = PkiPage.keyRowsFor(menus, modeId);
+      let keyAlg = String(key.value || '');
+      if (!keys.some(function (one) { return one.id === keyAlg; })) {
+        keyAlg = PkiPage.preferredKey(keys);
+      }
+      WebSafeDom.render(key, PkiPage.optionsHtml(
+        PkiPage.workbenchKeyOptions(keys, t), keyAlg));
+      key.value = keyAlg;
+      const signer = PkiPage.signerKeyAlg(menus,
+        String(profile ? profile.value : ''),
+        String(issuer ? issuer.value : ''), keyAlg);
+      const sigs = PkiPage.signatureRowsFor(menus, modeId, signer);
+      let sigAlg = String(sig.value || '');
+      if (!sigs.some(function (one) { return one.id === sigAlg; })) {
+        sigAlg = '';
+      }
+      WebSafeDom.render(sig, PkiPage.optionsHtml(
+        PkiPage.workbenchSignatureOptions(sigs, t), sigAlg));
+      sig.value = sigAlg;
+      if (issuer && issuer.options) {
+        for (let j = 0; j < issuer.options.length; j++) {
+          const option = issuer.options[j];
+          const row = (menus.issuers || []).filter(function (one) {
+            return one.id === option.value;
+          })[0];
+          if (!row) {
+            continue;
+          }
+          const base = String(option.getAttribute('data-label') ||
+                              option.textContent || '');
+          if (!option.getAttribute('data-label')) {
+            option.setAttribute('data-label', base);
+          }
+          WebSafeDom.text(option, base +
+            (PkiPage.keySignsUnder(menus, modeId, row.keyAlg)
+              ? '' : t.text('consolePki.cannotSignUnderApproach')));
+        }
+      }
+      if (none) {
+        none.hidden = sigs.length > 0;
+      }
+      changed();
+    };
+    [mode, key, issuer, profile].forEach(function (control) {
+      if (control && typeof control.addEventListener === 'function') {
+        control.addEventListener('change', redraw);
+      }
+    });
   }
 
   // One extension card: the head is the extension's own checkbox and its
@@ -527,11 +773,9 @@ class PkiPage {
     const mode = wb.pqModes.filter(function (one) {
       return one.id === wb.pqMode;
     })[0] || wb.pqModes[0];
-    const issuerOptions = [{ value: '', label: wb.issuers.length
-      ? t.text('consolePki.chooseOne') : t.text('consolePki.noCaYet') }]
-      .concat(wb.issuers.map(function (one) {
-        return { value: one.id, label: one.label };
-      }));
+    const menus = self.menusOf(wb);
+    const issuerOptions = self.workbenchIssuerOptions(wb, menus, wb.pqMode,
+                                                     t);
     // A profile's, an issuer's and an approach's labels and the approach's
     // note are the view's, drawn as they come.
     const html =
@@ -583,14 +827,13 @@ class PkiPage {
                          ? t.text('consolePki.sigAlgTipSigner',
                                   { signer: wb.signerLabel })
                          : t.text('consolePki.sigAlgTip')),
-                       [{ value: '',
-                       label: t.text('consolePki.sigRightOneSigning') }]
-                    .concat(wb.signatureAlgorithms.map(function (one) {
-                      return { value: one.id,
-                               label: one.label + (one.weak
-                                 ? t.text('consolePki.weakOnPurpose') : '') };
-                    }))) +
+                       self.workbenchSignatureOptions(wb.signatureAlgorithms, t)) +
       '</div>' +
+      // Said under the menu, not left to the issue's refusal (#3091), and
+      // shown or hidden by `wire()` as the menus are redrawn.
+      '<p class="pki-approach-none" data-pki-sig-none' +
+        (wb.signatureAlgorithms.length ? ' hidden' : '') + '>' +
+        t.html('consolePki.noSignatureUnderApproach') + '</p>' +
       '<div class="pki-row">' +
       self.textField(draft, 'pki_serial', t.text('consolePki.serialHex'),
                      t.text('consolePki.serialTip'), ' size="36"') +
@@ -616,14 +859,7 @@ class PkiPage {
   static keyPairColumn(json: Json, draft: Json, t: Json) {
     const self = this;
     const wb = json.workbench;
-    const algOptions = wb.keyAlgorithms.map(function (one) {
-      return { value: one.id, group: one.family,
-               label: one.label +
-                      (one.slow ? t.text('consolePki.slowToGenerate') : '') +
-                      (one.tlsUsable === false
-                        ? t.text('consolePki.notForTls') : '') +
-                      (one.signs ? '' : t.text('consolePki.cannotSign')) };
-    });
+    const algOptions = self.workbenchKeyOptions(wb.keyAlgorithms, t);
     const slow = wb.keyAlgorithms.filter(function (one) { return one.slow; });
     const html =
       '<div class="pki-col">' +
@@ -890,7 +1126,8 @@ class PkiPage {
       // and the static console sends the form to the operation its action
       // names, the query of a `formaction` taking the place of the hidden
       // `issue-certificate` — so Generate cannot be sent as an issue.
-      '<form method="post" action="/admin/pki/certificate">' +
+      '<form method="post" action="/admin/pki/certificate"' +
+      ' data-pki-menus="' + esc(JSON.stringify(self.menusOf(wb))) + '">' +
       '<input type="hidden" name="action" value="issue-certificate">' +
       '<div class="pki-cols">' +
       self.certificateColumn(json, draft, t) +

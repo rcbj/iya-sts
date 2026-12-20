@@ -78,6 +78,7 @@ import WebAccounts = require('../common/web_accounts');
 import WebFooter = require('../common/web_footer');
 import WebWsTrustProtection = require('./web_wstrust_protection');
 import WebCertSignIn = require('./web_cert_sign_in');
+import PkiPage = require('./web_pki');
 import WebClipboard = require('../common/web_clipboard');
 import WebPageState = require('../common/web_page_state');
 import WebTransactions = require('../common/web_transactions');
@@ -1711,6 +1712,12 @@ class ConsoleRuntime extends SpaClient {
     // as form fields over the box that carries each value, and a person's
     // certificate binding editor. What a certificate says is read by the
     // console's inspection helper, through this runtime's own API calls.
+    // THE WORKBENCH'S ALGORITHM MENUS (#3091): the approach, the key, the
+    // issuer and the profile narrow the Key Algorithm and Signature
+    // Algorithm menus as they change, from the view the form carries.
+    PkiPage.wire(this.env, this.t, function () {
+      self.dirty = true;
+    });
     WebCertSignIn.wire(this.env, this.t, function () {
       self.dirty = true;
     }, function (method: string, path: string, body?: Json) {

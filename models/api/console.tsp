@@ -564,7 +564,10 @@ namespace IyaSts.Api.Console {
     `pqMode`?: string;
     `keyAlgorithms`?: `WithIdLabelFamily`;
     `alternativeKeyAlgorithms`?: `WithIdLabelFamily`;
-    `signatureAlgorithms`?: ({`id`?: string; `label`?: string; `weak`?: boolean; `kind`?: string})[];
+    `signatureAlgorithms`?: ({`id`?: string; `label`?: string; `weak`?: boolean; `kind`?: string; `family`?: string})[];
+    `everyKeyAlgorithm`?: `WithIdLabelFamily`;
+    `everySignatureAlgorithm`?: ({`id`?: string; `label`?: string; `weak`?: boolean; `kind`?: string; `family`?: string})[];
+    `signaturesByKey`?: Record<(string)[]>;
     `signerLabel`?: string;
     `keystoreFormats`?: (string)[];
     `keyUsageBits`?: (WithNameWhat)[];

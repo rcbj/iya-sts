@@ -1320,23 +1320,186 @@ class PkiAuthoring {
       self.textOf(draft, 'pki_key_alg')) || null;
   }
 
+  // Every signature algorithm the encoder has, in its own order, as the rows
+  // `signatureAlgorithms()` answers (#3091).
+  /**
+   * Lists every signature algorithm the encoder can produce.
+   *
+   * @returns `{ id, label, weak, kind, family }` rows
+   */
+  everySignatureAlgorithm() {
+    const { log, stsCrypto } = this.deps;
+    log.debug('Entering PkiAuthoring.everySignatureAlgorithm().');
+    const out = Object.keys(stsCrypto.X509_SIG_ALGS).map(function (id) {
+      const spec = stsCrypto.X509_SIG_ALGS[id] || {};
+      return { id: id, label: spec.label || id, weak: !!spec.weak,
+               kind: spec.kind, family: spec.family || '' };
+    });
+    log.debug('Leaving PkiAuthoring.everySignatureAlgorithm(). ' +
+              out.length + ' of them.');
+    return out;
+  }
+
+  // Which signatures a key of each algorithm can make, by key algorithm id:
+  // the encoder's answer, asked once per key, so the page narrows by it
+  // rather than by a second reading of the encoder's rule (#3091).
+  /**
+   * Maps each key algorithm to the signature algorithms such a key can make.
+   *
+   * @returns signature ids by key algorithm id
+   */
+  signaturesByKey(): Record<string, string[]> {
+    const { log, stsCrypto } = this.deps;
+    log.debug('Entering PkiAuthoring.signaturesByKey().');
+    const out: Record<string, string[]> = {};
+    stsCrypto.keyMaterialKeyAlgIds().forEach(function (id) {
+      out[id] = stsCrypto.x509SignatureAlgorithmsFor(
+        stsCrypto.keyMaterialKeyAlg(id) || {}).slice();
+    });
+    log.debug('Leaving PkiAuthoring.signaturesByKey().');
+    return out;
+  }
+
+  // WHICH SIGNATURES AN APPROACH ALLOWS (#3091), by the rule
+  // `keyAlgorithms()` applies to keys: a classical signature where the
+  // approach is `classical` (any, classical, hybrid — whose post-quantum half
+  // is the SECOND signature, in the alternative-signature extensions), and a
+  // post-quantum one only of the families it names (pure: ML-DSA and SLH-DSA;
+  // composite: Composite ML-DSA). One rule for both menus, so a key the Key
+  // Algorithm menu offers cannot be offered a signature the approach refuses.
+  /**
+   * Answers whether an approach allows a signature algorithm.
+   *
+   * @param pqModeId - the approach's id
+   * @param sigAlgId - the signature algorithm's id
+   * @returns true when the approach allows it
+   */
+  approachAllowsSignature(pqModeId: unknown, sigAlgId: unknown): boolean {
+    const self = this;
+    const { log, stsCrypto } = this.deps;
+    log.debug('Entering PkiAuthoring.approachAllowsSignature().');
+    const mode = self.pqModeFor(pqModeId);
+    const spec = stsCrypto.X509_SIG_ALGS[String(sigAlgId || '')
+      .toLowerCase()];
+    if (!spec) {
+      log.debug('Leaving PkiAuthoring.approachAllowsSignature(). Unknown.');
+      return false;
+    }
+    const allowed = spec.kind !== 'pqc'
+      ? !!mode.classical
+      : mode.families.indexOf(spec.family) >= 0;
+    log.debug('Leaving PkiAuthoring.approachAllowsSignature(). ' + allowed);
+    return allowed;
+  }
+
+  // Whether a key of this algorithm can SIGN under the approach — what the
+  // Signed By menu marks an issuer with, and what a self-signed profile asks
+  // of the subject's own key.
+  /**
+   * Answers whether a key can make any signature the approach allows.
+   *
+   * @param pqModeId - the approach's id
+   * @param keyAlgId - the key algorithm's id
+   * @returns true when it can
+   */
+  keySignsUnderApproach(pqModeId: unknown, keyAlgId: unknown): boolean {
+    const self = this;
+    const { log, stsCrypto } = this.deps;
+    log.debug('Entering PkiAuthoring.keySignsUnderApproach().');
+    const desc = stsCrypto.keyMaterialKeyAlg(String(keyAlgId || ''));
+    const out = !!desc &&
+      self.signatureAlgorithms(desc, pqModeId).length > 0;
+    log.debug('Leaving PkiAuthoring.keySignsUnderApproach(). ' + out);
+    return out;
+  }
+
+  // THE DRAFT, NARROWED TO ITS APPROACH (#3091). Choosing an approach filtered
+  // the Key Algorithm menu and left the draft's key algorithm where it was —
+  // the classical default under Pure post-quantum — so the menu showed an
+  // algorithm the draft did not hold (a browser selects the first option when
+  // the value is missing) and the signature menu, worked out from the draft's
+  // key, stayed classical. Two fields are moved, and nothing else: a key
+  // algorithm the approach does not offer becomes its first one that signs and
+  // is quick to generate, and a signature algorithm no longer offered goes back
+  // to "the right one". The issuer is never changed: which authority signs is
+  // the reader's choice, and the menu says which ones cannot sign under the
+  // approach.
+  /**
+   * Moves the draft's key and signature algorithms into what its approach
+   * offers, and says which moved.
+   *
+   * @param realmId - the realm
+   * @param draft - the draft
+   * @returns `{ draft, changed }`, `changed` naming each field moved
+   */
+  narrowToApproach(realmId: string, draft: Draft) {
+    const self = this;
+    const { log } = this.deps;
+    log.debug('Entering PkiAuthoring.narrowToApproach().');
+    const out = Object.assign({}, draft);
+    const modeId = self.textOf(out, 'pki_pq_mode') || 'any';
+    const changed: string[] = [];
+    const keys = self.keyAlgorithms(modeId);
+    const keyAlg = self.textOf(out, 'pki_key_alg');
+    const offered = keys.some(function (one) {
+      return one.id === keyAlg;
+    });
+    if (!offered && keys.length) {
+      const preferred = keys.filter(function (one) {
+        return one.signs && !one.slow;
+      })[0] || keys.filter(function (one) {
+        return one.signs;
+      })[0] || keys[0];
+      out.pki_key_alg = preferred.id;
+      changed.push('pki_key_alg');
+    }
+    const sigAlg = self.textOf(out, 'pki_sig_alg');
+    if (sigAlg) {
+      const sigs = self.signatureAlgorithms(
+        self.signerDescriptorFor(realmId, out), modeId);
+      if (!sigs.some(function (one) { return one.id === sigAlg; })) {
+        out.pki_sig_alg = '';
+        changed.push('pki_sig_alg');
+      }
+    }
+    log.debug('Leaving PkiAuthoring.narrowToApproach(). Moved: ' +
+              (changed.join(', ') || 'nothing') + '.');
+    return { draft: out, changed: changed };
+  }
+
   // The signature algorithms that signing key can produce. An RSA key cannot
   // make an ECDSA signature, and offering it produces a Web Crypto error that
   // names neither.
+  //
+  // **AND, SINCE #3091, ONLY THOSE THE APPROACH ALLOWS.** The approach's
+  // tooltip has always said it narrows this menu, and it never did: the menu
+  // was the signing key's list and nothing else, so under Pure post-quantum
+  // an RSA or ECDSA issuer went on offering its classical signatures, and
+  // issuing gave a classical signature on a certificate the page had called
+  // post-quantum. An approach that allows no signature this key can make
+  // answers an empty list, and the page says why.
   /**
-   * Lists the signature algorithms a signing key can produce.
+   * Lists the signature algorithms a signing key can produce, narrowed to
+   * those the cryptographic approach allows when one is named.
    *
    * @param signerDesc - the signer's key descriptor
+   * @param pqModeId - the approach's id; every algorithm the key can make
+   *   when absent
    * @returns `{ id, label, weak, kind }` rows
    */
-  signatureAlgorithms(signerDesc: any) {
+  signatureAlgorithms(signerDesc: any, pqModeId?: unknown) {
+    const self = this;
     const { log, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.signatureAlgorithms().');
+    const narrow = pqModeId !== undefined && pqModeId !== null;
     const out = stsCrypto.x509SignatureAlgorithmsFor(signerDesc || {})
+      .filter(function (id) {
+        return !narrow || self.approachAllowsSignature(pqModeId, id);
+      })
       .map(function (id) {
         const spec = stsCrypto.X509_SIG_ALGS[id] || {};
         return { id: id, label: spec.label || id, weak: !!spec.weak,
-                 kind: spec.kind };
+                 kind: spec.kind, family: spec.family || '' };
       });
     log.debug('Leaving PkiAuthoring.signatureAlgorithms(). ' +
               out.length + ' of them.');
@@ -1523,6 +1686,25 @@ class PkiAuthoring {
                errors: ['"' + keyAlgId + '" is not a key algorithm this ' +
                         'service can generate.'] }, 'STS-PKI-0002');
     }
+    // **THE KEY IS ONE THE APPROACH OFFERS (#3091)**, asked before a pair is
+    // generated (seconds, for SLH-DSA) or a pasted one read. Until then the
+    // approach narrowed a menu and the issue read nothing of it, so a draft
+    // saying Pure post-quantum and holding an RSA key issued an RSA
+    // certificate and called it nothing.
+    const modeId = self.textOf(draft, 'pki_pq_mode') || 'any';
+    const mode = self.pqModeFor(modeId);
+    const modeKeys = self.keyAlgorithms(modeId);
+    if (!modeKeys.some(function (one) { return one.id === keyDesc.id; })) {
+      log.debug('Leaving PkiAuthoring.issue(). The key is outside the ' +
+                'approach.');
+      return errorCodes.mark({ ok: false,
+               errors: ['The ' + mode.label + ' approach does not offer ' +
+                        keyDesc.label + ' keys. It offers: ' +
+                        modeKeys.map(function (one) {
+                          return one.label;
+                        }).join(', ') + '. Choose one of them, or another ' +
+                        'approach.'] }, 'STS-PKI-0334');
+    }
     let privatePem = '';
     let publicPem = '';
     if (self.flagOf(draft, 'pki_reuse_key')) {
@@ -1595,8 +1777,16 @@ class PkiAuthoring {
     // --- the signature algorithm -------------------------------------------
     const signerDesc = issuer ? stsCrypto.keyMaterialKeyAlg(issuer.keyAlg)
                               : keyDesc;
-    const sigAlgId = self.textOf(draft, 'pki_sig_alg') ||
-                     stsCrypto.x509DefaultSignatureAlgorithm(signerDesc || {});
+    // "The right one for the signing key" is the key's default where the
+    // approach allows it, and otherwise the first the approach allows
+    // (#3091); where it allows none, the default stands and is refused
+    // below by the approach's own sentence.
+    let defaultSig = stsCrypto.x509DefaultSignatureAlgorithm(signerDesc || {});
+    if (!self.approachAllowsSignature(modeId, defaultSig)) {
+      defaultSig = (self.signatureAlgorithms(signerDesc, modeId)[0] ||
+                    { id: defaultSig }).id;
+    }
+    const sigAlgId = self.textOf(draft, 'pki_sig_alg') || defaultSig;
     const sig = stsCrypto.X509_SIG_ALGS[sigAlgId];
     if (!sig) {
       log.debug('Leaving PkiAuthoring.issue(). Unknown signature algorithm.');
@@ -1617,6 +1807,32 @@ class PkiAuthoring {
                         ', which cannot produce a ' + (sig.label || sigAlgId) +
                         ' signature. It can produce: ' + allowed.join(', ') +
                         '.'] }, 'STS-PKI-0004');
+    }
+    if (!self.approachAllowsSignature(modeId, sigAlgId)) {
+      // The certificate's own signature is what the approach is ABOUT: a
+      // Pure post-quantum certificate signed by an RSA authority is a
+      // classical certificate with a post-quantum key in it, and a verifier
+      // trusting it trusts RSA (#3091).
+      const fits = self.signatureAlgorithms(signerDesc, modeId);
+      const who = issuer ? '"' + issuer.subject + '"' : 'this key pair';
+      log.debug('Leaving PkiAuthoring.issue(). The signature is outside ' +
+                'the approach.');
+      return errorCodes.mark({ ok: false,
+               errors: ['The ' + mode.label + ' approach does not allow ' +
+                        (sig.label || sigAlgId) + ' signatures. ' +
+                        (fits.length
+                          ? 'The signing key can make one it allows: ' +
+                            fits.map(function (one) {
+                              return one.label;
+                            }).join(', ') + '.'
+                          : 'The signing key — ' + who + ', ' +
+                            ((signerDesc || {}).label || 'of another kind') +
+                            ' — cannot make any signature it allows. ' +
+                            (issuer
+                              ? 'Choose an issuer whose key can, or a ' +
+                                'self-signed profile.'
+                              : 'Choose a key algorithm that can.'))] },
+                             'STS-PKI-0335');
     }
 
     // --- validity ----------------------------------------------------------
@@ -2185,7 +2401,13 @@ class PkiAuthoring {
     const self = this;
     const { log, pki, stsCrypto } = this.deps;
     log.debug('Entering PkiAuthoring.view().');
-    const current = draft || self.defaultDraft(realmId);
+    // The draft is drawn as its approach allows it (#3091): a key algorithm
+    // the Key Algorithm menu does not offer would be drawn as that menu's
+    // first option while every other menu was worked out from the key the
+    // draft still named.
+    const current = self.narrowToApproach(realmId,
+      draft || self.defaultDraft(realmId)).draft;
+    const modeId = self.textOf(current, 'pki_pq_mode') || 'any';
     const signerDesc = self.signerDescriptorFor(realmId, current);
     const out = {
       fields: FIELD_NAMES.slice(),
@@ -2195,7 +2417,19 @@ class PkiAuthoring {
       keyAlgorithms: self.keyAlgorithms(
         self.textOf(current, 'pki_pq_mode') || 'any'),
       alternativeKeyAlgorithms: self.alternativeKeyAlgorithms(),
-      signatureAlgorithms: self.signatureAlgorithms(signerDesc),
+      signatureAlgorithms: self.signatureAlgorithms(signerDesc, modeId),
+      // WHAT THE PAGE REDRAWS THE MENUS FROM WITHOUT ASKING (#3091). A change
+      // of approach, key algorithm, issuer or profile narrows the Key
+      // Algorithm and Signature Algorithm menus in the browser, by the rule
+      // `approachAllowsSignature()` and `keyAlgorithms()` apply here: every
+      // key algorithm with its kind and family, every signature algorithm
+      // with its kind and family, and which signatures each key can make
+      // (the encoder's `x509SignatureAlgorithmsFor()`, asked once per key).
+      // `tests/pki_approach_menus.js` holds the browser's answers to this
+      // model's for every approach, key and issuer.
+      everyKeyAlgorithm: self.keyAlgorithms('any'),
+      everySignatureAlgorithm: self.everySignatureAlgorithm(),
+      signaturesByKey: self.signaturesByKey(),
       signerLabel: signerDesc ? (signerDesc.label || signerDesc.kind) : '',
       keystoreFormats: stsCrypto.keyMaterialKeystoreFormats(),
       keyUsageBits: stsCrypto.X509_KEY_USAGE_BITS.map(function (bit) {
@@ -2213,6 +2447,12 @@ class PkiAuthoring {
       issuers: pki.issuers(realmId).map(function (one) {
         return { id: one.id, label: one.label, subject: one.subject,
                  keyAlg: one.keyAlg, notAfter: one.notAfter,
+                 // Whether this authority's key can make a signature the
+                 // approach allows (#3091): the Signed By menu says so
+                 // beside one that cannot, rather than letting the issue
+                 // refuse it.
+                 signsUnderApproach: self.keySignsUnderApproach(modeId,
+                                                                one.keyAlg),
                  // Asked without unsealing a CA tier's key (#2361's
                  // follow-up): reading the member made its PEM per draw.
                  hasAlternativeKey: pki.issuerHoldsKey(one,
@@ -2369,6 +2609,11 @@ export = {
   alternativeKeyAlgorithms: slot.forward('alternativeKeyAlgorithms'),
   signerDescriptorFor: slot.forward('signerDescriptorFor'),
   signatureAlgorithms: slot.forward('signatureAlgorithms'),
+  approachAllowsSignature: slot.forward('approachAllowsSignature'),
+  keySignsUnderApproach: slot.forward('keySignsUnderApproach'),
+  narrowToApproach: slot.forward('narrowToApproach'),
+  everySignatureAlgorithm: slot.forward('everySignatureAlgorithm'),
+  signaturesByKey: slot.forward('signaturesByKey'),
   subjectFrom: slot.forward('subjectFrom'),
   extensionsFrom: slot.forward('extensionsFrom'),
   parseAltNames: slot.forward('parseAltNames'),

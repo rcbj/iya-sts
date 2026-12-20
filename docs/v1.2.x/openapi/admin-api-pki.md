@@ -777,6 +777,7 @@ Scope: `admin:read`.
 | `settings.sharedWith.{key}[].label` | string |  |  |
 | `settings.sharedWith.{key}[].path` | string |  |  |
 | `signatureAlgorithms` | list |  |  |
+| `signatureAlgorithms[].family` | string |  |  |
 | `signatureAlgorithms[].id` | string |  |  |
 | `signatureAlgorithms[].kind` | string, or null |  |  |
 | `signatureAlgorithms[].label` | string |  |  |
@@ -957,6 +958,20 @@ Scope: `admin:read`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -968,6 +983,7 @@ Scope: `admin:read`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -1040,10 +1056,14 @@ Scope: `admin:read`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -1159,6 +1179,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -1170,6 +1204,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -1242,10 +1277,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -1311,6 +1350,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -1322,6 +1375,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -1394,10 +1448,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -1485,6 +1543,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -1496,6 +1568,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -1568,10 +1641,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -1654,6 +1731,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -1665,6 +1756,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -1737,10 +1829,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -1804,6 +1900,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -1815,6 +1925,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -1887,10 +1998,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -1949,6 +2064,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -1960,6 +2089,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2032,10 +2162,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2090,6 +2224,20 @@ An empty object.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2101,6 +2249,7 @@ An empty object.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2173,10 +2322,14 @@ An empty object.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2208,6 +2361,20 @@ An empty object.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2219,6 +2386,7 @@ An empty object.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2291,10 +2459,14 @@ An empty object.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2349,6 +2521,20 @@ An empty object.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2360,6 +2546,7 @@ An empty object.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2432,10 +2619,14 @@ An empty object.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2467,6 +2658,20 @@ An empty object.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2478,6 +2683,7 @@ An empty object.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2550,10 +2756,14 @@ An empty object.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2618,6 +2828,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2629,6 +2853,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2701,10 +2926,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2740,6 +2969,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2751,6 +2994,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2823,10 +3067,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -2890,6 +3138,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -2901,6 +3163,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -2973,10 +3236,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -3035,6 +3302,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -3046,6 +3327,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -3118,10 +3400,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -3245,6 +3531,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -3256,6 +3556,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -3328,10 +3629,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -3401,6 +3706,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -3412,6 +3731,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -3484,10 +3804,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -3581,6 +3905,20 @@ An empty object.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -3592,6 +3930,7 @@ An empty object.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -3664,10 +4003,14 @@ An empty object.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -3734,6 +4077,20 @@ An empty object.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -3745,6 +4102,7 @@ An empty object.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -3817,10 +4175,14 @@ An empty object.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -3888,6 +4250,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -3899,6 +4275,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -3971,10 +4348,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4035,6 +4416,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4046,6 +4441,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4118,10 +4514,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4181,6 +4581,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4192,6 +4606,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4264,10 +4679,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4299,6 +4718,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4310,6 +4743,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4382,10 +4816,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4445,6 +4883,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4456,6 +4908,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4528,10 +4981,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4590,6 +5047,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4601,6 +5072,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4673,10 +5145,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4737,6 +5213,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4748,6 +5238,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4820,10 +5311,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -4882,6 +5377,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -4893,6 +5402,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -4965,10 +5475,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5031,6 +5545,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5042,6 +5570,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5114,10 +5643,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5149,6 +5682,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5160,6 +5707,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5232,10 +5780,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5292,6 +5844,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5303,6 +5869,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5375,10 +5942,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5410,6 +5981,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5421,6 +6006,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5493,10 +6079,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5572,6 +6162,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5583,6 +6187,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5655,10 +6260,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5701,6 +6310,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5712,6 +6335,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5784,10 +6408,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -5866,6 +6494,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -5877,6 +6519,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -5949,10 +6592,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -6020,6 +6667,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -6031,6 +6692,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -6103,10 +6765,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -6541,6 +7207,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -6552,6 +7232,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -6624,10 +7305,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -6688,6 +7373,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -6699,6 +7398,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -6771,10 +7471,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -6865,6 +7569,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -6876,6 +7594,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -6948,10 +7667,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
@@ -7003,6 +7726,20 @@ Scope: `admin:write`.
 | `workbench.dnFields[].field` | string |  |  |
 | `workbench.draft` | map |  |  |
 | `workbench.draft.{key}` | string, or boolean, or null |  |  |
+| `workbench.everyKeyAlgorithm` | list |  |  |
+| `workbench.everyKeyAlgorithm[].family` | string |  |  |
+| `workbench.everyKeyAlgorithm[].id` | string |  |  |
+| `workbench.everyKeyAlgorithm[].kind` | string |  |  |
+| `workbench.everyKeyAlgorithm[].label` | string |  |  |
+| `workbench.everyKeyAlgorithm[].signs` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].slow` | boolean |  |  |
+| `workbench.everyKeyAlgorithm[].tlsUsable` | boolean |  |  |
+| `workbench.everySignatureAlgorithm` | list |  |  |
+| `workbench.everySignatureAlgorithm[].family` | string |  |  |
+| `workbench.everySignatureAlgorithm[].id` | string |  |  |
+| `workbench.everySignatureAlgorithm[].kind` | string, or null |  |  |
+| `workbench.everySignatureAlgorithm[].label` | string |  |  |
+| `workbench.everySignatureAlgorithm[].weak` | boolean |  |  |
 | `workbench.extendedKeyUsages` | list |  |  |
 | `workbench.extendedKeyUsages[].name` | string |  |  |
 | `workbench.extendedKeyUsages[].oid` | string |  |  |
@@ -7014,6 +7751,7 @@ Scope: `admin:write`.
 | `workbench.issuers[].keyAlg` | string |  |  |
 | `workbench.issuers[].label` | string |  |  |
 | `workbench.issuers[].notAfter` | string |  |  |
+| `workbench.issuers[].signsUnderApproach` | boolean |  |  |
 | `workbench.issuers[].subject` | string |  |  |
 | `workbench.keyAlgorithms` | list |  |  |
 | `workbench.keyAlgorithms[].family` | string |  |  |
@@ -7086,10 +7824,14 @@ Scope: `admin:write`.
 | `workbench.profiles[].selfSigned` | boolean |  |  |
 | `workbench.profiles[].years` | number |  |  |
 | `workbench.signatureAlgorithms` | list |  |  |
+| `workbench.signatureAlgorithms[].family` | string |  |  |
 | `workbench.signatureAlgorithms[].id` | string |  |  |
 | `workbench.signatureAlgorithms[].kind` | string, or null |  |  |
 | `workbench.signatureAlgorithms[].label` | string |  |  |
 | `workbench.signatureAlgorithms[].weak` | boolean |  |  |
+| `workbench.signaturesByKey` | map |  |  |
+| `workbench.signaturesByKey.{key}` | list |  |  |
+| `workbench.signaturesByKey.{key}[]` | string |  |  |
 | `workbench.signerLabel` | string |  |  |
 | `workbench.slowFamilies` | list |  |  |
 | `workbench.slowFamilies[]` | string |  |  |
