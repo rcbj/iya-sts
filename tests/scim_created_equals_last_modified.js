@@ -50,6 +50,7 @@ const path = require('path');
 const log = require('bunyan').createLogger({
   name: 'scim_created_equals_last_modified',
   level: process.env.LOG_LEVEL || 'info' });
+const HttpStatus = require('../common/http_status');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -156,8 +157,9 @@ function childMain() {
     const shown = function (r) {
       const m = meta(r);
       return r.status + ' created=' + m.created + ' lastModified=' +
-             m.lastModified + (r.status >= 300 ? ' ' + r.text.slice(0, 200)
-                                               : '');
+             m.lastModified +
+             (r.status >= HttpStatus.MULTIPLE_CHOICES
+               ? ' ' + r.text.slice(0, 200) : '');
     };
     const stamps = function (dn) {
       const entry = ldap.readPerson(dn);
@@ -190,11 +192,11 @@ function childMain() {
           userName: 'ce-plain', name: { givenName: 'Ce', familyName: 'Plain' },
           emails: [{ value: 'ce-plain@example.invalid', type: 'work' }] });
       });
-      note(r.status === 201 && same(r),
+      note(r.status === HttpStatus.CREATED && same(r),
            'C1. a new User\'s lastModified is its created', shown(r));
       const plainId = r.json && r.json.id;
       r = await scim('GET', '/Users/' + plainId);
-      note(r.status === 200 && same(r),
+      note(r.status === HttpStatus.OK && same(r),
            'C1b. and still is on a GET', shown(r));
 
       // C2. INVENTED ON CREATE: createUser()'s fill, the merge, the claim
@@ -204,7 +206,7 @@ function childMain() {
         return scim('POST', '/Users', { schemas: [USER],
                                         userName: 'ce-invented' });
       });
-      note(r.status === 201 && same(r),
+      note(r.status === HttpStatus.CREATED && same(r),
            'C2. with scim.inventOnCreate on, the same', shown(r));
       config.setOverride('scim.inventOnCreate', 'false');
 
@@ -213,11 +215,11 @@ function childMain() {
         return scim('POST', '/Groups', { schemas: [GROUP],
                                          displayName: 'ce-group' });
       });
-      note(r.status === 201 && same(r),
+      note(r.status === HttpStatus.CREATED && same(r),
            'C3. a new Group\'s lastModified is its created', shown(r));
       if (r.json && r.json.id) {
         r = await scim('GET', '/Groups/' + r.json.id);
-        note(r.status === 200 && same(r),
+        note(r.status === HttpStatus.OK && same(r),
              'C3b. and still is on a GET', shown(r));
       }
 
@@ -234,7 +236,7 @@ function childMain() {
         }));
       });
       const wrong = many.filter(function (one) {
-        return !(one.status === 201 && same(one));
+        return !(one.status === HttpStatus.CREATED && same(one));
       });
       note(wrong.length === 0,
            'C4. five creates at once, each with lastModified equal to ' +
@@ -248,7 +250,8 @@ function childMain() {
           emails: [{ value: 'ce-plain@example.invalid', type: 'work' }] });
       });
       const after = meta(r);
-      note(r.status === 200 && !!after.created && !!after.lastModified &&
+      note(r.status === HttpStatus.OK && !!after.created &&
+           !!after.lastModified &&
            after.lastModified > after.created,
            'C5. a PUT that changes the User moves lastModified past ' +
            'created', shown(r));
@@ -308,7 +311,9 @@ function run(t) {
     }
   });
   const result = childProcess.spawnSync(process.execPath,
-    ['-e', '(' + childMain.toString() + ')()'], {
+    ['-e', 'const HttpStatus = require(' +
+      JSON.stringify(path.join(__dirname, '..', 'common', 'http_status')) +
+      ');\n(' + childMain.toString() + ')()'], {
       env: Object.assign(clean,
                          { LOG_LEVEL: 'fatal', SC_ROOT: ROOT, SC_OUT: out }),
       encoding: 'utf8', timeout: 240000, cwd: ROOT
