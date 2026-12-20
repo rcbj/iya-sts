@@ -1210,8 +1210,10 @@ jobs:
             bash tests/tools/publish-images.sh changelog \
               "${release}" "${RELEASE_TAG}" "${SHA}"
           } > "${notes}"
+          title="$(node tests/tools/release-prepare-notes.js title \
+            "${RELEASE_TAG}" "${VERSION}")"
           gh release create "${release}" --repo "${repo}" --verify-tag \
-            --latest=false --title "${release} (${VERSION})" \
+            --latest=false --title "${title}" \
             --notes-file "${notes}"
           {
             echo ""

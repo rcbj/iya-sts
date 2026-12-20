@@ -1839,8 +1839,8 @@ things in this module's policy, all fixed here.
   was not used because it runs on LDAPS and the debugger only under paranoid
   PKI mode, and `pathRuleProblem()` also judges outbound and signer chains.
   **A resumption hands over the leaf alone**, so the demotion is written as
-  `revocationStatus.rememberHold(leaf, false)` and a resumed session of it is
-  demoted as `STS-TLS-0058`; a full handshake that holds clears the record.
+  `revocationStatus.rememberGuardVerdict(leaf, false)` and a resumed session
+  of it is demoted as `STS-TLS-0058`, on any node (#3082, next bullet).
   `spiffe/spiffe_auth.ts` asks the leaf itself (`STS-SPIFFE-0160`) and
   `common/forwarded_client_certificate.ts` the forwarded chain, because
   neither passes this guard. `tests/tls_weak_hash_client_chain.js` holds all
@@ -1854,6 +1854,33 @@ things in this module's policy, all fixed here.
   and process, keyed by the certificate's SHA-256 in a bounded per-process
   set (`WEAK_HASH_ADMITTED_ENTRIES`): once, so a partner's every connection
   is not a line, and never silently. Development never asks it.
+* **A RESUMED SESSION MEETS THE CHAIN GUARDS' VERDICT ON ANY NODE (#3082,
+  rcbj 2026-12-20).** Both guards above, the hash guard and #212's curve
+  guard, ask the whole chain at a full handshake and cannot at a resumption,
+  and the main port and LDAPS share the cluster's ticket key, so the next
+  connection may resume on a node the demotion's row has not reached.
+  `holdChainGuardVerdict()` makes the verdict a precondition, because
+  neither alternative exists in node: a session carries no data of the
+  server's own (no `SSL_SESSION_set1_ticket_appdata()`), and a ticket is
+  resumed inside OpenSSL with no event to refuse it in. Every full
+  handshake OpenSSL verified writes the guards' verdict on the leaf's
+  `tls.presentedChains` row (`rememberGuardVerdict()`: false on a demotion
+  or a curve refusal in every mode, true in product); a resumption recorded
+  false is demoted in every mode; and in product, outside paranoid PKI
+  mode, a resumption with NO record here is marked `stsResumedGuardPending`
+  and settled by `awaitResumedChain()` before any request is read
+  (`common/app.js` on the main port and the custom listeners,
+  `holdConnectionsOn()` on LDAPS and the debugger's, which does that much
+  even out of force), demoted unless `true` arrives within
+  `tls.resumedChainWaitMs`. **The verdict is a field of its own (`guards`),
+  never paranoid mode's `held`**: that is the path rules' verdict, and
+  writing it here let a session made before paranoid mode was turned on
+  resume as held. A `true` is written only for a chain OpenSSL verified,
+  last write wins between two chains of one leaf (either is an authentic
+  leaf), and eviction or expiry reads as no record, so the failure mode is
+  a demoted connection, never a trusted one.
+  `tests/tls_resumed_chain_guards.js` holds it with two listeners sharing a
+  ticket key and the row withheld.
 * **`tls.groups`**: the key-exchange groups, as OpenSSL tuples. The three
   post-quantum hybrids come first, then X25519 and P-256, then X448, P-384
   and P-521. Node's `auto` offered one hybrid of the three, plus ffdhe2048
