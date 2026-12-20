@@ -507,9 +507,9 @@ async function sectionsIn(t, mode) {
             'D8. (' + mode + ') admin:security grants a person the ' +
             'Security Administrator\'s role on the roster, and is refused ' +
             'the Admin Write group', JSON.stringify([secGrant, writeGrant]));
-    const secRevoke = ProtectedFields.as(asSec, function () {
-      return adminRbac.revoke('pf-joe-' + mode, 'security',
-                              { via: 'api', actor: sec, realm: realmId });
+    const secRevoke = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce('pf-joe-' + mode, 'security',
+                                  { via: 'api', actor: sec, realm: realmId });
     });
     const ownerGrant = grantAs(securityToken(['owner:write'], sec),
                                'security');
@@ -667,32 +667,32 @@ async function sectionsIn(t, mode) {
     // no Admin Write, D9 the removal, unchanged.
     const other = 'pf-sec2-' + mode;
     person(t, other);
-    const secAdds = grantAs(asSec, 'security');
-    const addedOther = ProtectedFields.as(asSec, function () {
-      return adminRbac.grant(other, 'security',
+    // A person of its own, so no roster state below repeats one this
+    // removal claimed (the claim lives a short while, `security_roster.ts`).
+    const fourth = 'pf-sec4-' + mode;
+    person(t, fourth);
+    const addedFourth = ProtectedFields.as(asSec, function () {
+      return adminRbac.grant(fourth, 'security',
                              { via: 'api', actor: sec, realm: realmId });
     });
-    const otherHolds = adminRbac.rolesOf(other, realmId).security === true;
-    const removedOther = await ProtectedFields.as(asSec, function () {
-      return adminRbac.revokeOnce(other, 'security',
+    const fourthHolds = adminRbac.rolesOf(fourth, realmId).security === true;
+    const removedFourth = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce(fourth, 'security',
                                   { via: 'api', actor: sec, realm: realmId });
     });
     const grantRow = audit.list().filter(function (event) {
       return event.action === 'admin.role.change' &&
         String(event.actor || '') === sec &&
-        JSON.stringify([event.summary, event.detail]).indexOf(other) >= 0;
+        JSON.stringify([event.summary, event.detail]).indexOf(fourth) >= 0;
     });
-    t.check(!!secAdds && secAdds.ok === true && !!addedOther &&
-            addedOther.ok === true && otherHolds &&
-            !!removedOther && removedOther.ok === true &&
-            adminRbac.rolesOf(other, realmId).security !== true &&
+    t.check(!!addedFourth && addedFourth.ok === true && fourthHolds &&
+            !!removedFourth && removedFourth.ok === true &&
+            adminRbac.rolesOf(fourth, realmId).security !== true &&
             grantRow.length >= 2,
             'D18. (' + mode + ') a Security Administrator without Admin ' +
             'Write adds another and removes one, each audited as who ' +
-            'changed whom', JSON.stringify([addedOther, removedOther,
+            'changed whom', JSON.stringify([addedFourth, removedFourth,
                                              grantRow.length]));
-    adminRbac.revoke('pf-joe-' + mode, 'security',
-                     { via: 'test', actor: 'test', realm: realmId });
     const elsewhere = api.writePrincipalFor({ locals: { apiCaller: {
       name: sec, scopes: ['admin:security'] } } }, { sub: sec },
       'pf-elsewhere-' + mode);
@@ -798,6 +798,59 @@ async function sectionsIn(t, mode) {
     t.check(lastRow.length >= 1,
             'D24. (' + mode + ') the removal that was made is audited, ' +
             'naming who removed whom', JSON.stringify(lastRow[0] || null));
+
+    // D25–D28. THE SAME RULE OVER THE SOCKET (#3072): an LDAP modify of the
+    // roster group takes the roster's claim, and one that would leave
+    // nobody present, or a delete of the group or of its last person, is
+    // constraintViolation, STS-ADMIN-1135. The bind holds Admin Write (the
+    // protected field) and the Security Administrator's role (#645).
+    adminRbac.grant('pf-adm-' + mode, 'security',
+                    { via: 'test', actor: 'test', realm: realmId });
+    const thirdDn = personDn(third);
+    const byLdap = await modify(adm, rosterDn,
+                                [['delete', 'member', thirdDn]]);
+    t.check(byLdap.ok !== false &&
+            membersOf(rosterDn).indexOf(plain(thirdDn)) < 0 &&
+            holders() === 3,
+            'D25. (' + mode + ') an LDAP modify takes one Security ' +
+            'Administrator off, through the roster\'s claim', said(byLdap));
+    const emptied = await modify(adm, rosterDn,
+                                 [['replace', 'member', team]]);
+    t.check(emptied.ok === false &&
+            lastCodeFor(rosterDn) === 'STS-ADMIN-1135' &&
+            /constraint/i.test(JSON.stringify(emptied)) &&
+            holders() === 3,
+            'D26. (' + mode + ') an LDAP modify leaving no Security ' +
+            'Administrator is constraintViolation, STS-ADMIN-1135',
+            said(emptied));
+    const dropped = await ldap.performOperation('del', {
+      dn: rosterDn, boundDn: adm, channel: 'ldaps' });
+    t.check(dropped.ok === false && holders() === 3 &&
+            !!ldap.entries.get(ldap.normalizeDn(rosterDn)),
+            'D27. (' + mode + ') an LDAP delete of the roster group is ' +
+            'refused, and it stays', said(dropped));
+    // Down to one, then the person delete: by the directory's own delete
+    // (what SCIM's and LDAP's person deletes reach) it is refused too.
+    for (const one of [removedName, 'pf-adm-' + mode]) {
+      await adminRbac.revokeOnce(one, 'security', { via: 'test',
+                                                    actor: 'test',
+                                                    realm: realmId });
+    }
+    const onlyOne = (adminRbac.rosterFor('security', realmId).members || [])
+      .filter(function (one) {
+        return one.present;
+      });
+    const lastPerson = onlyOne.length === 1
+      ? ldap.deletePerson(onlyOne[0].dn) : null;
+    const lastByLdap = onlyOne.length === 1
+      ? await ldap.performOperation('del', {
+        dn: onlyOne[0].dn, boundDn: adm, channel: 'ldaps' }) : null;
+    t.check(!!lastPerson && lastPerson.ok === false &&
+            errorCodes.codeOf(lastPerson) === 'STS-ADMIN-1135' &&
+            !!lastByLdap && lastByLdap.ok === false && holders() === 1,
+            'D28. (' + mode + ') the last Security Administrator\'s own ' +
+            'entry is not deleted, by the directory or over LDAP',
+            JSON.stringify([lastPerson, said(lastByLdap)]));
 
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(

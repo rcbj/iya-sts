@@ -68,10 +68,14 @@ need Admin Write for this, and somebody with Admin Write but not this role
 cannot do it. An owner of the `cn=security-admin` group cannot do it either.
 Each grant and each revoke is audited as `admin.role.change`, which names
 who made it. **The realm's last Security Administrator can never be
-removed**, by anybody (`STS-ADMIN-1135`): grant the role to somebody else
-first. If two removals would together take out the last two, only one of
-them is made. The other is refused, with `STS-ADMIN-1136` when it came from
-the same roster at the same moment, and can be retried a minute later.
+removed**, by anybody and through any door (`STS-ADMIN-1135`). That covers
+a revoke, a `cn=security-admin` change or delete over LDAP or SCIM, and
+deleting the last holder's own entry. An LDAP client is answered
+`constraintViolation`, and a SCIM client `400` with `scimType`
+`mutability`. Grant the role to somebody else first. If two removals would
+together take out the last two, only one of them is made. The other is
+refused, with `STS-ADMIN-1136` when it came from the same roster at the
+same moment, and can be retried a few seconds later.
 
 Where [two-person approval](admin-console.md#two-person-approval)
 (`admin.dualControl`) is on in the realm, a grant of the role, and a revoke

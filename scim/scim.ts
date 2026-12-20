@@ -283,6 +283,8 @@ import realms = require('../common/realms');
 import adminRbac = require('../admin-ui/admin_rbac');
 import roles = require('../common/roles');
 import ProtectedFields = require('../common/protected_fields');
+// The last Security Administrator's claim across nodes (#3072). A leaf.
+import SecurityRoster = require('../common/security_roster');
 import SecurityOperations = require('../common/security_operations');
 import cells = require('../common/cells');
 // THE CONSOLE PROSE IN THE READER'S LANGUAGE (#543): `fill()` makes the
@@ -3073,6 +3075,12 @@ class Scim {
           }
         }
         const removed = directory.deletePerson(resource.id);
+        // THE LAST SECURITY ADMINISTRATOR (#3072): RFC 7644 section 3.12's
+        // 400, the request valid and the state it would leave refused.
+        if (!removed.ok && removed.reason === 'last-security-administrator') {
+          throw coded('STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', removed.errors[0]));
+        }
         if (!removed.ok && removed.reason === 'protected') {
           // THE DEFAULT REALM'S BOOTSTRAP ADMINISTRATOR (2026-09-13), which no
           // door may delete — see ldap_server.js's
@@ -3136,7 +3144,7 @@ class Scim {
                   " of " + all.length + " group(s).");
         return matched.map(scimMap.prune);
       })
-      .ingress(claimingIngress('Group', (resource, data, ctx) => {
+      .ingress(claimingIngress('Group', async (resource, data, ctx) => {
         log.debug("Entering the SCIM Group ingress handler. id=" +
                   (resource.id || '(a create)'));
         const req = (ctx || {}).req;
@@ -3229,9 +3237,22 @@ class Scim {
               return directory.dnForResourceId(value);
             });
         }
-        const written = directory.writeGroupEntry(dn, converted.attributes);
+        // THE SECURITY ADMINISTRATOR ROSTER'S CLAIM (#3072,
+        // `common/security_roster.ts`): asked for by the directory, taken,
+        // and the same write made again inside it.
+        const written: any = await SecurityRoster.writeWithClaim(() => {
+          return directory.writeGroupEntry(dn, converted.attributes);
+        }, (sentence) => {
+          return errorCodes.mark({ ok: false, reason: 'security-roster',
+                                   errors: [sentence] }, 'STS-ADMIN-1136');
+        });
         if (!written.ok && written.reason === 'protected-field') {
           throw this.protectedRefusal(req, written);
+        }
+        if (!written.ok && (written.reason === 'last-security-administrator' ||
+                            written.reason === 'security-roster')) {
+          throw coded(errorCodes.codeOf(written) || 'STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', written.errors[0]));
         }
         if (!written.ok) {
           // 500 and not 507 for a full directory: RFC 7644 section 3.12 lists
@@ -3281,6 +3302,10 @@ class Scim {
           }
         }
         const removed = directory.deleteGroupEntry(resource.id);
+        if (!removed.ok && removed.reason === 'last-security-administrator') {
+          throw coded('STS-ADMIN-1135',
+            new SCIMMY.Types.Error(400, 'mutability', removed.errors[0]));
+        }
         if (!removed.ok) {
           throw coded(errorCodes.codeOf(removed) || 'STS-SCIM-0012',
             new SCIMMY.Types.Error(removed.reason === 'notLeaf' ? 400 : 404,

@@ -16,5 +16,5 @@ Admin Write (or by a Security Administrator), even by one of their
 owners. A Security Administrator adds and removes other Security
 Administrators without holding Admin Write, in their own realm only. The
 realm's last Security Administrator can no longer be removed, by anybody
-(`STS-ADMIN-1135`), and two removals of the last two at once make only one
-(`STS-ADMIN-1136`). Every other protected field is unchanged. See [LDAP, Protected fields](ldap.md#protected-fields).
+or through any door, LDAP and SCIM included (`STS-ADMIN-1135`). Two
+removals of the last two at once make only one (`STS-ADMIN-1136`). Every other protected field is unchanged. See [LDAP, Protected fields](ldap.md#protected-fields).

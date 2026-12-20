@@ -255,6 +255,49 @@ function childMain() {
                'refused to a caller without SECURITY_ADMIN (#645)',
                r.status + ' ' + r.text);
         }
+
+        // H. THE LAST SECURITY ADMINISTRATOR (#3072), over SCIM: the
+        // caller holds SECURITY_ADMIN now. One holder taken off goes
+        // through the roster's claim; a write leaving nobody present, and
+        // a DELETE of the group, are 400 mutability, STS-ADMIN-1135.
+        if (securityId) {
+          ldap.addGroupMember(securityGroup, 'spa-client', { actor: 'test' });
+          ldap.addGroupMember(securityGroup, 'spa-plain', { actor: 'test' });
+          const rosterDn = ldap.groupDnFor(securityGroup);
+          const present = function () {
+            const g = ldap.readGroupEntry(rosterDn);
+            return ((g && g.members) || []).filter(function (m) {
+              return m.present && m.kind === 'entry' &&
+                /^uid=/i.test(String(m.dn || ''));
+            }).length;
+          };
+          const holdersBefore = present();
+          r = await scim('PATCH', '/Groups/' + securityId, {
+            schemas: [PATCH], Operations: [{ op: 'remove',
+              path: 'members[value eq "' + plainId + '"]' }] });
+          note(r.status === HttpStatus.OK &&
+               present() === holdersBefore - 1,
+               'H1. a PATCH taking one Security Administrator off is ' +
+               'made, through the roster\'s claim',
+               r.status + ' ' + r.text);
+          const mutability = function (answer) {
+            return answer.status === HttpStatus.BAD_REQUEST &&
+              (answer.json || {}).scimType === 'mutability';
+          };
+          r = await scim('PUT', '/Groups/' + securityId, { schemas: [GROUP],
+            displayName: securityGroup,
+            members: [{ value: ordinaryId }] });
+          note(mutability(r) && present() === holdersBefore - 1 &&
+               audit.list().some(function (row) {
+                 return row.errorCode === 'STS-ADMIN-1135';
+               }),
+               'H2. a PUT leaving no Security Administrator is 400 ' +
+               'mutability, STS-ADMIN-1135', r.status + ' ' + r.text);
+          r = await scim('DELETE', '/Groups/' + securityId);
+          note(mutability(r) && !!ldap.readGroupEntry(rosterDn),
+               'H3. a DELETE of the Security Administrator\'s group is ' +
+               '400 mutability, and it stays', r.status + ' ' + r.text);
+        }
       } finally {
         config.setOverride('scim.protectAdministrators', 'true');
       }

@@ -218,6 +218,9 @@ const BackLinks = require('./back_links');
 // principal holding ADMIN_WRITE may update, read from the model, and the
 // principal a door states. A leaf over the model's generated tables.
 const ProtectedFields = require('../common/protected_fields');
+// The claim that keeps two removals of the last Security Administrators
+// apart (#3072). A leaf.
+const SecurityRoster = require('../common/security_roster');
 // THE AUTHZEN TAB'S DIRECTORY (#563), the same arrangement: a library the
 // management API loads at 19, handed what it needs through setDirectory(),
 // filled below. It requires only the engine's model and the helpers.
@@ -5438,6 +5441,134 @@ function protectedFieldRefusal(dn, refused) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// THE LAST SECURITY ADMINISTRATOR OF A REALM IS NEVER REMOVED (rcbj,
+// 2026-12-19, #3072), BY ANY DOOR: `common/security_roster.ts` argues it.
+// `securityRosterRefusal()` is asked wherever the realm's Security
+// Administrator group (`admin.securityGroup` under this realm's ou=groups)
+// is written or deleted — putEntry(), the LDAP modify, the LDAP delete and
+// deleteGroupEntry() — whoever writes, the service's own writes included.
+// A present person is a member value naming a person entry that is here; a
+// consequence of a person's delete runs after the entry is gone, so it
+// takes away nobody present and is not refused.
+// ---------------------------------------------------------------------------
+function securityRosterDn() {
+  log.debug('Entering securityRosterDn().');
+  const cn = String(config.value('admin.securityGroup') || '').trim();
+  log.debug('Leaving securityRosterDn().');
+  return cn ? 'cn=' + escapeDnValue(cn) + ',' + groupsDn() : '';
+}
+
+// The present people a group's attributes name, lower-cased and sorted.
+function securityRosterHoldersIn(attributes) {
+  log.debug('Entering securityRosterHoldersIn().');
+  const out = [];
+  Object.keys(attributes || {}).forEach(function (key) {
+    const rule = MEMBER_ATTRIBUTES.filter(function (one) {
+      return one.name === key.toLowerCase();
+    })[0];
+    if (!rule) {
+      return;
+    }
+    [].concat(attributes[key] || []).forEach(function (value) {
+      const dn = rule.holds === 'uid'
+        ? 'uid=' + escapeDnValue(String(value)) + ',' + usersDn()
+        : String(value);
+      const key2 = normalizeDn(dn);
+      const found = entries.get(key2);
+      if (found && isPersonEntry(found) && out.indexOf(key2) < 0) {
+        out.push(key2);
+      }
+    });
+  });
+  out.sort();
+  log.debug('Leaving securityRosterHoldersIn(). ' + out.length);
+  return out;
+}
+
+/**
+ * The refusal of a write of the realm's Security Administrator group that
+ * would leave it naming no present person, or that takes one away outside
+ * the roster's claim (`common/security_roster.ts`). Null when it may be
+ * made.
+ *
+ * @param dn - the entry written
+ * @param before - its attributes before the write
+ * @param after - its attributes after it; `{}` for a delete
+ * @returns a coded refusal (`STS-ADMIN-1135` or `STS-ADMIN-1136`), or null
+ */
+function securityRosterRefusal(dn, before, after) {
+  log.debug('Entering securityRosterRefusal().');
+  const roster = securityRosterDn();
+  if (!moduleLoaded || !roster || !before ||
+      normalizeDn(String(dn)) !== normalizeDn(roster)) {
+    log.debug('Leaving securityRosterRefusal(). Not the roster.');
+    return null;
+  }
+  const was = securityRosterHoldersIn(before);
+  const now = securityRosterHoldersIn(after || {});
+  const taken = was.filter(function (one) {
+    return now.indexOf(one) < 0;
+  });
+  if (!taken.length) {
+    log.debug('Leaving securityRosterRefusal(). Nobody present taken.');
+    return null;
+  }
+  if (!now.length) {
+    log.info('ldap: refusing a write of ' + dn + ' that would leave no ' +
+             'Security Administrator in this realm.');
+    log.debug('Leaving securityRosterRefusal(). The last one.');
+    return coded('STS-ADMIN-1135', { ok: false,
+      reason: 'last-security-administrator', dn: String(dn), attributes: {},
+      errors: ['This would remove the last Security Administrator of the ' +
+               'realm, and the last one is never removed: nobody else ' +
+               'could grant the role again. Grant it to somebody else ' +
+               'first.'] });
+  }
+  const key = SecurityRoster.stateKey(realms.currentId(), was);
+  if (SecurityRoster.isClaimed(key)) {
+    log.debug('Leaving securityRosterRefusal(). Claimed.');
+    return null;
+  }
+  log.debug('Leaving securityRosterRefusal(). The roster\'s claim first.');
+  return coded('STS-ADMIN-1136', { ok: false,
+    reason: 'security-roster-claim', claimKey: key, dn: String(dn),
+    attributes: {},
+    errors: ['This removal of a Security Administrator needs the roster\'s ' +
+             'claim, which keeps two removals of the last two apart; it ' +
+             'was not made.'] });
+}
+
+/**
+ * The refusal of a person's delete when they are the last present person
+ * the realm's Security Administrator group names (#3072): the delete would
+ * take the last one away as surely as a revoke. Null otherwise.
+ *
+ * @param personDn - the person's DN
+ * @returns a coded refusal (`STS-ADMIN-1135`), or null
+ */
+function securityRosterPersonRefusal(personDn) {
+  log.debug('Entering securityRosterPersonRefusal().');
+  const roster = securityRosterDn();
+  const stored = roster ? entries.get(normalizeDn(roster)) : null;
+  if (!moduleLoaded || !stored) {
+    log.debug('Leaving securityRosterPersonRefusal(). No roster.');
+    return null;
+  }
+  const holders = securityRosterHoldersIn(stored.attributes);
+  if (holders.length !== 1 || holders[0] !== normalizeDn(String(personDn))) {
+    log.debug('Leaving securityRosterPersonRefusal(). Not the last one.');
+    return null;
+  }
+  log.debug('Leaving securityRosterPersonRefusal(). The last one.');
+  return coded('STS-ADMIN-1135', { ok: false,
+    reason: 'last-security-administrator', dn: String(personDn),
+    attributes: {},
+    errors: [String(personDn) + ' is the last Security Administrator of ' +
+             'the realm, and the last one is never removed: grant the ' +
+             'role to somebody else first.'] });
+}
+
 function putEntry(dn, attributes, options) {
   log.debug('Entering putEntry(). dn=' + dn);
   const nulType = nulBearingType(attributes);
@@ -5565,6 +5696,15 @@ function putEntry(dn, attributes, options) {
   if (protectedRefusal) {
     log.debug('Leaving putEntry(). Refused a protected field.');
     return protectedFieldRefusal(dn, protectedRefusal);
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), for every writer.
+  const rosterRefusal = previous
+    ? securityRosterRefusal(dn, previous.attributes, stored.attributes)
+    : null;
+  if (rosterRefusal) {
+    log.debug('Leaving putEntry(). Refused the Security Administrator ' +
+              'roster.');
+    return rosterRefusal;
   }
   if (!moduleLoaded && (isUnder(dn, groupsDn()) || isUnder(dn, rolesDn()))) {
     seededBeforeLoad.push({ realm: realms.currentId(), dn: String(dn) });
@@ -23891,6 +24031,19 @@ server.del('', function (req, res, next) {
       ' was refused because it has entries beneath it',
       new ldap.NotAllowedOnNonLeafError(dn), dn));
   }
+  // THE LAST SECURITY ADMINISTRATOR (#3072): the roster group deleted, or
+  // the last person it names. 19, constraintViolation (RFC 4511 A.2).
+  const lastRefusal = isPersonEntry(stored)
+    ? securityRosterPersonRefusal(stored.dn)
+    : securityRosterRefusal(stored.dn, stored.attributes, {});
+  if (lastRefusal) {
+    log.debug('Leaving the LDAP delete handler. The last Security ' +
+              'Administrator.');
+    return next(ldapRefusal(req, 'STS-ADMIN-1135', 'a delete of ' + dn +
+      ' would have removed the last Security Administrator of the realm',
+      coded('STS-ADMIN-1135', new ldap.ConstraintViolationError(
+        lastRefusal.errors[0])), dn));
+  }
   const deletedPerson = isPersonEntry(stored);
   const deletedGroup = !!groupRuleFor(stored);
   const deletedAttributes = attributeSnapshot(stored);
@@ -24144,6 +24297,49 @@ function ldapModifyNow(req, res, next) {
   if (modifyProtectedRefusal) {
     log.debug('Leaving the LDAP modify handler. A protected field.');
     return next(modifyProtectedRefusal);
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), and the roster's claim across
+  // nodes (`common/security_roster.ts`): claimed, and the whole modify made
+  // again inside the claim, once — nothing above has changed anything.
+  const rosterRefusal = securityRosterRefusal(stored.dn, stored.attributes,
+                                              working);
+  if (rosterRefusal && rosterRefusal.reason === 'security-roster-claim' &&
+      !req.stsRosterClaimed) {
+    const claimKey = rosterRefusal.claimKey;
+    // Said, so `performOperation()` waits for `next` (the bind's way).
+    req.stsAsyncOperation = true;
+    log.debug('Leaving the LDAP modify handler. Claiming the Security ' +
+              'Administrator roster.');
+    return SecurityRoster.claim(claimKey).then(function (claimed) {
+      if (!claimed || !claimed.ok) {
+        const reason = (claimed && claimed.reason) || 'store';
+        return next(ldapRefusal(req, 'STS-ADMIN-1136', 'a modify of ' + dn +
+          ' was refused the Security Administrator roster\'s claim (' +
+          reason + ')',
+          coded('STS-ADMIN-1136', new ldap.ConstraintViolationError(
+            SecurityRoster.claimSentence(reason))), dn));
+      }
+      req.stsRosterClaimed = true;
+      return SecurityRoster.withClaim(claimKey, function () {
+        return ldapModifyNow(req, res, next);
+      });
+    }, function (e) {
+      log.debug('Caught in the LDAP modify handler: ' +
+                ((e && e.message) || e));
+      return next(ldapRefusal(req, 'STS-ADMIN-1136', 'a modify of ' + dn +
+        ' could not claim the Security Administrator roster',
+        coded('STS-ADMIN-1136', new ldap.ConstraintViolationError(
+          SecurityRoster.claimSentence('store'))), dn));
+    });
+  }
+  if (rosterRefusal) {
+    log.debug('Leaving the LDAP modify handler. The Security ' +
+              'Administrator roster.');
+    // error-code: none — the refusal's own code, STS-ADMIN-1135 or -1136
+    return next(ldapRefusal(req, errorCodes.codeOf(rosterRefusal),
+      'a modify of ' + dn + ' was refused: ' + rosterRefusal.errors[0],
+      coded(errorCodes.codeOf(rosterRefusal),
+            new ldap.ConstraintViolationError(rosterRefusal.errors[0])), dn));
   }
   const cardRefusal = pivCardUuidRefusal(stored.dn, working);
   if (cardRefusal) {
@@ -32983,6 +33179,14 @@ function deletePerson(dn, options) {
     return coded('STS-LDAP-0014',
                  { ok: false, reason: 'notLeaf', dn: stored.dn });
   }
+  // THE LAST SECURITY ADMINISTRATOR (#3072), whichever door deletes them.
+  // A move between cells and an undone create take nobody away.
+  const lastRefusal = (options && (options.moved || options.undo)) ? null
+    : securityRosterPersonRefusal(stored.dn);
+  if (lastRefusal) {
+    log.debug('Leaving deletePerson(). The last Security Administrator.');
+    return lastRefusal;
+  }
   removePersonEntry(stored,
                     String((options && options.door) || 'a SCIM DELETE'),
                     { moved: !!(options && options.moved),
@@ -33286,6 +33490,15 @@ function deleteGroupEntry(dn) {
     log.debug('Leaving deleteGroupEntry(). It has children.');
     return coded('STS-LDAP-0014',
                  { ok: false, reason: 'notLeaf', dn: stored.dn });
+  }
+  // THE LAST SECURITY ADMINISTRATOR (#3072): deleting the group takes
+  // every one of them.
+  const rosterRefusal = securityRosterRefusal(stored.dn, stored.attributes,
+                                              {});
+  if (rosterRefusal) {
+    log.debug('Leaving deleteGroupEntry(). The Security Administrator ' +
+              'roster.');
+    return rosterRefusal;
   }
   entries.delete(normalizeDn(stored.dn));
   touchDirectory();
@@ -35685,6 +35898,9 @@ module.exports = {
   // and the group membership put back at the receiving cell.
   adoptEntry: adoptEntry,
   dropMemberships: dropMemberships,
+  // #3072: the last Security Administrator, asked by the doors that do not
+  // reach putEntry().
+  securityRosterPersonRefusal: securityRosterPersonRefusal,
   // WHAT A CREATE TAKES, CLAIMED ACROSS NODES (#46 section 3), for the SCIM
   // and management-API doors. See `directory_create_claims.js`.
   claimCreate: claimCreate,

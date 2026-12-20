@@ -3980,6 +3980,22 @@ an unchanged hash written back, are handled before any of that. A refusal is
 **LDAP_CONSTRAINT_VIOLATION (19)**, what a ppolicy server answers.
 `tests/password_policy.js` drives both handlers in process.
 
+## THE LAST SECURITY ADMINISTRATOR, AT THE FUNNEL (#3072, rcbj 2026-12-19)
+
+**"Never the last one", with no door excepted.** `securityRosterRefusal()`
+is asked by `putEntry()`, `deleteGroupEntry()` and the LDAP modify and
+delete of the realm's `admin.securityGroup` group, and
+`securityRosterPersonRefusal()` by `deletePerson()` and the LDAP delete of a
+person: leaving the group naming no present person, or deleting its last
+one, is `STS-ADMIN-1135` (`constraintViolation` over the socket), whoever
+writes. A write that takes somebody off and leaves somebody needs the
+roster state's claim (`common/security_roster.ts`); without it the directory
+answers `reason: 'security-roster-claim'` with the key and writes nothing,
+and the door claims it and writes again. The LDAP modify does that itself
+(`req.stsAsyncOperation`), `STS-ADMIN-1136` when the claim is held.
+`admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
+D25–D28.
+
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 
 `securityNeedOf()`, asked by `directoryWriteRefusal()` before the Admin
