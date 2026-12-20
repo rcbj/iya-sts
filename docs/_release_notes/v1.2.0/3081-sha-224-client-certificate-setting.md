@@ -2,6 +2,7 @@
 title: "A setting admits client certificates signed over SHA-224 in product mode, off by default"
 kind: security
 issue: 3081
+pr: 3086
 backport: "1.1.x"
 ---
 
