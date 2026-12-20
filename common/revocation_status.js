@@ -666,6 +666,10 @@ function rememberChain(raw, chain) {
   if (held && typeof held.held === 'boolean') {
     row.held = held.held;
   }
+  // And the chain guards' verdict (#3082), for the same reason.
+  if (held && typeof held.guards === 'boolean') {
+    row.guards = held.guards;
+  }
   presentedChains.set(key, row);
   log.debug("Leaving rememberChain().");
 }
@@ -714,6 +718,54 @@ function rememberedHold(raw) {
   return known ? held.held : null;
 }
 
+// WHAT THE CHAIN GUARDS SAID OF THIS LEAF (#3082): `tls_server.js`'s hash
+// guard (#3070) and curve guard (#212), which ask the whole chain at a full
+// handshake and cannot at a resumption. A field of its own beside the hold's,
+// not the hold's: paranoid PKI mode's verdict is the path rules', and a
+// session whose full handshake that mode never held must stay unknown to it
+// (`resumedProblem()`), whatever the guards concluded. The same row, so it
+// replicates with the chain and the hold's verdict, and `rememberChain()`
+// keeps it.
+/**
+ * Remembers what the chain guards said of a leaf on a full handshake.
+ *
+ * @param raw - the leaf's DER
+ * @param ok - whether both guards held
+ */
+function rememberGuardVerdict(raw, ok) {
+  log.debug("Entering rememberGuardVerdict().");
+  const key = leafKey(raw);
+  const held = presentedChains.get(key);
+  const life = presentedChainLifetimeMs();
+  const now = Date.now();
+  if (!held || held.guards !== !!ok || Number(held.until) - now <= life / 2) {
+    const row = held ? Object.assign({}, held) : { chain: [] };
+    row.until = now + life;
+    row.guards = !!ok;
+    if (!held) {
+      cacheRegistry.makeRoom(presentedChains, PRESENTED_CHAIN_ENTRIES,
+                             { counter: presentedCount });
+    }
+    presentedChains.set(key, row);
+  }
+  log.debug("Leaving rememberGuardVerdict().");
+}
+
+/**
+ * What the chain guards said of a leaf on its full handshake.
+ *
+ * @param raw - the leaf's DER
+ * @returns true, false, or null when nothing is remembered
+ */
+function rememberedGuardVerdict(raw) {
+  log.debug("Entering rememberedGuardVerdict().");
+  const held = presentedChains.get(leafKey(raw));
+  const known = held && Number(held.until) > Date.now() &&
+                typeof held.guards === 'boolean';
+  log.debug("Leaving rememberedGuardVerdict().");
+  return known ? held.guards : null;
+}
+
 // A HOT PATH: one lookup per resumed connection and per pull while waiting,
 // so no Entering/Leaving pair — one would drown the log.
 function heldChain(key) {
@@ -757,15 +809,19 @@ function rememberedChain(raw) {
 // ---------------------------------------------------------------------------
 /**
  * Waits, bounded by `tls.resumedChainWaitMs`, for the replicated chain of a
- * resumed TLS session's client certificate.
+ * resumed TLS session's client certificate, and for the verdict a marked
+ * socket is waiting for.
  *
  * @param socket - the request's TLS socket
+ * @param options - optional; `verdictOnly` for a listener that needs the
+ *   chain guards' verdict and not the chain (LDAPS and the debugger outside
+ *   paranoid PKI mode, #3082)
  * @returns a promise of true when no wait was needed or the chain arrived,
  *   false when the wait ran out
  */
-async function awaitResumedChain(socket) {
+async function awaitResumedChain(socket, options) {
   log.debug("Entering awaitResumedChain().");
-  const arrived = await waitForResumedRow(socket);
+  const arrived = await waitForResumedRow(socket, options || {});
   settleResumedHold(socket);
   log.debug("Leaving awaitResumedChain(). " + arrived);
   return arrived;
@@ -776,16 +832,25 @@ async function awaitResumedChain(socket) {
 // same row as the chain, so the hold cannot answer inside the handshake that
 // resumes. It leaves the socket marked, this settles it before any request is
 // answered, and what nothing established after the wait is demoted.
+// THE CHAIN GUARDS' VERDICT IS SETTLED THE SAME WAY (#3082): in product,
+// outside paranoid PKI mode, `tls_server.js`'s `holdChainGuardVerdict()`
+// marks a resumed session whose leaf has no record here
+// (`stsResumedGuardPending`), and the same rule applies to it.
 function settleResumedHold(socket) {
   log.debug("Entering settleResumedHold().");
-  if (!socket || !socket.stsResumedHoldPending) {
+  if (!socket || (!socket.stsResumedHoldPending &&
+                  !socket.stsResumedGuardPending)) {
     log.debug("Leaving settleResumedHold(). Nothing pending.");
     return;
   }
+  const holdPending = !!socket.stsResumedHoldPending;
   socket.stsResumedHoldPending = false;
+  socket.stsResumedGuardPending = false;
+  // The verdict the socket was marked for: the hold's, or the guards'.
   let held = null;
   try {
-    held = rememberedHold(socket.getPeerCertificate().raw);
+    const raw = socket.getPeerCertificate().raw;
+    held = holdPending ? rememberedHold(raw) : rememberedGuardVerdict(raw);
   } catch (e) {
     log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));
   }
@@ -802,8 +867,13 @@ function settleResumedHold(socket) {
   log.debug("Leaving settleResumedHold(). " + held);
 }
 
-async function waitForResumedRow(socket) {
+async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
+  // What the socket is marked as waiting for: paranoid PKI mode's hold
+  // (#1360) needs the verdict AND the chain; the chain guards' verdict
+  // (#3082) the verdict, and the chain only where this wait is for it too.
+  const holdPending = !!(socket && socket.stsResumedHoldPending);
+  const guardPending = !!(socket && socket.stsResumedGuardPending);
   if (!socket || typeof socket.isSessionReused !== 'function' ||
       socket.authorized !== true || !socket.isSessionReused()) {
     log.debug("Leaving waitForResumedRow(). Nothing to wait for.");
@@ -817,19 +887,30 @@ async function waitForResumedRow(socket) {
   }
   // Node completes a leaf's issuer from the listener's own anchors, so a chain
   // here says nothing of a verdict the hold is still waiting for.
+  const chainShown = !!(peer && peer.raw && peer.issuerCertificate &&
+    peer.issuerCertificate.raw &&
+    !peer.issuerCertificate.raw.equals(peer.raw));
   if (!peer || !peer.raw || !peer.raw.length ||
-      (!socket.stsResumedHoldPending && peer.issuerCertificate &&
-       peer.issuerCertificate.raw &&
-       !peer.issuerCertificate.raw.equals(peer.raw))) {
+      (!holdPending && !guardPending && chainShown)) {
     log.debug("Leaving waitForResumedRow(). No certificate, or a chain.");
     return true;
   }
   const key = leafKey(peer.raw);
+  const needsChain = !(options && options.verdictOnly) && !chainShown;
   const here = function () {
     // A HOT PATH: one lookup per pull while waiting, so no Entering/Leaving
     // pair. The chain alone will not do while the hold's verdict is awaited.
-    return !!heldChain(key) && (!socket.stsResumedHoldPending ||
-                                rememberedHold(peer.raw) !== null);
+    if (holdPending) {
+      return !!heldChain(key) && rememberedHold(peer.raw) !== null;
+    }
+    if (guardPending) {
+      // A refusal settles it at once; a verdict that held, with the chain
+      // when the chain is what this wait is also for.
+      const verdict = rememberedGuardVerdict(peer.raw);
+      return verdict === false ||
+             (verdict === true && (!needsChain || !!heldChain(key)));
+    }
+    return !!heldChain(key);
   };
   if (here()) {
     log.debug("Leaving waitForResumedRow(). Held.");
@@ -6058,6 +6139,8 @@ module.exports = {
   rememberHold: rememberHold,
   rememberedHold: rememberedHold,
   awaitResumedChain: awaitResumedChain,
+  rememberGuardVerdict: rememberGuardVerdict,
+  rememberedGuardVerdict: rememberedGuardVerdict,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the
   // same question about the same chain — which held authority signed each
