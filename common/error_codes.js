@@ -18640,9 +18640,12 @@ const CODES = [
   { code: 'STS-TLS-0058',
     summary: 'A resumed TLS session\'s client certificate was demoted: under ' +
       'paranoid PKI mode its full handshake was refused, or no record of it ' +
-      'reached this process within tls.resumedChainWaitMs (#1360); in ' +
-      'product mode, its full handshake was demoted for a signature over a ' +
-      '224-bit hash (STS-TLS-0104). The next full handshake settles it.',
+      'reached this process within tls.resumedChainWaitMs (#1360); in any ' +
+      'mode, its full handshake was demoted by a chain guard, for a ' +
+      'signature over a 224-bit hash (STS-TLS-0104) or a key outside the ' +
+      'NIST curves (STS-TLS-0035); in product mode, no record of the chain ' +
+      'guards\' verdict on its full handshake reached this process within ' +
+      'tls.resumedChainWaitMs (#3082). The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +

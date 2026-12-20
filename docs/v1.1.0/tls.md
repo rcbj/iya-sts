@@ -203,7 +203,8 @@ after the handshake instead:
   binds to the certificate and not to a certificate authority.
 * **A resumed session**: on resumption the client sends no certificate
   chain, so the demotion of the full handshake is recorded and a session
-  that resumes it is unverified too (`STS-TLS-0058`).
+  that resumes it is unverified too (`STS-TLS-0058`), on every node. See
+  [A resumed session on another node](#a-resumed-session-on-another-node).
 * **SPIFFE**: the SPIRE Server API and the Broker API refuse an X509-SVID
   signed over either hash (`STS-SPIFFE-0160`).
 
@@ -224,6 +225,33 @@ again once the partner has re-issued. While it is on:
   a handshake made while it was on keeps that verdict until it expires,
   unless the leaf itself is signed over a 224-bit hash, which is checked
   again on every connection.
+
+### A resumed session on another node
+
+A resumed TLS session carries the client's certificate but not the chain
+above it. A chain checked after the handshake can therefore be checked only
+on the full handshake: the SHA-224 check above, and the check that every key
+in the chain is on a NIST curve. In an active-active cluster the main port
+and LDAPS share one session-ticket key, so a client can resume on any node.
+
+Each full handshake records its verdict for the client's certificate in the
+store, and the record replicates to every node (#3082). A resumed session
+then gets the verdict of the full handshake it resumes:
+
+* **The full handshake was refused**: the resumed session is unverified
+  (`STS-TLS-0058`), in every mode.
+* **No record has reached this node yet, in product mode**: the connection
+  waits for the record before any request on it is answered, for at most
+  `tls.resumedChainWaitMs` (2000 ms by default). If the record says the
+  chain was accepted, the session is verified. If it says refused, or
+  nothing arrives in time, the session is unverified (`STS-TLS-0058`) until
+  the client's next full handshake. With `tls.resumedChainWaitMs` at `0`,
+  such a session is unverified at once.
+* **Development mode** does not wait. A session with no record resumes as it
+  always did.
+
+Paranoid PKI mode already waited for its own verdict on every resumed
+session, and it still does.
 
 ### The server certificate
 
