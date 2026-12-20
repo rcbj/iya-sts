@@ -2,7 +2,7 @@
 title: "A repeated SAML, WS-Federation or federation parameter is refused in product mode"
 kind: security
 issue: 3041
-backport: "none — 1.1.x already refuses a repeat in the query string, and one given in both the query and the body, at /saml2, /saml11 and /wsfed; what this adds (a repeat inside a form body, the /federation doors, each protocol's own error page) is a hardening for the owner to schedule there if wanted"
+backport: "1.1.x"
 ---
 In product mode a parameter given more than once at a SAML 2.0, SAML 1.1,
 WS-Federation or federation door — repeated in the query string, repeated
