@@ -423,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial：授權類型在權杖端點被接受，主體權杖成為所簽發權杖中的身分。簽發原則決定誰可以代表誰、以何種身分行事（#186）：依優先順序決定的語意（本服務的 exchange_semantics 參數、行為者與主體的預設值、delegation.defaultSemantics）、各方允許的語意、主體對該應用程式的權限、S 與 R 之間的 appAllowedToDelegateTo／appAllowedToActOnBehalfOf、受保護主體、may_act，以及恰好一個已註冊的對象——在產品模式下為 invalid_request 或 invalid_target（第 2.2.2 節），在開發模式下則記錄。`act` 可巢狀（第 4.1 節）；`may_act`（第 4.4 節）由該人自己的 stsMayAct 簽發，並在每種模式下遵循；產品模式會拒絕擴大 subject_token 範圍的交換。「自 #130 起會讀取權杖類型」（第 2.1 節）：subject_token_type 為必要，actor_token_type 在且僅在送出 actor_token 時必要，每一個都必須是 access_token、refresh_token、id_token 或 jwt，而此領域驗證過的權杖必須「就是」其宣告的類型——否則各自以 invalid_request 拒絕；OpenID Connect Native SSO 的裝置秘密行為者則是其自己的設定檔。尚缺：存取權杖與重新整理權杖以外的 requested_token_type 會以存取權杖回應，且不交換 SAML 斷言。"
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial：第 2 節，同一網域內的鏈結——交換以傳入的存取權杖作為 subject_token，只為一個已註冊的目標簽發（否則回傳 invalid_target），保留主體，並寫入第 2.4.1 節的 act 鏈：執行交換的一方在最外層，先前的每個參與者依序巢狀，鏈以最初的用戶端應用程式開始，取自 subject_token 的 client_id（#443）。依設定檔的要求，act 鏈不決定任何事情。每個項目也帶有 iss（#471），這是設定檔允許的。偏離之處：當 requested_token_type 要求重新整理權杖時會簽發一個，受 oauth2.tokenExchangeRefreshToken 控制（設為 never 即為設定檔的預設行為）；may_act 來自該人員自己的 stsMayAct，而非提出要求的用戶端。缺少：第 3 節，跨網域鏈結——要求 requested_token_type jwt 的交換得到的是存取權杖，而不是發給另一個授權伺服器的 JWT 授權許可；目標一側，即來自已宣告簽發者的 RFC 7523 許可，尚未依第 3.4 節核對。"
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial：PR 21-1421 第 2.4.1 節與 PR 21-1422 第 3.1.1.1 節的 act 宣告——act 以 sub 及識別本授權伺服器的 iss 指明出示權杖的一方，先前的 act 以巢狀方式複製進來；若沒有，則將最初的用戶端（subject_token 的 client_id）連同其自己的 iss 巢狀加入（#443、#471）。GNAP 衍生寫入同樣的鏈（#526）。缺少：兩個設定檔的其餘部分，包括它們所擴充的 Enterprise Mission Tailored OAuth 2.0 Profile，尚未與本服務核對；PR 21-1422 中不同 ICAM 生態系統的授權伺服器之間的交換尚未實作。"
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full（#131，2026-09-23），在 oauth2.ciba 開啟時（預設關閉）：後端通道驗證端點，在每種模式下都進行用戶端驗證，已簽署的請求（第 7.1.1 節，jti 只用一次），login_hint、id_token_hint 或 login_hint_token 中恰好一個被解析為某個人——兩種模式下皆為 unknown_user_id——binding_message、user_code（由該人在 /portal/ciba 上設定）、requested_expiry 以及第 13 節的錯誤；驗證裝置是該人的 /portal/ciba 頁面，核准的強度與 acr_values 要求的一樣；poll、ping 與 push，附第 11 節的錯誤，slow_down 會加長間隔，每次核准一個權杖回應，ping 與 push 透過對外原則傳遞，具備重試與無法投遞佇列（oauth2.ciba-sweep 工作）；push 的 ID Token 攜帶 urn:openid:params:jwt:claim:auth_req_id 與 rt_hash；探索與註冊中的第 4 節中繼資料。推送到裝置屬於 #164。"

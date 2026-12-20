@@ -423,6 +423,14 @@
     "en": "3d511b2739f70ee2",
     "text": "partial：令牌端点接受该授权，主体令牌成为所签发令牌中的身份。签发策略决定谁可以代表谁以及以何种身份行事（#186）：按优先级确定的语义（本服务的 exchange_semantics 参数、行为方和主体的默认值、delegation.defaultSemantics）、各方允许的语义、主体对该应用的授权、S 与 R 之间的 appAllowedToDelegateTo / appAllowedToActOnBehalfOf、受保护的主体、may_act，以及恰好一个已注册的受众——在产品模式下为 invalid_request 或 invalid_target（第 2.2.2 节），在开发模式下记录。`act` 可嵌套（第 4.1 节）；`may_act`（第 4.4 节）根据此人自己的 stsMayAct 签发，并在每种模式下得到认可；产品模式拒绝扩大 subject_token 范围的交换。自 #130 起会读取令牌类型（第 2.1 节）：subject_token_type 是必需的，actor_token_type 恰在发送 actor_token 时必需，每个都必须是 access_token、refresh_token、id_token 或 jwt，并且本领域已验证的令牌必须确实是其声明的类型——否则各自以 invalid_request 拒绝；OpenID Connect Native SSO 的设备秘密行为方是其自己的配置文件。缺失：访问令牌和刷新令牌以外的 requested_token_type 会以访问令牌应答，SAML 断言不进行交换。"
   },
+  "stsmetadata.specs.ena-oauth2-chaining.coverage": {
+    "en": "e3126a1d1bca57e5",
+    "text": "partial：第 2 节，同一域内的链接——交换以传入的访问令牌作为 subject_token，只为一个已注册的目标签发（否则返回 invalid_target），保留主体，并写入第 2.4.1 节的 act 链：执行交换的一方在最外层，之前的每个参与者依次嵌套，链以最初的客户端应用开始，取自 subject_token 的 client_id（#443）。按配置文件的要求，act 链不决定任何事情。每个条目还带有 iss（#471），这是配置文件允许的。偏离之处：当 requested_token_type 请求刷新令牌时会签发一个，受 oauth2.tokenExchangeRefreshToken 控制（设为 never 即为配置文件的默认行为）；may_act 来自该人员自己的 stsMayAct，而不是发出请求的客户端。缺失：第 3 节，跨域链接——请求 requested_token_type jwt 的交换得到的是访问令牌，而不是发给另一个授权服务器的 JWT 授权许可；目标一侧，即来自已声明签发者的 RFC 7523 许可，尚未按照第 3.4 节进行核对。"
+  },
+  "stsmetadata.specs.mitre-token-chaining.coverage": {
+    "en": "bae529d09ceced68",
+    "text": "partial：PR 21-1421 第 2.4.1 节和 PR 21-1422 第 3.1.1.1 节的 act 声明——act 用 sub 和标识本授权服务器的 iss 指明出示令牌的一方，之前的 act 以嵌套方式复制进来；若没有，则将最初的客户端（subject_token 的 client_id）连同其自己的 iss 嵌套加入（#443、#471）。GNAP 派生写入同样的链（#526）。缺失：两个配置文件的其余部分，包括它们所扩展的 Enterprise Mission Tailored OAuth 2.0 Profile，尚未与本服务核对；PR 21-1422 中不同 ICAM 生态系统的授权服务器之间的交换尚未实现。"
+  },
   "stsmetadata.specs.oidc-ciba.coverage": {
     "en": "ee7bac4a90cad065",
     "text": "full（#131，2026-09-23），在 oauth2.ciba 开启时（默认关闭）：后通道身份验证端点，在每种模式下都进行客户端身份验证，支持签名请求（第 7.1.1 节，jti 只消耗一次），login_hint、id_token_hint 或 login_hint_token 恰好其一解析为某个人——两种模式下均为 unknown_user_id——binding_message、user_code（由本人在 /portal/ciba 上设置）、requested_expiry 以及第 13 节的错误；身份验证设备是此人的 /portal/ciba 页面，批准的强度符合 acr_values 的要求；poll、ping 和 push，带第 11 节的错误，slow_down 会增大间隔，每次批准一个令牌响应，ping 和 push 按出站策略传递，带重试和死信（oauth2.ciba-sweep 作业）；push 的 ID 令牌携带 urn:openid:params:jwt:claim:auth_req_id 和 rt_hash；发现和注册中有第 4 节的元数据。推送到设备属于 #164。"
