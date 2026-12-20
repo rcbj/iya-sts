@@ -1065,6 +1065,47 @@ responder knows every node's listener. What a node presents again after a
 restart is therefore read from its OWN row of `tls.listenerKeys`, never off
 the slot (*THE LISTENER KEY IS KEPT PER NODE*, below).
 
+## AND `build-root` ANSWERS ONLY ONCE THE FRONT PROCESS'S LISTENER CHAINS TO IT (#3102, 2026-12-20)
+
+**Everything above re-issues the listener EVENTUALLY, and the answer did not
+wait for it.** Full Tests run 50660909304, `mode (mariadb)`:
+`sts_console_after_root`'s second `build-root` answered 200 at 18:31:18.4 on
+worker 4, the front process logged *the process branch under it has not
+arrived yet* several hundred times, and re-issued the listener at
+18:31:27.5. For those nine seconds `/pki/ca/service/root.cer` on the
+revocation listener published the new Root and the main port presented a
+chain under the old one, and the job, which fetched the anchor the moment
+the answer came, failed `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`.
+
+**Why it was late**: where the store merges a certificate authority's row,
+the worker's broadcast is only a nudge to read the row
+(`keystore.adoptPki()`), and the worker sends it when it HOLDS the row,
+before the row commits. The front's read found the old branch, and the new
+one waited for the front's change-log pull, which under that run's load took
+nine seconds. The docs promise more than that: *Every branch is re-issued
+under the new Root in the same act* (`docs/v1.2.x/pki.md`), so this was a
+defect and not a contract the job had to wait out.
+
+**The fix is the settings catch-up's shape (`request_pool.js`,
+`SETTINGS_HEADER`) for a different row.** A worker marks an answer during
+which it saved the service Root's or the process branch's row
+(`keystore.listenerHierarchyGeneration()`, read by `request_worker.ts`'s
+`markListenerAnswer()`) with `x-sts-pool-listener-root`, the SHA-256
+fingerprint of the Root it holds then. The front holds that answer
+(`holdForListener()`): it reads both rows from the store, runs one listener
+pass, and asks `listenerChainsTo(fingerprint)` — the Root held here IS that
+one, and `strandedListenerCertificates()` is empty — looking again every
+`LISTENER_HOLD_RETRY_MS` until `LISTENER_HOLD_MS` (20 s, under the 30 s
+branch fallback) runs out, when it forwards the answer anyway under
+`STS-WORKER-0060`. It never builds a branch: the pass is the
+`buildBranch: false` one. `tests/front_listener_hold.js` holds both halves.
+
+**What it does not cover is another NODE.** Each node re-issues its own
+listener when the two rows reach it through the change log, and no answer of
+this node passes through another node's front, so a client behind a balancer
+can still meet a node that has not caught up. Closing that would need every
+node to acknowledge a hierarchy before the answer, which nothing here does.
+
 ## THE SOCKETS THIS MODULE DOES NOT HOLD ARE TOLD TOO (2026-09-21)
 
 **`build-root` re-keyed the main port and the debugger and left two sockets

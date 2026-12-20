@@ -1850,6 +1850,13 @@ const CODES = [
       '"the service stopped" after the abandon delay; it stays approved, ' +
       'and nobody can ask for it again, until the one-day limit ends it.',
     spec: 'Log line' },
+  { code: 'STS-WORKER-0060',
+    summary: 'The front process held a worker\'s answer that saved the ' +
+      'service Root or the process branch until its own listener presented ' +
+      'a chain under that Root, and it did not in time, or the hold failed: ' +
+      'the answer is forwarded, and the listener is re-issued when the ' +
+      'branch reaches this process (#3102).',
+    spec: 'Log line' },
   { code: 'STS-STORE-0001',
     summary: 'A scheduled persistence flush threw past its own handler.',
     spec: '' },

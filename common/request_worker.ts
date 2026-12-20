@@ -340,6 +340,13 @@ const REVOKING_HEADER = 'x-sts-pool-revoking';
 // GENERATION). `request_pool.js` spells it too, and
 // `tests/front_settings_catch_up.js` compares the two.
 const SETTINGS_HEADER = 'x-sts-pool-settings';
+// The header a worker marks an answer with when this worker saved the
+// service Root's or the process branch's hierarchy row while answering it,
+// carrying the SHA-256 fingerprint of the Root it holds then, so the front
+// process forwards it only once its own listener presents a chain under that
+// Root (#3102; `request_pool.js`, `holdForListener()`). `request_pool.js`
+// spells it too, and `tests/front_listener_hold.js` compares the two.
+const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
 // How many revocations came after their answer's headers had gone.
 let lateRevocations = 0;
 
@@ -706,6 +713,76 @@ class RequestWorker {
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // A HIERARCHY SAVE THE LISTENER CHAINS THROUGH, SAID ON ITS ANSWER (#3102,
+  // 2026-12-20). The settings marker's shape for a different row: the
+  // keystore's listener generation (`listenerHierarchyGeneration()`) is read
+  // as the request arrives and again as the answer's headers are written,
+  // and an answer during which it moved carries LISTENER_ROOT_HEADER with
+  // the fingerprint of the service Root this worker holds at that moment.
+  // The front process owns the socket and re-issues its certificate when the
+  // branch reaches it, which on MariaDB took nine seconds after
+  // `build-root` had answered (run 50660909304); it holds the answer until
+  // its listener chains to that Root. A HOT PATH (every dispatched request):
+  // no Entering/Leaving pair in markListenerAnswer() or its writeHead()
+  // wrapper, which would drown the log.
+  // ---------------------------------------------------------------------------
+  /**
+   * Wraps one answer's `writeHead()` so that it carries LISTENER_ROOT_HEADER
+   * when this worker saved the service Root's or the process branch's row
+   * while it was being answered.
+   *
+   * @param res - the answer
+   * @param keystore - `common/keystore` (its `listenerHierarchyGeneration()`)
+   * @param rootFingerprint - answers the fingerprint of the service Root this
+   *   process holds, or '' when it holds none
+   */
+  static markListenerAnswer(res: http.ServerResponse, keystore: any,
+                            rootFingerprint: () => string): void {
+    if (!keystore ||
+        typeof keystore.listenerHierarchyGeneration !== 'function') {
+      return;
+    }
+    const at = keystore.listenerHierarchyGeneration();
+    const writeHead = res.writeHead;
+    (res as any).writeHead = function (this: any, ...args: any[]): any {
+      if (keystore.listenerHierarchyGeneration() !== at &&
+          !res.headersSent) {
+        const fingerprint = rootFingerprint();
+        if (fingerprint) {
+          res.setHeader(LISTENER_ROOT_HEADER, fingerprint);
+        }
+      }
+      return (writeHead as any).apply(res, args);
+    };
+  }
+
+  /**
+   * The SHA-256 fingerprint of the service Root this process holds, or ''.
+   *
+   * @returns the fingerprint, colon-separated hex as node spells it
+   */
+  static heldRootFingerprint(): string {
+    log.debug('Entering RequestWorker.heldRootFingerprint().');
+    let fingerprint = '';
+    try {
+      const root = require('./pki').serviceRoot();
+      if (root && root.certificatePem) {
+        // Through the one crypto door (#2647), as every certificate read is.
+        fingerprint = String(require('./crypto')
+          .parseCertificate(root.certificatePem).fingerprint256 || '');
+      }
+    } catch (e) {
+      // No Root, or one that will not parse: the answer goes unmarked and is
+      // forwarded at once, as every answer was before #3102.
+      log.debug('Caught in RequestWorker.heldRootFingerprint(): ' +
+                ((e && (e as Error).message) || e));
+      fingerprint = '';
+    }
+    log.debug('Leaving RequestWorker.heldRootFingerprint().');
+    return fingerprint;
+  }
+
   /**
    * Installs the marker `common/revoking_writes.ts` answers with in this
    * worker. Called once, after the protocol stack is loaded, which is when
@@ -921,6 +998,8 @@ class RequestWorker {
     // the `begin` message arrives, which is this module's whole shape. By this
     // line the stack is loaded and it is a cache hit.
     const persistence = require('../persistence/persistence');
+    // And the keystore, for the listener marker (#3102), for the same reason.
+    const keystore = require('./keystore');
 
     // The announcement's state — the tickets, the finished count and the last
     // committed count announced — built here, where it always was, so the
@@ -1041,6 +1120,8 @@ class RequestWorker {
       // a sign-out reaching `ldap_server.js` several modules down — can find
       // the answer it is going to ride out on. See currentResponse.
       RequestWorker.markSettingsAnswer(res, persistence);
+      RequestWorker.markListenerAnswer(res, keystore,
+                                       RequestWorker.heldRootFingerprint);
       currentResponse.run(res, function () {
         app(req, res);
       });
@@ -2112,6 +2193,8 @@ export = {
   // And the revoking answer's (the review of #879).
   REVOKING_HEADER: REVOKING_HEADER,
   SETTINGS_HEADER: SETTINGS_HEADER,
+  LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
+  markListenerAnswer: RequestWorker.markListenerAnswer,
   // The marker's one decision, for a test with a response of its own.
   markRevokingAnswer: RequestWorker.markRevokingAnswer,
   // A key proposal's decision, early or late (#1392's review), for a test.

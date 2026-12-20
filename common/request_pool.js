@@ -727,6 +727,44 @@ const REVOKING_HEADER = 'x-sts-pool-revoking';
 // what it does not cover (another node's write).
 // ---------------------------------------------------------------------------
 const SETTINGS_HEADER = 'x-sts-pool-settings';
+// ---------------------------------------------------------------------------
+// AN ANSWER THAT SAVED THE LISTENER'S HIERARCHY IS HELD UNTIL THIS PROCESS'S
+// LISTENER CHAINS TO IT (#3102, 2026-12-20).
+//
+// `POST /admin-api/pki/build-root` lands on a worker, which replaces the
+// Root and rebuilds every branch in the same act (`pki.md`: "Every branch is
+// re-issued under the new Root in the same act"). The main port is THIS
+// process's socket, and its certificate is re-issued here only once the
+// process branch under the new Root reaches this process. Where the store
+// merges a certificate authority's row the worker's broadcast is a nudge to
+// read the row (`keystore.adoptPki()`), and it is sent when the worker
+// HOLDS the row, before the row commits — so the read found the old branch,
+// and the new one arrived with this process's change-log pull. In the
+// MariaDB run 50660909304 that was nine seconds after `build-root` had
+// answered 200, and for those nine seconds the revocation listener published
+// the new Root while the main port presented a chain under the old one:
+// `sts_console_after_root` fetched the anchor the moment the answer came
+// and could verify nothing.
+//
+// So a worker marks an answer during which it saved the service Root's or
+// the process branch's row (`request_worker.ts`, `markListenerAnswer()`),
+// with the fingerprint of the Root it holds, and this process forwards it
+// only once its listener presents a chain under THAT Root
+// (`tls.listenerChainsTo()`): it reads both rows as the store holds them
+// now, runs one listener pass, and looks again after a pause until the
+// budget (`LISTENER_HOLD_MS`) runs out. A pause inside one held answer is a
+// retry within one operation, not periodic work. Only a marked answer
+// waits, and a hold that runs out forwards the answer anyway, logged under
+// STS-WORKER-0060: the listener is re-issued when the branch arrives, as
+// before. **What it does not cover is another NODE's listener**: each node
+// re-issues its own when the rows reach it, and no answer of this node
+// passes through another node's front (`tls/CLAUDE.md`).
+// ---------------------------------------------------------------------------
+const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
+const LISTENER_HOLD_MS = CommonProperties.LISTENER_HOLD_MS;
+const LISTENER_HOLD_RETRY_MS = CommonProperties.LISTENER_HOLD_RETRY_MS;
+let listenerHolds = 0;
+let listenerHoldsRunOut = 0;
 let settingsCatchUp = null;
 let settingsCatchUpQueued = null;
 let settingsHolds = 0;
@@ -3418,6 +3456,87 @@ function holdForSettings(answer, onAnswer, path) {
     onAnswer(answer);
   });
   log.debug("Leaving holdForSettings(). Held.");
+}
+
+/**
+ * Waits until this process's listener presents a chain under the Root whose
+ * SHA-256 fingerprint is `fingerprint`, reading the service and process rows
+ * from the store and running a listener pass between looks
+ * (LISTENER_ROOT_HEADER's block).
+ *
+ * @param fingerprint - the Root's fingerprint, as node spells it
+ * @param budgetMs - how long to wait at most
+ * @returns a promise of whether it does; never rejected
+ */
+async function awaitListenerUnder(fingerprint, budgetMs) {
+  log.debug("Entering awaitListenerUnder().");
+  // Lazily, for runListenerPass()'s reason (rule 1): tls_server.js registers
+  // routes when it is required.
+  const tls = require('../tls/tls_server');
+  const pki = require('./pki');
+  const deadline = Date.now() + budgetMs;
+  try {
+    for (;;) {
+      // THE ROWS AS THE STORE HOLDS THEM NOW: the worker's broadcast was read
+      // before its write committed, and this answer goes out after it.
+      // Reading the current row is what makes a late or repeated read safe
+      // (keystore.js, applyStoredChange()).
+      await keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE);
+      await keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE);
+      await reconcileTheListener();
+      if (tls.listenerChainsTo(fingerprint)) {
+        log.debug("Leaving awaitListenerUnder(). It does.");
+        return true;
+      }
+      if (Date.now() + LISTENER_HOLD_RETRY_MS > deadline) {
+        log.debug("Leaving awaitListenerUnder(). Ran out.");
+        return false;
+      }
+      await new Promise(function (resolve) {
+        setTimeout(resolve, LISTENER_HOLD_RETRY_MS);
+      });
+    }
+  } catch (e) {
+    log.debug("Caught in awaitListenerUnder(): " + ((e && e.message) || e));
+    log.debug("Leaving awaitListenerUnder(). Failed.");
+    return false;
+  }
+}
+
+/**
+ * Hands a worker's answer on at once, or — where it is marked
+ * LISTENER_ROOT_HEADER — once this process's listener presents a chain under
+ * the Root the answer names, so a client that reads the new Root after the
+ * answer can verify the main port.
+ *
+ * @param answer - the worker's answer
+ * @param onAnswer - what forwards it
+ * @param path - the request's path, for the log
+ */
+function holdForListener(answer, onAnswer, path) {
+  log.debug("Entering holdForListener().");
+  const fingerprint = answer && answer.headers &&
+    answer.headers[LISTENER_ROOT_HEADER];
+  if (!fingerprint) {
+    log.debug("Leaving holdForListener(). Not a hierarchy answer.");
+    onAnswer(answer);
+    return;
+  }
+  listenerHolds++;
+  awaitListenerUnder(String(fingerprint), LISTENER_HOLD_MS)
+    .then(function (chains) {
+      if (!chains) {
+        listenerHoldsRunOut++;
+        warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
+                      path + ' replaced the service Root or the process ' +
+                      'branch, and this process\'s listener did not present ' +
+                      'a chain under that Root within ' +
+                      (LISTENER_HOLD_MS / 1000) + 's; it is forwarded, and ' +
+                      'the listener is re-issued when the branch arrives.');
+      }
+      onAnswer(answer);
+    });
+  log.debug("Leaving holdForListener(). Held.");
 }
 
 function receiveCommitted(entry, committed) {
@@ -8116,14 +8235,16 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
   // Nothing a client says about whose directory connections should close may be
   // believed. See LDAP_DROP_HEADER.
   delete headers[LDAP_DROP_HEADER];
-  // THE TWO ANSWER MARKS A WORKER SETS FOR THIS PROCESS (REVOKING_HEADER,
-  // SETTINGS_HEADER) are read only off a worker's answer, never off a
-  // request, so a caller's copy decides nothing today. It is deleted anyway,
-  // as every other `x-sts-` name is: a handler that ever reflected a request
-  // header onto its answer would otherwise let a client make this process
-  // hold an answer for a settings catch-up, or read it as revoking.
+  // THE THREE ANSWER MARKS A WORKER SETS FOR THIS PROCESS (REVOKING_HEADER,
+  // SETTINGS_HEADER, LISTENER_ROOT_HEADER) are read only off a worker's
+  // answer, never off a request, so a caller's copy decides nothing today.
+  // It is deleted anyway, as every other `x-sts-` name is: a handler that
+  // ever reflected a request header onto its answer would otherwise let a
+  // client make this process hold an answer for a settings catch-up or a
+  // listener, or read it as revoking.
   delete headers[REVOKING_HEADER];
   delete headers[SETTINGS_HEADER];
+  delete headers[LISTENER_ROOT_HEADER];
   // THE COOKIE HEADER AS THE BROWSER SENT IT, AND THAT IT CAME OVER TLS, so
   // that the worker translates the names by ITS view of the realm's mode
   // (`common/cookie_wire.ts`, A REQUEST A WORKER ANSWERS; GitHub Actions run
@@ -8448,7 +8569,7 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // because a header naming an identity key has no place on a page.
       if (name === LDAP_DROP_HEADER || name === requestPhases.PHASES_HEADER ||
           name === REVOKING_HEADER || name === wire.PREFIX_HEADER ||
-          name === SETTINGS_HEADER) {
+          name === SETTINGS_HEADER || name === LISTENER_ROOT_HEADER) {
         return;
       }
       // Hop-by-hop headers belong to the connection this process made and not
@@ -8544,7 +8665,11 @@ function proxy(entry, req, res, atGeneration, ticket, timing, body) {
       // (#1225); see WORKER_ANSWER_MAX_HEADER_BYTES.
       maxHeaderSize: WORKER_ANSWER_MAX_HEADER_BYTES
     }, function (answer) {
-      holdForSettings(answer, onAnswer, req.originalUrl || req.url);
+      // The settings catch-up first, then the listener (#3102): a
+      // build-root answer is held for both, an ordinary one for neither.
+      holdForSettings(answer, function (settled) {
+        holdForListener(settled, onAnswer, req.originalUrl || req.url);
+      }, req.originalUrl || req.url);
     });
     // The `socket` event is when the agent hands one over. Measured on
     // node 22, it is not emitted inside `http.request()`, so the listener
@@ -10184,6 +10309,15 @@ module.exports = {
   holdForSettings: holdForSettings,
   catchUpOnSettings: catchUpOnSettings,
   receiveSettingsCommitted: receiveSettingsCommitted,
+  // And the listener's hold (#3102), for tests/front_listener_hold.js.
+  LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
+  holdForListener: holdForListener,
+  awaitListenerUnder: awaitListenerUnder,
+  listenerHoldCounts: function () {
+    log.debug("Entering listenerHoldCounts().");
+    log.debug("Leaving listenerHoldCounts().");
+    return { holds: listenerHolds, runOut: listenerHoldsRunOut };
+  },
   settingsCatchUpCounts: function () {
     log.debug("Entering settingsCatchUpCounts().");
     log.debug("Leaving settingsCatchUpCounts().");

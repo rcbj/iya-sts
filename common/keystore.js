@@ -9220,11 +9220,44 @@ function restorePki(realmId, row) {
   log.debug('Leaving restorePki().');
 }
 
+// ---------------------------------------------------------------------------
+// THE LISTENER'S HIERARCHY GENERATION (#3102, 2026-12-20). How many times
+// THIS process has saved the service Root's row or the process branch's —
+// the two rows the main port's certificate chains through. A request worker
+// reads it as a request arrives and again as the answer's headers go
+// (`request_worker.ts`, `markListenerAnswer()`): moved, the answer is marked,
+// and the front process holds it until its own listener presents a chain
+// under the Root that answer built (`request_pool.js`,
+// `holdForListener()`). `POST /admin-api/pki/build-root` answered on a
+// worker while the front process still presented the old chain — nine
+// seconds on MariaDB in run 50660909304 — and a client that read the new
+// Root off the revocation listener could not verify the main port.
+// Only a LOCAL save moves it; a row adopted from another process or node is
+// that process's save, and its answer carries the mark.
+// ---------------------------------------------------------------------------
+let listenerPkiGen = 0;
+const LISTENER_PKI_SCOPES = new Set([PKI_SERVICE_SCOPE, '*process']);
+
+/**
+ * How many times this process has saved the service Root's or the process
+ * branch's hierarchy row.
+ *
+ * @returns the generation
+ */
+// A HOT PATH (read twice per dispatched request by `request_worker.ts`): no
+// Entering/Leaving pair, which would drown the log.
+function listenerHierarchyGeneration() {
+  return listenerPkiGen;
+}
+
 // A LOCAL save is never refused as stale: it was made from what this process
 // holds, which is what adoptPki() compares against. `noted` is false for a
 // restore (#1590 P3), which is no operation's write.
 function holdAndWritePki(id, chain, noted) {
   log.debug('Entering holdAndWritePki(). realm=' + id);
+  if (LISTENER_PKI_SCOPES.has(id)) {
+    listenerPkiGen += 1;
+  }
   if (noted && writeScope.active()) {
     const after = pkiAfter.get(id);
     const now = pkiHeld.get(id) || null;
@@ -10685,6 +10718,7 @@ module.exports = {
   // why it is in this file and why it has a channel of its own.
   setPkiPublisher: setPkiPublisher,
   adoptPki: adoptPki,
+  listenerHierarchyGeneration: listenerHierarchyGeneration,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
   // The CA tiers' keys held without PEM text (#2361), and how.
