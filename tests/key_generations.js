@@ -381,6 +381,42 @@ function childMain() {
              role: curveRetired && curveRetired.role,
              refusal: curveRefusal }));
     }
+    // AND SO DOES A POST-QUANTUM UNIT'S (the same gap's other half): its
+    // retired entry carries the AKP `publicJwk`, and `ownCandidatesFor()`
+    // offered only the current post-quantum key.
+    require(ROOT + '/common/config')
+      .setOverride('keys.postQuantumSigning', true);
+    await helpers.allSigningKeysAsync();
+    const pqUnit = helpers.signingUnitsOf(keysNow()).filter(function (u) {
+      return u.kind === 'pq' && u.alg === 'ML-DSA-44';
+    })[0];
+    let pqTokenOk = false;
+    let pqRefusal = '';
+    let pqPromoted = { ok: false, rotated: [] };
+    let pqRetired = null;
+    if (pqUnit) {
+      const pqToken = await helpers.signJwtAsAsync({ sub: 'kg-dave', iat: 1 },
+                                                   pqUnit.alg, null, {});
+      const pqKid = helpers.peekJoseHeader(pqToken).kid;
+      await helpers.ensureNextGenerations(REALM, { units: [pqUnit.unit] });
+      pqPromoted = await helpers.promoteGenerations(REALM,
+        { units: [pqUnit.unit], graceMs: 3600000 });
+      pqRetired = helpers.standbyOf(keysNow(), pqUnit.unit)
+        .filter(function (one) { return one.kid === pqKid; })[0] || null;
+      try {
+        pqTokenOk = helpers.verifyOwnJws(pqToken, {}).sub === 'kg-dave';
+      } catch (e) {
+        // A signature that does not verify is the answer, not an error.
+        pqTokenOk = false;
+        pqRefusal = String((e && e.message) || e);
+      }
+    }
+    note(pqUnit && pqPromoted.ok && pqPromoted.rotated.length === 1 &&
+         pqRetired && pqRetired.role === 'retired' && pqTokenOk,
+         'D12. a token a post-quantum unit\'s key signed still verifies ' +
+         'after that unit rotates', JSON.stringify({
+           unit: pqUnit && pqUnit.unit, rotated: pqPromoted.rotated,
+           role: pqRetired && pqRetired.role, refusal: pqRefusal }));
 
     // --- E. retire --------------------------------------------------------------
     const dropped = await helpers.retireExpiredGenerations(REALM,

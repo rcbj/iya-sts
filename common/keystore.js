@@ -2593,6 +2593,85 @@ function credentialSignerPrivateFor(realmId, kid) {
 }
 
 // ---------------------------------------------------------------------------
+// JOIN CREDENTIAL SIGNERS TO A REALM'S SET — shared and stored, the signer
+// groups' rule below applied to the rows a mint just made.
+//
+// The mdoc authority kept its IACA and document signers with
+// `remember(keys)` and `publishShared(keys)`: the whole set as this process
+// sees it. Where that view lagged the held copy — a `next` generation
+// `signing.rotate` minted just after the realm was created, or a member a
+// sibling added — `publishShared()` refused it as no enrichment, said
+// nothing, and the siblings never heard of the new rows; the store, offered
+// the older generation, refused it too. A wallet's presentation answered by
+// another worker 130 ms after the issuance was then checked against anchors
+// without the ML-DSA-87 IACA and refused "does not chain to
+// oid4vp.mdocTrustAnchors" (the single-node and mariadb runs of
+// tests/protocol/sts_oid4vp_mdoc_pq.js). So a whole-set offer is still made
+// first, and where it is refused the HELD blob plus these rows is offered
+// instead — to the sibling channel and to the store alike, as
+// `joinSignerGroups()` does — the rows replacing the held ones of the same
+// slots, which is what the minting caller decided. The store's own merge
+// (`decideKeys()`) still keeps a slot it holds.
+// ---------------------------------------------------------------------------
+/**
+ * Joins the credential-signer rows of `slots` to a realm's held key set,
+ * shared and stored, offering the whole set first and the held blob plus the
+ * rows where the whole set is refused.
+ *
+ * @param realmId - the realm
+ * @param keys - the key set carrying the rows in `credentialSigners`
+ * @param slots - the slots just made
+ * @returns true when the rows were shared
+ */
+function joinCredentialSigners(realmId, keys, slots) {
+  log.debug("Entering joinCredentialSigners(). realm=" + realmId);
+  const id = String(realmId || '');
+  const wanted = [].concat(slots || []).map(String);
+  const rows = serialiseSignerGroups(((keys && keys.credentialSigners) || [])
+    .filter(function (one) {
+      return one && wanted.indexOf(String(one.slot)) >= 0;
+    })) || [];
+  if (!rows.length) {
+    log.debug("Leaving joinCredentialSigners(). Nothing to join.");
+    return false;
+  }
+  const withRows = function withRows(blob) {
+    log.debug("Entering withRows().");
+    const kept = ((blob && blob.credentialSigners) || [])
+      .filter(function (one) {
+        return one && wanted.indexOf(String(one.slot)) < 0;
+      });
+    log.debug("Leaving withRows().");
+    return Object.assign({}, blob, { credentialSigners: kept.concat(rows) });
+  };
+  if (publishShared(id, keys) !== false) {
+    remember(id, keys);
+    log.debug("Leaving joinCredentialSigners(). The whole set.");
+    return true;
+  }
+  const held = shared.get(id);
+  if (!held) {
+    log.debug("Leaving joinCredentialSigners(). Not shareable.");
+    return false;
+  }
+  const candidate = withRows(held);
+  shared.set(id, candidate);
+  if (publisher) {
+    publisher(id, candidate);
+  }
+  if (persists() && store && kek) {
+    const base = storedFor(id);
+    hold(id, base ? withRows(base) : candidate, 'credential signers joined');
+  }
+  log.info('keystore: the "' + id + '" realm\'s key set as this process ' +
+           'saw it was behind the one held, so its ' + rows.length +
+           ' new credential signer(s) (' + wanted.join(', ') + ') were ' +
+           'joined to the held set and offered on.');
+  log.debug("Leaving joinCredentialSigners(). Joined to the held set.");
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // JOIN THE SIGNER GROUPS TO A REALM'S SET — shared and stored (#68).
 //
 // `publishShared()` treats an offer as an ENRICHMENT only when it is the same
@@ -10535,6 +10614,7 @@ module.exports = {
   credentialSignerPrivateFor: credentialSignerPrivateFor,
   withHeldMembers: withHeldMembers,
   joinSignerGroups: joinSignerGroups,
+  joinCredentialSigners: joinCredentialSigners,
   serialiseSignerGroups: serialiseSignerGroups,
   deserialiseSignerGroups: deserialiseSignerGroups,
   reset: reset,

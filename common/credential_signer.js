@@ -756,9 +756,11 @@ function memberForAsync(keys, family) {
     if (keys.realm !== undefined) {
       // Stored and shared as the KEM keys are (`helpers.js`'s
       // kemEncryptionKeysFor()): `keystore.decideKeys()` joins a list that
-      // grows one slot at a time BY SLOT, the stored key winning.
-      keystore.remember(String(keys.realm), keys);
-      keystore.publishShared(String(keys.realm), keys);
+      // grows one slot at a time BY SLOT, the stored key winning. Through
+      // `joinCredentialSigners()`, which still shares the slot where this
+      // process's view of the set lags the held one (#3068).
+      keystore.joinCredentialSigners(String(keys.realm), keys,
+                                     [family.slot]);
     }
     log.info('A ' + family.slot + ' credential-signing key was made for the "' +
              keys.realm + '" realm in ' + (Date.now() - started) + 'ms: ' +
@@ -1271,8 +1273,11 @@ async function joinFamiliesNow(keys, staged, skipped) {
         return one.made;
       }));
     if (keys.realm !== undefined) {
-      keystore.remember(realmId, keys);
-      keystore.publishShared(realmId, keys);
+      // The slots alone where the whole set is refused (#3068).
+      keystore.joinCredentialSigners(realmId, keys,
+        joining.map(function (one) {
+          return one.made.slot;
+        }));
     }
   }
   const rotated = [];
