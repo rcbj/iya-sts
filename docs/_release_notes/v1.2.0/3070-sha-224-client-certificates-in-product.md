@@ -3,7 +3,7 @@ title: "In product mode, a TLS client certificate chain signed over SHA-224 or S
 kind: security
 issue: 3070
 pr: 3078
-backport: "none — hardening beyond what 1.1.0 promised, not a fault in it, and the XML half (#3037) is not on 1.1.x either"
+backport: "1.1.x"
 ---
 
 In product mode, a TLS client certificate chain in which the leaf or any
