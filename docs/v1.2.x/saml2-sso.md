@@ -387,7 +387,7 @@ LogoutResponse or ArtifactResolve is **verified in every mode**:
 | signed, and not checkable (MD5, a MAC, HSS/LMS, XMSS, signature wrapping) | refused | refused |
 | signed with SHA-1, `saml.allowSha1Signatures` off | refused | refused |
 | signed with SHA-1, `saml.allowSha1Signatures` on | accepted, recorded weak | refused (#181) |
-| signed with RIPEMD-160 (the method or a DigestMethod) | accepted, recorded weak | refused (`STS-KEYS-0275`), unless `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms` names it: then accepted, recorded weak, with a warning logged once (`STS-KEYS-0276`) |
+| signed with RIPEMD-160, SHA-224 or SHA3-224 (the method or a DigestMethod) | accepted, recorded weak | refused (`STS-KEYS-0275`), unless `saml.acceptedSignatureAlgorithms` or `saml.acceptedDigestAlgorithms` names it: then accepted, recorded weak, with a warning logged once (`STS-KEYS-0276`) |
 | signed with an RSA key under `saml.xmlSignatureMinRsaBits` (3072 in product, no floor in development), and not listed in `saml.xmlSignatureRsaExemptKeys` | accepted | refused (`STS-KEYS-0255`) |
 | from a service provider whose consumed metadata has expired | refused | refused |
 | signed, with no certificate registered | accepted, not verified | refused |
@@ -655,7 +655,7 @@ being answered.
 | `saml2.keyTransportAlgorithm` `rsa-oaep-mgf1p` (OAEP over SHA-1) | used | `rsa-oaep` unless `crypto.allowLegacyHashes` is on |
 | Given name, surname, mail, display name | invented | read off the directory entry, or omitted |
 | Artifact resolver authentication | not required (follows `requireSignedAuthnRequests`) | required |
-| A parameter given twice, or in both the query string and the body | not refused for that reason | refused, 400 (`STS-CORE-0173`) |
+| A parameter given twice — repeated in the query string, repeated in a form body, or in both | merged: the body wins over the query, and the last of a repeated form field counts | refused, 400, on the error page (`STS-CORE-0173`) |
 
 A present signature, metadata expiry, a consumed ACS endpoint list and the
 one-shot artifact are enforced in **both** modes. See
@@ -762,8 +762,9 @@ changed on those pages or with `POST /admin-api/config/set`.
   when **verifying** unless `saml.allowSha1Signatures` is on. Since #181
   product mode uses neither `rsa-sha1` nor `rsa-1_5` and never accepts SHA-1,
   whatever is stored, and since #1455 it refuses CBC too. RIPEMD-160, as weak
-  as SHA-1, is accepted in development and refused in product unless an
-  accept list names it.
+  as SHA-1, and SHA-224 and SHA3-224, whose 112 bits of collision resistance
+  are under the 256-bit hash a signature is owed, are accepted in development
+  and refused in product unless an accept list names them.
 * **A refusal about the return address is a page, not a Response.** Sending a
   failure Response to the address in question would be delivering to it anyway.
 * **The clock skew moves `Conditions` only.** Backdating `IssueInstant` or

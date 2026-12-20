@@ -249,13 +249,16 @@ A person may hold RFC 7522 key pairs on their own directory entry — several,
 up to `pki.personSigningKeyMax` (5) unexpired ones (revoked ones count until
 they expire), each a `stsSamlAssertionKeyPair`
 record (the certificate, its chain, its thumbprint, its expiry, where it came
-from and an optional label) with a sealed `stsSamlAssertionPrivateKey` value for
-one issued here, a set sharing no name with the JWT one — and sign a SAML
+from and an optional label), a set sharing no name with the JWT one — and sign a SAML
 assertion **about themselves** with any valid one: the `<Issuer>` is their username (or
 `stsSamlAssertionIssuer`, if one is declared) and the `<Subject>` must name the
 same person. One naming anybody else is refused `invalid_grant` with a sentence
 saying why; a party that may assert about other people is an application with
 `oauthSamlAssertionIssuer` declared on it.
+
+The private half of a key pair issued here is handed over once and not stored.
+Before 1.2.0 it was also sealed on the entry as `stsSamlAssertionPrivateKey`; a
+value stored that way stays until its key pair is revoked, replaced or expires.
 
 A key pair is issued, uploaded or revoked from the **Credentials** section of
 `/admin/users?user=<name>`, or through `/admin-api/pki/issue`,

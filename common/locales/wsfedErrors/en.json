@@ -34,6 +34,7 @@
   "refusal.STS-WSFED-0034": "The token for relying party <code>{realm}</code> could not be encrypted to the certificate it registered, so nothing was sent to it rather than a token anyone could read.",
   "refusal.STS-SAML-0023": "The token for relying party <code>{realm}</code> could not be signed, so nothing was sent to it rather than a token it should not trust.",
   "refusal.STS-SAML-0024": "The token for relying party <code>{realm}</code> could not be signed, so nothing was sent to it rather than a token it should not trust.",
+  "refusal.STS-CORE-0173": "This request gave the same parameter more than once — in its address, in its form, or in both — and each parameter may be given only once.",
   "accepts.heading": "What it accepts",
   "accepts.note": "It refuses rather than answering with a password sign-in on purpose: <code>wauth</code> is how a relying party demands a method, and ignoring it would make the demand appear to have been met.",
   "forward.heading": "Two ways forward",

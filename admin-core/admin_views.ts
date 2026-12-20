@@ -13712,8 +13712,8 @@ class AdminViews {
   // omission. An application's private key is readable through
   // `applications.view()`; a person's has no read door — it is handed over
   // once, by the issue — so this reports whether one is HELD and never what it
-  // is. `recordFor()` opens the seal to answer that, and nothing opened leaves
-  // this function.
+  // is. `recordFor()` answers that without opening a seal (#3038): from the id
+  // a plain value carries, and for a sealed one from the count of them.
   // ---------------------------------------------------------------------------
   /**
    * Reports which of a person's RFC 7523 and RFC 7522 credentials are held;

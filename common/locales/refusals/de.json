@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "Die Registrierung konnte nicht geprüft werden: {detail}. Ihr Passkey ist unverändert.",
   "passkey.usernamelessNotPrimary": "Ein Passkey darf in diesem Bereich niemanden allein anmelden (webauthn.primaryAllowed).",
   "passkey.usernamelessOff": "Die Anmeldung mit einem Passkey ohne Benutzernamen ist in diesem Bereich ausgeschaltet (allowUsernameless der Passkey-Richtlinie, unter Verzeichnis → Richtlinien).",
+  "password.breachUnscreened": "Ihr neues Passwort konnte gerade nicht mit Passwörtern aus bekannten Datenlecks abgeglichen werden und wurde daher nicht gesetzt. Versuchen Sie es in einigen Minuten erneut.",
   "password.breached": "Dieses Passwort ist in einem Datenleck aufgetaucht, daher werden Leute, die gestohlene Passwörter ausprobieren, es versuchen. Wählen Sie ein anderes.",
   "password.breachedAtSignIn": "Das Passwort, mit dem Sie sich angemeldet haben, ist in einem Datenleck aufgetaucht, daher muss es jetzt geändert werden. Wählen Sie eines, das Sie nirgendwo sonst verwendet haben.",
   "password.missing": "Geben Sie ein Passwort an. Um eines zu entfernen, entfernen Sie das Attribut {attribute} aus dem Eintrag.",

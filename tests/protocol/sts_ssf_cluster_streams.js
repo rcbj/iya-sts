@@ -295,6 +295,11 @@ async function test() {
 }
 
 test().catch(function (e) {
-  log.error("Test failed: " + ((e && e.stack) || e));
+  // fetch() says only "fetch failed"; what failed is its `cause` (a
+  // reset, a refused connection, a certificate), which #3019 needed.
+  const cause = e && e.cause;
+  log.error("Test failed: " + ((e && e.stack) || e) +
+            (cause ? " (cause: " + (cause.code || "") + " " +
+                     (cause.message || cause) + ")" : ""));
   process.exit(1);
 });

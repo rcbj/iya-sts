@@ -412,12 +412,12 @@
     "text": "Es wird kein gebrochener Algorithmus verwendet: SHA-1 in einer Signatur oder Schlüsseltransport mit RSA PKCS#1 v1.5"
   },
   "mode.requirements.broken-algorithms.development": {
-    "en": "6bc60b12ef7d7504",
-    "text": "saml.signatureAlgorithm rsa-sha1 signiert jede XML-Signatur mit SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (oder das saml2KeyTransportAlgorithm einer Anwendung) hüllt den Schlüssel einer verschlüsselten Assertion mit RSAES-PKCS1-v1_5 ein, saml.allowSha1Signatures on akzeptiert SHA-1 in einer Signatur, die dieser Dienst prüft, pki.signatureAlgorithm sha1-rsa oder sha1-ecdsa (oder ein Build-Formular, das eines von beiden nennt) lässt eine Zertifizierungsstelle mit SHA-1 signieren, ein an diesen Dienst mit rsa-1_5 verschlüsseltes XML-Element wird entpackt, und scim.digestMd5 on bietet MD5 im HTTP Digest von SCIM an und akzeptiert es. Jedes ist off, sofern es nicht gesetzt ist. Eine XML-Signatur oder DigestMethod mit RIPEMD-160 wird akzeptiert und als schwach aufgezeichnet."
+    "en": "a98d970e2c0fd866",
+    "text": "saml.signatureAlgorithm rsa-sha1 signiert jede XML-Signatur mit SHA-1, saml2.keyTransportAlgorithm rsa-1_5 (oder das saml2KeyTransportAlgorithm einer Anwendung) hüllt den Schlüssel einer verschlüsselten Assertion mit RSAES-PKCS1-v1_5 ein, saml.allowSha1Signatures on akzeptiert SHA-1 in einer Signatur, die dieser Dienst prüft, pki.signatureAlgorithm sha1-rsa oder sha1-ecdsa (oder ein Build-Formular, das eines von beiden nennt) lässt eine Zertifizierungsstelle mit SHA-1 signieren, ein an diesen Dienst mit rsa-1_5 verschlüsseltes XML-Element wird entpackt, und scim.digestMd5 on bietet MD5 im HTTP Digest von SCIM an und akzeptiert es. Jedes ist off, sofern es nicht gesetzt ist. Eine XML-Signatur oder DigestMethod mit RIPEMD-160, SHA-224 oder SHA3-224 wird akzeptiert und als schwach aufgezeichnet."
   },
   "mode.requirements.broken-algorithms.product": {
-    "en": "fe38dd87aa120df3",
-    "text": "Jeder schwache Wert wird dort IGNORIERT, wo er gelesen wird (einmal protokolliert, STS-CORE-0106), und beim Schreiben abgelehnt (STS-CORE-0103 und STS-REG-0193 an einer Anwendung): XML wird mit der Vorgabe rsa-sha256 signiert, Schlüssel werden mit rsa-oaep eingehüllt (und rsa-oaep-mgf1p nur bei crypto.allowLegacyHashes on), eine SHA-1-Signatur wird abgelehnt, ein CA-Build oder ein Schlüsselpaar, das SHA-1 nennt, wird abgelehnt (STS-PKI-0191), und eines, das von einem in der Entwicklung gebauten Zweig geerbt wurde, wird durch die Vorgabe des Schlüssels ersetzt, und ein rsa-1_5 EncryptedKey wird abgelehnt, bevor er entpackt wird (STS-KEYS-0070) — XML Encryption 1.1 Abschnitt 6.1.2. scim.digestMd5 ist gegenstandslos, da der Produktmodus überhaupt kein Digest anbietet (STS-SCIM-0056). Die stärkeren Werte jeder Einstellung bleiben verfügbar. JOSE RSA1_5 wird in beiden Modi abgelehnt. Eine XML-Signatur oder DigestMethod mit RIPEMD-160 wird abgelehnt (STS-KEYS-0275), sofern saml.acceptedSignatureAlgorithms oder saml.acceptedDigestAlgorithms sie nicht nennt; dann wird sie akzeptiert und einmal eine Warnung protokolliert (STS-KEYS-0276)."
+    "en": "d5ce815cbb09f1b2",
+    "text": "Jeder schwache Wert wird dort IGNORIERT, wo er gelesen wird (einmal protokolliert, STS-CORE-0106), und beim Schreiben abgelehnt (STS-CORE-0103 und STS-REG-0193 an einer Anwendung): XML wird mit der Vorgabe rsa-sha256 signiert, Schlüssel werden mit rsa-oaep eingehüllt (und rsa-oaep-mgf1p nur bei crypto.allowLegacyHashes on), eine SHA-1-Signatur wird abgelehnt, ein CA-Build oder ein Schlüsselpaar, das SHA-1 nennt, wird abgelehnt (STS-PKI-0191), und eines, das von einem in der Entwicklung gebauten Zweig geerbt wurde, wird durch die Vorgabe des Schlüssels ersetzt, und ein rsa-1_5 EncryptedKey wird abgelehnt, bevor er entpackt wird (STS-KEYS-0070) — XML Encryption 1.1 Abschnitt 6.1.2. scim.digestMd5 ist gegenstandslos, da der Produktmodus überhaupt kein Digest anbietet (STS-SCIM-0056). Die stärkeren Werte jeder Einstellung bleiben verfügbar. JOSE RSA1_5 wird in beiden Modi abgelehnt. Eine XML-Signatur oder DigestMethod mit RIPEMD-160, SHA-224 oder SHA3-224 wird abgelehnt (STS-KEYS-0275), sofern saml.acceptedSignatureAlgorithms oder saml.acceptedDigestAlgorithms sie nicht nennt; dann wird sie akzeptiert und einmal eine Warnung protokolliert (STS-KEYS-0276)."
   },
   "mode.requirements.jose-key-sizes.what": {
     "en": "73495c403f54e4f5",
@@ -634,6 +634,18 @@
   "mode.requirements.strict-protocol-input.product": {
     "en": "85fca28b66faee87",
     "text": "Ein wiederholter Parameter token wird abgelehnt, ein Logout Token eines Partners muss den Typ logout+jwt tragen, sofern federation.allowUntypedLogoutToken nicht on ist, weitergeleitete Adressen benötigen global.trustedProxies, und der Text eines internen Fehlers bleibt im Protokoll."
+  },
+  "mode.requirements.repeated-protocol-parameters.what": {
+    "en": "dfee352719d2e9a3",
+    "text": "Eine SAML-, WS-Federation- oder Föderationsanforderung gibt jeden Parameter einmal an"
+  },
+  "mode.requirements.repeated-protocol-parameters.development": {
+    "en": "66c83ab24686c076",
+    "text": "Ein in der Abfragezeichenfolge oder im Rumpf wiederholter oder in beiden angegebener Parameter wird zusammengeführt: der Rumpf hat Vorrang vor der Abfrage, und das letzte eines wiederholten Formularfelds zählt."
+  },
+  "mode.requirements.repeated-protocol-parameters.product": {
+    "en": "4d13981b2f5d73e0",
+    "text": "Er wird mit HTTP 400 (STS-CORE-0173) abgelehnt, auf der Fehlerseite des Protokolls oder als invalid_request am Back-Channel-Logout-Endpunkt."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

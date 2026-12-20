@@ -256,6 +256,13 @@ and [OCSP stapling](tls.md#ocsp-stapling).
 * **Words that identify you are refused**: the service's names, the realm's name
   and domain, and `security.passwordContextWords`. See
   [Words a password may not contain](password-words.md).
+* **Passwords known from data breaches are refused** (`risk.breachCheck`,
+  on by default). A password on the bundled list of the ten thousand most
+  common passwords is refused with no network access (#3040); any other is
+  asked about at Pwned Passwords by k-anonymity. If that API does not
+  answer, the password is set unchecked (`STS-AUTHN-0224`), unless you turn
+  on `risk.breachCheckFailClosed`, which refuses it and asks to try again.
+  See [Breached passwords](risk-scoring.md#breached-passwords).
 * **A password somebody else chose is temporary.** One made by
   `reset-password`, by `set-password` with `generate: true`, or when a person
   is created, must be changed at the next sign-in, and Kerberos gives no
@@ -551,6 +558,13 @@ session cookie) needs Admin Read to read and Admin Write to write.
   authorization request with no `code_challenge` is refused `invalid_request`.
 * **A repeated parameter is refused** at the authorization and token endpoints
   (RFC 6749 section 3.2), rather than the last value being taken.
+* **A repeated SAML, WS-Federation or federation parameter is refused** —
+  repeated in the query string, repeated in a form body, or given in both —
+  with HTTP 400 (`STS-CORE-0173`) on the protocol's error page, and
+  `invalid_request` at the back-channel logout endpoint. Development merges
+  them, the body winning. See [SAML 2.0](saml2-sso.md),
+  [SAML 1.1](saml11.md), [WS-Federation](ws-federation.md) and
+  [Federation](federation.md).
 * **A public client is asked consent every time.** Nothing proves which program
   holds a public client's `client_id`, so an earlier answer does not cover it.
   This service's own applications are not asked. See

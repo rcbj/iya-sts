@@ -1,12 +1,4 @@
 {
-  "stsmetadata.endpoints./authn/leaving.what": {
-    "en": "f82211518e08eda1",
-    "text": "متابعة قفزة بروتوكول موقوفة (#2982، ASVS 5.0.0 3.7.3). الصفحة التي تتوقف عندها القفزة أثناء تشغيل security.protocolLeavingNotice ترسل إلى هنا تذكرة وضعت عليها هذه الخدمة MAC على النطاق (realm) والجلسة والعنوان؛ ومربع \"لا تسأل مرة أخرى\" المحدد يحفظ أصل العنوان حتى لا تُسأل هذه الجلسة عنه مرة أخرى (security.leavingNoticeRemember). يُرفض من موقع آخر (STS-AUTHN-0643)، ومن دون جلسة مسجّلة الدخول (STS-AUTHN-0644)، ومع تذكرة لا تخص هذه الجلسة (STS-AUTHN-0645). لا يقبل أي عنوان يسمّيه المتصل، لذا فهو ليس أداة إعادة توجيه."
-  },
-  "stsmetadata.endpoints./authn/leaving.effect": {
-    "en": "40497e1eaed15dbb",
-    "text": "يحفظ أصل الوجهة في جلسة تسجيل الدخول عندما يكون المربع محددًا، ويرسل المتصفح بـ 303 (أو بـ 307 لنموذج الشريك)"
-  },
   "stsmetadata.specs.openapi.coverage": {
     "en": "5febd731771fd562",
     "text": "full لما تحتاج إليه واجهة الإدارة البرمجية، وهو معظم المستند ولا شيء من الأجزاء الصعبة: المسارات والعمليات ومعاملات الاستعلام وأجسام طلبات JSON مع أمثلة ومخططات المكوّنات والوسوم ومتطلب أمان فارغ — وهذا الأخير هو الطريقة التي يصرّح بها OpenAPI بأن «هذا لا يحتاج إلى بيانات اعتماد»، وهو صحيح في كل عملية هنا. لا securitySchemes، ولا callbacks، ولا webhooks، ولا links، ولا discriminated unions. يُولَّد المستند من جدول المسارات الذي يسجّل المسارات، لذا يصف هذا الصف مُسلسِلاً لا ملفاً مكتوباً باليد."
@@ -328,8 +320,8 @@
     "text": "partial: ملف تعريف الطالب على الويب (السلبي) في القسم 13 — wsignin1.0 مع wtrealm وwreply وwctx وwct وwfresh وwauth وwhr وwreq، واستجابة تسجيل الدخول بوصفها نموذج POST، وwsignout1.0/wsignoutcleanup1.0 مع طلبات تنظيف على القناة الأمامية؛ وبوصفه طرفًا معتمدًا في اتحاد (#167) لا ينهي تنظيف الشريك، غير الموقَّع بموجب المواصفة، الجلسة إلا بعد أن يؤكّده الشخص في صفحة ذات زر حقيقي، ويرسل تسجيل الخروج هنا إلى الشريك wsignout1.0. بيانات وصفية للاتحاد موقَّعة (القسم 3.1) على مسار AD FS. غير منفَّذ، وكل منها مسمًّى بدلًا من تركه صامتًا: ملف تعريف الطالب النشط (SOAP) فيما يتجاوز ما يجيب عنه /sts أصلًا، وwresultptr، وخدمة السمات (wattr1.0) وخدمة الاسم المستعار (wpseudo1.0) وكلاهما يجيب 501، وwreqptr (مرفوض — إلغاء مرجع URL مأخوذ من معامل استعلام هو تزوير طلب من جهة الخادم)، وأي إنفاذ للتفويض أو للسياسة. يُشفَّر الرمز لطرف معتمد سجّل samlEncryptionCertificate (#2981)، بعد توقيعه أولًا: رمز SAML 2.0 بصفته EncryptedAssertion، ورمز SAML 1.1 بصفته xenc:EncryptedData، باستخدام AES-256-GCM مع RSA-OAEP أو ECDH-ES. يُستخدم wreply كما أُرسل في وضع التطوير ويجب أن يكون wsfedReplyUrl مسجّلًا في وضع المنتج (2026-09-12). وخارج المواصفة، التي لا تتضمّن مثل هذا الطلب: تسجيل دخول بمبادرة من مزوّد الهوية في /wsfed/initiate/{rp} (#712)، متوقف إلى أن يختار طرف معتمد الاشتراك، ولا يُرسَل إلا إلى wsfedReplyUrl المسجّل الخاص به."
   },
   "stsmetadata.specs.xmldsig.coverage": {
-    "en": "a0c4a195cff6380e",
-    "text": "full لما يصدره: توقيع مغلَّف، وتطبيع حصري، وRSA-SHA256 افتراضيًا وRSA-SHA384/512 أو RSA-SHA1 المعطوب عبر saml.signatureAlgorithm (2026-09-12؛ وضع التطوير فقط منذ #181)؛ وتشفير محتوى بـ AES-GCM أو AES-CBC مع مفتاح مغلَّف بـ RSA-OAEP (rsa-oaep-mgf1p، أو rsa-oaep في XML Encryption 1.1 مع SHA-256 وMGF1-SHA-256، #168) أو، في وضع التطوير فقط، مفتاح مغلَّف بـ RSA-1_5 — لا يغلّف وضع المنتج RSA-1_5 ولا يفك تغليفه (XML Encryption 1.1 القسم 6.1.2) — وإلى مستلم EC، اتفاق مفاتيح ECDH-ES مع ConcatKDF وتغليف مفتاح AES (القسم 5.6.4؛ #168). تفك علاقة الاتحاد تشفير EncryptedAssertion وEncryptedID وEncryptedAttribute الخاصة بالشريك بموجب الخوارزميات التي تنشرها بالضبط، وترفض AES-CBC وrsa-1_5 في كل وضع. لا توجد طريقة ML-KEM مسجّلة لـ XML Encryption. يتحقق (منذ 2026-09-17) من كل SignatureMethod في RFC 9231 وفي XMLDSig 1.1 ينفّذه OpenSSL الخاص بـ node — RSA PKCS#1 v1.5 وRSASSA-PSS (مع RSAPSSParams ومن دونه) وECDSA وEdDSA Ed25519/Ed448 وDSA — ومن معرّفات ML-DSA وSLH-DSA في المسودة draft-eastlake-rfc9231bis-xmlsec-uris؛ وتجزئات SHA-224 وSHA-2 وSHA-3 وRIPEMD-160؛ وSHA-1 فقط مع saml.allowSha1Signatures، في وضع التطوير. غير متحقَّق منه، ويُرفض بالاسم: MD5، وخوارزميات MAC، وWhirlpool، وESIGN، وEdDSA المُجزَّأ مسبقًا، وHSS/LMS وXMSS ذوا الحالة. RIPEMD-160، بوصفه خلاصة أو طريقة، في وضع المنتج فقط حيث تذكره قائمة قبول."
+    "en": "4d1df88881812198",
+    "text": "full لما يصدره: توقيع مغلَّف، وتطبيع حصري، وRSA-SHA256 افتراضيًا وRSA-SHA384/512 أو RSA-SHA1 المعطوب عبر saml.signatureAlgorithm (2026-09-12؛ وضع التطوير فقط منذ #181)؛ وتشفير محتوى بـ AES-GCM أو AES-CBC مع مفتاح مغلَّف بـ RSA-OAEP (rsa-oaep-mgf1p، أو rsa-oaep في XML Encryption 1.1 مع SHA-256 وMGF1-SHA-256، #168) أو، في وضع التطوير فقط، مفتاح مغلَّف بـ RSA-1_5 — لا يغلّف وضع المنتج RSA-1_5 ولا يفك تغليفه (XML Encryption 1.1 القسم 6.1.2) — وإلى مستلم EC، اتفاق مفاتيح ECDH-ES مع ConcatKDF وتغليف مفتاح AES (القسم 5.6.4؛ #168). تفك علاقة الاتحاد تشفير EncryptedAssertion وEncryptedID وEncryptedAttribute الخاصة بالشريك بموجب الخوارزميات التي تنشرها بالضبط، وترفض AES-CBC وrsa-1_5 في كل وضع. لا توجد طريقة ML-KEM مسجّلة لـ XML Encryption. يتحقق (منذ 2026-09-17) من كل SignatureMethod في RFC 9231 وفي XMLDSig 1.1 ينفّذه OpenSSL الخاص بـ node — RSA PKCS#1 v1.5 وRSASSA-PSS (مع RSAPSSParams ومن دونه) وECDSA وEdDSA Ed25519/Ed448 وDSA — ومن معرّفات ML-DSA وSLH-DSA في المسودة draft-eastlake-rfc9231bis-xmlsec-uris؛ وتجزئات SHA-224 وSHA-2 وSHA-3 وRIPEMD-160؛ وSHA-1 فقط مع saml.allowSha1Signatures، في وضع التطوير. غير متحقَّق منه، ويُرفض بالاسم: MD5، وخوارزميات MAC، وWhirlpool، وESIGN، وEdDSA المُجزَّأ مسبقًا، وHSS/LMS وXMSS ذوا الحالة. RIPEMD-160 وSHA-224 وSHA3-224، بوصفه خلاصة أو طريقة، في وضع المنتج فقط حيث تذكره قائمة قبول."
   },
   "stsmetadata.specs.rfc6749.coverage": {
     "en": "77e091b183d9dd7b",
@@ -3402,6 +3394,14 @@
   "stsmetadata.endpoints./authn/language.effect": {
     "en": "6d34f6729c97ac89",
     "text": "يضبط ملف تعريف ارتباط المُختار، ويكتب preferredLanguage لشخص سجّل دخوله، ويعود إلى الصفحة برمز 303"
+  },
+  "stsmetadata.endpoints./authn/leaving.what": {
+    "en": "f82211518e08eda1",
+    "text": "متابعة قفزة بروتوكول موقوفة (#2982، ASVS 5.0.0 3.7.3). الصفحة التي تتوقف عندها القفزة أثناء تشغيل security.protocolLeavingNotice ترسل إلى هنا تذكرة وضعت عليها هذه الخدمة MAC على النطاق (realm) والجلسة والعنوان؛ ومربع \"لا تسأل مرة أخرى\" المحدد يحفظ أصل العنوان حتى لا تُسأل هذه الجلسة عنه مرة أخرى (security.leavingNoticeRemember). يُرفض من موقع آخر (STS-AUTHN-0643)، ومن دون جلسة مسجّلة الدخول (STS-AUTHN-0644)، ومع تذكرة لا تخص هذه الجلسة (STS-AUTHN-0645). لا يقبل أي عنوان يسمّيه المتصل، لذا فهو ليس أداة إعادة توجيه."
+  },
+  "stsmetadata.endpoints./authn/leaving.effect": {
+    "en": "40497e1eaed15dbb",
+    "text": "يحفظ أصل الوجهة في جلسة تسجيل الدخول عندما يكون المربع محددًا، ويرسل المتصفح بـ 303 (أو بـ 307 لنموذج الشريك)"
   },
   "stsmetadata.endpoints./authn/password-change.what": {
     "en": "23a22fe7e56b9cc7",

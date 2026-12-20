@@ -415,6 +415,7 @@
   "passkey.upgradeUnchecked": "無法檢查該註冊：{detail}。您的密碼金鑰未變更。",
   "passkey.usernamelessNotPrimary": "在此領域，密碼金鑰不能單獨讓任何人登入（webauthn.primaryAllowed）。",
   "passkey.usernamelessOff": "此領域已關閉使用密碼金鑰且無需使用者名稱的登入（密碼金鑰原則的 allowUsernameless，位於「目錄 → 原則」）。",
+  "password.breachUnscreened": "目前無法將您的新密碼與已知資料外洩中的密碼進行比對，因此未設定該密碼。請幾分鐘後再試一次。",
   "password.breached": "該密碼曾出現在資料外洩事件中，因此嘗試遭竊密碼的人會嘗試它。請選擇其他密碼。",
   "password.breachedAtSignIn": "您登入時使用的密碼曾出現在資料外洩事件中，因此必須立即變更。請選擇一個您未在其他任何地方使用過的密碼。",
   "password.missing": "請提供密碼。若要移除密碼，請從項目中刪除 {attribute} 屬性。",

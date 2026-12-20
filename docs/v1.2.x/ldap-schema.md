@@ -147,7 +147,7 @@ two sets share no names.
 |---|---|
 | `stsAssertionIssuer` | `stsSamlAssertionIssuer` |
 | `stsAssertionKeyPair` (one JSON record per key pair) | `stsSamlAssertionKeyPair` (one JSON record per key pair) |
-| `stsAssertionPrivateKey` (one value per key pair issued here; **sealed, withheld**) | `stsSamlAssertionPrivateKey` (**sealed, withheld**) |
+| `stsAssertionPrivateKey` (**sealed, withheld**; written by versions before 1.2.0 only, one value per key pair issued here, and dropped when that key pair is revoked, replaced or expires) | `stsSamlAssertionPrivateKey` (the same) |
 
 A record carries the handle (`kid`, or the certificate thumbprint), the
 certificate and its chain (and for JWT the public JWK with `x5c`), the serial

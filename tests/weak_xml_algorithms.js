@@ -23,6 +23,13 @@
 //   D. product with the accept list naming it: accepted, still weak; a list
 //      that leaves it out refuses it under the list's own code; and naming a
 //      SHA-1 method in a list still admits nothing (STS-KEYS-0062).
+//   E. SHA-224 and SHA3-224 (#3037, ASVS 5.0.0 11.4.3): the five
+//      SignatureMethods and two DigestMethods over them are weak; a SAML
+//      Response signed RSA-SHA224 verifies in development, is refused in
+//      product (STS-KEYS-0275) and admitted once the list names it, and the
+//      same for a SHA-224 or SHA3-224 DigestMethod; and the SAML
+//      algorithm-support metadata advertises none of them, in either mode,
+//      listed or not.
 //
 // WHY IN PROCESS: the cases are documents signed with keys the test holds,
 // and the mode and the lists change mid-run, the arrangement
@@ -46,6 +53,24 @@ const EC_RIPEMD = U.MORE7 + 'ecdsa-ripemd160';
 const RSA_SHA256 = U.MORE + 'rsa-sha256';
 const RIPEMD_DIGEST = U.XENC + 'ripemd160';
 const SHA256_DIGEST = U.XENC + 'sha256';
+// The SHA-224 and SHA3-224 rows (#3037).
+const SHORT_METHODS = [U.MORE + 'rsa-sha224', U.MORE7 + 'rsa-sha224',
+  U.MORE7 + 'sha224-rsa-MGF1', U.MORE7 + 'sha3-224-rsa-MGF1',
+  U.MORE + 'ecdsa-sha224', U.MORE21 + 'ecdsa-sha3-224'];
+const SHA224_DIGEST = U.MORE + 'sha224';
+const SHA3_224_DIGEST = U.MORE7 + 'sha3-224';
+
+function response(id) {
+  log.debug("Entering response().");
+  log.debug("Leaving response().");
+  return '<samlp:Response xmlns:samlp="' + NS_SAMLP + '" ' +
+    'xmlns:saml="' + NS_SAML + '" ID="' + id + '" Version="2.0" ' +
+    'IssueInstant="' + new Date().toISOString() + '">' +
+    '<saml:Issuer>https://idp.short.test</saml:Issuer>' +
+    '<samlp:Status><samlp:StatusCode ' +
+    'Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>' +
+    '</samlp:Response>';
+}
 
 function request(id) {
   log.debug("Entering request().");
@@ -91,8 +116,8 @@ module.exports = {
       registry.on('x509')).filter(function (row) {
       return row.weak && !row.sha1;
     });
-    t.check(weakNotSha1.length >= 3, 'the RIPEMD-160 SignatureMethods are ' +
-            'the weak rows that are not SHA-1',
+    t.check(weakNotSha1.length >= 8, 'the RIPEMD-160, SHA-224 and ' +
+            'SHA3-224 SignatureMethods are the weak rows that are not SHA-1',
     weakNotSha1.map(function (r) {
       return r.id;
     }).join(','));
@@ -192,5 +217,136 @@ module.exports = {
     });
     config.clearOverride('saml.acceptedSignatureAlgorithms');
     config.clearOverride('saml.acceptedDigestAlgorithms');
+
+    shortHashes(t, { config: config, errorCodes: errorCodes,
+                           stsCrypto: stsCrypto, registry: registry,
+                           policy: policy, product: product });
   }
 };
+
+// -------------------------------------------------------------------------
+// E. SHA-224 AND SHA3-224 (#3037), RIPEMD-160's rule over 112 bits of
+// collision resistance.
+// -------------------------------------------------------------------------
+function shortHashes(t, m) {
+  log.debug("Entering shortHashes().");
+  t.log.info('E. SHA-224 and SHA3-224 take the same rule');
+  const config = m.config;
+  const sha224Key = kit.keyFor(['rsa-sha224', U.MORE + 'rsa-sha224', 'rsa',
+    { modulusLength: 3072 }, { hash: 'sha224' }]);
+  const sha256Key = Object.assign({}, sha224Key, {
+    name: 'rsa-sha256', uri: RSA_SHA256, how: { hash: 'sha256' } });
+  const signed = kit.signEnveloped(m.stsCrypto, response('_s1'), sha224Key);
+  const digested224 = kit.signEnveloped(m.stsCrypto, response('_s2'),
+    sha256Key, { digestUri: SHA224_DIGEST });
+  const digested3 = kit.signEnveloped(m.stsCrypto, response('_s3'),
+    sha256Key, { digestUri: SHA3_224_DIGEST });
+  const verify = function (xml) {
+    return m.stsCrypto.verifyXmlSignature(xml,
+      { element: 'Response', certPem: sha224Key.cert.pem });
+  };
+  const verdictOf = function (method, digest) {
+    return m.stsCrypto.xmlAlgorithmVerdict(method, [digest]);
+  };
+  const short = /224/;
+  const advertised = function () {
+    const out = m.policy.xmlAlgorithmSupport(
+      m.registry.xmlDigestMethods());
+    return out.signing.concat(out.digests);
+  };
+
+  // The registry.
+  const methods = m.registry.xmlSignatureMethods();
+  const digests = m.registry.xmlDigestMethods();
+  SHORT_METHODS.forEach(function (uri) {
+    t.check(!!methods[uri] && methods[uri].weak === true &&
+            methods[uri].sha1 === false,
+            'the registry records ' + uri + ' as weak, not SHA-1');
+  });
+  [SHA224_DIGEST, SHA3_224_DIGEST].forEach(function (uri) {
+    t.check(!!digests[uri] && digests[uri].weak === true,
+            'the registry records the DigestMethod ' + uri + ' as weak');
+  });
+  t.check(['jose', 'cose', 'x509', 'cms', 'httpsig', 'di', 'tls']
+    .every(function (surface) {
+      return m.registry.on(surface).every(function (row) {
+        return row.hash !== 'sha224' && row.hash !== 'sha3-224';
+      });
+    }), 'no surface but XML has a row over SHA-224 or SHA3-224');
+
+  // Development: as before, recorded weak; and not advertised.
+  const devSigned = verify(signed);
+  t.check(devSigned.ok && devSigned.weak && !devSigned.sha1,
+          'development: a Response signed RSA-SHA224 verifies, recorded weak',
+          devSigned.why);
+  [digested224, digested3].forEach(function (xml, i) {
+    const got = verify(xml);
+    t.check(got.ok && got.weak, 'development: a ' +
+            (i ? 'SHA3-224' : 'SHA-224') + ' DigestMethod verifies, ' +
+            'recorded weak', got.why);
+  });
+  SHORT_METHODS.forEach(function (uri) {
+    const v = verdictOf(uri, SHA256_DIGEST);
+    t.check(v.problem === '' && v.weak, 'development: ' + uri +
+            ' is usable, weak', v.problem);
+  });
+  t.check(!advertised().some(function (uri) {
+    return short.test(uri);
+  }), 'development: the algorithm-support metadata advertises no SHA-224 ' +
+      'or SHA3-224 method or digest', advertised().join(' '));
+
+  // Product: refused before any cryptography, and not advertised.
+  kit.withSettings(config, m.product, function () {
+    const got = verify(signed);
+    t.check(!got.ok && m.errorCodes.codeOf(got) === 'STS-KEYS-0275',
+            'product: a Response signed RSA-SHA224 is refused, STS-KEYS-0275',
+            m.errorCodes.codeOf(got) + ' ' + got.why);
+    [digested224, digested3].forEach(function (xml, i) {
+      const one = verify(xml);
+      t.check(!one.ok && m.errorCodes.codeOf(one) === 'STS-KEYS-0275',
+              'product: a ' + (i ? 'SHA3-224' : 'SHA-224') + ' DigestMethod ' +
+              'is refused, STS-KEYS-0275',
+              m.errorCodes.codeOf(one) + ' ' + one.why);
+    });
+    SHORT_METHODS.forEach(function (uri) {
+      t.equal(verdictOf(uri, SHA256_DIGEST).code, 'STS-KEYS-0275',
+              'product: ' + uri + ' is refused');
+    });
+    const ads = advertised();
+    t.check(!ads.some(function (uri) {
+      return short.test(uri);
+    }) && ads.indexOf(RSA_SHA256) >= 0 && ads.indexOf(SHA256_DIGEST) >= 0,
+    'product: the metadata advertises RSA-SHA256 and SHA-256 and nothing ' +
+    'over SHA-224 or SHA3-224', ads.join(' '));
+  });
+
+  // Product, named in the lists: admitted, still weak, still not advertised.
+  const listed = Object.assign({}, m.product, {
+    'saml.acceptedSignatureAlgorithms': 'RS256,RSA-SHA224',
+    'saml.acceptedDigestAlgorithms': 'SHA-256,SHA-224,SHA3-224' });
+  kit.withSettings(config, listed, function () {
+    const got = verify(signed);
+    t.check(got.ok && got.weak,
+            'product: named in saml.acceptedSignatureAlgorithms, a Response ' +
+            'signed RSA-SHA224 verifies, still recorded weak',
+            m.errorCodes.codeOf(got) + ' ' + got.why);
+    [digested224, digested3].forEach(function (xml, i) {
+      const one = verify(xml);
+      t.check(one.ok && one.weak, 'product: named in ' +
+              'saml.acceptedDigestAlgorithms, a ' +
+              (i ? 'SHA3-224' : 'SHA-224') + ' DigestMethod verifies, ' +
+              'still recorded weak',
+              m.errorCodes.codeOf(one) + ' ' + one.why);
+    });
+    t.equal(verdictOf(U.MORE + 'ecdsa-sha224', SHA256_DIGEST).code,
+            'STS-KEYS-0182', 'product: ECDSA-SHA224, which the list leaves ' +
+            'out, is refused under the list\'s own code');
+    t.check(!advertised().some(function (uri) {
+      return short.test(uri);
+    }), 'product: a listed SHA-224 method or digest is still not advertised',
+    advertised().join(' '));
+  });
+  config.clearOverride('saml.acceptedSignatureAlgorithms');
+  config.clearOverride('saml.acceptedDigestAlgorithms');
+  log.debug("Leaving shortHashes().");
+}

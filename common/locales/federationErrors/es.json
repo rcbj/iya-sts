@@ -110,5 +110,6 @@
   "refusal.STS-RISK-0016": "Falló la autenticación.",
   "refusal.STS-RISK-0017": "Falló la autenticación: este inicio de sesión necesita un paso adicional que esta dirección no puede pedir.",
   "refusal.STS-RISK-0018": "Falló la autenticación: este inicio de sesión necesita un paso adicional, y la cuenta no tiene forma de darlo.",
-  "refusal.STS-ATTR-0012": "No se pudo leer información que necesita este inicio de sesión, así que se rechazó."
+  "refusal.STS-ATTR-0012": "No se pudo leer información que necesita este inicio de sesión, así que se rechazó.",
+  "refusal.STS-CORE-0173": "Esta solicitud dio el mismo parámetro más de una vez —en su dirección, en su formulario o en ambos— y cada parámetro solo puede darse una vez."
 }

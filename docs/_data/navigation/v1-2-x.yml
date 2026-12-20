@@ -112,6 +112,7 @@
     - { title: "Configuring WS-Federation", url: /configure-ws-federation.html }
     - { title: "Video: WS-Federation, with idptools.com", url: /ws-federation-video.html }
     - { title: Federation, url: /federation.html }
+    - { title: "Videos: federation between two realms, one per protocol", url: /federation-videos.html }
     - { title: Consumer and social providers, url: /federation-consumer-providers.html }
     - { title: "Configuring federation", url: /configure-federation.html }
 

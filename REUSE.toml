@@ -159,6 +159,17 @@ precedence = "override"
 SPDX-FileCopyrightText = "The Linux Foundation"
 SPDX-License-Identifier = "Apache-2.0"
 
+# The bundled list of common passwords breached-password screening checks
+# with no network (#3040): SecLists'
+# Passwords/Common-Credentials/10k-most-common.txt at commit
+# e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9, copied byte for byte. SecLists
+# is MIT; LICENSE.md carries its notice.
+[[annotations]]
+path = "common/common_passwords.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2018 Daniel Miessler"
+SPDX-License-Identifier = "MIT"
+
 # The W3C Verifiable Credentials JSON-LD contexts, served from a closed
 # loader rather than fetched.
 [[annotations]]

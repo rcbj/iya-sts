@@ -686,7 +686,8 @@ async function unwrapAssertion(presented, opts) {
 // the raw entry, and what is read off it is `jwks`: the JWKS of the person's
 // VALID key pairs only (#1290). A person may hold several, each found by its
 // `kid`; one that was revoked or has expired is not in it, so an assertion
-// signed with it finds no registered key and is refused as such.
+// signed with it finds no registered key and is refused as such. The record
+// carries public halves only; reading it opens no private key (#3038).
 /**
  * Returns the keys a party may sign with: a person's valid key pairs (the
  * `jwks` of their `person_assertions` record), an application's from

@@ -29,7 +29,8 @@
 //   hash      the node digest name, or null where the algorithm chooses it
 //   keyKind   the key it needs: akp, ec, okp, rsa, secret, dsa, bls12-381
 //   pqc       `pqc_support.ts`'s kind for a signature: pq, composite or null
-//   weak      broken or short (SHA-1, RIPEMD-160); nothing admits it unasked
+//   weak      broken or short (SHA-1, RIPEMD-160, SHA-224, SHA3-224);
+//             nothing admits it unasked
 //   sha1      SHA-1 in particular, which has settings of its own
 //   jose cose xml x509 oid cms di httpsig tls dkim
 //             its spelling on a surface, or null where it has none
@@ -53,8 +54,9 @@
 // TWO ORDERS, WHICH MUST NOT BE CONFUSED (#1368's review).
 //
 // `ROWS` is written in PREFERENCE ORDER: post-quantum strongest first, then
-// classical strongest and most specific first, the weak ones last. It is what
-// a console draws. It is NOT what an unconfigured service does: post-quantum
+// classical strongest and most specific first, the weak ones last (SHA-224
+// and SHA3-224 last of their family instead, #3037). It is what a console
+// draws. It is NOT what an unconfigured service does: post-quantum
 // signing is on by default, so treating it as the default would move every
 // signature to ML-DSA and reorder discovery.
 //
@@ -88,6 +90,15 @@
 // is SHA-1's, so product refuses it too (#2584): a `weak` row that is not
 // SHA-1 is accepted in development, and in product only where the surface's
 // accept list names it (`signature_policy.ts`, `refusesWeak()`).
+//
+// **SHA-224 and SHA3-224 are weak too since #3037** (ASVS 5.0.0 11.4.3,
+// 11.6.1): a signature needs collision resistance, and 224 bits give 112 of
+// it where ASVS asks for a hash of at least 256 bits. The five XML
+// SignatureMethods over them and the two DigestMethods take RIPEMD-160's
+// rule above, and no other surface has a row over either hash. They stay
+// where they were in `ROWS`, last of their family, rather than moving below
+// the RIPEMD-160 rows: the order is the console's and the documentation's,
+// and nothing is signed with a weak row.
 //
 // **The XML HMAC methods (#658)** are a WS-Security signature keyed by a
 // Kerberos token's session key (Kerberos Token Profile 1.1 section 3.2). Their
@@ -1295,7 +1306,7 @@ const ROWS = [
       }
     } },
   { id: 'RSA-SHA224', family: 'rsa', kind: 'rsa-pkcs1', hash: 'sha224',
-    keyKind: 'rsa',
+    keyKind: 'rsa', weak: true,
     xml: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha224',
     aliases: { xml: ['http://www.w3.org/2007/05/xmldsig-more#rsa-sha224'] },
     spec: 'RFC 9231 section 2.3.4',
@@ -1305,7 +1316,7 @@ const ROWS = [
         hash: 'sha224',
         keyTypes: ['rsa'],
         label: 'RSA-SHA224',
-        weak: false,
+        weak: true,
         sha1: false
       }
     } },
@@ -1352,7 +1363,7 @@ const ROWS = [
       }
     } },
   { id: 'RSA-PSS-SHA3-224', family: 'rsa', kind: 'rsa-pss', hash: 'sha3-224',
-    keyKind: 'rsa',
+    keyKind: 'rsa', weak: true,
     xml: 'http://www.w3.org/2007/05/xmldsig-more#sha3-224-rsa-MGF1',
     spec: 'RFC 9231 section 2.3.10',
     engine: {
@@ -1361,12 +1372,12 @@ const ROWS = [
         hash: 'sha3-224',
         keyTypes: ['rsa', 'rsa-pss'],
         label: 'RSASSA-PSS SHA3-224 with MGF1',
-        weak: false,
+        weak: true,
         sha1: false
       }
     } },
   { id: 'RSA-PSS-SHA224', family: 'rsa', kind: 'rsa-pss', hash: 'sha224',
-    keyKind: 'rsa',
+    keyKind: 'rsa', weak: true,
     xml: 'http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1',
     spec: 'RFC 9231 section 2.3.10',
     engine: {
@@ -1375,7 +1386,7 @@ const ROWS = [
         hash: 'sha224',
         keyTypes: ['rsa', 'rsa-pss'],
         label: 'RSASSA-PSS SHA224 with MGF1',
-        weak: false,
+        weak: true,
         sha1: false
       }
     } },
@@ -1436,7 +1447,7 @@ const ROWS = [
       }
     } },
   { id: 'ECDSA-SHA3-224', family: 'ec', kind: 'ecdsa', hash: 'sha3-224',
-    keyKind: 'ec',
+    keyKind: 'ec', weak: true,
     xml: 'http://www.w3.org/2021/04/xmldsig-more#ecdsa-sha3-224',
     spec: 'RFC 9231 section 2.3.6',
     engine: {
@@ -1445,12 +1456,12 @@ const ROWS = [
         hash: 'sha3-224',
         keyTypes: ['ec'],
         label: 'ECDSA-SHA3-224',
-        weak: false,
+        weak: true,
         sha1: false
       }
     } },
   { id: 'ECDSA-SHA224', family: 'ec', kind: 'ecdsa', hash: 'sha224',
-    keyKind: 'ec',
+    keyKind: 'ec', weak: true,
     xml: 'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha224',
     spec: 'RFC 9231 section 2.3.6',
     engine: {
@@ -1459,7 +1470,7 @@ const ROWS = [
         hash: 'sha224',
         keyTypes: ['ec'],
         label: 'ECDSA-SHA224',
-        weak: false,
+        weak: true,
         sha1: false
       }
     } },
@@ -1826,7 +1837,7 @@ const XML_DIGESTS = {
   'http://www.w3.org/2001/04/xmldsig-more#sha224': {
     hash: 'sha224',
     label: 'SHA-224',
-    weak: false,
+    weak: true,
     sha1: false
   },
   'http://www.w3.org/2001/04/xmlenc#sha256': {
@@ -1850,7 +1861,7 @@ const XML_DIGESTS = {
   'http://www.w3.org/2007/05/xmldsig-more#sha3-224': {
     hash: 'sha3-224',
     label: 'SHA3-224',
-    weak: false,
+    weak: true,
     sha1: false
   },
   'http://www.w3.org/2007/05/xmldsig-more#sha3-256': {

@@ -1403,7 +1403,8 @@ const CODES = [
     spec: 'HTTP 429 and Retry-After, in the error shape of the JSON API the ' +
       'path belongs to (common/surface_refusals.ts); text/plain elsewhere' },
   { code: 'STS-CORE-0173',
-    summary: 'A SAML or WS-Federation request gave a parameter more than once.',
+    summary: 'A SAML, WS-Federation or federation request gave a parameter ' +
+      'more than once (product).',
     spec: 'HTTP 400' },
   { code: 'STS-CORE-0174',
     summary: 'An XML document was refused because it carries a DOCTYPE or ' +
@@ -4816,16 +4817,17 @@ const CODES = [
       'invalid_request_object, a refused sign-in)' },
   { code: 'STS-KEYS-0275',
     summary: 'A signature in a weak algorithm other than SHA-1 (an XML ' +
-      'SignatureMethod or DigestMethod in RIPEMD-160) was refused in product ' +
-      'mode before any cryptography, because the surface\'s accept list ' +
-      '(saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) ' +
-      'does not name it. Development mode accepts it (#2584).',
+      'SignatureMethod or DigestMethod in RIPEMD-160, SHA-224 or SHA3-224) ' +
+      'was refused in product mode before any cryptography, because the ' +
+      'surface\'s accept list (saml.acceptedSignatureAlgorithms, ' +
+      'saml.acceptedDigestAlgorithms) does not name it. Development mode ' +
+      'accepts it (#2584, #3037).',
     spec: 'the caller\'s refusal, as for a method it does not verify' },
   { code: 'STS-KEYS-0276',
     summary: 'A warning, said once per process and algorithm: product mode ' +
-      'accepted an XML signature in a weak algorithm (RIPEMD-160) because ' +
-      'saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms ' +
-      'names it (#2584).',
+      'accepted an XML signature in a weak algorithm (RIPEMD-160, SHA-224, ' +
+      'SHA3-224) because saml.acceptedSignatureAlgorithms or ' +
+      'saml.acceptedDigestAlgorithms names it (#2584, #3037).',
     spec: 'none — the signature is accepted; the operator should remove ' +
       'the weak algorithm from the list' },
   { code: 'STS-KEYS-0277',
@@ -8372,7 +8374,8 @@ const CODES = [
     spec: 'HTTP 400 (API)' },
   { code: 'STS-AUTHN-0222',
     summary: 'A password being set was refused because it has appeared in a ' +
-      'data breach: Pwned Passwords lists it (#62 P6, product mode).',
+      'data breach: Pwned Passwords lists it (#62 P6, product mode), or ' +
+      'it is on the bundled list of the most common passwords (#3040).',
     spec: 'NIST SP 800-63B section 3.1.1.2' },
   { code: 'STS-AUTHN-0223',
     summary: 'A password was set in product mode by a door that did not ' +
@@ -8382,7 +8385,8 @@ const CODES = [
   { code: 'STS-AUTHN-0224',
     summary: 'The Pwned Passwords range API did not answer (off, ' +
       'unreachable, refused by the outbound rules, or too slow); a password ' +
-      'was set unscreened. risk.breachApiUrl admits its own host for this ' +
+      'was set unscreened, or refused when risk.breachCheckFailClosed is on ' +
+      '(STS-AUTHN-0646). risk.breachApiUrl admits its own host for this ' +
       'request whatever security.outboundAllowedHosts names (#2619); in ' +
       'product a private address that host resolves to is still refused ' +
       'until the list admits it.',
@@ -9997,6 +10001,18 @@ const CODES = [
       '(five minutes), or names nothing Continue may follow. Only this ' +
       'service mints one, for the address the notice showed (#2982).',
     spec: 'HTTP 400, plain text' },
+  { code: 'STS-AUTHN-0646',
+    summary: 'A password being set was refused because the Pwned Passwords ' +
+      'range API did not answer (STS-AUTHN-0224 says why) and ' +
+      'risk.breachCheckFailClosed is on (#3040). The person is asked to try ' +
+      'again; the password itself was not found wanting.',
+    spec: 'NIST SP 800-63B section 3.1.1.2; the door\'s password refusal' },
+  { code: 'STS-AUTHN-0647',
+    summary: 'The bundled list of common passwords ' +
+      '(common/common_passwords.txt) could not be read, so this process ' +
+      'checks only the Pwned Passwords range API until it restarts (#3040). ' +
+      'The image is incomplete.',
+    spec: '' },
   { code: 'STS-OAUTH-0001',
     summary: 'A JWT client assertion could not be read as a JWT (its header ' +
       'is not base64url JSON).',
@@ -10352,8 +10368,9 @@ const CODES = [
   { code: 'STS-OAUTH-0086',
     summary: 'A person\'s RFC 7523 private key could not be sealed under the ' +
       'key-encryption key; nothing was written and the issued key ' +
-      'pair is lost.',
-    spec: '' },
+      'pair is lost. Retired by #3036: a person\'s private half is no ' +
+      'longer stored, so nothing seals it.',
+    spec: '', retired: true },
   { code: 'STS-OAUTH-0087',
     summary: 'An attribute of a person\'s RFC 7523 key pair could not be ' +
       'written to their directory entry; the issued key pair is lost.',

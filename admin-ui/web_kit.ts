@@ -1864,8 +1864,10 @@ class WebKit {
       'finish URI.',
     oauthPostLogoutRedirectUri:
       'Where the browser is sent after sign-out, when the client ' +
-      'asked. OpenID Connect\'s post_logout_redirect_uri. Matched ' +
-      'exactly, in every mode.',
+      'asked. OpenID Connect\'s post_logout_redirect_uri. Once the ' +
+      'client lists any, the address must be one of them, in every ' +
+      'mode. While it lists none, only development mode outside ' +
+      'OAuth 2.1 follows the address asked for.',
     oauthClaimsRedirectUri:
       'Where the browser is sent after claims are gathered for a UMA ' +
       'permission ticket. UMA\'s claims_redirect_uri. Not an OAuth ' +

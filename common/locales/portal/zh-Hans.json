@@ -435,7 +435,7 @@
   "tlsFresh.files": "<code>-key.pem</code> 是未加密的私钥：请将它存放在只有您能读取的地方。<code>-chain.pem</code> 是您的证书及其上两层的证书颁发机构。",
   "tlsFresh.curlTitle": "curl 或 openssl",
   "signingKey.saveHeading": "保存此 {rfc} 私钥",
-  "signingKey.onlyTime": "<strong>这是唯一一次可以下载它。</strong>私钥以加密形式存储在您的条目上，本服务中的任何东西——此页面也好，管理员也好——都无法再次提供它。请立即从上方它所在的行下载；如果丢失，请吊销它并生成新的密钥对。",
+  "signingKey.onlyTime": "<strong>这是唯一一次可以下载它。</strong>本服务不保存私钥——既不在您的条目上，也不在管理员处——因此任何东西都无法再次提供它。请立即从上方它所在的行下载；如果丢失，请吊销它并生成新的密钥对。",
   "signingKey.what": "签名密钥可以让某个程序<strong>无需浏览器</strong>即以您的身份行事：脚本或服务用它签署一份短期有效的文档，此身份提供方便会为您返回一个访问令牌。无需输入密码，也不会显示登录页面——签名就是全部。",
   "signingKey.aboutTitle": "签名密钥的用途",
   "signingKey.twoKinds": "共有两种，每种文档格式一种，并且它们是<strong>各自独立的密钥对</strong>：RFC 7523 的 <em>JWT 持有者授权许可</em>签署 JSON Web Token，RFC 7522 的 <em>SAML 2.0 持有者授权许可</em>签署 SAML 断言。为其中一种签发的密钥会被另一种拒绝。本服务从各自的证书颁发机构签发每个密钥对，将公钥部分保存在您的条目上用于校验签名，并将私钥部分交给您一次。",

@@ -532,6 +532,13 @@ only the first five characters of the password's SHA-1 are sent, to
 password nor its full digest ever leaves it. Nothing from the corpus is kept
 beyond a short cache of the answers.
 
+**A list of the ten thousand most common passwords is bundled, and checked
+first** (#3040). A password on it is refused without asking anybody, so a
+deployment with no outbound access, or an outage of the API, still refuses
+`password1`, `qwerty123` and the rest of the first guesses. It is matched
+in lower case. The list is SecLists' `10k-most-common.txt`, under the MIT
+licence (see [Datasets](#datasets)).
+
 Every door that sets a password is checked: the portal's password change,
 activation link and reset link, the forced change at sign-in, native
 self-registration, the console and `/admin-api`, and an LDAP add or modify of
@@ -543,8 +550,13 @@ With `risk.breachCheckAtSignIn` on, a correct password typed at the sign-in
 screen is checked too. One that has appeared in a breach must be changed
 before the sign-in finishes.
 
-**If the API cannot be reached, the password is set unchecked.** An outage of
-a service you do not run should not stop people changing their passwords.
+**If the API cannot be reached, the password is set unchecked** once it has
+passed the bundled list, and `STS-AUTHN-0224` is logged. An outage of a
+service you do not run should not stop people changing their passwords.
+If your policy says otherwise, turn on `risk.breachCheckFailClosed` (off by
+default in every mode): a password the API could not be asked about is then
+refused with a request to try again (`STS-AUTHN-0646`), and nobody can set a
+password until the API answers.
 The request goes through the same outbound rules as every other:
 `federation.outbound` switches it off, and product mode verifies its TLS.
 Point `risk.breachApiUrl` at a mirror to keep the check inside your network.
@@ -556,9 +568,13 @@ Development mode checks no password.
 
 ## Datasets
 
-**iya-sts distributes no third-party dataset.** None is in the repository,
-the container images or the tests: the test fixtures are synthetic, and
-`tests/no_third_party_datasets.js` fails if a provider's file is added. Each deployment obtains its datasets under
+**iya-sts distributes no third-party risk dataset.** None is in the
+repository, the container images or the tests: the test fixtures are
+synthetic, and `tests/no_third_party_datasets.js` fails if a provider's file
+is added. The one list it does ship is the bundled list of common passwords
+above (#3040): SecLists' `Passwords/Common-Credentials/10k-most-common.txt`,
+copyright Daniel Miessler, under the MIT licence, which permits
+redistribution; `LICENSE.md` carries its notice. Each deployment obtains its datasets under
 the provider's terms and imports them into its own database. There are three
 ways in:
 
@@ -1044,6 +1060,7 @@ kept in step with `common/config.js`.
 | `risk.refuseProtectedHighWithoutStepUp` | `STS_RISK_REFUSE_PROTECTED_HIGH_WITHOUT_STEP_UP` | `false` | Refuse, at HIGH, an administrator of a `neverLockOut` application who holds no second factor, instead of permitting with the alarm. |
 | `risk.fingerprinting` | `STS_RISK_FINGERPRINTING` | `false` | Fingerprint the browser at the sign-in screen. Complete the privacy impact assessment first. |
 | `risk.breachCheck` | `STS_RISK_BREACH_CHECK` | `on` | Refuse a password known from a data breach (product mode). |
+| `risk.breachCheckFailClosed` | `STS_RISK_BREACH_CHECK_FAIL_CLOSED` | `false` | Refuse a password being set while the API does not answer, instead of setting it unchecked. |
 | `risk.breachCheckAtSignIn` | `STS_RISK_BREACH_CHECK_AT_SIGN_IN` | `true` | Also ask for a breached password to be changed at sign-in. |
 | `risk.breachApiUrl` | `STS_RISK_BREACH_API_URL` | `https://api.pwnedpasswords.com/range/` | Where the five-character prefix is sent. |
 | `risk.breachCacheMinutes` | `STS_RISK_BREACH_CACHE_MINUTES` | `60` | How long one prefix's answer is reused. |

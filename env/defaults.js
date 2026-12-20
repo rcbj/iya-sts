@@ -1598,6 +1598,7 @@ var config = {
     standingValidMinutes: 720,                             // A person's standing answers for (minutes)
     fingerprinting: false,                                 // Fingerprint the browser at sign-in
     breachCheck: "on",                                     // Refuse passwords known from data breaches
+    breachCheckFailClosed: false,                          // Refuse a password the breach service could not check
     breachCheckAtSignIn: true,                             // Ask a breached password to be changed at sign-in
     breachApiUrl: "https://api.pwnedpasswords.com/range/", // Pwned Passwords range API
     breachCacheMinutes: 60,                                // Keep a range answer (minutes)

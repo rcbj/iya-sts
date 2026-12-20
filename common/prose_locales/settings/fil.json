@@ -2172,16 +2172,16 @@
     "text": "Mga tinatanggap na XML algorithm"
   },
   "saml.acceptedSignatureAlgorithms|description": {
-    "en": "f07a60b578ecd560",
-    "text": "Ang mga XML SignatureMethod na tinatanggap ng realm na ito, sa mga SP request at metadata, RFC 7522 assertion, partner assertion at WS-Security. **Ang walang laman, ang default, ay tumatanggap ng lahat ng nave-verify nito.** Sa product mode, gayunman, tinatanggihan ang mahinang method (RIPEMD-160) maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1, at tinatanggihan ang nakalistang SHA-1 method habang naka-off ito."
+    "en": "489aab85994dfd63",
+    "text": "Ang mga XML SignatureMethod na tinatanggap ng realm na ito, sa mga SP request at metadata, RFC 7522 assertion, partner assertion at WS-Security. **Ang walang laman, ang default, ay tumatanggap ng lahat ng nave-verify nito.** Sa product mode, gayunman, tinatanggihan ang mahinang method (RIPEMD-160, SHA-224, SHA3-224) maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1, at tinatanggihan ang nakalistang SHA-1 method habang naka-off ito."
   },
   "saml.acceptedDigestAlgorithms|label": {
     "en": "4c713f76e897330c",
     "text": "Mga tinatanggap na XML digest"
   },
   "saml.acceptedDigestAlgorithms|description": {
-    "en": "3475a8dc85b29c68",
-    "text": "Ang mga XML DigestMethod na tinatanggap ng realm na ito. **Ang walang laman, ang default, ay tumatanggap ng bawat kinakalkula nito.** Sa product mode, gayunman, tinatanggihan ang RIPEMD-160 maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1."
+    "en": "a436dda86f1a984a",
+    "text": "Ang mga XML DigestMethod na tinatanggap ng realm na ito. **Ang walang laman, ang default, ay tumatanggap ng bawat kinakalkula nito.** Sa product mode, gayunman, tinatanggihan ang RIPEMD-160, SHA-224, SHA3-224 maliban kung pinangangalanan ito ng listahang ito. Ang `saml.allowSha1Signatures` pa rin ang nagpapasya sa SHA-1."
   },
   "vc.cryptosuites|label": {
     "en": "75a59ba059432f82",
@@ -10848,8 +10848,16 @@
     "text": "Tanggihan ang mga password na kilala mula sa mga data breach"
   },
   "risk.breachCheck|description": {
-    "en": "9f96037d9ab37467",
-    "text": "Sa product mode, chine-check ang password na itinatakda laban sa Pwned Passwords ng Have I Been Pwned sa pamamagitan ng k-anonymity (#62 P6, NIST SP 800-63B section 3.1.1.2): napupunta sa risk.breachApiUrl ang unang limang character ng SHA-1 nito, at tinatanggihan ang lumitaw na sa isang breach. Hindi kailanman lumalabas sa serbisyong ito ang password mismo. Kapag hindi maabot ang API, itinatakda ang password nang hindi na-screen sa halip na tanggihan. Itinatanong din sa sign-in (risk.breachCheckAtSignIn). Walang password na chine-check ang development mode."
+    "en": "8a3d4d385f3409ba",
+    "text": "Sa product mode, chine-check ang password na itinatakda laban sa Pwned Passwords ng Have I Been Pwned sa pamamagitan ng k-anonymity (#62 P6, NIST SP 800-63B section 3.1.1.2): napupunta sa risk.breachApiUrl ang unang limang character ng SHA-1 nito, at tinatanggihan ang lumitaw na sa isang breach. Hindi kailanman lumalabas sa serbisyong ito ang password mismo. Tinatanggihan nang hindi nagtatanong ang password na nasa kasamang listahan ng sampung libong pinakakaraniwang password, kaya gumagana pa rin ang pag-check kahit walang outbound access. Kapag hindi maabot ang API, itinatakda ang password nang hindi na-screen sa halip na tanggihan, maliban kung naka-on ang risk.breachCheckFailClosed. Itinatanong din sa sign-in (risk.breachCheckAtSignIn). Walang password na chine-check ang development mode."
+  },
+  "risk.breachCheckFailClosed|label": {
+    "en": "4a3295f5b29c9da6",
+    "text": "Tanggihan ang password na hindi ma-check ng serbisyo ng breach"
+  },
+  "risk.breachCheckFailClosed|description": {
+    "en": "d7d69c9dba13a82c",
+    "text": "Naka-off, ang default sa bawat mode: ang password na itinatakda habang hindi sumasagot ang risk.breachApiUrl ay itinatakda nang hindi na-screen (STS-AUTHN-0224) kapag nakapasa na ito sa kasamang listahan ng mga karaniwang password, kaya hindi kailanman napipigilan ng outage ang sinuman na magpalit ng password. Kapag naka-on, tinatanggihan ito na may pangungusap na nagsasabing subukang muli (STS-AUTHN-0646), at walang makapagtatakda ng password habang hindi maabot ang serbisyo. Kapag naka-on lang ang risk.breachCheck, sa product mode."
   },
   "risk.breachCheckAtSignIn|label": {
     "en": "4b1441ca65b2002c",

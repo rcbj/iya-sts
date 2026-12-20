@@ -204,7 +204,8 @@ function standInDirectory(people, counts, withHoldingAny) {
 }
 
 // THE OLD `holders()`, kept here as the reference the new one must agree
-// with: every name, `recordFor()` each (which opens the private keys) — in
+// with: every name, `recordFor()` each (which opened the private keys
+// until #3038) — in
 // the shape `holders()` answers since #1290, a profile's key pairs as a list,
 // the private half itself left out of the comparison.
 function oldHolders(register) {
@@ -214,6 +215,8 @@ function oldHolders(register) {
     return keys.map(function (one) {
       const copy = Object.assign({}, one);
       delete copy.privateKeyPem;
+      // #3036's marker, which holders() leaves out of its closed model.
+      delete copy.privateKeyKept;
       return copy;
     });
   };
@@ -240,8 +243,9 @@ function oldHolders(register) {
 }
 
 // The two answers compared without `privateKeyHeld`, which the reference
-// reads by opening each sealed value and the walk reads without opening any:
-// a stand-in value that will not open is "held" to one and not the other.
+// read by opening each sealed value until #3038 and the walk reads without
+// opening any: a stand-in value that will not open was "held" to one and not
+// the other.
 function withoutHeld(rows) {
   log.debug("Entering withoutHeld().");
   log.debug("Leaving withoutHeld().");
@@ -287,9 +291,10 @@ async function claimA(t) {
   });
   t.log.info('before: ' + counts.read + ' read(s) and ' + reference.calls +
              ' keystore.open() call(s); after: 0 and 0');
-  t.check(counts.read === POPULATION && reference.calls > 0,
-          'the old shape read every person and opened the sealed keys',
-          counts.read + ' reads, ' + reference.calls + ' opens');
+  t.equal(counts.read, POPULATION, 'the old shape read every person');
+  t.equal(reference.calls, 0, 'and since #3038 even it opens no sealed ' +
+          'key: recordFor() reads public halves only. Before #3038 it ' +
+          'opened one per sealed key per holder');
   t.check(withoutHeld(rows) === withoutHeld(reference.result),
           'and the answer is the same rows, in the same order, member for ' +
           'member');
@@ -336,7 +341,8 @@ async function drawPage(query) {
 // Writes an issued key pair to a person with the private half SEALED, as it
 // is wherever the key-encryption key persists — the state the old register
 // opened on every page view. The seal is a stand-in for the length of the
-// write only.
+// write only. Since #3036 a person's private half is not stored at all, so
+// nothing reaches the stand-in; it stays so the seeding is the same write.
 function writeSealed(name, record, purpose) {
   log.debug("Entering writeSealed().");
   const persists = keystore.persists;
@@ -416,7 +422,8 @@ async function seedRealm(t) {
     }
   }
   t.equal(holders.length, HOLDERS + SAML_HOLDERS,
-          'and ' + holders.length + ' of them hold a key pair, SEALED');
+          'and ' + holders.length + ' of them hold a key pair (with no ' +
+          'private half since #3036; the stand-in seal is never reached)');
   log.debug("Leaving seedRealm().");
   return names;
 }
@@ -464,10 +471,11 @@ async function claimB(t) {
         return out;
       });
     });
-    t.check(reference.calls >= HOLDERS + SAML_HOLDERS,
-            'before: the old register opened ' + reference.calls +
-            ' sealed private key(s) to list ' + reference.result.length +
-            ' holder(s)');
+    t.equal(reference.calls, 0,
+            'before: the old register\'s shape listed ' +
+            reference.result.length + ' holder(s), and since #3038 opens ' +
+            'no sealed private key doing it (it opened one per sealed key ' +
+            'until then)');
     opens = 0;
     certificateViews.forgetFacts();
     const drawn = await counting(certificateViews, 'pqcOf', function () {

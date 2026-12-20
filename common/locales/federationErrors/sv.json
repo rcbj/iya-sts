@@ -110,5 +110,6 @@
   "refusal.STS-RISK-0016": "Autentiseringen misslyckades.",
   "refusal.STS-RISK-0017": "Autentiseringen misslyckades: inloggningen behöver ett extra steg som den här adressen inte kan be om.",
   "refusal.STS-RISK-0018": "Autentiseringen misslyckades: inloggningen behöver ett extra steg, och kontot har inget sätt att ta det.",
-  "refusal.STS-ATTR-0012": "Uppgifter som inloggningen behöver kunde inte läsas, så den nekades."
+  "refusal.STS-ATTR-0012": "Uppgifter som inloggningen behöver kunde inte läsas, så den nekades.",
+  "refusal.STS-CORE-0173": "Den här begäran angav samma parameter mer än en gång – i adressen, i formuläret eller i båda – och varje parameter får anges endast en gång."
 }
