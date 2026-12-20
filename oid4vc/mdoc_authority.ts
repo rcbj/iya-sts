@@ -902,10 +902,14 @@ class MdocAuthority {
     if (keys && keys !== target) {
       keys.credentialSigners = target.credentialSigners;
     }
+    // THROUGH `joinCredentialSigners()`, NOT `remember()` AND
+    // `publishShared()` OF THE WHOLE SET: where this process's view of the
+    // set lags the held one the whole-set offer is refused, and a sibling
+    // answering the presentation never heard of the IACA (the keystore's
+    // comment has the run).
     if (target && target.realm !== undefined) {
       const keystore = require('../common/keystore');
-      keystore.remember(String(target.realm), target);
-      keystore.publishShared(String(target.realm), target);
+      keystore.joinCredentialSigners(String(target.realm), target, slots);
     }
     log.debug("Leaving MdocAuthority.keep().");
   }
