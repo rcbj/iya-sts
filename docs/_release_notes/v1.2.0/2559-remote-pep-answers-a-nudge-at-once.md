@@ -2,6 +2,7 @@
 title: "The remote PEP answers a nudge without first fetching the realm's key set"
 kind: fixed
 issue: 2559
+pr: 3095
 ---
 
 Since nudges were signed, the remote PEP checked a nudge's signature before
