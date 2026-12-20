@@ -6055,6 +6055,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Una sesión TLS reanudada entrega a este servicio solo el certificado de cliente; la cadena que verificó su handshake completo se replica desde el nodo que la vio. Cuando una sesión se reanuda aquí antes de que haya llegado esa cadena, una solicitud la espera hasta esta cantidad de milisegundos, consultando el almacén mientras tanto; después continúa sin ella, y una comprobación de revocación que necesita la cadena responde como lo haría con una cadena que no puede construir. 0 nunca espera."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Aceptar certificados de cliente firmados con SHA-224"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "7021ceb1dbc8b950",
+    "text": "Si el modo producto acepta una cadena de certificados de cliente TLS en la que la hoja, o un certificado por encima de ella distinto del ancla, está firmado sobre SHA-224 o SHA3-224, un hash con 112 bits de resistencia a colisiones cuando una firma necesita 256 (ASVS 5.0.0 11.4.3). Desactivado, el valor predeterminado, esa cadena se trata como no verificada (STS-TLS-0104) y ese X509-SVID se rechaza (STS-SPIFFE-0160). Activado, ambos lo aceptan, y cada certificado aceptado así se registra una vez como débil (STS-TLS-0105). Existe solo para un socio cuya autoridad de certificación aún no puede volver a emitir con SHA-256 o superior: déjelo desactivado y vuelva a desactivarlo en cuanto el socio haya vuelto a emitir. El modo desarrollo acepta estas cadenas diga lo que diga este ajuste."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "Archivo de anclas de confianza para certificados de cliente"

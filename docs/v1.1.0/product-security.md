@@ -137,8 +137,11 @@ single sign-on consent switches `saml2.ssoConsent`, `saml11.ssoConsent` and
   such a handshake. OpenSSL accepts these signatures at the handshake, so
   this service checks the chain after it. The certificate can still bind a
   token under RFC 8705, but it authenticates nobody. The SPIRE Server API
-  and Broker API refuse such an X509-SVID (`STS-SPIFFE-0160`). In this
-  release no setting turns this off. Development mode accepts these chains. See
+  and Broker API refuse such an X509-SVID (`STS-SPIFFE-0160`).
+  `tls.acceptSha224ClientCertificates`, off by default, accepts these
+  chains for a partner that cannot re-issue yet, and each certificate
+  accepted that way is still logged as weak (`STS-TLS-0105`). Keep it off.
+  Development mode accepts these chains. See
   [TLS](tls.md#client-certificates-signed-over-sha-224).
 * **A revoked certificate is never re-issued.** Renewing, reissuing or
   importing an Issuing CA re-issues only the certificates that are still

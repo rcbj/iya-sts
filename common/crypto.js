@@ -18573,6 +18573,65 @@ function certificate224BitSignature(cert) {
   return hash;
 }
 
+// ---------------------------------------------------------------------------
+// THE ONE WAY TO ADMIT SUCH A CHAIN IN PRODUCT (#3081, rcbj 2026-12-20).
+//
+// `tls.acceptSha224ClientCertificates`, off by default in every mode, is for
+// a partner whose CA still signs with SHA-224 and cannot re-issue yet. Every
+// door #3070 closed asks this before it refuses a link: the listeners'
+// `demoteWeakHashChain()` and the SPIRE Server and Broker APIs
+// (`spiffe/spiffe_auth.ts`); 1.1.x reads no RFC 9440 forwarded certificate,
+// develop's third door. So the setting cannot open one door and leave
+// another shut. A link it admits is never admitted silently:
+// a warning (STS-TLS-0105) names it, once per certificate and process, so
+// the log says which partner still depends on it without a line on every
+// connection. Development never asks this: it admits these chains as it
+// always did (`mode.usesBrokenAlgorithms()`), and says nothing.
+//
+// Shared state: the set of certificates already announced, per process and
+// per worker thread, written only from the thread that owns it. It is
+// bounded (`WEAK_HASH_ADMITTED_ENTRIES`, the oldest forgotten first): a
+// certificate forgotten is announced again, which costs one more line.
+// ---------------------------------------------------------------------------
+const weakHashAdmitted = new Set();
+const WEAK_HASH_ADMITTED_ENTRIES = 1024;
+
+/**
+ * Whether a client certificate signed over a 224-bit hash, which product
+ * mode would otherwise refuse, is admitted because
+ * `tls.acceptSha224ClientCertificates` is on; warns once when it is.
+ *
+ * @param cert - the certificate (its DER, or anything with it as `raw`)
+ * @param hash - `certificate224BitSignature()`'s answer for it
+ * @param where - the door asking, for the warning
+ * @returns true when the setting admits it
+ */
+function admit224BitClientSignature(cert, hash, where) {
+  log.debug("Entering admit224BitClientSignature(). " + hash);
+  if (config.value('tls.acceptSha224ClientCertificates') !== true) {
+    log.debug("Leaving admit224BitClientSignature(). Refused.");
+    return false;
+  }
+  const raw = cert && /** @type {any} */ (cert).raw
+    ? /** @type {any} */ (cert).raw : cert;
+  const key = Buffer.isBuffer(raw) || raw instanceof Uint8Array
+    ? digest('sha256', raw, 'hex') : String(raw);
+  if (!weakHashAdmitted.has(key)) {
+    if (weakHashAdmitted.size >= WEAK_HASH_ADMITTED_ENTRIES) {
+      weakHashAdmitted.delete(weakHashAdmitted.values().next().value);
+    }
+    weakHashAdmitted.add(key);
+    log.warn(errorCodes.tag('STS-TLS-0105') + 'A client certificate ' +
+             'signed over ' + hash + ', a 224-bit hash, was accepted in ' +
+             'product mode at ' + where + ' because ' +
+             'tls.acceptSha224ClientCertificates is on (SHA-256 fingerprint ' +
+             key + '). Turn the setting off once the issuing CA signs with ' +
+             'SHA-256 or better. Said once per certificate and process.');
+  }
+  log.debug("Leaving admit224BitClientSignature(). Admitted.");
+  return true;
+}
+
 /**
  * Reads one certificate's facts: the one reader every page, the inventory and
  * the field checks use.
@@ -18875,6 +18934,7 @@ module.exports = {
   FIELD_CHECK_CODES: FIELD_CHECK_CODES,
   certificateFacts: certificateFacts,
   certificate224BitSignature: certificate224BitSignature,
+  admit224BitClientSignature: admit224BitClientSignature,
   certificateFieldProblems: certificateFieldProblems,
   certificateFieldProblem: certificateFieldProblem,
   certificateNameMatches: certificateNameMatches,
