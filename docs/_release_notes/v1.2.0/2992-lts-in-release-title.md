@@ -2,6 +2,7 @@
 title: "A release of an LTS line says LTS in its GitHub release title"
 kind: changed
 issue: 2992
+pr: 3080
 ---
 The GitHub release of a long-term support line now carries **LTS** at the
 end of its title, so the first 1.2.0 release is titled
