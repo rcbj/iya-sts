@@ -1399,13 +1399,12 @@ class CryptoMetadata {
               'key-encryption key is ephemeral and would not survive the ' +
               'restart the entry does. This service keeps NO second copy ' +
               'either way. AND SINCE 2026-09-11 A PERSON MAY HOLD ONE TOO, ' +
-              'under `stsAssertionPrivateKey` on their own `ou=users` entry, ' +
-              'sealed under the same key and by the same mechanism. The ' +
-              'difference is the way OUT: an application\'s is opened for a ' +
-              'credentialed reader by `applications.js`, and a person\'s is ' +
-              'handed over once by the issue and never again, because ' +
-              'nothing here draws a person\'s entry through a module that ' +
-              'would open it.',
+              'and theirs is handed over once by the issue and NOT KEPT ' +
+              '(#3036): their `ou=users` entry holds the certificate and ' +
+              'the public key only, so the person is its one holder. A ' +
+              'private half an earlier version sealed under ' +
+              '`stsAssertionPrivateKey` stays until its key pair is ' +
+              'revoked, replaced or expires.',
         hashes: 'SHA-256 by default for the certificate signature, and ' +
                 'SHA-384 or SHA-512 where the hierarchy was built with them. ' +
                 'SHA-256 again for the certificate thumbprints and for the ' +

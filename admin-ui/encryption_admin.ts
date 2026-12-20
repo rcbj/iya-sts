@@ -367,19 +367,18 @@ const DATA_CLASSES = [
   },
   {
     label: 'person-private-key',
-    what: 'The assertion signing key pairs `/admin/pki` issues to a PERSON — ' +
-          '`stsAssertionPrivateKey` (2026-09-11) and, for RFC 7522, ' +
-          '`stsSamlAssertionPrivateKey` (2026-09-13)',
-    where: 'an attribute on that person’s own entry under `ou=users`',
+    what: 'The private half of an assertion signing key pair an EARLIER ' +
+          'version issued to a PERSON — `stsAssertionPrivateKey` and, for ' +
+          'RFC 7522, `stsSamlAssertionPrivateKey`. Since #3036 a person’s ' +
+          'key pair is handed over once and its private half is not stored',
+    where: 'an attribute on that person’s own entry under `ou=users`, until ' +
+           'its key pair is revoked, replaced or expires',
     sealed: true,
-    why: 'The same mechanism as the application’s above and deliberately not ' +
-         'a new one, with one difference that is a fact about the two ' +
-         'holders: an application’s private key is OPENED for a reader that ' +
-         'came through `applications.js`, and nothing draws a person’s entry ' +
-         'through a module that would open theirs — so this one is handed ' +
-         'over ONCE, by the act that creates it, and is ciphertext ' +
-         'everywhere afterwards. A console page that printed a person’s ' +
-         'private key on every visit was the alternative.'
+    why: 'The same mechanism as the application’s above. Nothing opens it ' +
+         'for use: only the issue and revoke doors, to learn which key pair ' +
+         'a value belongs to so it can be kept or dropped. A copy is left ' +
+         'in place rather than deleted on upgrade, by the owner’s decision ' +
+         'on #3036, and goes with its key pair.'
   },
   {
     label: 'federation-encryption-key',

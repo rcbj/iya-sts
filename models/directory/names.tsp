@@ -391,20 +391,21 @@ namespace IyaSts.Directory;
   // whole thing, including the one refusal it exists for: a person's key
   // signs an assertion ABOUT THAT PERSON and about nobody else.
   //
-  // **`stsAssertionPrivateKey` IS THE THIRD ATTRIBUTE IN THIS DIRECTORY THAT
-  // CAN BE READ BACK AND USED**, after the authenticator's shared secret and
-  // the recovery codes, and each of its values is sealed under the
-  // key-encryption key wherever that key outlives the process for exactly
-  // their reason. `stsAssertionKeyPair` is public by construction: a
-  // certificate, a chain, a JWK, a kid and an expiry are all things a relying
-  // party is MEANT to be given. The seven single-valued attributes it
+  // **`stsAssertionPrivateKey` IS WRITTEN BY NO VERSION SINCE #3036**: a
+  // person's private half is handed over once and not stored. A value an
+  // earlier version wrote, sealed under the key-encryption key wherever that
+  // key outlives the process, stays until its key pair is revoked, replaced
+  // or expires, and nothing opens it for use. `stsAssertionKeyPair` is
+  // public by construction: a certificate, a chain, a JWK, a kid and an
+  // expiry are all things a relying party is MEANT to be given. The seven single-valued attributes it
   // replaced (`stsAssertionJwks`, `…Certificate`, `…CertificateChain`,
   // `…Kid`, `…ExpiresAt`, `…KeySource`) are gone, with no reader left.
   "stsAssertionIssuer", "stsAssertionKeyPair", "stsAssertionPrivateKey",
 
   // AND THE PERSON'S RFC 7522 KEY PAIRS, SINCE 2026-09-13 — a second set,
   // sharing no name with the one above it for the reason the application's
-  // two share none. `stsSamlAssertionPrivateKey` is sealed like its JWT twin;
+  // two share none. `stsSamlAssertionPrivateKey`, like its JWT twin, is no
+  // longer written since #3036;
   // each record's thumbprint is the handle an XML Signature's certificate is
   // matched by, and its `source` records whether the pair was issued here or
   // a certificate was uploaded in its place.

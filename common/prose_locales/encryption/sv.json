@@ -128,12 +128,12 @@
     "text": "Den som har dem kan skapa, ändra och ta bort konton hos den fjärranslutna identitetsleverantören. Förseglade i vila när nycklar är beständiga och UNDANHÅLLNA från varje läsare, liksom en hemlighetsdestinations autentiseringsuppgift: öppnade bara för den begäran som använder dem."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "De nyckelpar för signering av intyganden som `/admin/pki` utfärdar till en PERSON — `stsAssertionPrivateKey` (2026-09-11) och, för RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "Den privata halvan av ett nyckelpar för signering av intyg som en TIDIGARE version utfärdade till en PERSON — `stsAssertionPrivateKey` och, för RFC 7522, `stsSamlAssertionPrivateKey`. Sedan #3036 lämnas en persons nyckelpar ut en gång och dess privata halva lagras inte"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "Samma mekanism som applikationens ovan och avsiktligt inte en ny, med en skillnad som är ett faktum om de två innehavarna: en applikations privata nyckel ÖPPNAS för en läsare som kom genom `applications.js`, och ingenting ritar en persons post genom en modul som skulle öppna deras — så den här lämnas över EN GÅNG, av den handling som skapar den, och är chiffertext överallt därefter. Alternativet var en konsolsida som skrev ut en persons privata nyckel vid varje besök."
+    "en": "872f5df65ed47dd8",
+    "text": "Samma mekanism som applikationens ovan. Inget öppnar den för användning: bara dörrarna för utfärdande och återkallelse, för att ta reda på vilket nyckelpar ett värde hör till så att det kan behållas eller tas bort. En kopia lämnas kvar i stället för att raderas vid uppgradering, enligt ägarens beslut i #3036, och försvinner med sitt nyckelpar."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",

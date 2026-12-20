@@ -156,16 +156,16 @@ jq -r .privateKeyPem issued.json > alice.pem
 
 The key pair is ADDED to alice's own directory entry: one `stsAssertionKeyPair`
 record (the `kid`, the public JWK with its `x5c` chain, the certificate, its
-expiry, where it came from and an optional `label`), and the private half as a
-value of `stsAssertionPrivateKey`, sealed under the key-encryption key wherever
-that key outlives the process. **A person may hold several** — up to
+expiry, where it came from and an optional `label`). **The private half is not
+stored**: the reply above is its only copy, so alice is its one holder. (Before
+1.1.2 it was also sealed onto the entry as a value of `stsAssertionPrivateKey`;
+a value stored that way stays until its key pair is revoked, replaced or
+expires.) **A person may hold several** — up to
 `pki.personSigningKeyMax` (5) valid ones per profile, one per script or service
 that acts as them — and an assertion signed with any of them is accepted, the
-key found by its `kid`. Past the cap an issue is refused (`STS-PKI-0223`). **It is handed over once and there is no read door for it
-afterwards** — an application's is readable through `/admin-api/applications`,
-and nothing draws a person's entry through a module that would open the seal, so
-the alternatives were a page that prints somebody's private key on every visit
-or a key nobody can ever collect.
+key found by its `kid`. Past the cap an issue is refused (`STS-PKI-0223`). **It is handed over once and nothing can hand it out
+again** — unlike an application's, which stays sealed on the application's
+entry so that an administrator can collect it through `/admin-api/applications`.
 
 The assertion is an ordinary one, signed with `alice.pem`, with `iss` and `sub`
 both `alice`, and it is presented at the token endpoint exactly as the

@@ -5741,7 +5741,7 @@ async function thePersonCredentialsSectionIsPressed(driver) {
     assert.ok(issuedAt.indexOf("PRIVATE") < 0, "the key is in the address");
   });
   check("and ADDED one RFC 7522 key pair under the name typed: issued, " +
-        "valid, its private key held here", function () {
+        "valid, its private key NOT kept here (#3036)", function () {
     const said = JSON.stringify(afterIssue).slice(0, 600);
     assert.strictEqual((afterIssue.keys || []).length, 1, said);
     assert.strictEqual(afterIssue.held, true, said);
@@ -5749,7 +5749,8 @@ async function thePersonCredentialsSectionIsPressed(driver) {
               said);
     assert.strictEqual(issuedKey.source, "issued", said);
     assert.strictEqual(issuedKey.state, "valid", said);
-    assert.strictEqual(issuedKey.privateKeyHeld, true, said);
+    // #3036: a person's private half is handed over, not kept.
+    assert.strictEqual(issuedKey.privateKeyHeld, false, said);
   });
 
   // --- Upload (a certificate this realm issued to this person) ------------

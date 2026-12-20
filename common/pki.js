@@ -3876,7 +3876,8 @@ async function issueSigningKeyPair(realmId, opts) {
 // rcbj 2026-11-16: "the service never holds the PEP's private key").
 //
 // `issueSigningKeyPair()` GENERATES the key pair and hands the private half to
-// its caller, which seals a copy onto the entry (`person_assertions.write()`).
+// its caller, which hands it over once and stores only the public half
+// (`person_assertions.write()`, #3036).
 // That is right for a person who asked this service for a key, and wrong for a
 // workload that can make its own: a remote PEP, or the tool that provisions
 // one, generates the key, sends a PKCS #10 request, and the realm's Issuing CA

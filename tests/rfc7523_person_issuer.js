@@ -203,10 +203,10 @@ async function run(t) {
           (written.errors || []).join(' '));
   t.equal(written.written.join(','),
           'stsAssertionPrivateKey,stsAssertionKeyPair',
-          'two attributes, the private half FIRST — one value each per key ' +
-          'pair since #1290. All or none: common/pki.js hands a key pair ' +
-          'over once and keeps no copy, so a half-written entry is a key ' +
-          'pair that is gone with a certificate claiming otherwise');
+          'two attributes, the private one FIRST — the private one is ' +
+          'rewritten with only what earlier versions stored (#3036: a ' +
+          'person\'s new private half is not stored), the records one ' +
+          'value each per key pair since #1290');
 
   const held = personAssertions.recordFor(ALICE);
   t.check(held && held.hasKeyPair, 'and it reads back');
@@ -216,12 +216,11 @@ async function run(t) {
           'twice is a configuration step with no decision in it — which is ' +
           'the rule issuerEntry() already follows for an application\'s ' +
           'client_id');
-  t.check(held.keys.jwt[0] && held.keys.jwt[0].privateKeyHeld &&
+  t.check(held.keys.jwt[0] && !held.keys.jwt[0].privateKeyHeld &&
           !('privateKeyPem' in held.keys.jwt[0]),
-          'the record says the private half is HELD and does not carry it: ' +
-          'no reader of a person\'s record is handed a private key, opened ' +
-          'or sealed (#3038; tests/rfc7523_person_record_opens_nothing.js ' +
-          'holds it with the keys sealed)');
+          'and the private half is NOT on the entry (#3036): common/pki.js ' +
+          'hands it over once, and the person is its one holder — and no ' +
+          'reader of a record is handed one either (#3038)');
   t.equal(personAssertions.SEALED_ATTRIBUTES.join(','),
           'stsAssertionPrivateKey,stsSamlAssertionPrivateKey',
           'and exactly one attribute PER PROFILE is private key material — ' +
