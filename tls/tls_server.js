@@ -3985,13 +3985,10 @@ function nonNistCurvePeerCertificate(socket) {
 //
 // A RESUMED SESSION hands over the leaf alone, with OpenSSL's verdict of the
 // full handshake, so an Intermediate's signature cannot be asked again. The
-// demotion is therefore written down with the hold's own record,
-// `revocation_status.rememberHold(leaf, false)`, which other nodes pull: a
-// resumption of a demoted chain is demoted (`STS-TLS-0058`), here and — under
-// paranoid PKI mode — by `resumedProblem()` as well. A session resumed on
-// another node before the record reaches it is the window paranoid mode's
-// wait closes (`tls.resumedChainWaitMs`); outside paranoid mode it is open
-// for that long, which is the curve guard's arrangement too.
+// demotion is therefore written down on the replicated row of the leaf,
+// `revocation_status.rememberGuardVerdict(leaf, false)`, which other nodes
+// pull, and `holdChainGuardVerdict()` below is what a resumption of it
+// meets, on this node or another (#3082).
 //
 // Shared state: none of its own. The record is `revocation_status`'s map,
 // written from this process's one thread, last write wins, and replicated
@@ -4014,14 +4011,7 @@ function demoteWeakHashChain(socket, read, label) {
     return '';
   }
   const leafRaw = read.chain[0].raw;
-  let resumed = false;
-  try {
-    resumed = typeof socket.isSessionReused === 'function' &&
-              socket.isSessionReused();
-  } catch (e) {
-    log.debug("Caught in demoteWeakHashChain(): " + ((e && e.message) || e));
-    resumed = false;
-  }
+  const resumed = sessionResumed(socket);
   const relied = read.selfIssuedTop ? read.chain.slice(0, -1) : read.chain;
   let problem = '';
   relied.some(function (cert, depth) {
@@ -4033,35 +4023,21 @@ function demoteWeakHashChain(socket, read, label) {
     }
     return !!hash;
   });
-  let code = 'STS-TLS-0104';
-  if (!problem && resumed && revocationStatus.rememberedHold(leafRaw) ===
-      false) {
-    problem = 'its full handshake was refused, and this session resumes it';
-    code = 'STS-TLS-0058';
-  }
   if (!problem) {
-    // A full handshake that holds clears an earlier demotion of the same
-    // leaf (an Intermediate re-issued over SHA-256); under paranoid PKI mode
-    // `holdToPathRules()` writes its own verdict after this, and it stands.
-    if (!resumed && revocationStatus.rememberedHold(leafRaw) === false) {
-      revocationStatus.rememberHold(leafRaw, true);
-    }
     log.debug("Leaving demoteWeakHashChain(). Held.");
     return '';
   }
   socket.authorized = false;
-  socket.authorizationError = (code === 'STS-TLS-0104'
-    ? 'ERR_STS_WEAK_SIGNATURE: ' : 'ERR_STS_PATH_RULES: ') + problem;
+  socket.authorizationError = 'ERR_STS_WEAK_SIGNATURE: ' + problem;
   if (!resumed) {
-    revocationStatus.rememberHold(leafRaw, false);
+    revocationStatus.rememberGuardVerdict(leafRaw, false);
   }
-  log.warn(errorCodes.tag(code) + 'tls: a client certificate chain on ' +
-           label + ' from ' + (socket.remoteAddress || 'an unknown ' +
-           'address') + ' verified with OpenSSL and is treated as ' +
-           'unverified: ' + problem + '. In product mode a signature over ' +
-           'a 224-bit hash is not relied on (#3070).');
-  // STS-TLS-0104, or STS-TLS-0058 for a resumed session of a demoted chain.
-  audit.failure(code, {
+  log.warn(errorCodes.tag('STS-TLS-0104') + 'tls: a client certificate ' +
+           'chain on ' + label + ' from ' + (socket.remoteAddress ||
+           'an unknown address') + ' verified with OpenSSL and is treated ' +
+           'as unverified: ' + problem + '. In product mode a signature ' +
+           'over a 224-bit hash is not relied on (#3070).');
+  audit.failure('STS-TLS-0104', {
     protocol: 'TLS', channel: 'tls', target: label,
     summary: 'a client certificate chain was treated as unverified: ' +
              problem,
@@ -4069,6 +4045,156 @@ function demoteWeakHashChain(socket, read, label) {
   });
   log.debug("Leaving demoteWeakHashChain(). Demoted.");
   return problem;
+}
+
+// Whether a socket resumed a session. A hot path (every connection on every
+// guarded listener), so no Entering/Leaving pair.
+function sessionResumed(socket) {
+  try {
+    return typeof socket.isSessionReused === 'function' &&
+           socket.isSessionReused() === true;
+  } catch (e) {
+    log.debug("Caught in sessionResumed(): " + ((e && e.message) || e));
+    return false;
+  }
+}
+
+// Whether paranoid PKI mode's hold is in force for a client certificate,
+// as `holdToPathRules()` asks it. Required lazily: `certificate_trust` is
+// loaded after this module. A check that cannot be made answers false, and
+// that only ever ADDS this module's own record and wait (below).
+function paranoidHoldInForce() {
+  log.debug("Entering paranoidHoldInForce().");
+  let inForce = false;
+  try {
+    inForce = require('../common/certificate_trust')
+      .applies('tls-client', realms.DEFAULT_ID) === true;
+  } catch (e) {
+    log.debug("Caught in paranoidHoldInForce(): " + ((e && e.message) || e));
+    inForce = false;
+  }
+  log.debug("Leaving paranoidHoldInForce(). " + inForce);
+  return inForce;
+}
+
+// ---------------------------------------------------------------------------
+// WHAT A RESUMED SESSION MEETS: THE CHAIN GUARDS' VERDICT, ON ANY NODE
+// (#3082, rcbj 2026-12-20: "close the gap").
+//
+// A resumption hands this listener the leaf alone, so neither guard can ask
+// the Intermediates of the chain the session was made from: #3070's hash
+// guard demotes a chain with a SHA-224 link, and #212's curve guard closes a
+// connection whose chain has a key outside the NIST curves, but a session
+// resumed from either handshake presents only a leaf, which may hold. Under
+// paranoid PKI mode `resumedProblem()` and `awaitResumedChain()` already make
+// a resumption wait for its full handshake's verdict. Outside it, until this,
+// a demotion recorded on one node protected a resumption only on a node the
+// record had already reached; behind a balancer with the cluster's ticket
+// key (the main port and LDAPS) the next connection could resume first on
+// another, and its chain verified.
+//
+// THE SESSION CANNOT CARRY THE VERDICT, AND THE RESUMPTION CANNOT BE REFUSED.
+// Node exposes no session-ticket data of the server's own (OpenSSL's
+// `SSL_SESSION_set1_ticket_appdata()` has no node API), the one verdict a
+// session carries is OpenSSL's own `verify_result`, which these guards decide
+// after, and node resumes a ticket inside OpenSSL with no event, so by
+// `secureConnection` the resumption has happened. What remains is to make the
+// verdict a precondition:
+//
+//   * EVERY FULL HANDSHAKE WHOSE CHAIN OPENSSL VERIFIED RECORDS ITS VERDICT
+//     for its leaf on the replicated `tls.presentedChains` row
+//     (`rememberGuardVerdict()`): false where either guard refused (the hash
+//     guard writes it, the curve guard's handler below), true where both
+//     held — in product; development writes true only to clear a false. It
+//     is a field of its own, NOT paranoid PKI mode's `held`: that is the
+//     path rules' verdict, and a session whose full handshake paranoid mode
+//     never held (one made before it was turned on) must stay unknown to
+//     `resumedProblem()`, whatever the guards concluded.
+//   * A RESUMED SESSION WHOSE LEAF IS RECORDED false IS DEMOTED, in every
+//     mode (`STS-TLS-0058`): that covers a curve refused on an Intermediate
+//     on this very node, which nothing covered before.
+//   * IN PRODUCT (where the hash guard is in force, `usesBrokenAlgorithms()`
+//     false) A RESUMED SESSION WITH NO RECORD HERE IS NOT TRUSTED UNTIL ONE
+//     ARRIVES: the socket is marked `stsResumedGuardPending` and
+//     `revocation_status.awaitResumedChain()` settles it before any request
+//     is answered or dispatched (`common/app.js` on the main port and the
+//     custom listeners; `holdConnectionsOn()` on LDAPS and the debugger's),
+//     pulling the store for at most `tls.resumedChainWaitMs`; a `true`
+//     arriving leaves it verified, `false` or nothing demotes it
+//     (`STS-TLS-0058`). Under paranoid PKI mode its own mark
+//     (`stsResumedHoldPending`) is what waits: a `held` of true is only ever
+//     written for a handshake both guards passed, since a demoted one never
+//     reaches the hold and a refused one is closed.
+//
+// Concurrency: the shared state is the `tls.presentedChains` row, a
+// replicated shared map, last write wins, written by each process from its
+// one thread. A resumed connection keeps `authorized` only when THIS node
+// holds `true` for its leaf, and only a full handshake whose guards held
+// writes `true`, so replication timing decides how long a good session
+// waits, never whether a demoted chain is trusted. Two full handshakes of
+// one leaf over different chains race, last write wins, and either answer is
+// sound: a leaf whose exact bytes verified through a chain the guards hold is
+// authentic, and a forgery made through a SHA-224 collision is other bytes,
+// with no such chain. A row evicted or past its `until` reads as no record,
+// and fails closed. Only a chain OpenSSL verified writes, so a client without
+// a certificate from a trusted CA cannot churn the store, and
+// `rememberGuardVerdict()` rewrites a row only when its verdict changes or
+// half its life has gone.
+// ---------------------------------------------------------------------------
+/**
+ * Records the chain guards' verdict of a full handshake, and holds a resumed
+ * session to its full handshake's recorded verdict.
+ *
+ * @param socket - the TLS socket, after `demoteWeakHashChain()`
+ * @param read - `readPeerChain()`'s answer for it
+ * @param label - the listener's name, for the log and the audit row
+ * @returns whether the connection was demoted here
+ */
+function holdChainGuardVerdict(socket, read, label) {
+  log.debug("Entering holdChainGuardVerdict().");
+  if (!read || !read.chain.length || socket.authorized !== true) {
+    // Unverified, or demoted by the hash guard, which recorded it.
+    log.debug("Leaving holdChainGuardVerdict(). Nothing verified.");
+    return false;
+  }
+  const leafRaw = read.chain[0].raw;
+  const held = revocationStatus.rememberedGuardVerdict(leafRaw);
+  const product = !serviceMode.usesBrokenAlgorithms();
+  if (!sessionResumed(socket)) {
+    // Both guards held. In product this is the record a resumption anywhere
+    // will need; in development only an earlier demotion of the same leaf
+    // (an Intermediate re-issued) is cleared.
+    if (product || held === false) {
+      revocationStatus.rememberGuardVerdict(leafRaw, true);
+    }
+    log.debug("Leaving holdChainGuardVerdict(). Full handshake recorded.");
+    return false;
+  }
+  if (held === false) {
+    const problem = 'its full handshake was refused, and this session ' +
+                    'resumes it';
+    socket.authorized = false;
+    socket.authorizationError = 'ERR_STS_PATH_RULES: ' + problem;
+    log.warn(errorCodes.tag('STS-TLS-0058') + 'tls: a resumed client ' +
+             'certificate on ' + label + ' from ' + (socket.remoteAddress ||
+             'an unknown address') + ' is treated as unverified: ' +
+             problem + '.');
+    audit.failure('STS-TLS-0058', {
+      protocol: 'TLS', channel: 'tls', target: label,
+      summary: 'a resumed client certificate was treated as unverified: ' +
+               problem,
+      outcome: 'refused'
+    });
+    log.debug("Leaving holdChainGuardVerdict(). Demoted.");
+    return true;
+  }
+  if (held === null && product && !paranoidHoldInForce()) {
+    socket.stsResumedGuardPending = true;
+    log.debug("Leaving holdChainGuardVerdict(). Pending.");
+    return false;
+  }
+  log.debug("Leaving holdChainGuardVerdict(). " + held);
+  return false;
 }
 
 /**
@@ -4112,7 +4238,17 @@ function refuseNonNistCurveCertificatesOn(server, label) {
         return memo[key];
       };
       demoteWeakHashChain(socket, read, label);
+      holdChainGuardVerdict(socket, read, label);
       return;
+    }
+    // A REFUSED CHAIN IS RECORDED (#3082), as the hash guard's demotion is:
+    // a session made from this handshake resumes with its leaf alone, which
+    // may be on a NIST curve where an Intermediate was not, so the record is
+    // what refuses it there. Only a chain OpenSSL verified, which is the
+    // only kind whose resumption would be trusted.
+    if (socket.authorized === true && !sessionResumed(socket) &&
+        read.chain.length) {
+      revocationStatus.rememberGuardVerdict(read.chain[0].raw, false);
     }
     socket.getPeerCertificate = function () {
       log.debug("Entering getPeerCertificate() (refused).");
@@ -7482,7 +7618,9 @@ function resumedProblem(socket, peer) {
 // and the channel between cells. In force it asks the rules, the leaf's fields
 // and revocation of every certificate presented, and leaves the record of
 // `observeConnectionsOn()` to the listeners it has always served. Not in force
-// it does nothing at all, which is what these listeners did.
+// it does nothing at all, which is what these listeners did, except make a
+// resumed session wait for the chain guards' verdict (#3082,
+// `holdChainGuardVerdict()`) when that is still on its way.
 //
 // **A REVOCATION ANSWER IS A FETCH**, so the connection waits: paused until the
 // verdict for a stream reader, and with `certificateTrustSettled` for a server
@@ -7506,6 +7644,28 @@ function holdConnectionsOn(server, label) {
       log.debug("Caught in the paranoid hold: " + ((e && e.message) || e));
     }
     if (!inForce) {
+      // A RESUMED SESSION WHOSE CHAIN GUARDS' VERDICT IS STILL ON ITS WAY
+      // (#3082, `holdChainGuardVerdict()`) waits for it here as under
+      // paranoid PKI mode, paused, and the debugger's requests through
+      // `settledRequest()`: settled, it is demoted unless the verdict held.
+      if (socket.stsResumedGuardPending) {
+        socket.pause();
+        socket.certificateTrustSettled = revocationStatus
+          .awaitResumedChain(socket, { verdictOnly: true })
+          .then(function () {
+            return null;
+          }, function (e) {
+            log.debug("Caught in the guards' wait: " +
+                      ((e && e.message) || e));
+            socket.authorized = false;
+            socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+          }).then(function () {
+            socket.resume();
+          });
+        log.debug("Leaving the paranoid hold. Not in force; waiting for " +
+                  "the chain guards' verdict.");
+        return;
+      }
       log.debug("Leaving the paranoid hold. Not in force.");
       return;
     }
