@@ -521,6 +521,93 @@ async function sectionsIn(t, mode) {
             'owner\'s token may not grant it', JSON.stringify([ownerGrant,
                                                          secRevoke]));
 
+    // D10–D15. AN OWNER'S MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19,
+    // after #2978): `owner:write` may add and remove the members of a role
+    // its subject owns and that is open to its owners; SECURITY_ADMIN stays
+    // Admin Write's for everyone, an owner of it included; ownership is
+    // asked at the write.
+    const own = 'pf-own-' + mode;
+    person(t, own);
+    const owned = 'pf-owned-' + mode;
+    const ownedMade = roles.write(owned, { description: 'owned',
+      users: [], groups: [], applications: [], permissions: [] });
+    const ownerAdded = roles.addOwner(owned, own);
+    const secOwnerAdded = roles.addOwner('SECURITY_ADMIN', own);
+    t.check(!!ownedMade && ownedMade.ok !== false && ownerAdded.ok === true &&
+            secOwnerAdded.ok === true,
+            'D10. (' + mode + ') a person owns an ordinary role and ' +
+            'SECURITY_ADMIN', JSON.stringify([ownedMade, ownerAdded,
+                                              secOwnerAdded]));
+    const ownerToken = function (subject) {
+      return api.writePrincipalFor({ locals: { apiCaller: {
+        kind: 'person', name: subject, scopes: ['owner:read',
+                                                'owner:write'] } } },
+        { sub: subject }, realmId);
+    };
+    const holdsUser = function (name, user) {
+      return ((roles.read(name) || {}).users || []).some(function (one) {
+        return String(one).toLowerCase() === user.toLowerCase();
+      });
+    };
+    const joeName = 'pf-joe-' + mode;
+    const ownAdd = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers(owned, 'users', joeName, true);
+    });
+    const afterAdd = holdsUser(owned, joeName);
+    const ownRemove = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers(owned, 'users', joeName, false);
+    });
+    t.check(!!ownAdd && ownAdd.ok !== false && afterAdd &&
+            !!ownRemove && ownRemove.ok !== false &&
+            !holdsUser(owned, joeName),
+            'D11. (' + mode + ') the owner adds a member to the role they ' +
+            'own, and takes it out', JSON.stringify([ownAdd, ownRemove]));
+    const ownSec = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers('SECURITY_ADMIN', 'applications', secApp, true);
+    });
+    t.check(!!ownSec && ownSec.ok === false &&
+            ownSec.reason === 'protected-field' &&
+            !inRole('SECURITY_ADMIN', secApp),
+            'D12. (' + mode + ') an owner of SECURITY_ADMIN is refused its ' +
+            'members', JSON.stringify(ownSec));
+    const stranger = ProtectedFields.as(ownerToken('pf-sue-' + mode),
+      function () {
+        return roleMembers(owned, 'users', joeName, true);
+      });
+    t.check(!!stranger && stranger.ok === false &&
+            stranger.reason === 'protected-field' &&
+            !holdsUser(owned, joeName),
+            'D13. (' + mode + ') a person who does not own the role is ' +
+            'refused its members', JSON.stringify(stranger));
+    const marked = roles.setOwnerProtected(owned, true);
+    const ownMarked = ProtectedFields.as(ownerToken(own), function () {
+      return roleMembers(owned, 'users', joeName, true);
+    });
+    roles.setOwnerProtected(owned, false);
+    t.check(!!marked && marked.ok !== false && !!ownMarked &&
+            ownMarked.ok === false &&
+            ownMarked.reason === 'protected-field' &&
+            !holdsUser(owned, joeName),
+            'D14. (' + mode + ') a role an administrator closed to its ' +
+            'owners refuses its owner', JSON.stringify([marked, ownMarked]));
+    // An owner taken off while the request waits: the principal was made,
+    // and the request admitted, while they owned it; the write is asked
+    // after the owner is gone.
+    const waiting = ownerToken(own);
+    const ownerDn = (roles.ownersOf(roles.read(owned)) || [])[0];
+    const ownerRemoved = roles.removeOwner(owned,
+                                           ownerDn ? ownerDn.dn : '');
+    const ownGone = ProtectedFields.as(waiting, function () {
+      return roleMembers(owned, 'users', joeName, true);
+    });
+    t.check(ownerRemoved.ok === true && !!ownGone && ownGone.ok === false &&
+            ownGone.reason === 'protected-field' &&
+            !holdsUser(owned, joeName),
+            'D15. (' + mode + ') an owner taken off before the write is ' +
+            'refused it', JSON.stringify([ownerRemoved, ownGone]));
+    roles.removeOwner('SECURITY_ADMIN', ownerDn ? ownerDn.dn : '');
+    roles.remove(owned);
+
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(
       accountApi.AccountApi.defaultDeps());

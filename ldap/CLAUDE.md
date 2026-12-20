@@ -1628,8 +1628,10 @@ development" row names it as the exception.
   fields)`, asked only when `holdsAdminWrite()` says no. `/admin-api` states
   it for a Security Administrator's `admin:security` token, covering only
   who holds SECURITY_ADMIN — the role entry's member lists and the roster's
-  Security Administrator group's `member` (rcbj, 2026-12-19); an owner's
-  token stays refused (`mgmt-api/CLAUDE.md`).
+  Security Administrator group's `member` (rcbj, 2026-12-19) — and for an
+  owner's `owner:write` token, covering only the three member lists of a
+  role its subject owns and that is open to its owners, SECURITY_ADMIN
+  never (rcbj, 2026-12-19, after #2978; `mgmt-api/CLAUDE.md`).
 * **Asked at the write.** A principal's `holdsAdminWrite()` reads the roster
   or the role register when the directory asks, not when the request arrived:
   a role revoked while a request waits is revoked for its write

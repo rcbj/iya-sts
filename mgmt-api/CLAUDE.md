@@ -3414,9 +3414,9 @@ stays a management operation: `config/set` and `users/add-attribute`.
 The gate runs each operation under `writePrincipalFor()`'s principal
 (`ProtectedFields.as()`): it holds ADMIN_WRITE only when the token carries
 `admin:write` and its subject holds the role now (`effectiveRoles()`, asked
-at the write). So an owner's token (`owner:write`) and development's open
-API change no protected field (a membership, a name; `ldap/CLAUDE.md`, *THE
-PROTECTED FIELDS*). **A Security Administrator's token (`admin:security`)
+at the write). So development's open API changes no protected field (a
+membership, a name; `ldap/CLAUDE.md`, *THE PROTECTED FIELDS*), and an
+owner's token (`owner:write`) changes one kind only, below. **A Security Administrator's token (`admin:security`)
 changes exactly one thing that is protected: who holds SECURITY_ADMIN**
 (rcbj, 2026-12-19, on #2978) — the change #645 reserves to that role, which
 Admin Write does not reach, so refusing it left nobody able to make it.
@@ -3429,7 +3429,28 @@ a console role, so `/admin/rbac`'s grant is how a person comes to hold it).
 asks SECURITY_ADMIN at the write as
 `holdsAdminWrite()` asks ADMIN_WRITE. Another role, another group (the
 Admin Write group included) or a name is still refused;
-`tests/protected_fields.js` D3–D9. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
+`tests/protected_fields.js` D3–D9.
+
+**AN OWNER CHANGES THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19, after
+#2978).** #2978 left the portal's owner edits (#607) refused for every role,
+a role's three member lists being protected; rcbj's decision was that a
+role's owners keep adding and removing its members, and that ONLY the
+Security Administrator role's membership stays Admin Write's (and, above,
+its own holders'). So `mayChange` also answers yes for an `owner:write`
+token whose subject is a person, when the write changes only
+`roleMemberUser`, `roleMemberGroup` and `roleMemberApplication` of one entry
+in this realm's `ou=roles` (`AdminApi.ownedRoleOf()`), the role is not
+SECURITY_ADMIN — refused BY NAME, for everyone, its owners included, so the
+exception does not rest on the role being native — the subject owns it now
+(`ownership.owns()`, directly or through a group) and it is open to its
+owners now (`ownership.protectionOf()` empty: not native or built in, not
+authorizing a protected permission, not marked). The gate's owner policy
+decided the same before the handler ran; it is asked again at the write, so
+an owner taken off or a mark set while the request waits is refused its
+write. A role's name, its owners' other objects, and every group's members
+are not covered: a group owner's `member` edits stay refused.
+`tests/protected_fields.js` D10–D15, and `tests/protocol/sts_portal_owner_edits.js`
+over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
 4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the
 caller is told it was not allowed rather than given the action's own 400.
 

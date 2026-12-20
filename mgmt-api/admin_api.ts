@@ -14352,7 +14352,25 @@ class AdminApi {
   // else protected: no other role, no other group, no name. `mayChange` states it; the directory asks it only after
   // ADMIN_WRITE answered no.
   //
-  // Both are asked AT THE WRITE: the subject's roles are read again then,
+  // **AND AN OWNER'S, ON THE MEMBERS OF A ROLE THEY OWN (rcbj, 2026-12-19,
+  // after #2978).** #2978 turned the portal's owner edits (#607) off for
+  // every role, because a role's three member lists are protected. rcbj's
+  // decision: a role's owners keep adding and removing its members; ONLY
+  // the Security Administrator role, SECURITY_ADMIN, stays Admin Write's
+  // (and its own holders', above) — for everyone, an owner of it included.
+  // So a token carrying `owner:write` may change `roleMemberUser`,
+  // `roleMemberGroup` and `roleMemberApplication` of one role entry, and
+  // nothing else protected, when — asked again AT THE WRITE, like
+  // ADMIN_WRITE — its subject owns that role (`ownership.owns()`, directly
+  // or through a group) and the role is not closed to its owners
+  // (`ownership.protectionOf()`: native, built-in, authorizing a protected
+  // permission, or marked). The gate's policy decided the same before the
+  // handler ran; the question is asked again because an owner taken off, or
+  // a mark set, while the request waits is taken off for its write.
+  // `ownedRoleOf()` names the role, and refuses SECURITY_ADMIN by name, so
+  // the one exception does not rest on its being native.
+  //
+  // All are asked AT THE WRITE: the subject's roles are read again then,
   // so a role taken away while the request waits is taken away for its
   // write.
   // ---------------------------------------------------------------------------
@@ -14375,15 +14393,91 @@ class AdminApi {
         return holdsNow('ADMIN_WRITE');
       },
       mayChange: function (dn: string, fields: string[]): boolean {
-        if (scopes.indexOf('admin:security') < 0) {
+        if (scopes.indexOf('admin:security') >= 0 &&
+            AdminApi.isSecurityAdminMembers(dn, fields) &&
+            holdsNow(SecurityOperations.REGISTER_ROLE)) {
+          return true;
+        }
+        if (scopes.indexOf('owner:write') < 0 || caller.kind !== 'person') {
           return false;
         }
-        if (!AdminApi.isSecurityAdminMembers(dn, fields)) {
-          return false;
-        }
-        return holdsNow(SecurityOperations.REGISTER_ROLE);
+        return AdminApi.ownerMayChangeRoleMembers(String(caller.name || ''),
+                                                  dn, fields);
       }
     };
+  }
+
+  /**
+   * The role whose members, and only whose members, one write changes:
+   * the entry must be a role in this realm's `ou=roles` and every field
+   * one of its three member lists. SECURITY_ADMIN is never one (rcbj,
+   * 2026-12-19): its members stay Admin Write's.
+   *
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns the role's name, or '' when the write is not that
+   */
+  static ownedRoleOf(dn: string, fields: string[]): string {
+    log.debug("Entering AdminApi.ownedRoleOf().");
+    const members = ['rolememberuser', 'rolemembergroup',
+                     'rolememberapplication'];
+    if (!fields.length || !fields.every(function (one) {
+      return members.indexOf(String(one).toLowerCase()) >= 0;
+    })) {
+      log.debug("Leaving AdminApi.ownedRoleOf(). Not only members.");
+      return '';
+    }
+    const ldap = require('../ldap/ldap_server');
+    const target = ldap.normalizeDn(String(dn));
+    const under = ldap.normalizeDn('ou=roles,' + ldap.baseDn());
+    // A role name holds no comma (`roles.checkName()`), so the entry is
+    // `cn=<name>,ou=roles,<base>` exactly; the name is read from the
+    // register, which keeps its case.
+    const roles = require('../common/roles');
+    const found = (roles.all() || []).filter(function (row: any) {
+      return ldap.normalizeDn('cn=' + String(row.name) + ',' + under) ===
+        target;
+    })[0];
+    const name = found ? String(found.name) : '';
+    if (!name || name.toUpperCase() === SecurityOperations.REGISTER_ROLE) {
+      log.debug("Leaving AdminApi.ownedRoleOf(). " +
+                (name ? "SECURITY_ADMIN." : "Not a role."));
+      return '';
+    }
+    log.debug("Leaving AdminApi.ownedRoleOf(). " + name);
+    return name;
+  }
+
+  /**
+   * Whether an owner may make this change to a role's members now: the
+   * write changes only one role's members (`ownedRoleOf()`), the person
+   * owns that role, and the role is open to its owners. A fact that cannot
+   * be read answers no.
+   *
+   * @param username - the token's subject
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is an owner's change to their own role
+   */
+  static ownerMayChangeRoleMembers(username: string, dn: string,
+                                   fields: string[]): boolean {
+    log.debug("Entering AdminApi.ownerMayChangeRoleMembers().");
+    const name = username ? AdminApi.ownedRoleOf(dn, fields) : '';
+    if (!name) {
+      log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). No.");
+      return false;
+    }
+    let answer = false;
+    try {
+      answer = ownership.owns(username, 'role', name) === true &&
+        ownership.protectionOf('role', name).length === 0;
+    } catch (e) {
+      log.debug("Caught in AdminApi.ownerMayChangeRoleMembers(): " +
+                ((e && e.message) || e));
+      answer = false;
+    }
+    log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). " + answer);
+    return answer;
   }
 
   /**
