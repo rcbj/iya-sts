@@ -5669,6 +5669,30 @@ const NOT_DRIVEN_HERE = {
     "realm that lists the AppID, and signs in with the key it imported"
 };
 
+// ---------------------------------------------------------------------------
+// DIRECTORY → REGISTRATION'S THREE ACTS (#1395, #3064). They carry no
+// example (each names a person awaiting a decision, or a federation link,
+// which a walk from examples cannot make), so the ledger below would hold
+// them undriven. Each is driven here as far as a request naming nobody
+// goes — the route reaches its handler and the handler refuses about the
+// missing name — which is what #3064's move to `/:action` rows has to keep.
+// Approving a real registration is `registration.js`'s, over HTTP; approve
+// and reject racing is `tests/registration_review.js` B6's.
+// ---------------------------------------------------------------------------
+async function theRegistrationActsAnswer() {
+  log.debug("Entering theRegistrationActsAnswer().");
+  log.info("=== Directory → Registration's acts ===");
+  await refused("/registration/approve", { username: "" },
+    /Name the person/, "an approval naming nobody");
+  await refused("/registration/reject", { username: "" },
+    /Name the person/, "a rejection naming nobody");
+  await refused("/registration/links/revoke", { username: "", value: "" },
+    /Name the person and the link/, "a link revocation naming nothing");
+  log.info("[registration] OK — approve, reject and links/revoke reach " +
+           "their handlers and refuse a request naming nobody.");
+  log.debug("Leaving theRegistrationActsAnswer().");
+}
+
 function everyDocumentedOperationWasDriven(doc) {
   log.debug("Entering everyDocumentedOperationWasDriven().");
   log.info("=== The ledger: every documented operation was driven ===");
@@ -6135,6 +6159,7 @@ async function test() {
     await theIssuedListGroupsByIssuance();
     await theDirectoryAndSignOutDoorsRoundTrip();
     await thePersonDeleteRoundTrip();
+    await theRegistrationActsAnswer();
     await theAdminRolesRoundTrip();
     await theTruststoreRoundTrips();
     await theCertificateDetailsAnswer();
