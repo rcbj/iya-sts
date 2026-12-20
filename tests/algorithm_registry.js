@@ -39,9 +39,16 @@ const PINS = {
   insecureCoseIds: '16664fafdd5eaab7c6b4ead9656ff7c0',
   coseStatus: 'e9068b40e23af5709dfc807f2f637597',
   coseMdoc: '1cbe09c75ffedeffcc47a0bc8e3bedfa',
-  xmlSignatureMethods: '682b1645360a11078960c86e44f21c74',
+  // Moved on 2026-12-20 (#3037's port to 1.1.x), deliberately: the five
+  // SHA-224 and SHA3-224 SignatureMethods are `weak`, nothing else (flipping
+  // the flag back gives the old pin). It was
+  // '682b1645360a11078960c86e44f21c74'.
+  xmlSignatureMethods: '1ec3b763d53278dc458405a890cf1fa3',
   xmlSignaturesRefused: '1c5e033a2191d97f2fe56b562d204e29',
-  xmlDigestMethods: 'accf42b61b00d4c0bac63ec97446db15',
+  // Moved on 2026-12-20 (#3037's port to 1.1.x), deliberately: the SHA-224
+  // and SHA3-224 DigestMethods are `weak`. It was
+  // 'accf42b61b00d4c0bac63ec97446db15'.
+  xmlDigestMethods: '2da796b0f1341c2eaf3bcb8a727685e1',
   xmlDigestsRefused: 'f9415e7e4b824267e1a21b891e8f3d8e',
   httpSignatureAlgorithms: 'cffcb869d804ddb12b418af683cfd61b',
   cmsSignatures: '616b0a451439b34e9c8206f43b9b7c4a',
@@ -218,7 +225,9 @@ module.exports = {
       t.check(row.pqc === null || row.pqc === 'pq' || row.pqc === 'composite',
         'a row\'s post-quantum class is a signature\'s', row.id);
       if (row.hash) {
-        t.check(row.weak === (row.hash === 'sha1' || row.hash === 'ripemd160'),
+        // SHA-224 and SHA3-224 joined SHA-1 and RIPEMD-160 with #3037.
+        t.check(row.weak === (['sha1', 'ripemd160', 'sha224', 'sha3-224']
+          .indexOf(row.hash) >= 0),
           'a row is weak exactly when its hash is', row.id);
         t.check(row.sha1 === (row.hash === 'sha1'),
           'a row is sha1 exactly when its hash is', row.id);

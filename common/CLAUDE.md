@@ -359,8 +359,10 @@ will want to undo:
   any cryptography (`STS-KEYS-0062`) — so every XML signature path in the
   service gets one answer: SAML 2.0 requests and metadata, artifact
   resolution, federation, RFC 7522, WS-Trust, WS-Federation, SAML 1.1, GNAP.
-  With it on, SHA-1 verifies and the verdict still says `weak` (RIPEMD-160 is
-  `weak` too and no setting refuses it). A consequence worth knowing: setting
+  With it on, SHA-1 verifies and the verdict still says `weak`. RIPEMD-160 is
+  `weak` too, and product refuses it (`STS-KEYS-0275`) unless an accept list
+  names it — 3de; SHA-224 and SHA3-224 likewise (#2584 and #3037, both
+  ported to 1.1.x for 1.1.2). A consequence worth knowing: setting
   `saml.signatureAlgorithm` to `rsa-sha1` makes this service's own verifiers
   refuse what it signs unless the setting is on as well.
 
@@ -9552,6 +9554,33 @@ every door now asks `SignaturePolicy`, and each surface has one chokepoint:
 * **AN EMPTY LIST MEANS TODAY, NOT THE REGISTRY'S ORDER.** Post-quantum signing is on
   by default, so preference order as the default would move every signature to
   ML-DSA and reorder discovery. `crypto_impl/CLAUDE.md` has the two orders.
+
+**A WEAK ROW THAT IS NOT SHA-1 IS PRODUCT'S TO REFUSE (#2584 and #3037,
+ASVS 5.0.0 11.4.1, 11.4.3, 11.6.1; on 1.1.x since 1.1.2, ported together).**
+RIPEMD-160 (three XML SignatureMethods and one DigestMethod) and SHA-224 and
+SHA3-224 (five XML SignatureMethods — RSA PKCS#1, RSASSA-PSS over both, ECDSA
+over both — and two DigestMethods; 112 bits of collision resistance, under
+the 256-bit hash ASVS asks of a signature) used to be accepted, RIPEMD-160
+with a `weak` flag and the 224-bit ones without even that, while SHA-1 was
+refused. All of them are `weak` now, and `refusesWeak()` refuses one in
+`acceptCause()` and `acceptXmlDigestCause()` (`STS-KEYS-0275`) unless
+`mode.usesBrokenAlgorithms()` (development) or the surface's accept list
+names the row — the operator's explicit escape, which `xmlAlgorithmVerdict()`
+warns of once per process and label (`STS-KEYS-0276`) and which leaves the
+verdict `weak` for the console to draw. **SHA-1 is not admitted by a list**:
+it keeps `saml.allowSha1Signatures`, which product ignores, so naming RS1
+still admits nothing there. No `jose`, `httpsig`, `cose`, `di` or `x509` row
+is weak without being SHA-1, and none has a row over SHA-224 or SHA3-224, so
+nothing else was open. `acceptCause()` asks the rule for every surface it
+serves; `acceptX509Cause()` reads OIDs and does not ask it, so
+`tests/weak_xml_algorithms.js` fails if a weak row that is not SHA-1 gains
+an `x509` or `oid` spelling. **`xmlAlgorithmSupport()` never publishes a
+weak row, in either mode and whatever a list names**, so the SHA-224 and
+SHA3-224 rows left the SAML algorithm-support metadata (and
+`/crypto/metadata`'s `xml.signing`, which filters the same flag) in
+development too, where they still verify. A TLS client certificate's chain
+as OpenSSL judges it at the handshake is outside the registry; that is
+#3070.
 
 **What is published reads the same answers**, through `helpers.narrowSigningAlgs()`
 and `narrowAcceptedLists()`. With nothing configured they leave a document alone,
