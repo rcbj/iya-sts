@@ -76,6 +76,8 @@ import errorCodes = require('./error_codes');
 import audit = require('./audit');
 import clientAddress = require('./client_address');
 import CertificateTrust = require('./certificate_trust');
+// The mode. A LEAF: registers nothing, requires only `config`.
+import mode = require('./mode');
 
 type Json = any;
 
@@ -103,6 +105,9 @@ interface ForwardedClientCertificateDeps {
   anchors: (socket: Json) => Json[];
   // #212's curve guard: why a certificate's key is refused, or ''.
   curveProblem: (cert: Json) => string;
+  // #3070: the 224-bit hash a certificate is signed over where that is
+  // refused (product), or ''.
+  weakHash: (der: Buffer) => string;
 }
 
 /**
@@ -155,6 +160,10 @@ class ForwardedClientCertificate {
         const tlsServer = require('../tls/tls_server');
         return typeof tlsServer.refusedCurveKey === 'function'
           ? String(tlsServer.refusedCurveKey(cert) || '') : '';
+      },
+      weakHash: function (der: Buffer): string {
+        return mode.usesBrokenAlgorithms() ? ''
+          : stsCrypto.certificate224BitSignature(der);
       }
     };
   }
@@ -390,6 +399,53 @@ class ForwardedClientCertificate {
     return { leaf: leaf, chain: ders };
   }
 
+  // -------------------------------------------------------------------------
+  // A SIGNATURE OVER A 224-BIT HASH IS NOT RELIED ON IN PRODUCT (#3070), as
+  // at a handshake (`tls/tls_server.js`, `demoteWeakHashChain()`). Asked
+  // before the path is built, because the path is built with pkijs, which
+  // has no row for SHA-224 and throws "Unsupported signature algorithm": the
+  // certificate was refused already, in both modes, for a reason nobody
+  // chose. In product the refusal is this one, and names the hash. A
+  // self-issued certificate is skipped, as the handshake's rule skips its
+  // anchor: its own signature is not what anything relies on.
+  // -------------------------------------------------------------------------
+  /**
+   * Why a forwarded certificate or chain is refused for a signature over a
+   * 224-bit hash, or ''.
+   *
+   * @param parsed - `parse()`'s answer
+   * @returns the reason, or ''
+   */
+  weakHashProblem(parsed: Json): string {
+    const { log, stsCrypto: c } = this.deps;
+    log.debug("Entering ForwardedClientCertificate.weakHashProblem().");
+    const ders: Buffer[] = [parsed.leaf].concat(parsed.chain || []);
+    for (let i = 0; i < ders.length; i++) {
+      const hash = this.deps.weakHash(ders[i]);
+      if (!hash) {
+        continue;
+      }
+      let selfIssued = false;
+      try {
+        const cert = c.parseCertificate(ders[i]);
+        selfIssued = i > 0 && cert.checkIssued(cert);
+      } catch (e) {
+        log.debug("Caught in ForwardedClientCertificate.weakHashProblem(): " +
+                  ((e && e.message) || e));
+        selfIssued = false;
+      }
+      if (!selfIssued) {
+        log.debug("Leaving ForwardedClientCertificate.weakHashProblem(). " +
+                  hash + " at " + i + ".");
+        return (i ? 'the certificate at depth ' + i : 'its leaf') +
+          ' is signed over ' + hash + ', a 224-bit hash this service ' +
+          'does not rely on in product mode';
+      }
+    }
+    log.debug("Leaving ForwardedClientCertificate.weakHashProblem().");
+    return '';
+  }
+
   /**
    * Verifies what the proxy forwarded as the listener it reached verifies a
    * handshake's certificate (the #2012 review): the path to THAT listener's
@@ -421,6 +477,10 @@ class ForwardedClientCertificate {
       log.debug("Leaving ForwardedClientCertificate.verify(). " + why);
       return { ok: false, why: why };
     };
+    const weak = this.weakHashProblem(parsed);
+    if (weak) {
+      return refuse(weak);
+    }
     const built = await trust.path('tls-client', parsed.leaf, parsed.chain,
       anchors, { now: this.deps.now() });
     if (!built.ok) {

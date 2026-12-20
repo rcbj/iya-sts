@@ -23835,6 +23835,139 @@ function certificateWeakSignature(signatureAlgorithm) {
   return weak;
 }
 
+// ---------------------------------------------------------------------------
+// A CERTIFICATE SIGNED OVER A 224-BIT HASH (#3070, ASVS 5.0.0 11.4.3).
+//
+// SHA-224 and SHA3-224 give 112 bits of collision resistance, where a
+// signature is owed a hash of at least 256 bits; #3037 made them weak for an
+// XML signature. OpenSSL judges a TLS client certificate's chain at the
+// handshake at its default security level, which allows 112 bits — and so
+// does level 2 — so the handshake's verdict says nothing about them, and
+// `tls/tls_server.js` asks this of every link instead.
+//
+// Read from the DER by hand rather than through asn1js or pkijs: it runs once
+// per certificate of every client chain a product listener verifies, before
+// any request on the connection is read, and the Certificate's second element
+// is all it needs (RFC 5280 section 4.1.1.2). pkijs could not have answered
+// anyway: it has no row for these algorithms and throws "Unsupported
+// signature algorithm" for them (#3049), which would make a refusal an
+// accident of the library. RSASSA-PSS names its hash in its parameters
+// (RFC 4055 section 3.1), so they are read too.
+// ---------------------------------------------------------------------------
+const CERT_224_SIGNATURES = {
+  // sha224WithRSAEncryption (RFC 4055), ecdsa-with-SHA224 (RFC 5758),
+  // dsa-with-sha224 (RFC 5758)
+  '1.2.840.113549.1.1.14': 'SHA-224',
+  '1.2.840.10045.4.3.1': 'SHA-224',
+  '2.16.840.1.101.3.4.3.1': 'SHA-224',
+  // id-dsa-with-sha3-224, id-ecdsa-with-sha3-224,
+  // id-rsassa-pkcs1-v1_5-with-sha3-224 (NIST CSOR)
+  '2.16.840.1.101.3.4.3.5': 'SHA3-224',
+  '2.16.840.1.101.3.4.3.9': 'SHA3-224',
+  '2.16.840.1.101.3.4.3.13': 'SHA3-224'
+};
+// RSASSA-PSS's hashAlgorithm: id-sha224 and id-sha3-224 (NIST CSOR).
+const CERT_224_HASHES = {
+  '2.16.840.1.101.3.4.2.4': 'SHA-224',
+  '2.16.840.1.101.3.4.2.7': 'SHA3-224'
+};
+
+// One DER TLV at `at`: `{ tag, start, end }`, the contents' bounds, or null
+// when the bytes there are not one that fits. A hot path (every link of
+// every client chain), so no Entering/Leaving pair.
+function derElementAt(der, at, limit) {
+  if (at + 2 > limit) {
+    return null;
+  }
+  const tag = der[at];
+  let length = der[at + 1];
+  let start = at + 2;
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count < 1 || count > 4 || start + count > limit) {
+      return null;
+    }
+    length = 0;
+    for (let i = 0; i < count; i++) {
+      length = length * 256 + der[start + i];
+    }
+    start += count;
+  }
+  const end = start + length;
+  return end > limit ? null : { tag: tag, start: start, end: end };
+}
+
+// An OBJECT IDENTIFIER's contents, dotted. A hot path, as above.
+function derOidText(der, start, end) {
+  const arcs = [];
+  let value = 0;
+  for (let i = start; i < end; i++) {
+    value = value * 128 + (der[i] & 0x7f);
+    if (!(der[i] & 0x80)) {
+      if (!arcs.length) {
+        const first = value < 80 ? Math.floor(value / 40) : 2;
+        arcs.push(first, value - first * 40);
+      } else {
+        arcs.push(value);
+      }
+      value = 0;
+    }
+  }
+  return arcs.join('.');
+}
+
+/**
+ * Names the 224-bit hash a certificate's own signature is over, if it is.
+ *
+ * @param cert - the DER, or anything with its DER as `raw` (an
+ *   X509Certificate, node's legacy peer object)
+ * @returns `SHA-224` or `SHA3-224`; '' for any other algorithm, and for bytes
+ *   that are not a certificate (whose signature nothing verified)
+ */
+function certificate224BitSignature(cert) {
+  log.debug("Entering certificate224BitSignature().");
+  const raw = cert && /** @type {any} */ (cert).raw
+    ? /** @type {any} */ (cert).raw : cert;
+  const der = Buffer.isBuffer(raw) ? raw
+    : (raw instanceof Uint8Array ? Buffer.from(raw) : null);
+  const outer = der ? derElementAt(der, 0, der.length) : null;
+  const tbs = outer && outer.tag === 0x30
+    ? derElementAt(der, outer.start, outer.end) : null;
+  const algorithm = tbs ? derElementAt(der, tbs.end, outer.end) : null;
+  const oid = algorithm && algorithm.tag === 0x30
+    ? derElementAt(der, algorithm.start, algorithm.end) : null;
+  if (!oid || oid.tag !== 0x06) {
+    log.debug("Leaving certificate224BitSignature(). Not a certificate.");
+    return '';
+  }
+  const dotted = derOidText(der, oid.start, oid.end);
+  if (CERT_224_SIGNATURES[dotted]) {
+    log.debug("Leaving certificate224BitSignature(). " +
+              CERT_224_SIGNATURES[dotted]);
+    return CERT_224_SIGNATURES[dotted];
+  }
+  if (dotted !== CERT_RSASSA_PSS) {
+    log.debug("Leaving certificate224BitSignature(). " + dotted);
+    return '';
+  }
+  // RSASSA-PSS-params ::= SEQUENCE { hashAlgorithm [0] EXPLICIT
+  // AlgorithmIdentifier DEFAULT sha1, ... }; absent, the hash is SHA-1,
+  // which is not this function's question.
+  const params = derElementAt(der, oid.end, algorithm.end);
+  const first = params && params.tag === 0x30
+    ? derElementAt(der, params.start, params.end) : null;
+  const hashAlgorithm = first && first.tag === 0xa0
+    ? derElementAt(der, first.start, first.end) : null;
+  const hashOid = hashAlgorithm && hashAlgorithm.tag === 0x30
+    ? derElementAt(der, hashAlgorithm.start, hashAlgorithm.end) : null;
+  const hash = hashOid && hashOid.tag === 0x06
+    ? CERT_224_HASHES[derOidText(der, hashOid.start, hashOid.end)] || ''
+    : '';
+  log.debug("Leaving certificate224BitSignature(). RSASSA-PSS " +
+            (hash || 'over another hash'));
+  return hash;
+}
+
 /**
  * Reads one certificate's facts: the one reader every page, the inventory and
  * the field checks use.
@@ -28061,6 +28194,7 @@ module.exports = {
   CERTIFICATE_UNDERSTOOD_CRITICAL: CERTIFICATE_UNDERSTOOD_CRITICAL,
   FIELD_CHECK_CODES: FIELD_CHECK_CODES,
   certificateFacts: certificateFacts,
+  certificate224BitSignature: certificate224BitSignature,
   certificateFieldProblems: certificateFieldProblems,
   certificateFieldProblem: certificateFieldProblem,
   certificateNameMatches: certificateNameMatches,

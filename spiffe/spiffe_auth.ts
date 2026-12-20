@@ -1276,6 +1276,24 @@ class SpiffeAuth {
                                   e.message,
                errorCode: 'STS-SPIFFE-0019' };
     }
+    // A SIGNATURE OVER A 224-BIT HASH IS NOT RELIED ON IN PRODUCT (#3070,
+    // ASVS 5.0.0 11.4.3), as on every other listener that takes a client
+    // certificate (`tls/tls_server.js`, `demoteWeakHashChain()`). The
+    // authority below checks the signature with node's `verify()`, which
+    // accepts sha224WithRSAEncryption and ecdsa-with-SHA224, and OpenSSL's
+    // handshake allowed it too. Only the leaf: this check walks no chain, and
+    // the authority it is matched against is an anchor. Development is
+    // unchanged.
+    const weakHash = this.deps.mode.usesBrokenAlgorithms() ? ''
+      : crypto.certificate224BitSignature(leaf);
+    if (weakHash) {
+      log.debug('Leaving SpiffeAuth.verifyPresentedCertificate(). Signed ' +
+                'over ' + weakHash + '.');
+      return { ok: false,
+               reason: 'The presented SVID is signed over ' + weakHash +
+                 ', a 224-bit hash, which this service does not rely on.',
+               errorCode: 'STS-SPIFFE-0160' };
+    }
     // The clock, with this service's configured skew. An SVID's lifetime is
     // short — an hour by default — so a client whose clock is a few minutes out
     // meets this constantly, and a refusal that does not name the skew reads as
