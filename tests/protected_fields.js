@@ -608,6 +608,58 @@ async function sectionsIn(t, mode) {
     roles.removeOwner('SECURITY_ADMIN', ownerDn ? ownerDn.dn : '');
     roles.remove(owned);
 
+    // D16–D17. AND A GROUP THEY OWN (rcbj, 2026-12-19): an owner changes
+    // its members; the Security Administrator's roster group stays closed
+    // to its owners.
+    const teamOwner = ldap.addGroupOwner(team, own, { actor: 'test' });
+    const withSue = Object.assign(groupAttributes(team),
+      { member: membersOf(team).filter(function (one) {
+        return one !== plain(sue);
+      }).concat([plain(sue)]) });
+    const ownGroup = tryWrite(ownerToken(own), withSue);
+    const strangerGroup = tryWrite(ownerToken('pf-sue-' + mode),
+      Object.assign(groupAttributes(team), { member: membersOf(team)
+        .filter(function (one) {
+          return one !== plain(sue);
+        }) }));
+    t.check(!!teamOwner && teamOwner.ok !== false &&
+            ownGroup.ok !== false &&
+            membersOf(team).indexOf(plain(sue)) >= 0 &&
+            strangerGroup.ok === false &&
+            strangerGroup.reason === 'protected-field' &&
+            membersOf(team).indexOf(plain(sue)) >= 0,
+            'D16. (' + mode + ') the owner of a group changes its members, ' +
+            'and somebody who does not own it is refused',
+            JSON.stringify([teamOwner, ownGroup, strangerGroup]));
+    // Back as section F expects it: sue is not a member.
+    ProtectedFields.asDirectory(function () {
+      return ldap.writeGroupEntry(team, Object.assign(groupAttributes(team),
+        { member: membersOf(team).filter(function (one) {
+          return one !== plain(sue);
+        }) }), 'test');
+    });
+    // The roster's group in this realm's tree, made by the service if the
+    // grant above did not make it here.
+    const rosterDn = groupDn(adminRbac.rosterFor('security').cn);
+    if (!ldap.entries.get(ldap.normalizeDn(rosterDn))) {
+      ldap.writeGroupEntry(rosterDn, { objectClass: ['top', 'groupOfNames'],
+        cn: adminRbac.rosterFor('security').cn, member: [plain(sue)] },
+                           'test');
+    }
+    const secRoster = { dn: rosterDn };
+    const rosterOwner = ldap.addGroupOwner(rosterDn, own, { actor: 'test' });
+    const rosterWrite = ProtectedFields.as(ownerToken(own), function () {
+      return ldap.writeGroupEntry(rosterDn, Object.assign(
+        groupAttributes(rosterDn),
+        { member: membersOf(rosterDn).concat([plain(joe)]) }), 'scim');
+    });
+    t.check(!!rosterOwner && rosterOwner.ok !== false && !!rosterWrite &&
+            rosterWrite.ok === false &&
+            rosterWrite.reason === 'protected-field',
+            'D17. (' + mode + ') an owner of the Security Administrator ' +
+            'group is refused its members',
+            JSON.stringify([secRoster, rosterOwner, rosterWrite]));
+
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(
       accountApi.AccountApi.defaultDeps());

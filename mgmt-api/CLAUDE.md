@@ -3447,9 +3447,14 @@ owners now (`ownership.protectionOf()` empty: not native or built in, not
 authorizing a protected permission, not marked). The gate's owner policy
 decided the same before the handler ran; it is asked again at the write, so
 an owner taken off or a mark set while the request waits is refused its
-write. A role's name, its owners' other objects, and every group's members
-are not covered: a group owner's `member` edits stay refused.
-`tests/protected_fields.js` D10–D15, and `tests/protocol/sts_portal_owner_edits.js`
+write. **A GROUP's owners likewise** (rcbj, 2026-12-19): `member`,
+`uniqueMember` and `memberUid` of one entry in this realm's `ou=groups`
+(`AdminApi.ownerMayChangeGroupMembers()`), the subject owning it and it
+open to its owners now — and never a console roster group (read, write,
+or the Security Administrator's, refused by DN: `ownership.protectionOf()`
+names `admin.readGroup` and `admin.writeGroup` but NOT
+`admin.securityGroup`). A role's or a group's name is not covered.
+`tests/protected_fields.js` D10–D17, and `tests/protocol/sts_portal_owner_edits.js`
 over HTTP. The directory refuses (`STS-LDAP-0308`); `sendJson()` turns any
 4xx answer made after such a refusal into a 403 (`STS-API-0152`), so the
 caller is told it was not allowed rather than given the action's own 400.

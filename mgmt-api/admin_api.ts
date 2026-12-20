@@ -14402,7 +14402,9 @@ class AdminApi {
           return false;
         }
         return AdminApi.ownerMayChangeRoleMembers(String(caller.name || ''),
-                                                  dn, fields);
+                                                  dn, fields) ||
+          AdminApi.ownerMayChangeGroupMembers(String(caller.name || ''),
+                                              dn, fields);
       }
     };
   }
@@ -14477,6 +14479,58 @@ class AdminApi {
       answer = false;
     }
     log.debug("Leaving AdminApi.ownerMayChangeRoleMembers(). " + answer);
+    return answer;
+  }
+
+  /**
+   * The same for a GROUP the owner owns (rcbj, 2026-12-19): the write
+   * changes only `member`, `uniqueMember` and `memberUid` of one entry in
+   * this realm's `ou=groups`; the group is not a console roster group (the
+   * Security Administrator's included, which `ownership.protectionOf()`
+   * does not name), the person owns it now and it is open to its owners
+   * now. A fact that cannot be read answers no.
+   *
+   * @param username - the token's subject
+   * @param dn - the entry's DN
+   * @param fields - the protected fields the write changes, lower-cased
+   * @returns true when it is an owner's change to their own group
+   */
+  static ownerMayChangeGroupMembers(username: string, dn: string,
+                                    fields: string[]): boolean {
+    log.debug("Entering AdminApi.ownerMayChangeGroupMembers().");
+    const members = ['member', 'uniquemember', 'memberuid'];
+    if (!username || !fields.length || !fields.every(function (one) {
+      return members.indexOf(String(one).toLowerCase()) >= 0;
+    })) {
+      log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). Not " +
+                "only members.");
+      return false;
+    }
+    let answer = false;
+    try {
+      const ldap = require('../ldap/ldap_server');
+      const target = ldap.normalizeDn(String(dn));
+      const parent = target.slice(target.indexOf(',') + 1);
+      // A roster group is known by its cn in every realm's tree, as
+      // `ownership`'s granting groups are.
+      const rosters = ['read', 'write', SecurityOperations.ROSTER_ROLE]
+        .map(function (role) {
+          const roster = rbac.rosterFor(role);
+          return roster && roster.cn
+            ? ldap.normalizeDn('cn=' + roster.cn + ',' + ldap.groupsDn())
+            : '';
+        });
+      answer = target.indexOf(',') > 0 &&
+        parent === ldap.normalizeDn(ldap.groupsDn()) &&
+        rosters.indexOf(target) < 0 &&
+        ownership.owns(username, 'group', String(dn)) === true &&
+        ownership.protectionOf('group', String(dn)).length === 0;
+    } catch (e) {
+      log.debug("Caught in AdminApi.ownerMayChangeGroupMembers(): " +
+                ((e && e.message) || e));
+      answer = false;
+    }
+    log.debug("Leaving AdminApi.ownerMayChangeGroupMembers(). " + answer);
     return answer;
   }
 
