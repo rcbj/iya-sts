@@ -128,12 +128,12 @@
     "text": "Quiconque les détient peut créer, modifier et supprimer des comptes chez le fournisseur d’identité distant. Scellés au repos lorsque les clés sont persistées et MASQUÉS à tout lecteur, comme l’identifiant d’une destination de secrets : ouverts uniquement pour la requête qui les utilise."
   },
   "encryption.classes.16.what": {
-    "en": "21f9b2a70d049b08",
-    "text": "Les paires de clés de signature d’assertion que `/admin/pki` émet pour une PERSONNE — `stsAssertionPrivateKey` (2026-09-11) et, pour RFC 7522, `stsSamlAssertionPrivateKey` (2026-09-13)"
+    "en": "bf8606e15b92e193",
+    "text": "La moitié privée d’une paire de clés de signature d’assertions qu’une version ANTÉRIEURE a émise pour une PERSONNE — `stsAssertionPrivateKey` et, pour la RFC 7522, `stsSamlAssertionPrivateKey`. Depuis #3036, la paire de clés d’une personne est remise une seule fois et sa moitié privée n’est pas stockée"
   },
   "encryption.classes.16.why": {
-    "en": "bf3106460f293d79",
-    "text": "Le même mécanisme que celui de l’application ci-dessus, et délibérément pas un nouveau, avec une différence qui tient aux deux détenteurs : la clé privée d’une application est OUVERTE pour un lecteur passé par `applications.js`, et rien n’affiche l’entrée d’une personne par un module qui ouvrirait la sienne — celle-ci est donc remise UNE SEULE FOIS, par l’acte qui la crée, et n’est plus ensuite que du texte chiffré partout. L’alternative était une page de console qui afficherait la clé privée d’une personne à chaque visite."
+    "en": "872f5df65ed47dd8",
+    "text": "Le même mécanisme que celui de l’application ci-dessus. Rien ne l’ouvre pour s’en servir : seules les portes d’émission et de révocation, pour savoir à quelle paire de clés une valeur appartient afin de la garder ou de l’écarter. Une copie est laissée en place plutôt que supprimée à la mise à niveau, par décision du propriétaire sur #3036, et part avec sa paire de clés."
   },
   "encryption.classes.17.what": {
     "en": "fb498dbfc77eeee5",

@@ -20,8 +20,9 @@
 // **THE KEYS ARE SEALED FOR REAL HERE, OR THE TEST PROVES NOTHING.** In
 // development mode the key-encryption key does not persist, so `write()`
 // stores the private half in the clear and nothing would ever be opened
-// whatever the reader did. `writeSealed()` seals with a stand-in for the
-// length of the write — `tests/certificate_listing_bounds.js`'s method — and
+// whatever the reader did. And since #3036 `write()` stores no person's
+// private half at all, so `writeSealed()` puts on the entry what an earlier
+// version left there — the private half sealed in a stand-in envelope — and
 // the stand-in `keystore.open()` below COUNTS: the assertion is that the
 // verification, the record and both profiles' issuer lookups made no call
 // to it at all, and that the record carries no `privateKeyPem` while still
@@ -79,26 +80,30 @@ function signJws(header, payload, privateKeyPem) {
   return signing + '.' + b64u(sig);
 }
 
-// Writes an issued key pair with its private half SEALED, as it is wherever
-// the key-encryption key persists. The seal is a stand-in for the length of
-// the write only.
+// Writes an issued key pair, then puts on the entry what an EARLIER version
+// left there: its private half sealed (the stand-in envelope) and a record
+// without #3036's `privateKeyKept: false`. No door of this version stores a
+// person's private half any more (#3036), and the readers this file is about
+// have to be shown NOT opening one that is there.
 function writeSealed(name, record, purpose) {
   log.debug("Entering writeSealed().");
-  const persists = keystore.persists;
-  const seal = keystore.seal;
-  keystore.persists = function () {
-    return true;
-  };
-  keystore.seal = function (plain) {
-    return '$aesgcm$' + Buffer.from(String(plain)).toString('base64');
-  };
-  try {
-    return personAssertions.write(name, record, { purpose: purpose });
-  } finally {
-    keystore.persists = persists;
-    keystore.seal = seal;
-    log.debug("Leaving writeSealed().");
-  }
+  const written = personAssertions.write(name, record, { purpose: purpose });
+  const names = { jwt: ['stsassertionprivatekey', 'stsassertionkeypair'],
+                  saml: ['stssamlassertionprivatekey',
+                         'stssamlassertionkeypair'] }[purpose];
+  const found = ldap.locateEntry(name);
+  const attrs = (found && found.stored && found.stored.attributes) || {};
+  let id = null;
+  attrs[names[1]] = (attrs[names[1]] || []).map(function (text) {
+    const one = JSON.parse(String(text));
+    delete one.privateKeyKept;
+    id = one.id;
+    return JSON.stringify(one);
+  });
+  attrs[names[0]] = ['$aesgcm$' + Buffer.from(JSON.stringify({
+    id: id, pem: record.privateKeyPem })).toString('base64')];
+  log.debug("Leaving writeSealed().");
+  return written;
 }
 
 // Runs `fn` with a `keystore.open()` that opens what the stand-in sealed and
@@ -152,7 +157,7 @@ async function run(t) {
   const wroteJwt = writeSealed(NAME, jwt.issued, 'jwt');
   const wroteSaml = writeSealed(NAME, saml.issued, 'saml');
   t.check(wroteJwt.ok && wroteSaml.ok,
-          'and both are written with the private half SEALED',
+          'and both carry the SEALED private half an earlier version left',
           (wroteJwt.errors || []).concat(wroteSaml.errors || []).join(' '));
 
   const record = jwt.issued;

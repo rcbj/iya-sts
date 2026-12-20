@@ -10368,8 +10368,9 @@ const CODES = [
   { code: 'STS-OAUTH-0086',
     summary: 'A person\'s RFC 7523 private key could not be sealed under the ' +
       'key-encryption key; nothing was written and the issued key ' +
-      'pair is lost.',
-    spec: '' },
+      'pair is lost. Retired by #3036: a person\'s private half is no ' +
+      'longer stored, so nothing seals it.',
+    spec: '', retired: true },
   { code: 'STS-OAUTH-0087',
     summary: 'An attribute of a person\'s RFC 7523 key pair could not be ' +
       'written to their directory entry; the issued key pair is lost.',

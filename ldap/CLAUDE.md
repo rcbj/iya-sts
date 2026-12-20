@@ -3689,6 +3689,9 @@ hashed, `stsBackupCodes` could be and deliberately is not, and
 key wherever that key outlives the process, in the clear in development where it
 would not survive the restart the entry does, and `/admin/ldap/directory` prints
 whichever of the two it was handed — this module holds no key and never has.
+**Since #3036 nothing writes a new value into it** (a person's private half is
+handed over and not stored); what an earlier version stored stays until its key
+pair is revoked, and the attribute stays in the schema for it.
 The other six are PUBLIC by construction: a certificate, a chain, a JWKS, a kid
 and an expiry are all things a relying party is meant to be given, and the
 declaration is a name.

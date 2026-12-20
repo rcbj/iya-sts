@@ -435,7 +435,7 @@
   "tlsFresh.files": "<code>-key.pem</code> 是未加密的私密金鑰：請將它存放在只有您能讀取的地方。<code>-chain.pem</code> 是您的憑證及其上兩層的憑證授權單位。",
   "tlsFresh.curlTitle": "curl 或 openssl",
   "signingKey.saveHeading": "儲存此 {rfc} 私密金鑰",
-  "signingKey.onlyTime": "<strong>這是唯一一次可以下載它。</strong>私密金鑰以加密方式儲存在您的項目上，本服務中的任何東西——此頁面或管理員——都無法再次提供它。請立即從上方它所在的列下載；如果遺失，請撤銷它並產生新的金鑰組。",
+  "signingKey.onlyTime": "<strong>這是唯一一次可以下載它。</strong>本服務不保存私密金鑰——既不在您的項目上，也不在管理員處——因此任何東西都無法再次提供它。請立即從上方它所在的列下載；如果遺失，請撤銷它並產生新的金鑰組。",
   "signingKey.what": "簽章金鑰能讓某個程式<strong>不透過瀏覽器</strong>代表您行事：指令碼或服務用它簽署一份短效文件，此身分提供者就會交回一個代表您的存取權杖。不需輸入密碼，也不會顯示登入畫面——簽章就是全部。",
   "signingKey.aboutTitle": "簽章金鑰的用途",
   "signingKey.twoKinds": "共有兩種，每種文件格式各一，而且它們是<strong>各自獨立的金鑰組</strong>：RFC 7523 的 <em>JWT bearer 授權許可</em>簽署 JSON Web Token，RFC 7522 的 <em>SAML 2.0 bearer 授權許可</em>簽署 SAML 斷言。為其中一種簽發的金鑰會被另一種拒絕。本服務從各自的憑證授權單位簽發每組金鑰，將公開的那一半保存在您的項目上用於核對簽章，並將私密的那一半交給您一次。",

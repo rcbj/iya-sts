@@ -2134,7 +2134,7 @@ Raised from: oauth-oidc/, common/person_assertions.js.
 | `STS-OAUTH-0083` | The used-assertion history for the realm holds oauth2.assertionReplayCacheSize unexpired rows, so a new SAML assertion was refused rather than a live row forgotten. | invalid_grant (HTTP 400) or invalid_client (HTTP 401) |
 | `STS-OAUTH-0084` | The person-assertion register was handed an incomplete directory slot at startup and refused it whole, so no person can hold an RFC 7523 key pair in this process. | — |
 | `STS-OAUTH-0085` | A person's RFC 7523 key pair could not be stored because this process has no directory. | — |
-| `STS-OAUTH-0086` | A person's RFC 7523 private key could not be sealed under the key-encryption key; nothing was written and the issued key pair is lost. | — |
+| `STS-OAUTH-0086` *(retired)* | A person's RFC 7523 private key could not be sealed under the key-encryption key; nothing was written and the issued key pair is lost. Retired by #3036: a person's private half is no longer stored, so nothing seals it. | — |
 | `STS-OAUTH-0087` | An attribute of a person's RFC 7523 key pair could not be written to their directory entry; the issued key pair is lost. | — |
 | `STS-OAUTH-0088` | A person's sealed RFC 7523 private key will not open under this process's key-encryption key (it was sealed under a different one). | — |
 | `STS-OAUTH-0089` *(retired)* | Taking a person's RFC 7523 key pair off was refused: this process has no directory, or no person was named. Retired 2026-11-03 (#1290): a person's key pair is revoked, not taken off. | — |
