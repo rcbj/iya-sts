@@ -116,6 +116,12 @@
 //     the .0 folder otherwise, and the one place that decides it is here,
 //     for prepare-release.sh and both of build-container.yml's readers.
 //
+//   node release-prepare-notes.js title RELEASE VERSION
+//
+//     Prints the GitHub release's title, `vRELEASE (VERSION)`, with ` LTS`
+//     after it when RELEASE's line has `lts: true` in docs/_data/versions.yml
+//     (#2992). build-container.yml's *Publish the GitHub release* reads it.
+//
 // A LEAF that requires only node's own modules, because it runs on the
 // workstation that prepares the release, where tests/node_modules may not
 // be installed; its log goes to STDERR. `tests/prepare_release.js` holds it.
@@ -172,6 +178,8 @@ const PRERELEASE_MARKER = '*Prerelease: not yet published.*';
 // one page per release of every line, beside index.md, which lists them
 // (docs/CLAUDE.md, *Release notes*). Relative to the repository's top.
 const RELEASE_PAGES = 'docs/release-notes';
+// The documentation versions, whose `lts: true` titleOf() reads.
+const VERSIONS_FILE = 'docs/_data/versions.yml';
 
 /**
  * A release's page before it has any notes: the front matter the site's
@@ -1271,6 +1279,43 @@ function pageOf(release) {
 }
 
 /**
+ * The title of a release's GitHub release: `vM.N.O (VERSION)`, and ` LTS`
+ * after it when the release's line is a long-term support line (#2992,
+ * rcbj 2026-12-19/20: "add the word LTS"). The line is the row of
+ * docs/_data/versions.yml whose `label` is "M.N.x", and it is LTS when that
+ * row carries `lts: true`. The rows are one flow mapping per line, written
+ * here, so a line is read with a pattern rather than a YAML parser (this
+ * file is a leaf, see its header). A tree without the file (a maintenance
+ * branch cut before #2992) or without the row answers no LTS: the title is
+ * what it always was.
+ * @param {string} release - M.N.O
+ * @param {string} version - M.N.O.<build>
+ * @param {string} [file] - the versions file; docs/_data/versions.yml
+ * @returns {string} the title, or '' when either argument is malformed
+ */
+function titleOf(release, version, file) {
+  log.debug('Entering titleOf().');
+  if (!RELEASE.test(String(release || '')) ||
+      String(version || '').indexOf(release + '.') !== 0 ||
+      !/^[0-9]+$/.test(String(version).slice(release.length + 1))) {
+    log.debug('Leaving titleOf(). Malformed.');
+    return '';
+  }
+  const where = file || VERSIONS_FILE;
+  const line = release.replace(/\.[0-9]+$/, '') + '.x';
+  let lts = false;
+  if (fs.existsSync(where)) {
+    lts = fs.readFileSync(where, 'utf8').split('\n').some(function (l) {
+      return /^-\s*\{/.test(l) &&
+        l.indexOf('label: "' + line + '"') >= 0 &&
+        /[{,]\s*lts:\s*true\s*[,}]/.test(l);
+    });
+  }
+  log.debug('Leaving titleOf().');
+  return 'v' + release + ' (' + version + ')' + (lts ? ' LTS' : '');
+}
+
+/**
  * The command line.
  * @param {string[]} args - the arguments after the script's name
  * @returns {number} the exit status
@@ -1287,6 +1332,17 @@ function main(args) {
     }
     process.stdout.write(found + '\n');
     log.debug('Leaving main(). Page.');
+    return 0;
+  }
+  if (cmd === 'title') {
+    const got = titleOf(String(args[1] || ''), String(args[2] || ''));
+    if (!got) {
+      log.info('usage: title M.N.O M.N.O.<build>');
+      log.debug('Leaving main(). Usage.');
+      return 2;
+    }
+    process.stdout.write(got + '\n');
+    log.debug('Leaving main(). Title.');
     return 0;
   }
   if (cmd === 'backports') {
@@ -1307,7 +1363,8 @@ function main(args) {
     log.info('usage: fold PAGE M.N.O ROOT | gather PAGE M.N.O LINE ' +
              'PRS_JSON ROOT DEVELOP_PRS_JSON [--allow-owed|--] ' +
              '[PAGE_PATH] | section PAGE M.N.O | page M.N.O | ' +
-             'backports ROOT M.N.x | prerelease PAGE M.N.O SECTION_FILE | ' +
+             'backports ROOT M.N.x | title M.N.O VERSION | ' +
+             'prerelease PAGE M.N.O SECTION_FILE | ' +
              'stale PAGE M.N.O PRS_JSON [EXCLUDE]');
     log.debug('Leaving main(). Usage.');
     return 2;
@@ -1422,7 +1479,7 @@ module.exports = { KINDS, SECTION_GROUPS, PRERELEASE_MARKER, parseFragment,
   intoGroups, grouped, fragmentsIn, render, sectionOf, fold, bodyNote,
   otherPatchNotes, gather,
   prerelease, stale, backportsTo, section, allFragments, pageOf, lineOf,
-  skeleton, rebase, isNotesPage, RELEASE_PAGES, main };
+  skeleton, rebase, isNotesPage, RELEASE_PAGES, titleOf, main };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
