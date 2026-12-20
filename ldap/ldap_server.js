@@ -4387,6 +4387,80 @@ function generalizedTime(when) {
 }
 
 // ---------------------------------------------------------------------------
+// ONE INSTANT FOR A CREATE (#3093, 2026-12-20).
+//
+// RFC 7643 section 3.1: a resource that has never been modified since its
+// creation has a `lastModified` equal to its `created`, and over SCIM those
+// are this entry's modifyTimestamp and createTimestamp (`scim_map.ts`). Both
+// are whole seconds, so two readings of the clock for one create differ only
+// when they fall either side of a second boundary — which is why
+// scim2/test-suite's created_equals_lastModified failed one run in many.
+// There were two such readings in every create, and each is answered here:
+//
+//   * A WRITER THAT READ THE CLOCK TWICE. writePerson(), writeGroupEntry()
+//     and eighteen writers of the same shape took `created` before
+//     putEntry() and the modifyTimestamp after it. A new entry now gets the
+//     one instant for both (`stampWritten()`); a replace of an entry that is
+//     there still stamps the moment of the replace.
+//   * A CREATE MADE OF SEVERAL WRITES. A SCIM create is createUser(), which
+//     may fill the persona's values, then writePerson() merging the
+//     resource over it, then the credential claim fill; a sign-in's create
+//     is putEntry() and three fills. Each of those is the creation's own
+//     second half, not a modification of what was created, so a caller that
+//     says so (`completesCreate`) keeps the modifyTimestamp at the
+//     createTimestamp (`stampModified()`) — only while the entry still says
+//     it was never modified. All of it is synchronous, so nothing else can
+//     write in between in this process; a write replicated from another
+//     node arrives on a later turn and has moved the stamp, which turns the
+//     exception off and leaves the clock's reading, as it should.
+//
+// `modifiedAt`, the row's own record of its last write, is left as it was:
+// the cluster's merge orders two copies by it (`directory_merge.js`), and the
+// later write IS the later one.
+// ---------------------------------------------------------------------------
+
+// Whether an entry's attributes say it was never modified since its
+// creation: both stamps there, and equal.
+function neverModified(attributes) {
+  log.debug('Entering neverModified().');
+  const created = ((attributes || {}).createtimestamp || [])[0];
+  const modified = ((attributes || {}).modifytimestamp || [])[0];
+  const answer = !!created && modified === created;
+  log.debug('Leaving neverModified(). ' + answer);
+  return answer;
+}
+
+// The two stamps of a whole-entry write: `created` is the entry's creation
+// instant (the existing entry's, or this write's for a new one), and
+// `keepCreated` says the write is a creation, so the modifyTimestamp is that
+// same instant rather than a second reading of the clock.
+function stampWritten(stored, created, keepCreated) {
+  log.debug('Entering stampWritten(). dn=' + (stored && stored.dn));
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [keepCreated && created
+    ? created : generalizedTime()];
+  log.debug('Leaving stampWritten().');
+}
+
+// The modifyTimestamp of a fill or a merge onto an entry that is there:
+// now, unless the caller says this write completes the entry's own creation
+// and the entry has not been modified since. `now` is the caller's reading
+// where it has one, so a fill that stamps another attribute with it keeps
+// the two equal.
+function stampModified(stored, completesCreate, now) {
+  log.debug('Entering stampModified(). dn=' + (stored && stored.dn));
+  if (completesCreate && neverModified(stored.attributes)) {
+    stored.attributes.modifytimestamp =
+      [stored.attributes.createtimestamp[0]];
+    log.debug('Leaving stampModified(). Part of the create.');
+    return;
+  }
+  stored.attributes.modifytimestamp = [now || generalizedTime()];
+  log.debug('Leaving stampModified().');
+}
+
+// ---------------------------------------------------------------------------
 // Reading and writing entries.
 // ---------------------------------------------------------------------------
 
@@ -8697,7 +8771,9 @@ function applyFederatedAttributes(stored, info, how) {
               'this.');
     return false;
   }
-  stored.attributes.modifytimestamp = [now];
+  // The partner's values on a person this sign-in created are the create's
+  // own (#3093): see stampModified().
+  stampModified(stored, !!(how && how.created), now);
   log.info('ldap: ' + stored.dn + ' records a federated sign-in through ' +
            federated.id + (federated.peer ? ' (' + federated.peer + ')' : '') +
            '. ' +
@@ -8725,7 +8801,7 @@ function applyFederatedAttributes(stored, info, how) {
   return true;
 }
 
-function applyAuthenticationFactors(stored, info) {
+function applyAuthenticationFactors(stored, info, how) {
   log.debug('Entering applyAuthenticationFactors(). dn=' +
             (stored && stored.dn));
   if (!stored) {
@@ -8765,7 +8841,9 @@ function applyAuthenticationFactors(stored, info) {
     log.debug('Leaving applyAuthenticationFactors(). It already said this.');
     return false;
   }
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // `how.created`: the factors of the sign-in that created this person are
+  // the create's own (#3093), as the partner's values are.
+  stampModified(stored, !!(how && how.created));
   log.info('ldap: ' + stored.dn + ' records authentication with ' +
            (amr.length ? amr.join(', ') : acr) + '; mfaAuthenticated is ' +
            flag + '.');
@@ -9460,12 +9538,12 @@ function autoCreateUser(detail) {
   // It runs after putEntry() rather than being folded into the attributes above
   // because it fills only what is ABSENT, and the plan's own attributes — uid,
   // cn, sn, the certificate's RDNs — are the ones that must win.
-  applyVcAttributes(created, personaName);
+  applyVcAttributes(created, personaName, { completesCreate: true });
   // Before the audit row below, so that the attributes it lists are the ones
   // the entry actually has. On a PASSWORDLESS WebAuthn sign-in this is what
   // says the single factor was a key rather than a password, on an entry that
   // exists because that sign-in was an authentication in its own right.
-  applyAuthenticationFactors(created, info);
+  applyAuthenticationFactors(created, info, { created: true });
   // Last, for applyVcAttributes()'s sake: see the note on the returning-person
   // branch above. What a foreign identity provider asserted about somebody
   // beats what this service invented for them.
@@ -9913,7 +9991,7 @@ function createUser(name, options) {
   // overwrite what was typed — but it would fill in every field the operator
   // deliberately left blank, which is the same lie by a slower route.
   if (invent) {
-    applyVcAttributes(created, wanted);
+    applyVcAttributes(created, wanted, { completesCreate: true });
   }
   // AN ADDRESS THE CALLER SUPPLIED (#64) — typed on the console, sent to
   // /admin-api or over SCIM — is verified; one `namePlan()` invented is not.
@@ -10014,7 +10092,7 @@ function createUser(name, options) {
 //     the row that carries the username is skipped for those. Everything else
 //     is invented from the DN string quite happily; it is only a seed.
 // ---------------------------------------------------------------------------
-function applyVcAttributes(stored, key) {
+function applyVcAttributes(stored, key, how) {
   log.debug('Entering applyVcAttributes(). dn=' + (stored && stored.dn));
   if (!stored) {
     log.debug('Leaving applyVcAttributes(). There is no entry.');
@@ -10058,7 +10136,9 @@ function applyVcAttributes(stored, key) {
               'credential claim set asks for.');
     return false;
   }
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // `how.completesCreate`: a fill the create of this entry runs is the
+  // create's own, not a modification of it (#3093, stampModified()).
+  stampModified(stored, !!(how && how.completesCreate));
   // ---------------------------------------------------------------------
   // ONE `touchDirectory()` FOR ONE LOGICAL CHANGE, and it used to be one PER
   // ATTRIBUTE — nine of them for a person who arrived with nothing.
@@ -10251,9 +10331,11 @@ function populateVcAttributes() {
  * sweep would.
  *
  * @param dn - the entry's DN
+ * @param how - `completesCreate` where the fill is the last write of the
+ * request that created the entry (a SCIM create, #3093)
  * @returns `{ examined, changed, values }`
  */
-function populateVcAttributesAt(dn) {
+function populateVcAttributesAt(dn, how) {
   log.debug('Entering populateVcAttributesAt(). dn=' + dn);
   const stored = getEntry(dn);
   if (!stored) {
@@ -10268,7 +10350,7 @@ function populateVcAttributesAt(dn) {
     return { examined: 0, changed: 0, values: 0 };
   }
   const before = Object.keys(stored.attributes).length;
-  const changed = applyVcAttributes(stored, personaKeyOf(stored));
+  const changed = applyVcAttributes(stored, personaKeyOf(stored), how);
   const values = Object.keys(stored.attributes).length - before;
   log.debug('Leaving populateVcAttributesAt(). ' + (changed ? 1 : 0) +
             ' entry changed, ' + values + ' value(s).');
@@ -15181,9 +15263,7 @@ function writeKerberosTrustEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'kerberos trusts' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeKerberosTrustEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -15240,9 +15320,7 @@ function writeClaimProviderEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'claimproviders' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeClaimProviderEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -15302,9 +15380,7 @@ function writeAttributeSourceEntry(cn, attributes) {
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin :
                                                 'attributesources' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeAttributeSourceEntry(). ' +
             (existing ? 'Replaced.' : 'Created.'));
   return true;
@@ -15883,9 +15959,7 @@ function writeDeviceEntry(id, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : 'device' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   noteDeviceIndexWrite(stored, indexWasCurrent);
   log.debug('Leaving writeDeviceEntry(). ' + (existing ? 'Replaced.' :
                                                          'Created.'));
@@ -16240,9 +16314,7 @@ function writeOidfedEntry(cn, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : 'oidfed' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeOidfedEntry(). ' + (existing ? 'Replaced.' :
                                                          'Created.'));
   return true;
@@ -26552,9 +26624,7 @@ function writeApplication(identifier, attributes, options) {
     // request reads, and losing it is a client the token endpoint cannot find.
     observation: !!(existing && options && options.observation)
   });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditDirectory(existing ? 'entry.update' : 'entry.create', dn, attributes,
                  !existing);
   log.debug('Leaving writeApplication(). The entry was ' +
@@ -26780,9 +26850,7 @@ function writeFederation(id, attributes, options) {
                                     'federation',
                             clientCertificateWrite:
                               !!writeOptions.clientCertificateWrite });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditFederationDirectory(existing ? 'entry.update' : 'entry.create', dn,
                            attributes, !existing);
   log.debug('Leaving writeFederation(). The entry was ' +
@@ -26925,9 +26993,7 @@ function writePolicy(name, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
                           { origin: existing ? existing.origin : 'xacml' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePolicy(). The entry was ' +
@@ -27142,9 +27208,7 @@ function writeRole(name, attributes) {
     log.debug('Leaving writeRole(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeRole(). The entry was ' +
@@ -27226,9 +27290,7 @@ function writePasswordPolicy(name, attributes) {
     log.debug('Leaving writePasswordPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePasswordPolicy(). The entry was ' +
@@ -27300,9 +27362,7 @@ function writeAuthnPolicy(name, attributes) {
     log.debug('Leaving writeAuthnPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeAuthnPolicy(). The entry was ' +
@@ -27375,9 +27435,7 @@ function writeServiceAccountPolicy(name, attributes) {
     log.debug('Leaving writeServiceAccountPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeServiceAccountPolicy(). The entry was ' +
@@ -27448,9 +27506,7 @@ function writePasskeyPolicy(name, attributes) {
     log.debug('Leaving writePasskeyPolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePasskeyPolicy(). The entry was ' +
@@ -27521,9 +27577,7 @@ function writeLocalePolicy(name, attributes) {
     log.debug('Leaving writeLocalePolicy(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writeLocalePolicy(). The entry was ' +
@@ -27588,9 +27642,7 @@ function writePolicyEntryIn(containerDn, ou, name, attributes, origin) {
     log.debug('Leaving writePolicyEntryIn(). Refused.');
     return refused;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePolicyEntryIn(). The entry was ' +
@@ -28147,9 +28199,7 @@ function writePep(name, attributes) {
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, Object.assign({ cn: String(name) }, attributes),
                           { origin: existing ? existing.origin : 'xacml' });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePep(). The entry was ' +
@@ -28224,9 +28274,7 @@ function writePepCluster(name, attributes) {
     log.debug('Leaving writePepCluster(). Refused.');
     return false;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   auditPolicyDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        stored.attributes, !existing);
   log.debug('Leaving writePepCluster(). The entry was ' +
@@ -29482,9 +29530,7 @@ function spiffeWrite(containerDn, attributeName, identifier, attributes,
   const created = existing ? existing.createdAt : generalizedTime();
   const stored = putEntry(dn, attributes,
                           { origin: existing ? existing.origin : originLabel });
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   spiffeAuditDirectory(existing ? 'entry.update' : 'entry.create', dn,
                        attributes, !existing);
   log.debug('Leaving spiffeWrite(). The entry was ' +
@@ -31971,7 +32017,9 @@ function sameAttributesApartFromTimestamps(a, b) {
  *
  * @param dn - the entry's DN
  * @param attributes - the whole entry's attributes
- * @param options - `mailSource`, saying who vouches for the address
+ * @param options - `mailSource`, saying who vouches for the address;
+ * `completesCreate`, saying this write is the second half of the create that
+ * made the entry (a SCIM create), so it keeps the creation's instant (#3093)
  * @returns `{ ok: true, created, dn, ... }`, or `{ ok: false, reason }`
  * (`notAPerson`, `full`, `noParent`, `nul` or `operator-code`) marked with
  * its error code
@@ -32023,9 +32071,10 @@ function writePerson(dn, attributes, options) {
       dn: dn
     }, held);
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  // A NEW PERSON'S TWO STAMPS ARE ONE INSTANT (#3093), and so are those of
+  // a person this request is still creating: see stampWritten().
+  stampWritten(stored, created, !existing ||
+    (!!(options && options.completesCreate) && neverModified(before)));
   // Who wrote the address (#64): SCIM says `scim`; see verifyWrittenMail().
   verifyWrittenMail(stored, before, (options && options.mailSource) || '');
   // A REWRITE THAT CHANGED NOTHING IS NOT A MODIFICATION (2026-09-26). SCIM
@@ -33461,9 +33510,7 @@ function writeGroupEntry(dn, attributes, origin) {
     log.debug('Leaving writeGroupEntry(). A value carries a NUL.');
     return stored;
   }
-  stored.createdAt = created;
-  stored.attributes.createtimestamp = [created];
-  stored.attributes.modifytimestamp = [generalizedTime()];
+  stampWritten(stored, created, !existing);
   log.debug('Leaving writeGroupEntry(). The entry was ' +
             (existing ? 'updated.' : 'created.'));
   return { ok: true, created: !existing, dn: stored.dn,
