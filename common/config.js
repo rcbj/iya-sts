@@ -15515,6 +15515,32 @@ const SETTINGS = [
                  'revocation check that needs the chain answers as it would ' +
                  'for a chain it cannot build. 0 never waits.' },
 
+  // THE ESCAPE FROM #3070 (#3081, rcbj 2026-12-20: "give product an escape
+  // setting for SHA-224 client certificates"). Off in every mode; on, it
+  // admits in product what #3070 demoted, at every door it demoted it, with
+  // a warning (STS-TLS-0105). `common/crypto.js`,
+  // `admit224BitClientSignature()`, is the one place it is read. Per
+  // process, as every tls.* row: the listeners belong to no realm.
+  { key: 'tls.acceptSha224ClientCertificates', group: 'TLS',
+    label: 'Accept client certificates signed over SHA-224',
+    env: 'STS_TLS_ACCEPT_SHA224_CLIENT_CERTIFICATES', type: 'bool',
+    dflt: false, runtime: true, perProcess: true,
+    description: 'Whether product mode accepts a TLS client certificate ' +
+                 'chain in which the leaf, or a certificate above it other ' +
+                 'than the anchor, is signed over SHA-224 or SHA3-224, a ' +
+                 'hash with 112 bits of collision resistance where a ' +
+                 'signature needs 256 (ASVS 5.0.0 11.4.3). Off, the ' +
+                 'default, such a chain is treated as unverified ' +
+                 '(STS-TLS-0104), such an X509-SVID is refused ' +
+                 '(STS-SPIFFE-0160) and such a forwarded certificate is ' +
+                 'refused. On, all three accept it, and each certificate ' +
+                 'accepted this way is logged once as weak (STS-TLS-0105). ' +
+                 'It exists only for a partner whose certificate authority ' +
+                 'cannot yet re-issue with SHA-256 or better: leave it off, ' +
+                 'and turn it off again once the partner has re-issued. ' +
+                 'Development mode accepts these chains whatever this ' +
+                 'setting says.' },
+
   { key: 'tls.trustAnchorsFile', group: 'TLS',
     label: 'Client certificate trust anchors file',
     env: 'STS_TLS_TRUST_ANCHORS_FILE', type: 'string', dflt: '',

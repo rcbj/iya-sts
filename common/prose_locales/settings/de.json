@@ -7559,6 +7559,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Eine fortgesetzte TLS-Sitzung übergibt diesem Dienst nur das Clientzertifikat; die Kette, die ihr vollständiger Handshake geprüft hat, wird von dem Knoten repliziert, der sie gesehen hat. Wenn eine Sitzung hier fortgesetzt wird, bevor diese Kette eingetroffen ist, wartet eine Anfrage bis zu dieser Zahl von Millisekunden darauf und zieht unterdessen den Store; danach fährt sie ohne sie fort, und eine Sperrprüfung, die die Kette braucht, antwortet so, wie sie es bei einer Kette täte, die sie nicht aufbauen kann. 0 wartet niemals."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Mit SHA-224 signierte Client-Zertifikate akzeptieren"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "45561842ba369940",
+    "text": "Ob der Produktmodus eine TLS-Client-Zertifikatskette akzeptiert, in der das Endzertifikat oder ein Zertifikat darüber außer dem Vertrauensanker über SHA-224 oder SHA3-224 signiert ist – ein Hash mit 112 Bit Kollisionsresistenz, wo eine Signatur 256 braucht (ASVS 5.0.0 11.4.3). Ausgeschaltet, die Voreinstellung, gilt eine solche Kette als nicht verifiziert (STS-TLS-0104), eine solche X509-SVID wird abgelehnt (STS-SPIFFE-0160), und ein solches weitergeleitetes Zertifikat wird abgelehnt. Eingeschaltet akzeptieren alle drei es, und jedes so akzeptierte Zertifikat wird einmal als schwach protokolliert (STS-TLS-0105). Die Einstellung gibt es nur für einen Partner, dessen Zertifizierungsstelle noch nicht mit SHA-256 oder besser neu ausstellen kann: Lassen Sie sie aus, und schalten Sie sie wieder aus, sobald der Partner neu ausgestellt hat. Der Entwicklungsmodus akzeptiert diese Ketten unabhängig von dieser Einstellung."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "Datei der Vertrauensanker für Clientzertifikate"

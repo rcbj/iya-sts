@@ -3981,7 +3981,9 @@ function nonNistCurvePeerCertificate(socket) {
 // Every reader of a client certificate reads `socket.authorized` after
 // this, the request pool's forwarded flag and LDAPS' `fromSocket()` among
 // them. Development is unchanged (`usesBrokenAlgorithms()`, the predicate
-// #3037's XML rule answers to).
+// #3037's XML rule answers to). `tls.acceptSha224ClientCertificates`, off
+// by default, admits such a link in product with a warning (#3081,
+// `crypto.admit224BitClientSignature()`, STS-TLS-0105).
 //
 // A RESUMED SESSION hands over the leaf alone, with OpenSSL's verdict of the
 // full handshake, so an Intermediate's signature cannot be asked again. The
@@ -4026,12 +4028,15 @@ function demoteWeakHashChain(socket, read, label) {
   let problem = '';
   relied.some(function (cert, depth) {
     const hash = stsCrypto.certificate224BitSignature(cert);
-    if (hash) {
+    // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a warning.
+    const refused = !!hash &&
+      !stsCrypto.admit224BitClientSignature(cert, hash, label);
+    if (refused) {
       problem = (depth ? 'the certificate at depth ' + depth : 'the leaf') +
         ' (' + String(cert.subject).replace(/\n/g, ', ') + ') is signed ' +
         'over ' + hash;
     }
-    return !!hash;
+    return refused;
   });
   let code = 'STS-TLS-0104';
   if (!problem && resumed && revocationStatus.rememberedHold(leafRaw) ===

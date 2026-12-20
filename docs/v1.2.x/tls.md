@@ -211,9 +211,23 @@ after the handshake instead:
   [trusted proxy](#reverse-proxies-and-load-balancers) is refused for the
   same reason, and the reason is named in the log line.
 
-No setting admits these hashes in product. Development mode accepts them,
-as it did before. Re-issue the certificate, or the intermediate CA
-certificate, with SHA-256 or better.
+Re-issue the certificate, or the intermediate CA certificate, with SHA-256
+or better. Development mode accepts these chains, as it did before.
+
+**One setting admits them in product: `tls.acceptSha224ClientCertificates`,
+off by default in every mode** (#3081). It is for a partner whose
+certificate authority cannot re-issue yet. Leave it off, and turn it off
+again once the partner has re-issued. While it is on:
+
+* every place listed above accepts these chains: the listeners, the SPIRE
+  Server API and the Broker API, and a forwarded certificate;
+* each certificate accepted this way is still logged as weak
+  (`STS-TLS-0105`), once per certificate and process, with its SHA-256
+  fingerprint, so the log shows which partner still depends on it;
+* turning it off applies to the next full handshake. A session resumed from
+  a handshake made while it was on keeps that verdict until it expires,
+  unless the leaf itself is signed over a 224-bit hash, which is checked
+  again on every connection.
 
 ### The server certificate
 
@@ -853,7 +867,7 @@ The record of each item below, with why it is missing and whether it is coming, 
 | Revocation (`pki.revocationCheck=auto`) | **soft-fail**: revoked is refused, an undeterminable status is accepted and reported | **hard-fail**: an undeterminable status is refused too |
 | OCSP stapling (`tls.ocspStapling=auto`) | off | **on**: every listener staples its certificate's status |
 | Which realm's mode decides the truststore | the **default** realm's, because the anchors are one list for the whole process | the same |
-| A client certificate chain signed over SHA-224 or SHA3-224 | verifies, as OpenSSL decides | **unverified** (`STS-TLS-0104`); see [Client certificates signed over SHA-224](#client-certificates-signed-over-sha-224) |
+| A client certificate chain signed over SHA-224 or SHA3-224 | verifies, as OpenSSL decides | **unverified** (`STS-TLS-0104`), unless `tls.acceptSha224ClientCertificates` is on; see [Client certificates signed over SHA-224](#client-certificates-signed-over-sha-224) |
 
 Everything else — the certificate, the sign-in order, the identity gate, the
 refusal of an application's certificate — is the same in both modes. See

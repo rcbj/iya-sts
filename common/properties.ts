@@ -184,6 +184,9 @@ class CommonProperties {
   static readonly TOTP_VERDICTS_MAX = 20000;
   // common/crypto.js
   static readonly XML_RSA_FLOOR_LOG_LIMIT = 256;
+  // common/crypto.js: the client certificates admitted over a 224-bit hash
+  // already announced (#3081)
+  static readonly WEAK_HASH_ADMITTED_ENTRIES = 1024;
   // common/crypto.js
   static readonly PEER_RSA_RFC_BITS = 2048;
   // common/crypto.js

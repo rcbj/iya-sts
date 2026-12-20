@@ -3769,7 +3769,9 @@ const REQUIREMENTS = [
              'a warning logged once (STS-KEYS-0276). A TLS client ' +
              'certificate chain with a SHA-224 or SHA3-224 signature is ' +
              'treated as unverified (STS-TLS-0104), and such an X509-SVID ' +
-             'is refused (STS-SPIFFE-0160).',
+             'is refused (STS-SPIFFE-0160), unless ' +
+             'tls.acceptSha224ClientCertificates is on, when each is ' +
+             'accepted and logged once as weak (STS-TLS-0105).',
     where: 'saml/document_settings.ts, saml/saml2_sso.ts, common/crypto.js, ' +
            'common/signature_policy.ts, common/pki.js, ' +
            'common/applications.js, scim/scim_auth.ts, tls/tls_server.js, ' +
