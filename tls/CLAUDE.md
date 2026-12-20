@@ -1087,18 +1087,38 @@ under the new Root in the same act* (`docs/v1.2.x/pki.md`), so this was a
 defect and not a contract the job had to wait out.
 
 **The fix is the settings catch-up's shape (`request_pool.js`,
-`SETTINGS_HEADER`) for a different row.** A worker marks an answer during
-which it saved the service Root's or the process branch's row
-(`keystore.listenerHierarchyGeneration()`, read by `request_worker.ts`'s
-`markListenerAnswer()`) with `x-sts-pool-listener-root`, the SHA-256
-fingerprint of the Root it holds then. The front holds that answer
-(`holdForListener()`): it reads both rows from the store, runs one listener
-pass, and asks `listenerChainsTo(fingerprint)` — the Root held here IS that
-one, and `strandedListenerCertificates()` is empty — looking again every
+`SETTINGS_HEADER`) for a different row.** A save of the service scope's row
+whose Root certificate differs from the one held tells the keystore's
+observer (`keystore.onListenerRootSaved()`), which `request_worker.ts`'s
+`installListenerRootMarker()` installs: it flags the answer of THE REQUEST
+THAT MADE THE SAVE, found through its own async context (`currentResponse`,
+the revoking marker's arrangement), and that answer's `writeHead()` carries
+`x-sts-pool-listener-root`, the SHA-256 fingerprint of the Root the worker
+holds then. The front holds it (`holdForListener()`): it reads both rows
+from the store, runs one listener pass, and asks
+`listenerChainsTo(fingerprint)` — the Root held here IS that one, and
+`strandedListenerCertificates()` is empty — looking again every
 `LISTENER_HOLD_RETRY_MS` until `LISTENER_HOLD_MS` (20 s, under the 30 s
 branch fallback) runs out, when it forwards the answer anyway under
 `STS-WORKER-0060`. It never builds a branch: the pass is the
 `buildBranch: false` one. `tests/front_listener_hold.js` holds both halves.
+
+**Three things the first version got wrong (the review of #3103).**
+* **It held answers that had nothing to do with it.** The mark was a
+  process-wide count of saves of the service and process rows, so a token
+  or a SCIM write merely in flight beside a build-root, or an answer during
+  which `adoptPki()` re-asserted a stale copy, waited with it. Now only the
+  saving request is marked, and only when the Root `/pki/ca/service/root.cer`
+  would serve has changed: a branch, a re-assert or a CRL number marks
+  nothing, and a job's save has no answer to mark.
+* **Every held answer ran its own loop.** Answers held for one Root now
+  share ONE wait (`sharedListenerWait()`), as `catchUpOnSettings()` shares
+  one catch-up; one that joins late shares its deadline.
+* **The budget was read only between looks.** A store read that stalled
+  (`applyStoredChange()`'s own-write rounds, an untimed `loadKey()`) held a
+  look, and the answer, without limit, and `STS-WORKER-0060` was never
+  logged. Each step of a look is now bounded by the time left
+  (`withinMs()`, a timeout cleared when the step settles).
 
 **What it does not cover is another NODE.** Each node re-issues its own
 listener when the two rows reach it through the change log, and no answer of

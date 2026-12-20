@@ -19,19 +19,26 @@
 // LISTENER_ROOT_HEADER block argues the fix; this holds each half:
 //
 //   A. the header is spelt alike by the worker and the pool;
-//   B. a worker's answer is marked with the Root's fingerprint when the
-//      keystore's listener generation moved while it was answered, and not
-//      otherwise, nor when the worker holds no Root;
+//   B. an answer whose request was flagged as having saved a new service
+//      Root carries the Root's fingerprint, an unflagged one nothing, and a
+//      worker holding no Root marks nothing;
 //   C. in a CHILD with a real hierarchy (it replaces the Root, which
-//      `run.js`'s one process must not see): the generation moves on a save
-//      of the Root's or the process branch's row; `tls.listenerChainsTo()`
-//      is true for the Root held and the listener under it, false for a Root
-//      the listener does not chain to and for a Root not held; the front
-//      holds a marked answer while its listener waits for the branch,
-//      reads both rows from the store on every look, builds no branch of its
-//      own, and forwards the answer once the branch has arrived and the
-//      listener is re-issued under it; an unmarked answer goes at once; and
-//      a hold for a Root that never comes runs out and says so.
+//      `run.js`'s one process must not see), with the worker's keystore
+//      observer installed:
+//      - the request that replaces the Root is marked, and a request in
+//        flight BESIDE it is not, nor one that saves only the process
+//        branch (the review of #3103: a process-wide counter marked both);
+//      - `tls.listenerChainsTo()` is true for the Root held and the listener
+//        under it, false for a Root the listener does not chain to and for a
+//        Root not held;
+//      - the front holds marked answers while its listener waits for the
+//        branch, ALL OF THEM ON ONE SHARED WAIT, reads both rows from the
+//        store on every look, builds no branch of its own, and forwards them
+//        once the branch has arrived and the listener is re-issued under it;
+//        an unmarked answer goes at once;
+//      - a hold for a Root that never comes runs out, and one whose store
+//        read never settles is still forwarded at its budget, counted as
+//        run out (STS-WORKER-0060).
 //
 // What it does not hold: a real worker thread and a real store together,
 // which `tests/protocol/sts_console_after_root.js` drives over HTTP.
@@ -84,34 +91,30 @@ async function checkMarking(t, worker, pool) {
           worker.LISTENER_ROOT_HEADER === header,
           'A1. the worker and the pool spell the listener header alike',
           worker.LISTENER_ROOT_HEADER + ' / ' + pool.LISTENER_ROOT_HEADER);
-  let gen = 7;
-  const keystore = { listenerHierarchyGeneration: function () {
-    return gen;
-  } };
   const fingerprint = function () {
     return 'AA:BB';
   };
-  const moved = await answerOnce(function (req, res) {
-    worker.markListenerAnswer(res, keystore, fingerprint);
-    gen++;
+  const flagged = await answerOnce(function (req, res) {
+    worker.markListenerAnswer(res, fingerprint);
+    worker.flagListenerRoot(res);
     res.end('ok');
   });
-  t.check(moved[header] === 'AA:BB',
-          'B1. an answer during which the listener generation moved carries ' +
+  t.check(flagged[header] === 'AA:BB',
+          'B1. the answer of a request that saved a new service Root carries ' +
           'the fingerprint of the Root the worker holds',
-          JSON.stringify(moved));
+          JSON.stringify(flagged));
   const still = await answerOnce(function (req, res) {
-    worker.markListenerAnswer(res, keystore, fingerprint);
+    worker.markListenerAnswer(res, fingerprint);
     res.end('ok');
   });
   t.check(still[header] === undefined,
-          'B2. an answer during which it did not move is not marked',
+          'B2. an answer whose request saved no new Root is not marked',
           JSON.stringify(still));
   const noRoot = await answerOnce(function (req, res) {
-    worker.markListenerAnswer(res, keystore, function () {
+    worker.markListenerAnswer(res, function () {
       return '';
     });
-    gen++;
+    worker.flagListenerRoot(res);
     res.writeHead(HttpStatus.CREATED, { 'content-type': 'text/plain' });
     res.end('ok');
   });
@@ -119,6 +122,8 @@ async function checkMarking(t, worker, pool) {
           noRoot['content-type'] === 'text/plain',
           'B3. a worker holding no Root marks nothing, and an explicit ' +
           'writeHead() keeps its own headers', JSON.stringify(noRoot));
+  t.check(worker.flagListenerRoot() === false,
+          'B4. outside a request (a job) there is no answer to flag');
   log.debug("Leaving checkMarking().");
 }
 
@@ -142,6 +147,8 @@ function childSource() {
       JSON.stringify(path.join(ROOT, 'common', 'crypto.js')) + ');',
     'const pool = require(' +
       JSON.stringify(path.join(ROOT, 'common', 'request_pool.js')) + ');',
+    'const worker = require(' +
+      JSON.stringify(path.join(ROOT, 'common', 'request_worker.js')) + ');',
     'const MARKER = ' + JSON.stringify(MARKER) + ';',
     'const H = pool.LISTENER_ROOT_HEADER;',
     'function answer(what) {',
@@ -161,27 +168,54 @@ function childSource() {
     'function tick() {',
     '  return new Promise(function (r) { setTimeout(r, 20); });',
     '}',
+    '// An answer as a request worker holds one: what writeHead() sends.',
+    'function fakeAnswer() {',
+    '  const res = { headersSent: false, sent: null, headers: {} };',
+    '  res.setHeader = function (k, v) { res.headers[k] = v; };',
+    '  res.writeHead = function () {',
+    '    res.headersSent = true;',
+    '    res.sent = Object.assign({}, res.headers);',
+    '  };',
+    '  worker.markListenerAnswer(res, worker.RequestWorker',
+    '    .heldRootFingerprint);',
+    '  return res;',
+    '}',
     '(async function () {',
     '  const out = {};',
     '  await pki.start();',
+    '  worker.installListenerRootMarker();',
     '  const fp0 = rootFp();',
     '  out.startChains = tls.listenerChainsTo(fp0);',
     '  out.startAny = tls.listenerChainsTo(\'\');',
     '',
-    '  // The generation: a Root save and a process-branch save move it.',
-    '  const g0 = keystore.listenerHierarchyGeneration();',
-    "  await pki.buildRoot({ organisation: 'iya-sts' });",
-    '  const g1 = keystore.listenerHierarchyGeneration();',
-    '  out.rootMoves = g1 > g0;',
+    '  // Which answers are marked: the build-root request, one beside it,',
+    '  // and one that saves only the process branch.',
+    '  const rootRes = fakeAnswer();',
+    '  const besideRes = fakeAnswer();',
+    '  const branchRes = fakeAnswer();',
+    '  let rootBuilt = null;',
+    '  const builtPromise = new Promise(function (r) { rootBuilt = r; });',
+    '  const beside = worker.runInResponse(besideRes, async function () {',
+    '    await builtPromise;',
+    '    besideRes.writeHead(200);',
+    '  });',
+    '  await worker.runInResponse(rootRes, async function () {',
+    "    await pki.buildRoot({ organisation: 'iya-sts' });",
+    '    rootBuilt();',
+    '    rootRes.writeHead(200);',
+    '  });',
+    '  await beside;',
     '  const fp1 = rootFp();',
     '  out.newRoot = fp1 !== fp0;',
+    '  out.rootMarked = rootRes.sent[H] === fp1;',
+    '  out.besideMarked = besideRes.sent[H] !== undefined;',
     '  // The listener still chains to the old Root through the old branch.',
     '  out.newNotYet = tls.listenerChainsTo(fp1);',
     '  out.oldNotHeld = tls.listenerChainsTo(fp0);',
     '  out.awaits = tls.listenerAwaitsBranch();',
     '',
-    '  // The hold: the branch "arrives" at the third look at the store, the',
-    '  // way a worker\'s row reaches the front process.',
+    '  // The hold, three answers for one Root: the branch "arrives" at the',
+    '  // fifth read of the store, the way a worker\'s row reaches the front.',
     '  const realApply = keystore.applyStoredChange;',
     '  const asked = [];',
     '  let built = false;',
@@ -191,44 +225,67 @@ function childSource() {
     '    asked.push(key);',
     '    if (asked.length === 5 && !built) {',
     '      built = true;',
-    '      const g2 = keystore.listenerHierarchyGeneration();',
-    '      await pki.buildScope(pki.PROCESS_SCOPE, {});',
-    '      out.branchMoves = keystore.listenerHierarchyGeneration() > g2;',
+    '      await worker.runInResponse(branchRes, async function () {',
+    '        await pki.buildScope(pki.PROCESS_SCOPE, {});',
+    '        branchRes.writeHead(200);',
+    '      });',
     '    } else if (!built && processBranch() !== branchBefore) {',
     '      branchBuiltHere = true;',
     '    }',
     "    return { kind: 'pki', realm: key, adopted: false };",
     '  };',
+    '  const waitsBefore = pool.listenerHoldCounts().waits;',
     '  const forwarded = [];',
-    '  let chainsWhenForwarded = null;',
-    '  let builtWhenForwarded = null;',
+    '  let chainsWhenForwarded = true;',
+    '  let builtWhenForwarded = true;',
     '  pool.holdForListener({ name: \'plain\', headers: {} }, function (a) {',
     '    forwarded.push(a.name);',
     "  }, '/plain');",
     '  out.plainAtOnce = forwarded.join() === \'plain\';',
     '  const marked = {};',
     '  marked[H] = fp1;',
-    '  pool.holdForListener({ name: \'root\', headers: marked },',
-    '    function (a) {',
-    '      forwarded.push(a.name);',
-    '      chainsWhenForwarded = tls.listenerChainsTo(fp1);',
-    '      builtWhenForwarded = built;',
-    "    }, '/admin-api/pki/build-root');",
+    "  ['root1', 'root2', 'root3'].forEach(function (name) {",
+    '    pool.holdForListener({ name: name, headers: marked },',
+    '      function (a) {',
+    '        forwarded.push(a.name);',
+    '        chainsWhenForwarded = chainsWhenForwarded &&',
+    '          tls.listenerChainsTo(fp1);',
+    '        builtWhenForwarded = builtWhenForwarded && built;',
+    "      }, '/admin-api/pki/build-root');",
+    '  });',
     '  await tick();',
     '  out.heldWhileWaiting = forwarded.join() === \'plain\';',
-    '  for (let i = 0; i < 200 && forwarded.length < 2; i++) {',
+    '  for (let i = 0; i < 200 && forwarded.length < 4; i++) {',
     '    await tick();',
     '  }',
+    '  out.branchMarked = branchRes.sent && branchRes.sent[H] !== undefined;',
     '  out.forwarded = forwarded;',
     '  out.chainsWhenForwarded = chainsWhenForwarded;',
     '  out.builtWhenForwarded = builtWhenForwarded;',
     '  out.branchBuiltHere = branchBuiltHere;',
     '  out.asked = asked.slice(0, 2);',
-    '  out.looks = asked.length;',
+    '  out.reads = asked.length;',
+    '  out.waits = pool.listenerHoldCounts().waits - waitsBefore;',
     '  out.counts = pool.listenerHoldCounts();',
     '',
     '  // A Root that never comes: the hold runs out.',
     "  out.runsOut = await pool.awaitListenerUnder('00:11', 300);",
+    '',
+    '  // A store read that never settles: still forwarded at the budget.',
+    '  keystore.applyStoredChange = function () {',
+    '    return new Promise(function () {});',
+    '  };',
+    '  const stalledMarked = {};',
+    "  stalledMarked[H] = '22:33';",
+    '  const runOutBefore = pool.listenerHoldCounts().runOut;',
+    '  const started = Date.now();',
+    '  out.stalledMs = await new Promise(function (resolve) {',
+    "    pool.holdForListener({ name: 'stalled', headers: stalledMarked },",
+    '      function () {',
+    '        resolve(Date.now() - started);',
+    "      }, '/stalled', 400);",
+    '  });',
+    '  out.stalledRunOut = pool.listenerHoldCounts().runOut - runOutBefore;',
     '  keystore.applyStoredChange = realApply;',
     '  answer(out);',
     '  process.exit(0);',
@@ -278,36 +335,48 @@ function checkChild(t, out) {
   log.debug("Entering checkChild().");
   t.check(out.startChains && out.startAny,
           'C1. after pki.start() the listener chains to the Root held');
-  t.check(out.rootMoves && out.newRoot,
-          'C2. replacing the Root moves the listener generation');
+  t.check(out.newRoot && out.rootMarked,
+          'C2. the request that replaced the Root is marked with the new ' +
+          'Root\'s fingerprint');
+  t.check(out.besideMarked === false,
+          'C3. **A REQUEST IN FLIGHT BESIDE IT IS NOT MARKED**, so it is not ' +
+          'held (the review of #3103)');
   t.check(out.newNotYet === false,
-          'C3. a new Root the listener does not chain to yet is not ' +
+          'C4. a new Root the listener does not chain to yet is not ' +
           'answered as chained');
   t.check(out.oldNotHeld === false,
-          'C4. nor is the old Root, which is no longer the one held');
-  t.check(out.awaits, 'C5. the listener is waiting for the process branch');
-  t.check(out.plainAtOnce, 'C6. an unmarked answer is forwarded at once');
+          'C5. nor is the old Root, which is no longer the one held');
+  t.check(out.awaits, 'C6. the listener is waiting for the process branch');
+  t.check(out.plainAtOnce, 'C7. an unmarked answer is forwarded at once');
   t.check(out.heldWhileWaiting,
-          'C7. **A MARKED ANSWER IS HELD WHILE THE LISTENER WAITS FOR THE ' +
+          'C8. **MARKED ANSWERS ARE HELD WHILE THE LISTENER WAITS FOR THE ' +
           'BRANCH** — the 200 that went out nine seconds early in run ' +
           '50660909304');
+  t.check(out.waits === 1,
+          'C9. three answers held for one Root share ONE wait',
+          'waits ' + out.waits + ', store reads ' + out.reads);
   t.check(JSON.stringify(out.asked) ===
           JSON.stringify(['pki:*service', 'pki:*process']),
-          'C8. each look reads the Root\'s row and the branch\'s from the ' +
+          'C10. each look reads the Root\'s row and the branch\'s from the ' +
           'store', JSON.stringify(out.asked));
-  t.check(out.branchMoves,
-          'C9. a save of the process branch moves the generation too');
+  t.check(out.branchMarked === false,
+          'C11. a save of the process branch alone changes no Root and marks ' +
+          'nothing');
   t.check(!out.branchBuiltHere,
-          'C10. the hold builds no branch of its own: a branch is built ' +
+          'C12. the hold builds no branch of its own: a branch is built ' +
           'once, in the process that replaced the Root');
-  t.check(JSON.stringify(out.forwarded) === JSON.stringify(['plain', 'root']) &&
+  t.check(JSON.stringify(out.forwarded) ===
+          JSON.stringify(['plain', 'root1', 'root2', 'root3']) &&
           out.builtWhenForwarded === true && out.chainsWhenForwarded === true,
-          'C11. it is forwarded once the branch has arrived and the listener ' +
-          'presents a chain under the new Root', JSON.stringify(out));
-  t.check(out.counts && out.counts.holds >= 1 && out.counts.runOut === 0,
-          'C12. one hold, none run out', JSON.stringify(out.counts));
+          'C13. they are forwarded once the branch has arrived and the ' +
+          'listener presents a chain under the new Root', JSON.stringify(out));
   t.check(out.runsOut === false,
-          'C13. a hold for a Root that never comes runs out (STS-WORKER-0060)');
+          'C14. a wait for a Root that never comes runs out');
+  t.check(out.stalledRunOut === 1 && out.stalledMs >= 350 &&
+          out.stalledMs < 1500,
+          'C15. **A STORE READ THAT NEVER SETTLES STILL FORWARDS AT THE ' +
+          'BUDGET**, counted as run out (STS-WORKER-0060)',
+          out.stalledMs + ' ms');
   log.debug("Leaving checkChild().");
 }
 

@@ -9221,33 +9221,45 @@ function restorePki(realmId, row) {
 }
 
 // ---------------------------------------------------------------------------
-// THE LISTENER'S HIERARCHY GENERATION (#3102, 2026-12-20). How many times
-// THIS process has saved the service Root's row or the process branch's —
-// the two rows the main port's certificate chains through. A request worker
-// reads it as a request arrives and again as the answer's headers go
-// (`request_worker.ts`, `markListenerAnswer()`): moved, the answer is marked,
-// and the front process holds it until its own listener presents a chain
-// under the Root that answer built (`request_pool.js`,
-// `holdForListener()`). `POST /admin-api/pki/build-root` answered on a
-// worker while the front process still presented the old chain — nine
-// seconds on MariaDB in run 50660909304 — and a client that read the new
-// Root off the revocation listener could not verify the main port.
-// Only a LOCAL save moves it; a row adopted from another process or node is
-// that process's save, and its answer carries the mark.
+// THE SERVICE ROOT CHANGED, SAID TO WHOEVER IS ANSWERING (#3102, 2026-12-20).
+// `POST /admin-api/pki/build-root` answered on a worker while the front
+// process still presented a chain under the old Root — nine seconds on
+// MariaDB in run 50660909304 — and a client that read the new Root off the
+// revocation listener could not verify the main port. So a LOCAL save of the
+// service scope's row whose Root certificate differs from the one held tells
+// the observer a request worker installs (`request_worker.ts`,
+// `installListenerRootMarker()`), which marks THE ANSWER OF THE REQUEST THAT
+// MADE THE SAVE, through its own async context: the front process holds that
+// answer until its listener chains to the new Root (`request_pool.js`,
+// `holdForListener()`).
+//
+// **ONLY THE ROOT, AND ONLY THE SAVING REQUEST** (the review of #3103). The
+// first version counted every save of the service or process row in the
+// process, and a request merely in flight beside a build-root — a token, a
+// SCIM write, a stale copy re-asserted by `adoptPki()` — was held with it.
+// A save that leaves the Root as it was (a re-assert, a CRL number, a
+// branch) changes nothing `/pki/ca/service/root.cer` serves, so it marks
+// nothing; a save outside any request (a job) has no answer to mark.
 // ---------------------------------------------------------------------------
-let listenerPkiGen = 0;
-const LISTENER_PKI_SCOPES = new Set([PKI_SERVICE_SCOPE, '*process']);
+let listenerRootObserver = null;
 
 /**
- * How many times this process has saved the service Root's or the process
- * branch's hierarchy row.
+ * Installs the function told, in the saving request's context, that this
+ * process saved a service Root different from the one it held.
  *
- * @returns the generation
+ * @param fn - the observer; anything but a function clears it
  */
-// A HOT PATH (read twice per dispatched request by `request_worker.ts`): no
-// Entering/Leaving pair, which would drown the log.
-function listenerHierarchyGeneration() {
-  return listenerPkiGen;
+function onListenerRootSaved(fn) {
+  log.debug("Entering onListenerRootSaved().");
+  listenerRootObserver = typeof fn === 'function' ? fn : null;
+  log.debug("Leaving onListenerRootSaved().");
+}
+
+// The Root certificate a service-scope row carries, or ''.
+function rootPemOf(chain) {
+  log.debug("Entering rootPemOf().");
+  log.debug("Leaving rootPemOf().");
+  return String((chain && chain.root && chain.root.certificatePem) || '');
 }
 
 // A LOCAL save is never refused as stale: it was made from what this process
@@ -9255,9 +9267,8 @@ function listenerHierarchyGeneration() {
 // restore (#1590 P3), which is no operation's write.
 function holdAndWritePki(id, chain, noted) {
   log.debug('Entering holdAndWritePki(). realm=' + id);
-  if (LISTENER_PKI_SCOPES.has(id)) {
-    listenerPkiGen += 1;
-  }
+  const rootMoved = id === PKI_SERVICE_SCOPE && !!listenerRootObserver &&
+    rootPemOf(pkiHeld.get(id) || null) !== rootPemOf(chain);
   if (noted && writeScope.active()) {
     const after = pkiAfter.get(id);
     const now = pkiHeld.get(id) || null;
@@ -9278,6 +9289,15 @@ function holdAndWritePki(id, chain, noted) {
   }
   if (noted) {
     writeScope.wrote('p', id);
+  }
+  if (rootMoved) {
+    try {
+      listenerRootObserver();
+    } catch (e) {
+      // An observer's throw never reaches the save; the answer goes unmarked
+      // and is forwarded at once, as every answer was before #3102.
+      log.debug("Caught in holdAndWritePki(): " + ((e && e.message) || e));
+    }
   }
   // The plain copy (#2361): a held tier's keys are not enumerable, and a
   // message carries only what is — as bytes, zeroed once sent.
@@ -10718,7 +10738,7 @@ module.exports = {
   // why it is in this file and why it has a channel of its own.
   setPkiPublisher: setPkiPublisher,
   adoptPki: adoptPki,
-  listenerHierarchyGeneration: listenerHierarchyGeneration,
+  onListenerRootSaved: onListenerRootSaved,
   pkiAll: pkiAll,
   pkiFor: pkiFor,
   // The CA tiers' keys held without PEM text (#2361), and how.

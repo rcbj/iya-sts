@@ -746,16 +746,19 @@ const SETTINGS_HEADER = 'x-sts-pool-settings';
 // `sts_console_after_root` fetched the anchor the moment the answer came
 // and could verify nothing.
 //
-// So a worker marks an answer during which it saved the service Root's or
-// the process branch's row (`request_worker.ts`, `markListenerAnswer()`),
-// with the fingerprint of the Root it holds, and this process forwards it
-// only once its listener presents a chain under THAT Root
-// (`tls.listenerChainsTo()`): it reads both rows as the store holds them
-// now, runs one listener pass, and looks again after a pause until the
-// budget (`LISTENER_HOLD_MS`) runs out. A pause inside one held answer is a
-// retry within one operation, not periodic work. Only a marked answer
-// waits, and a hold that runs out forwards the answer anyway, logged under
-// STS-WORKER-0060: the listener is re-issued when the branch arrives, as
+// So a worker marks THE ANSWER OF THE REQUEST THAT SAVED A NEW SERVICE ROOT
+// (`request_worker.ts`, `markListenerAnswer()`; a request merely in flight
+// beside it is not marked), with the fingerprint of that Root, and this
+// process forwards it only once its listener presents a chain under THAT
+// Root (`tls.listenerChainsTo()`): it reads both rows as the store holds
+// them now, runs one listener pass, and looks again after a pause until the
+// budget (`LISTENER_HOLD_MS`) runs out. Every answer held for one Root
+// shares ONE such wait (`sharedListenerWait()`), and every step of a look
+// is bounded by the time left, so a store that stalls cannot keep an answer
+// past the budget. A pause or a step's timeout inside one held answer is a
+// retry within one operation, not periodic work. A hold that runs out
+// forwards the answer anyway, logged under STS-WORKER-0060: the listener is
+// re-issued when the branch arrives, as
 // before. **What it does not cover is another NODE's listener**: each node
 // re-issues its own when the rows reach it, and no answer of this node
 // passes through another node's front (`tls/CLAUDE.md`).
@@ -765,6 +768,7 @@ const LISTENER_HOLD_MS = CommonProperties.LISTENER_HOLD_MS;
 const LISTENER_HOLD_RETRY_MS = CommonProperties.LISTENER_HOLD_RETRY_MS;
 let listenerHolds = 0;
 let listenerHoldsRunOut = 0;
+let listenerWaitsStarted = 0;
 let settingsCatchUp = null;
 let settingsCatchUpQueued = null;
 let settingsHolds = 0;
@@ -3458,11 +3462,37 @@ function holdForSettings(answer, onAnswer, path) {
   log.debug("Leaving holdForSettings(). Held.");
 }
 
+// One look's step, or `false` once `ms` have passed, whichever is first: a
+// timeout within one held answer, cleared when the step settles. A step that
+// throws answers false. The step left running is not waited for; what it
+// adopts is adopted, as any late read is (keystore.js, applyStoredChange()).
+function withinMs(step, ms) {
+  log.debug("Entering withinMs().");
+  let timer = null;
+  const late = new Promise(function (resolve) {
+    timer = setTimeout(function () {
+      resolve(false);
+    }, Math.max(0, ms));
+  });
+  const done = Promise.resolve().then(step).then(function () {
+    return true;
+  }, function (e) {
+    log.debug("Caught in withinMs(): " + ((e && e.message) || e));
+    return false;
+  });
+  log.debug("Leaving withinMs().");
+  return Promise.race([done, late]).then(function (finished) {
+    clearTimeout(timer);
+    return finished;
+  });
+}
+
 /**
  * Waits until this process's listener presents a chain under the Root whose
  * SHA-256 fingerprint is `fingerprint`, reading the service and process rows
  * from the store and running a listener pass between looks
- * (LISTENER_ROOT_HEADER's block).
+ * (LISTENER_ROOT_HEADER's block). Every step of a look is bounded by the time
+ * left, so it answers by the deadline whatever the store does.
  *
  * @param fingerprint - the Root's fingerprint, as node spells it
  * @param budgetMs - how long to wait at most
@@ -3475,20 +3505,37 @@ async function awaitListenerUnder(fingerprint, budgetMs) {
   const tls = require('../tls/tls_server');
   const pki = require('./pki');
   const deadline = Date.now() + budgetMs;
+  const left = function () {
+    return deadline - Date.now();
+  };
+  // THE ROWS AS THE STORE HOLDS THEM NOW: the worker's broadcast was read
+  // before its write committed, and this answer goes out after it. Reading
+  // the current row is what makes a late or repeated read safe (keystore.js,
+  // applyStoredChange()).
+  const steps = [
+    function () {
+      return keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE);
+    },
+    function () {
+      return keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE);
+    },
+    function () {
+      return reconcileTheListener();
+    }
+  ];
   try {
     for (;;) {
-      // THE ROWS AS THE STORE HOLDS THEM NOW: the worker's broadcast was read
-      // before its write committed, and this answer goes out after it.
-      // Reading the current row is what makes a late or repeated read safe
-      // (keystore.js, applyStoredChange()).
-      await keystore.applyStoredChange('pki:' + pki.SERVICE_SCOPE);
-      await keystore.applyStoredChange('pki:' + pki.PROCESS_SCOPE);
-      await reconcileTheListener();
+      for (const step of steps) {
+        if (!(await withinMs(step, left())) && left() <= 0) {
+          log.debug("Leaving awaitListenerUnder(). Ran out inside a look.");
+          return tls.listenerChainsTo(fingerprint);
+        }
+      }
       if (tls.listenerChainsTo(fingerprint)) {
         log.debug("Leaving awaitListenerUnder(). It does.");
         return true;
       }
-      if (Date.now() + LISTENER_HOLD_RETRY_MS > deadline) {
+      if (left() < LISTENER_HOLD_RETRY_MS) {
         log.debug("Leaving awaitListenerUnder(). Ran out.");
         return false;
       }
@@ -3503,17 +3550,51 @@ async function awaitListenerUnder(fingerprint, budgetMs) {
   }
 }
 
+// ONE WAIT PER ROOT, SHARED (the review of #3103): fingerprint -> the
+// awaitListenerUnder() promise every answer held for that Root awaits, as
+// catchUpOnSettings() shares one catch-up. An answer joining a wait in
+// flight shares its deadline: the looks read the store afresh, so a wait
+// begun before its write committed still sees it at the next look.
+const listenerWaits = new Map();
+
+/**
+ * The shared wait for the listener to chain to the Root `fingerprint`: the
+ * one in flight, or a new one.
+ *
+ * @param fingerprint - the Root's fingerprint
+ * @param budgetMs - the budget of a new wait
+ * @returns a promise of whether the listener chains to it; never rejected
+ */
+function sharedListenerWait(fingerprint, budgetMs) {
+  log.debug("Entering sharedListenerWait().");
+  const held = listenerWaits.get(fingerprint);
+  if (held) {
+    log.debug("Leaving sharedListenerWait(). Joined the wait in flight.");
+    return held;
+  }
+  listenerWaitsStarted++;
+  const wait = awaitListenerUnder(fingerprint, budgetMs).then(function (ok) {
+    listenerWaits.delete(fingerprint);
+    return ok;
+  });
+  listenerWaits.set(fingerprint, wait);
+  log.debug("Leaving sharedListenerWait(). Started.");
+  return wait;
+}
+
 /**
  * Hands a worker's answer on at once, or — where it is marked
  * LISTENER_ROOT_HEADER — once this process's listener presents a chain under
- * the Root the answer names, so a client that reads the new Root after the
- * answer can verify the main port.
+ * the Root the answer names, or the budget runs out, so a client that reads
+ * the new Root after the answer can verify the main port.
  *
  * @param answer - the worker's answer
  * @param onAnswer - what forwards it
  * @param path - the request's path, for the log
+ * @param budgetMs - optional, for a test: the budget in place of
+ *   LISTENER_HOLD_MS
  */
-function holdForListener(answer, onAnswer, path) {
+function holdForListener(answer, onAnswer, path, budgetMs) {
   log.debug("Entering holdForListener().");
   const fingerprint = answer && answer.headers &&
     answer.headers[LISTENER_ROOT_HEADER];
@@ -3523,19 +3604,19 @@ function holdForListener(answer, onAnswer, path) {
     return;
   }
   listenerHolds++;
-  awaitListenerUnder(String(fingerprint), LISTENER_HOLD_MS)
-    .then(function (chains) {
-      if (!chains) {
-        listenerHoldsRunOut++;
-        warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
-                      path + ' replaced the service Root or the process ' +
-                      'branch, and this process\'s listener did not present ' +
-                      'a chain under that Root within ' +
-                      (LISTENER_HOLD_MS / 1000) + 's; it is forwarded, and ' +
-                      'the listener is re-issued when the branch arrives.');
-      }
-      onAnswer(answer);
-    });
+  const budget = Number(budgetMs) > 0 ? Number(budgetMs) : LISTENER_HOLD_MS;
+  sharedListenerWait(String(fingerprint), budget).then(function (chains) {
+    if (!chains) {
+      listenerHoldsRunOut++;
+      warnSparingly('STS-WORKER-0060', 'request_pool: the answer to ' +
+                    path + ' replaced the service Root, and this ' +
+                    'process\'s listener did not present a chain under ' +
+                    'that Root within ' + (budget / 1000) + 's; it is ' +
+                    'forwarded, and the listener is re-issued when the ' +
+                    'branch arrives.');
+    }
+    onAnswer(answer);
+  });
   log.debug("Leaving holdForListener(). Held.");
 }
 
@@ -10316,7 +10397,8 @@ module.exports = {
   listenerHoldCounts: function () {
     log.debug("Entering listenerHoldCounts().");
     log.debug("Leaving listenerHoldCounts().");
-    return { holds: listenerHolds, runOut: listenerHoldsRunOut };
+    return { holds: listenerHolds, runOut: listenerHoldsRunOut,
+             waits: listenerWaitsStarted };
   },
   settingsCatchUpCounts: function () {
     log.debug("Entering settingsCatchUpCounts().");

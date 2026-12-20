@@ -642,9 +642,9 @@ class CommonProperties {
   static readonly RECENT_WEIGHT = 0.1;
   // common/request_pool.js
   static readonly LISTENER_BRANCH_GRACE_MS = 30000;
-  // common/request_pool.js: how long an answer that saved the service Root
-  // or the process branch is held for this process's listener to chain to
-  // it (#3102), and the pause between two looks. Shorter than the grace
+  // common/request_pool.js: how long the answer of a request that replaced
+  // the service Root is held for this process's listener to chain to it
+  // (#3102), and the pause between two looks. Shorter than the grace
   // above, so a branch that never arrives costs the answer this and no more.
   static readonly LISTENER_HOLD_MS = 20000;
   // common/request_pool.js

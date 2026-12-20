@@ -347,6 +347,8 @@ const SETTINGS_HEADER = 'x-sts-pool-settings';
 // Root (#3102; `request_pool.js`, `holdForListener()`). `request_pool.js`
 // spells it too, and `tests/front_listener_hold.js` compares the two.
 const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
+// The property an answer carries when its request saved a new service Root.
+const LISTENER_ROOT_FLAG = Symbol('stsListenerRoot');
 // How many revocations came after their answer's headers had gone.
 let lateRevocations = 0;
 
@@ -714,40 +716,36 @@ class RequestWorker {
   }
 
   // ---------------------------------------------------------------------------
-  // A HIERARCHY SAVE THE LISTENER CHAINS THROUGH, SAID ON ITS ANSWER (#3102,
-  // 2026-12-20). The settings marker's shape for a different row: the
-  // keystore's listener generation (`listenerHierarchyGeneration()`) is read
-  // as the request arrives and again as the answer's headers are written,
-  // and an answer during which it moved carries LISTENER_ROOT_HEADER with
-  // the fingerprint of the service Root this worker holds at that moment.
-  // The front process owns the socket and re-issues its certificate when the
-  // branch reaches it, which on MariaDB took nine seconds after
-  // `build-root` had answered (run 50660909304); it holds the answer until
-  // its listener chains to that Root. A HOT PATH (every dispatched request):
-  // no Entering/Leaving pair in markListenerAnswer() or its writeHead()
-  // wrapper, which would drown the log.
+  // A NEW SERVICE ROOT, SAID ON THE ANSWER OF THE REQUEST THAT SAVED IT
+  // (#3102, 2026-12-20). The keystore tells `installListenerRootMarker()`'s
+  // observer, inside the saving request's own context, when a save of the
+  // service scope's row changes the Root; the observer flags THAT answer
+  // (`currentResponse`, the revoking marker's arrangement), and its
+  // `writeHead()` carries LISTENER_ROOT_HEADER with the fingerprint of the
+  // Root this worker holds then. The front process owns the socket and
+  // re-issues its certificate when the branch reaches it, which on MariaDB
+  // took nine seconds after `build-root` had answered (run 50660909304); it
+  // holds the answer until its listener chains to that Root. A request in
+  // flight beside it carries no flag and is not held (the review of #3103:
+  // a process-wide counter held every answer that overlapped the save).
+  // A HOT PATH (every dispatched request): no Entering/Leaving pair in
+  // markListenerAnswer() or its writeHead() wrapper, which would drown the
+  // log.
   // ---------------------------------------------------------------------------
   /**
    * Wraps one answer's `writeHead()` so that it carries LISTENER_ROOT_HEADER
-   * when this worker saved the service Root's or the process branch's row
-   * while it was being answered.
+   * when the request it answers saved a new service Root
+   * (`flagListenerRoot()`).
    *
    * @param res - the answer
-   * @param keystore - `common/keystore` (its `listenerHierarchyGeneration()`)
    * @param rootFingerprint - answers the fingerprint of the service Root this
    *   process holds, or '' when it holds none
    */
-  static markListenerAnswer(res: http.ServerResponse, keystore: any,
+  static markListenerAnswer(res: http.ServerResponse,
                             rootFingerprint: () => string): void {
-    if (!keystore ||
-        typeof keystore.listenerHierarchyGeneration !== 'function') {
-      return;
-    }
-    const at = keystore.listenerHierarchyGeneration();
     const writeHead = res.writeHead;
     (res as any).writeHead = function (this: any, ...args: any[]): any {
-      if (keystore.listenerHierarchyGeneration() !== at &&
-          !res.headersSent) {
+      if ((res as any)[LISTENER_ROOT_FLAG] && !res.headersSent) {
         const fingerprint = rootFingerprint();
         if (fingerprint) {
           res.setHeader(LISTENER_ROOT_HEADER, fingerprint);
@@ -755,6 +753,40 @@ class RequestWorker {
       }
       return (writeHead as any).apply(res, args);
     };
+  }
+
+  /**
+   * Flags the answer in flight in this context, if there is one, as the
+   * answer of a request that saved a new service Root. Outside a request (a
+   * job's body) there is no answer, and nothing is flagged.
+   *
+   * @param res - the answer in flight; `currentResponse`'s when omitted
+   * @returns whether an answer was flagged
+   */
+  static flagListenerRoot(res?: http.ServerResponse): boolean {
+    log.debug('Entering RequestWorker.flagListenerRoot().');
+    const answer = res || currentResponse.getStore();
+    if (!answer || answer.headersSent) {
+      log.debug('Leaving RequestWorker.flagListenerRoot(). No answer to ' +
+                'flag.');
+      return false;
+    }
+    (answer as any)[LISTENER_ROOT_FLAG] = true;
+    log.debug('Leaving RequestWorker.flagListenerRoot(). Flagged.');
+    return true;
+  }
+
+  /**
+   * Installs the keystore's observer of a new service Root in this worker.
+   * Called once, after the protocol stack is loaded.
+   */
+  installListenerRootMarker(): void {
+    const { log } = this.deps;
+    log.debug('Entering RequestWorker.installListenerRootMarker().');
+    require('./keystore').onListenerRootSaved(function (): void {
+      RequestWorker.flagListenerRoot();
+    });
+    log.debug('Leaving RequestWorker.installListenerRootMarker().');
   }
 
   /**
@@ -998,8 +1030,6 @@ class RequestWorker {
     // the `begin` message arrives, which is this module's whole shape. By this
     // line the stack is loaded and it is a cache hit.
     const persistence = require('../persistence/persistence');
-    // And the keystore, for the listener marker (#3102), for the same reason.
-    const keystore = require('./keystore');
 
     // The announcement's state — the tickets, the finished count and the last
     // committed count announced — built here, where it always was, so the
@@ -1120,7 +1150,7 @@ class RequestWorker {
       // a sign-out reaching `ldap_server.js` several modules down — can find
       // the answer it is going to ride out on. See currentResponse.
       RequestWorker.markSettingsAnswer(res, persistence);
-      RequestWorker.markListenerAnswer(res, keystore,
+      RequestWorker.markListenerAnswer(res,
                                        RequestWorker.heldRootFingerprint);
       currentResponse.run(res, function () {
         app(req, res);
@@ -2148,6 +2178,7 @@ class RequestWorker {
       // And the marker a revocation is said with (the review of #879), for
       // the same reason: the funnels that call it are loaded now.
       this.installRevokingMarker();
+      this.installListenerRootMarker();
       // And the SPIFFE listeners as they were at fork (#337); every later
       // reconcile arrives on the listener above.
       if (message.spiffeBindings) {
@@ -2195,6 +2226,16 @@ export = {
   SETTINGS_HEADER: SETTINGS_HEADER,
   LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
   markListenerAnswer: RequestWorker.markListenerAnswer,
+  flagListenerRoot: RequestWorker.flagListenerRoot,
+  // Runs `fn` as the request answered by `res` would run (#3102's test).
+  runInResponse: function (res: http.ServerResponse, fn: () => any): any {
+    log.debug('Entering runInResponse().');
+    log.debug('Leaving runInResponse().');
+    return currentResponse.run(res, fn);
+  },
+  installListenerRootMarker:
+    worker.installListenerRootMarker.bind(worker) as
+      RequestWorker['installListenerRootMarker'],
   // The marker's one decision, for a test with a response of its own.
   markRevokingAnswer: RequestWorker.markRevokingAnswer,
   // A key proposal's decision, early or late (#1392's review), for a test.

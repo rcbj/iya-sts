@@ -1851,9 +1851,9 @@ const CODES = [
       'and nobody can ask for it again, until the one-day limit ends it.',
     spec: 'Log line' },
   { code: 'STS-WORKER-0060',
-    summary: 'The front process held a worker\'s answer that saved the ' +
-      'service Root or the process branch until its own listener presented ' +
-      'a chain under that Root, and it did not in time, or the hold failed: ' +
+    summary: 'The front process held the answer of a request that ' +
+      'replaced the service Root until its own listener presented a chain ' +
+      'under that Root, and it did not in time, or the hold failed: ' +
       'the answer is forwarded, and the listener is re-issued when the ' +
       'branch reaches this process (#3102).',
     spec: 'Log line' },
