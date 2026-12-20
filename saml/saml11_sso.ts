@@ -283,6 +283,9 @@ import PageLocale = require('../common/page_locale');
 // requires `audit`, `realms` and the page's language, none of which requires
 // this module, so it closes no cycle and moves no route.
 import ErrorPage = require('../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('../common/protocol_repeats');
 // The description page's shell and script (#584).
 import DescriptionPages = require('../common/description_pages');
 // THE CLUSTER CLAIM (2026-09-14, #46), which an artifact is spent through so
@@ -1022,22 +1025,40 @@ class Saml11Sso {
     return (row && row.fields) || {};
   }
 
-  // The parameters of a request, from a GET query or a form POST. The body wins
-  // on a collision for the reason `wsfed.ts`'s paramsOf() gives: a POST that
-  // also carried query parameters said the same thing twice and the body is the
-  // half it meant.
+  // The parameters of a request, from a GET query or a form POST, the body
+  // winning on a collision (`common/protocol_repeats.ts`'s merge). In product
+  // a parameter given twice never gets this far: `refusedRepeat()` answers it
+  // first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering Saml11Sso.paramsOf(). method=" + req.method);
-    const out: Record<string, any> = {};
-    Object.keys(req.query || {}).forEach((k) => { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach((k) => { out[k] = body[k]; });
-    }
+    const out: Record<string, any> = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving Saml11Sso.paramsOf(). " + Object.keys(out).length +
               " parameter(s).");
     return out;
+  }
+
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041): no SAML 1.1
+  // browser profile defines one, so product refuses it on the error page
+  // every malformed request here gets. Development keeps the merge. True when
+  // it answered.
+  private refusedRepeat(req, res): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering Saml11Sso.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving Saml11Sso.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.samlError(res, 400,
+                   'A parameter was given more than once',
+                   'The request gives "' + name + '" more than once, in the ' +
+                   'query string, in the body, or in both. A SAML 1.1 ' +
+                   'profile defines one value of each parameter.');
+    log.debug("Leaving Saml11Sso.refusedRepeat(). Refused.");
+    return true;
   }
 
   // --- the pages -------------------------------------------------------------
@@ -1997,6 +2018,11 @@ class Saml11Sso {
             gate, log, mode, notePresented, randomId, returnAddress,
             sessionOf } = this.deps;
     log.debug("Entering Saml11Sso.interSiteTransfer(). method=" + req.method);
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving Saml11Sso.interSiteTransfer(). A repeated " +
+                "parameter.");
+      return;
+    }
     const base = baseUrlOf(req);
     const params = this.paramsOf(req);
     const scoped = this.relyingPartyFromSegment(req.params.rp);
@@ -3725,14 +3751,18 @@ class Saml11Sso {
     app.get(METADATA_PATH, serveMetadata);
     app.get(METADATA_PATH + '/:rp', serveMetadata);
 
-    app.get(SSO_PATH, interSiteTransfer);
-    app.get(SSO_PATH + '/:rp', interSiteTransfer);
+    // The one door here that refuses a repeated parameter in its own shape,
+    // declared to `common/protocol_repeats.ts`; every other path here is
+    // refused by its prefix-wide check (#3077).
+    app.get(ProtocolRepeats.door('GET', SSO_PATH), interSiteTransfer);
+    app.get(ProtocolRepeats.door('GET', SSO_PATH + '/:rp'), interSiteTransfer);
     // The POST spelling exists because somebody's relying party will post a
     // form at this endpoint whatever the specification says, and answering that
     // with a 405 would be a worse mock than reading it. It needs no POST-to-GET
     // dance — see the note above interSiteTransfer().
-    app.post(SSO_PATH, interSiteTransfer);
-    app.post(SSO_PATH + '/:rp', interSiteTransfer);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH), interSiteTransfer);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH + '/:rp'),
+             interSiteTransfer);
 
     app.post(RESPONDER_PATH, respond);
     app.post(RESPONDER_PATH + '/:rp', respond);

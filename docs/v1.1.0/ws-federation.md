@@ -312,7 +312,7 @@ nothing more). `wreqptr` is refused by design.
 | `wreply` | used as it stands; with none, the registered one, and with none registered the request is refused | must be one of the `wsfedReplyUrl` values on the `wtrealm`'s application entry, exact match; with none, the registered one. An address development merely observed is refused until an operator confirms it |
 | Password at the sign-in screen | any password but `invalid` | verified |
 | Single sign-on to a relying party the person has not agreed to | answered | asked first, once (`wsfed.ssoConsent`) |
-| A parameter given twice, or in both the query string and the body | not refused for that reason | refused, 400 (`STS-CORE-0173`) |
+| A parameter given twice, at any path under `/wsfed` (metadata, SOAP and scripts included) — repeated in the query string, repeated in a form body, or in both | merged: the body wins over the query, and the last of a repeated form field counts | refused, 400 (`STS-CORE-0173`): on the error page at a sign-in or sign-out endpoint, as plain text everywhere else |
 | Given name, surname, mail, display name, UPN | invented, and described that way in the metadata | read off the directory entry, or omitted — and the signed metadata describes them that way |
 
 The `wauth` step-up, the `wreqptr` refusal and `wctx` round trip behave the

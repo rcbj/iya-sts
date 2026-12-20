@@ -49,6 +49,7 @@
   "refusal.STS-SAML-0120": "Vous avez choisi de ne pas vous connecter à cette application, donc rien ne lui a été envoyé.",
   "refusal.STS-RISK-0017": "Cette connexion exige un second facteur ou une clé de sécurité, et cette page ne peut pas en demander.",
   "refusal.STS-CORE-0121": "Cette partie du service est en cours de suppression ; elle n’émet donc plus rien.",
+  "refusal.STS-CORE-0173": "Cette requête a fourni le même paramètre plus d'une fois — dans son adresse, dans son formulaire ou dans les deux — et chaque paramètre ne peut être fourni qu'une seule fois.",
   "background.saml2": "Il s’agit d’une page plutôt que d’une Response SAML, car la requête n’est jamais allée jusqu’à désigner un endroit où ce service peut en envoyer une. Une fois un service consommateur d’assertions connu, un échec y est remis sous forme de Response portant un code de statut, comme l’exige la section 3.2.2 de saml-core-2.0-os.",
   "background.saml11": "Il s’agit d’une page plutôt que d’une Response SAML, car les profils de navigateur SAML 1.1 n’ont pas de message de requête : le navigateur est arrivé ici sans sollicitation ; il n’y a donc rien à quoi répondre et aucun InResponseTo à indiquer. Un échec envoyé à la partie de confiance serait un document qu’elle n’a jamais demandé.",
   "background.paos": "Elle est refusée plutôt que traitée discrètement par HTTP POST, car un fournisseur de services qui a demandé PAOS et a reçu un envoi de formulaire en conclurait que PAOS a fonctionné.",

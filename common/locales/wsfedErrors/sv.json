@@ -32,6 +32,7 @@
   "refusal.STS-WSFED-0031": "Du valde att inte logga in i det här programmet, så ingenting skickades till det.",
   "refusal.STS-SAML-0023": "Token för den förlitande parten <code>{realm}</code> kunde inte signeras, så ingenting skickades till den i stället för en token den inte borde lita på.",
   "refusal.STS-SAML-0024": "Token för den förlitande parten <code>{realm}</code> kunde inte signeras, så ingenting skickades till den i stället för en token den inte borde lita på.",
+  "refusal.STS-CORE-0173": "Den här begäran angav samma parameter mer än en gång – i adressen, i formuläret eller i båda – och varje parameter får anges endast en gång.",
   "accepts.heading": "Vad den accepterar",
   "accepts.note": "Den nekar avsiktligt i stället för att svara med en lösenordsinloggning: <code>wauth</code> är hur en förlitande part kräver en metod, och att ignorera det skulle få kravet att se uppfyllt ut.",
   "forward.heading": "Två sätt att gå vidare",

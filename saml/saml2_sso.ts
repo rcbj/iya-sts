@@ -243,6 +243,9 @@ import PageLocale = require('../common/page_locale');
 // requires `audit`, `realms` and the page's language, none of which requires
 // this module, so it closes no cycle and moves no route.
 import ErrorPage = require('../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('../common/protocol_repeats');
 // The description page's shell and script (#584).
 import DescriptionPages = require('../common/description_pages');
 // THE CLUSTER CLAIM (2026-09-14, #46): the atomic "once" an artifact is spent
@@ -805,21 +808,25 @@ class Saml2Sso {
     app.get(METADATA_PATH, serveMetadata);
     app.get(METADATA_PATH + '/:sp', serveMetadata);
 
-    app.get(SSO_PATH, singleSignOn);
-    app.get(SSO_PATH + '/:sp', singleSignOn);
+    // Each door that refuses a repeated parameter in its own shape is
+    // declared to `common/protocol_repeats.ts` on the line that registers it;
+    // every other path here is refused by its prefix-wide check (#3077).
+    app.get(ProtocolRepeats.door('GET', SSO_PATH), singleSignOn);
+    app.get(ProtocolRepeats.door('GET', SSO_PATH + '/:sp'), singleSignOn);
     // The HTTP POST binding (section 3.5). The one thing to know about it is
     // decision 2: this handler holds the request and turns it into a GET,
     // because the session cookie is SameSite=Lax and does not arrive on a
     // cross-site POST.
-    app.post(SSO_PATH, singleSignOn);
-    app.post(SSO_PATH + '/:sp', singleSignOn);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH), singleSignOn);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH + '/:sp'), singleSignOn);
 
     // IDENTITY-PROVIDER-INITIATED SSO (#189): a GET a link on this service,
     // or a portal, sends a browser to; see unsolicitedSignOn().
     const unsolicitedSignOn = SigningFailure.guard(
       this.unsolicitedSignOn.bind(this), toPage);
-    app.get(UNSOLICITED_PATH, unsolicitedSignOn);
-    app.get(UNSOLICITED_PATH + '/:sp', unsolicitedSignOn);
+    app.get(ProtocolRepeats.door('GET', UNSOLICITED_PATH), unsolicitedSignOn);
+    app.get(ProtocolRepeats.door('GET', UNSOLICITED_PATH + '/:sp'),
+            unsolicitedSignOn);
 
     // THE ATTRIBUTE AUTHORITY (#189), SOAP like the resolver below.
     const attributeQuery = SigningFailure.guard(
@@ -871,10 +878,10 @@ class Saml2Sso {
       log.debug("Leaving the artifact resolution service description page.");
     });
 
-    app.get(SLO_PATH, singleLogout);
-    app.get(SLO_PATH + '/:sp', singleLogout);
-    app.post(SLO_PATH, singleLogout);
-    app.post(SLO_PATH + '/:sp', singleLogout);
+    app.get(ProtocolRepeats.door('GET', SLO_PATH), singleLogout);
+    app.get(ProtocolRepeats.door('GET', SLO_PATH + '/:sp'), singleLogout);
+    app.post(ProtocolRepeats.door('POST', SLO_PATH), singleLogout);
+    app.post(ProtocolRepeats.door('POST', SLO_PATH + '/:sp'), singleLogout);
 
     log.debug("Leaving Saml2Sso.registerRoutes().");
   }
@@ -1534,23 +1541,41 @@ class Saml2Sso {
     return Buffer.from(xml, 'utf8').toString('base64');
   }
 
-  // The parameters of a SAML message, from a GET query or a form POST. The body
-  // wins on a collision for the reason `wsfed.ts`'s paramsOf() gives: a POST
-  // that also carried query parameters said the same thing twice and the body
-  // is the half it meant.
+  // The parameters of a SAML message, from a GET query or a form POST, the
+  // body winning on a collision (`common/protocol_repeats.ts`'s merge). In
+  // product a parameter given twice never gets this far: `refusedRepeat()`
+  // answers it first (#3041).
   private paramsOf(req): any {
     const { log, parseBody } = this.deps.helpers;
     log.debug("Entering Saml2Sso.paramsOf(). method=" + req.method);
-    const out = {};
-    Object.keys(req.query ||
-                {}).forEach(function (k) { out[k] = req.query[k]; });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach(function (k) { out[k] = body[k]; });
-    }
+    const out = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving Saml2Sso.paramsOf(). " + Object.keys(out).length +
               " parameter(s).");
     return out;
+  }
+
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041): neither
+  // binding defines one, so product refuses it on the error page every
+  // malformed request here gets — there is no validated address to send a
+  // Response to. Development keeps the merge. True when it answered.
+  private refusedRepeat(req, res): boolean {
+    const { errorCodes } = this.deps;
+    const { log } = this.deps.helpers;
+    log.debug("Entering Saml2Sso.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving Saml2Sso.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    errorCodes.mark(res, 'STS-CORE-0173');
+    this.samlError(res, 400,
+                   'A parameter was given more than once',
+                   'The request gives "' + name + '" more than once, in the ' +
+                   'query string, in the body, or in both. A SAML binding ' +
+                   'defines one value of each parameter.');
+    log.debug("Leaving Saml2Sso.refusedRepeat(). Refused.");
+    return true;
   }
 
   // --- the pages -------------------------------------------------------------
@@ -2980,6 +3005,10 @@ class Saml2Sso {
     const { clusterClaims } = this.deps;
     const { log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.singleSignOn().");
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving Saml2Sso.singleSignOn(). A repeated parameter.");
+      return undefined;
+    }
     const params: any = this.paramsOf(req);
     if (params.rid || !params.SAMLRequest) {
       log.debug("Leaving Saml2Sso.singleSignOn(). Nothing to claim.");
@@ -4112,6 +4141,10 @@ class Saml2Sso {
     const { beginAuthentication, notePresented, sessionOf } = this.deps.authn;
     const { baseUrlOf, log } = this.deps.helpers;
     log.debug("Entering Saml2Sso.unsolicitedSignOn().");
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving Saml2Sso.unsolicitedSignOn(). A repeated parameter.");
+      return;
+    }
     const base = baseUrlOf(req);
     const params: any = this.paramsOf(req);
     const scoped = this.entityIdFromSegment(req.params.sp);
@@ -5600,6 +5633,10 @@ class Saml2Sso {
     const { decryptElement } = this.deps.saml2;
     const { DOMParser, XMLSerializer } = this.deps.xmldom;
     log.debug("Entering Saml2Sso.singleLogout(). method=" + req.method);
+    if (this.refusedRepeat(req, res)) {
+      log.debug("Leaving Saml2Sso.singleLogout(). A repeated parameter.");
+      return;
+    }
     const base = baseUrlOf(req);
     const params: any = this.paramsOf(req);
     const scoped = this.entityIdFromSegment(req.params.sp);

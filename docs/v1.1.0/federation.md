@@ -874,6 +874,7 @@ changes:
 | Revocation of the partner's signing certificate (`pki.revocationCheck=auto`) | soft-fail: a status that cannot be fetched is accepted | hard-fail: a status that cannot be established is refused |
 | `fedRequireSignedLogout` off | an **unsigned** SAML logout message from the partner is accepted — a warning: anybody who can name a partner session can then end it | refused on the relationship (`STS-FED-0132`), and an unsigned logout message is refused whatever it says |
 | A plaintext SAML 2.0 or WS-Federation assertion, or a signed-only `id_token` by form_post | accepted | **refused** (`STS-FED-0140`) unless the relationship sets `fedAllowUnencrypted` — a warning: the person's identifier and attributes then cross their browser in clear. An ID Token redeemed at the partner's token endpoint crosses no browser and is not asked about |
+| A parameter given twice at the assertion consumer service, a sign-out endpoint, `/federation/initiate-login` or `/federation/webfinger` — repeated in the query string, repeated in a form body, or in both | merged: the body wins over the query, and the last of a repeated form field counts | refused, 400 (`STS-CORE-0173`), on the error page and recorded on the relationship; the back-channel logout endpoint answers `invalid_request` |
 
 **A newcomer is asked for what the partner did not send, in product mode**
 (#396, #701): where `fedAutocreateUsers` lets a first sign-in create the
