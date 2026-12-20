@@ -2,6 +2,7 @@
 title: "A TLS session resumed on another node gets its full handshake's chain-check verdict"
 kind: security
 issue: 3082
+pr: 3087
 backport: "1.1.x"
 ---
 
