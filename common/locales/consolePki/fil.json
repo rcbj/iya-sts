@@ -104,6 +104,8 @@
   "sigRightOneSigning": "(ang tama para sa signing key)",
   "weakOnPurpose": " [mahina, sadya]",
   "noSignatureUnderApproach": "Walang pirmang pinapayagan ng approach na ito na kayang gawin ng signing key. Pumili ng issuer na kaya ng key nito, ng self-signed na profile, o ng ibang approach.",
+  "sigLimitedByIssuer": "Ang menu na Signature Algorithm ay naglilista lamang ng mga pirmang kayang gawin ng key ng Pinirmahan ni. May {keyType} na key ang {signer}, na hindi makakagawa ng {families} na pirma. Para makuha ang mga iyon, pumili sa Pinirmahan ni ng issuer na may post-quantum na key ({families}), o gumamit ng self-signed na profile na may post-quantum na Key Algorithm.",
+  "sigLimitedByOwnKey": "Ang menu na Signature Algorithm ay naglilista lamang ng mga pirmang kayang gawin ng signing key. Pinipirmahan ang certificate na ito ng sarili nitong {keyType} na key, na hindi makakagawa ng {families} na pirma. Para makuha ang mga iyon, pumili ng {families} na Key Algorithm, o pumili sa Pinirmahan ni ng issuer na may post-quantum na key.",
   "serialHex": "Serial Number (hex)",
   "serialTip": "Hex, at mae-edit. Pinupunan ito para sa iyo ng random na 128-bit na positibong serial at pinapalitan ito ng bago pagkatapos ng bawat isyu — iyon ang hinihingi ng CA/Browser Forum, at iyon ang nagpapahirap na mag-ayos ng collision sa mga napirmahang byte. Kung binura, gagawa pa rin ng isa sa oras ng pag-isyu.",
   "validityYears": "Bisa (taon)",

@@ -104,6 +104,8 @@
   "sigRightOneSigning": "(den som passar signeringsnyckeln)",
   "weakOnPurpose": " [svag, med avsikt]",
   "noSignatureUnderApproach": "Signeringsnyckeln kan inte göra någon signatur som den här metoden tillåter. Välj en utfärdare vars nyckel kan, en självsignerad profil eller en annan metod.",
+  "sigLimitedByIssuer": "Menyn Signaturalgoritm visar bara de signaturer som nyckeln i Signerat av kan göra. {signer} har en {keyType}-nyckel, som inte kan göra {families}-signaturer. För att få dem väljer du en utfärdare i Signerat av som har en postkvantnyckel ({families}), eller använder en självsignerad profil med en postkvant Nyckelalgoritm.",
+  "sigLimitedByOwnKey": "Menyn Signaturalgoritm visar bara de signaturer som signeringsnyckeln kan göra. Det här certifikatet signeras med sin egen {keyType}-nyckel, som inte kan göra {families}-signaturer. För att få dem väljer du en {families}-Nyckelalgoritm, eller en utfärdare i Signerat av som har en postkvantnyckel.",
   "serialHex": "Serienummer (hex)",
   "serialTip": "Hex, och redigerbart. Ett slumpmässigt positivt serienummer på 128 bitar fylls i åt dig och ett nytt ersätter det efter varje utfärdande — det är vad CA/Browser Forum kräver, och det som gör det opraktiskt att arrangera en kollision på de signerade byten. Tömt genereras ett ändå vid utfärdandet.",
   "validityYears": "Giltighet (år)",

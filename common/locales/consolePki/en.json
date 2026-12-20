@@ -104,6 +104,8 @@
   "sigRightOneSigning": "(the right one for the signing key)",
   "weakOnPurpose": " [weak, on purpose]",
   "noSignatureUnderApproach": "The signing key cannot make any signature this approach allows. Choose an issuer whose key can, a self-signed profile, or another approach.",
+  "sigLimitedByIssuer": "The Signature Algorithm menu lists only the signatures the Signed By key can make. The issuer chosen there, {signer}, has a key of type {keyType}, which cannot make {families} signatures. To get them, choose an issuer in Signed By that holds a post-quantum key ({families}), or use a self-signed profile with a post-quantum Key Algorithm.",
+  "sigLimitedByOwnKey": "The Signature Algorithm menu lists only the signatures the signing key can make. This certificate is signed by its own key, of type {keyType}, which cannot make {families} signatures. To get them, choose a Key Algorithm from {families}, or choose an issuer in Signed By that holds a post-quantum key.",
   "serialHex": "Serial Number (hex)",
   "serialTip": "Hex, and editable. A random 128-bit positive serial is filled in for you and a fresh one replaces it after every issue — that is what the CA/Browser Forum requires, and what makes a collision on the signed bytes impractical to arrange. Cleared, one is generated at issue time anyway.",
   "validityYears": "Validity (years)",

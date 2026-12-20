@@ -373,6 +373,66 @@ class PkiPage {
     return PkiPage.signatureRowsFor(menus, modeId, keyAlg).length > 0;
   }
 
+  // WHY THE SIGNATURE MENU IS NARROWER THAN THE APPROACH (#3100). Under
+  // *Any* the menu still lists only what the signing key can make, and an
+  // RSA or ECDSA issuer makes no post-quantum signature — correct, and
+  // invisible: the approach's note said "every algorithm" and only the
+  // tooltip named the key. This answers, from the same facts as the menus,
+  // whether the approach allows a post-quantum signature that the signer
+  // cannot make (none of the ones it can make is post-quantum), and with
+  // what to say: the signer, its key type and the families it is missing.
+  // Classical only and Hybrid allow no post-quantum signature, so they never
+  // have one; a classical-only shortfall (an RSA key and the ECDSA list) is
+  // the tooltip's, not this line's.
+  static signerShortfall(menus: Json, modeId: string, profileId: string,
+                         issuerId: string, keyAlg: string) {
+    const mode = PkiPage.approachOf(menus, modeId);
+    const signer = PkiPage.signerKeyAlg(menus, profileId, issuerId, keyAlg);
+    const makes = PkiPage.signatureRowsFor(menus, modeId, signer);
+    if (makes.some(function (one) { return one.kind === 'pqc'; })) {
+      return null;
+    }
+    const families: string[] = [];
+    (menus.everySignatureAlgorithm || []).forEach(function (one) {
+      if (one.kind === 'pqc' && PkiPage.approachAllows(mode, one) &&
+          families.indexOf(one.family) < 0) {
+        families.push(one.family);
+      }
+    });
+    if (!families.length) {
+      return null;
+    }
+    const profile = (menus.profiles || []).filter(function (one) {
+      return one.id === profileId;
+    })[0] || {};
+    const issuer = profile.selfSigned ? null
+      : (menus.issuers || []).filter(function (one) {
+        return one.id === issuerId;
+      })[0] || null;
+    const keyRow = (menus.everyKeyAlgorithm || []).filter(function (one) {
+      return one.id === signer;
+    })[0];
+    return { ownKey: !issuer,
+             signer: issuer ? String(issuer.label || issuer.id) : '',
+             keyType: keyRow ? String(keyRow.label || signer) : signer,
+             families: families };
+  }
+
+  // The line drawn under the Signature Algorithm menu for a shortfall, as
+  // text: the first drawing escapes it, `wire()` sets it as a text node.
+  static signerHintText(shortfall: Json, t: Json) {
+    if (!shortfall) {
+      return '';
+    }
+    const families = shortfall.families.join(' / ');
+    return shortfall.ownKey
+      ? t.text('consolePki.sigLimitedByOwnKey',
+               { keyType: shortfall.keyType, families: families })
+      : t.text('consolePki.sigLimitedByIssuer',
+               { signer: shortfall.signer, keyType: shortfall.keyType,
+                 families: families });
+  }
+
   static workbenchKeyOptions(rows: Json, t: Json) {
     return rows.map(function (one) {
       return { value: one.id, group: one.family,
@@ -417,7 +477,8 @@ class PkiPage {
         return { id: one.id, selfSigned: !!one.selfSigned };
       }),
       issuers: (wb.issuers || []).map(function (one) {
-        return { id: one.id, keyAlg: one.keyAlg || '' };
+        return { id: one.id, keyAlg: one.keyAlg || '',
+                 label: one.label || one.id };
       }),
       everyKeyAlgorithm: wb.everyKeyAlgorithm || [],
       everySignatureAlgorithm: wb.everySignatureAlgorithm || [],
@@ -484,6 +545,8 @@ class PkiPage {
     }
     const none = form.querySelector ? form.querySelector('[data-pki-sig-none]')
       : null;
+    const hint = form.querySelector ? form.querySelector('[data-pki-sig-hint]')
+      : null;
     const redraw = function (): void {
       const modeId = String(mode.value || '');
       const keys = PkiPage.keyRowsFor(menus, modeId);
@@ -526,6 +589,13 @@ class PkiPage {
       }
       if (none) {
         none.hidden = sigs.length > 0;
+      }
+      if (hint) {
+        const said = PkiPage.signerHintText(PkiPage.signerShortfall(menus,
+          modeId, String(profile ? profile.value : ''),
+          String(issuer ? issuer.value : ''), keyAlg), t);
+        WebSafeDom.text(hint, said);
+        hint.hidden = !said;
       }
       changed();
     };
@@ -776,6 +846,9 @@ class PkiPage {
     const menus = self.menusOf(wb);
     const issuerOptions = self.workbenchIssuerOptions(wb, menus, wb.pqMode,
                                                      t);
+    const sigHint = self.signerHintText(self.signerShortfall(menus, wb.pqMode,
+      String(draft.pki_profile || ''), String(draft.pki_issuer || ''),
+      String(draft.pki_key_alg || '')), t);
     // A profile's, an issuer's and an approach's labels and the approach's
     // note are the view's, drawn as they come.
     const html =
@@ -834,6 +907,10 @@ class PkiPage {
       '<p class="pki-approach-none" data-pki-sig-none' +
         (wb.signatureAlgorithms.length ? ' hidden' : '') + '>' +
         t.html('consolePki.noSignatureUnderApproach') + '</p>' +
+      // Why the menu is narrower than the approach, when it is (#3100):
+      // drawn here and redrawn by `wire()` beside the line above.
+      '<p class="pki-sig-hint" data-pki-sig-hint' + (sigHint ? '' : ' hidden') +
+        '>' + esc(sigHint) + '</p>' +
       '<div class="pki-row">' +
       self.textField(draft, 'pki_serial', t.text('consolePki.serialHex'),
                      t.text('consolePki.serialTip'), ' size="36"') +
