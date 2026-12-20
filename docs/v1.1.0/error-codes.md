@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5788** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5790** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -57,7 +57,7 @@ is an ordinary outcome.
 * [Cluster membership and agreement (`STS-CLUSTER`)](#sts-cluster) — 34
 * [Cells and residency (`STS-CELL`)](#sts-cell) — 88
 * [Scheduler (`STS-SCHED`)](#sts-sched) — 24
-* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 189
+* [Cryptography, keys and secrets (`STS-KEYS`)](#sts-keys) — 191
 * [Certificate authority (`STS-PKI`)](#sts-pki) — 277
 * [Certificate enrollment core (`STS-ENROLL`)](#sts-enroll) — 57
 * [ACME (RFC 8555) (`STS-ACME`)](#sts-acme) — 75
@@ -827,6 +827,8 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0198` | The Azure Key Vault or Managed HSM key named as the key-encryption key (azure-keys) was answered with no key version, or one that is not letters and digits. A wrapped data key is stored with the version that wrapped it, so nothing is wrapped and the service does not start. | — |
 | `STS-KEYS-0199` | A stored signing-key, certificate-authority or data-key row belongs to a realm that no longer exists — a write that landed after the realm was removed — and was skipped and deleted rather than refusing the start or kept. | — |
 | `STS-KEYS-0254` | A caller asked the shared JWT verifier (`verifyJws()` or `verifyJwsAsync()`) to verify a token without naming the algorithms it accepts. Nothing was verified: the list may never come from the token itself (RFC 8725 section 3.1). A defect in the caller. | the verification fails as an invalid token would |
+| `STS-KEYS-0275` | A signature in a weak algorithm other than SHA-1 (an XML SignatureMethod or DigestMethod in RIPEMD-160, SHA-224 or SHA3-224) was refused in product mode before any cryptography, because the surface's accept list (saml.acceptedSignatureAlgorithms, saml.acceptedDigestAlgorithms) does not name it. Development mode accepts it (#2584, #3037). | the caller's refusal, as for a method it does not verify |
+| `STS-KEYS-0276` | A warning, said once per process and algorithm: product mode accepted an XML signature in a weak algorithm (RIPEMD-160, SHA-224, SHA3-224) because saml.acceptedSignatureAlgorithms or saml.acceptedDigestAlgorithms names it (#2584, #3037). | none — the signature is accepted; the operator should remove the weak algorithm from the list |
 
 ## STS-PKI
 

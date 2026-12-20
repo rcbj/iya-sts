@@ -760,11 +760,11 @@ its long values shortened.
     },
     "xml": {
       "signing": [
-        "http://www.w3.org/2001/04/xmldsig-more#rsa-sha224",
-        "http://www.w3.org/2007/05/xmldsig-more#rsa-sha224",
         "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
         "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384",
-        "… 36 more"
+        "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512",
+        "http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1",
+        "… 34 more"
       ],
       "default": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
     }
