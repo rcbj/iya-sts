@@ -1674,6 +1674,29 @@ things in this module's policy, all fixed here.
   TLS 1.3. Nothing in `spiffe/` walks the chain.
   `tests/tls_protocol_policy.js` C holds the guard in a child process: the
   leaf, the issuer, and a chain read whole.
+* **A CLIENT CHAIN SIGNED OVER A 224-BIT HASH (#3070, 2026-12-19, ASVS
+  5.0.0 11.4.3).** OpenSSL checks a client chain's signatures at its default
+  security level, 1, which allows SHA-224's 112 bits; level 2 does too, and
+  level 3 would refuse RSA-2048 and change every listener's own handshake.
+  `sigalgs` narrows what the handshake signs, not what OpenSSL accepts inside
+  a chain. So the curve guard's handler calls `demoteWeakHashChain()` on the
+  chain it has just read: in product (`mode.usesBrokenAlgorithms()` false),
+  a certificate of it but a self-issued top signed over SHA-224 or SHA3-224
+  (`crypto.certificate224BitSignature()`, read from the DER by hand) makes the
+  connection UNVERIFIED — `authorized` false, `ERR_STS_WEAK_SIGNATURE:`,
+  `STS-TLS-0104`, an audit row — and leaves it open, as `holdToPathRules()`
+  does. It runs first among the hold's readers, so the paranoid door
+  (`holdPeer()`) sees an unverified connection and asks nothing. That door
+  was not used because it runs on LDAPS and the debugger only under paranoid
+  PKI mode, and `pathRuleProblem()` also judges outbound and signer chains.
+  **A resumption hands over the leaf alone**, so the demotion is written as
+  `revocationStatus.rememberHold(leaf, false)` and a resumed session of it is
+  demoted as `STS-TLS-0058`; a full handshake that holds clears the record.
+  `spiffe/spiffe_auth.ts` asks the leaf itself (`STS-SPIFFE-0160`), because
+  it does not pass this guard. `tests/tls_weak_hash_client_chain.js` holds all
+  of it. **On 1.1.x since 1.1.2** (the port of #3078): 1.1.x reads no
+  certificate out of a header, so develop's RFC 9440 half
+  (`common/forwarded_client_certificate.ts`) has nothing to port to.
 * **`tls.groups`**: the key-exchange groups, as OpenSSL tuples. The three
   post-quantum hybrids come first, then X25519 and P-256, then X448, P-384
   and P-521. Node's `auto` offered one hybrid of the three, plus ffdhe2048
