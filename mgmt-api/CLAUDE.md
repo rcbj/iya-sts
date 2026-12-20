@@ -3363,6 +3363,20 @@ an unknown name. `tests/admin_api_request_names.js` holds the rules, the
 wrapper and every `x-sts-` name; `schemathesis_kit.js`'s
 `probeStrictRequests()` holds the running service.
 
+**A family of names is ONE parameter: an object, `style: form`, `explode:
+true`, with `patternProperties`** (#3025, 2026-12-19). `GET /admin-api/pki`
+pages and searches each authority's two lists by names of their own
+(`ca-<scope segment>-<ca>-issuedPage`, `…-issuedq`, `…-orphansPage`,
+`…-orphansq`), which no list of exact names can declare; they are
+`revocationLists`, whose name is never on the wire.
+`ClosedSets.memberOfExploded()` takes a name a pattern matches as a parameter
+of the type that pattern gives it, and the console forwards the family
+because the page's row names it (`exploded` in `admin-ui/web_pages.ts`).
+They were refused as undeclared from #1476 until then, and the console
+dropped them without a word, so no authority's list could be searched or
+turned past its first page — `tests/protocol/sts_pki_revocation.js` was the
+first caller to send one.
+
 ## `/admin-api/openpgp` — DIRECTORY → OpenPGP KEYS (#1955 P6, 2026-11-20)
 
 `mgmt-api/openpgp_api.ts`, spread into the table as the hardware tokens'

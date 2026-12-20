@@ -348,6 +348,39 @@ function childMain() {
     note(stateOf(doc2.json, 'jose:RS256', joseKid) === 'retired' &&
          stateOf(doc2.json, 'jose:RS256', STS.kid) === 'current',
          'D10. and the document says which is which');
+    // A CURVE UNIT'S RETIRED KEY STILL VERIFIES (#3025): its standby entry
+    // carries a JWK and no certificate, and `ownCandidatesFor()` asked for
+    // a certificate, so a rotation of the access token's unit (ES384 by
+    // default) refused every token signed before it.
+    if (curve) {
+      const curveKey = keysNow().extraKeys[curve.index];
+      const curveToken = stsCrypto.signJws({ sub: 'kg-carol', aud: 'kg' },
+        curveKey.privateKey, { algorithm: curve.alg,
+                               issuer: 'https://kg.test', expiresIn: 3600,
+                               keyid: curve.kid });
+      const curvePromoted = await helpers.promoteGenerations(REALM,
+        { units: [curve.unit], graceMs: 3600000 });
+      const curveRetired = helpers.standbyOf(keysNow(), curve.unit)
+        .filter(function (one) { return one.kid === curve.kid; })[0];
+      let curveTokenOk = false;
+      let curveRefusal = '';
+      try {
+        curveTokenOk = !!helpers.verifyOwnJws(curveToken);
+      } catch (e) {
+        // A signature that does not verify is the answer, not an error.
+        curveTokenOk = false;
+        curveRefusal = String((e && e.message) || e);
+      }
+      note(curvePromoted.ok && curveRetired &&
+           curveRetired.role === 'retired' && !curveRetired.certPem &&
+           curveTokenOk,
+           'D11. a token a curve unit\'s key signed still verifies after ' +
+           'that unit rotates, though its retired entry holds no ' +
+           'certificate', JSON.stringify({ unit: curve.unit,
+             rotated: curvePromoted.rotated,
+             role: curveRetired && curveRetired.role,
+             refusal: curveRefusal }));
+    }
 
     // --- E. retire --------------------------------------------------------------
     const dropped = await helpers.retireExpiredGenerations(REALM,
