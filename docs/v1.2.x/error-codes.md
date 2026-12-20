@@ -6701,6 +6701,8 @@ Raised from: admin-ui/ (except pki_admin.js), admin-core/.
 | `STS-ADMIN-1132` | A token, or a set holding one, was not restored: it was issued under an OAuth grant that was revoked, and every token of a revoked grant stays refused while the grant's revocation is kept (#1590). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 | `STS-ADMIN-1133` | A token revoke or restore was given a value that is not a jti this realm knows, nor a token it can read a jti out of (an opaque handle it did not issue, an encrypted token that will not open, a JWT with no jti). Nothing was changed, and the action neither kept nor logged the value (#2863). | HTTP 400 (API) or a 303 with error= |
 | `STS-ADMIN-1134` | A WS-Federation console or management API action was refused: an unknown action, no relying party named, no metadata document sent, or consuming it was refused (#2993). | HTTP 400 (API) or a 303 with error= |
+| `STS-ADMIN-1135` | A revoke of the Security Administrator's role was refused: the person is the last one holding it in the realm, and the last one is never removed, by anybody (rcbj, 2026-12-19, #3072). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
+| `STS-ADMIN-1136` | A revoke of the Security Administrator's role was refused: another removal from the same roster held the claim that keeps two removals of the last two apart across nodes, or the claim store could not be asked. Nothing was changed (#3072). | HTTP 400 { ok: false, errors }; the code is recorded, not sent |
 
 ## STS-API
 

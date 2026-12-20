@@ -4542,6 +4542,28 @@ API's gate asks `admin:security` (SECURITY_ADMIN) for it INSTEAD of
   get it, and a realm's open window hands out read and write only
   (`windowRoleIds()`).
 * **`sts-api-client`** is a member of SECURITY_ADMIN, as of the other two.
+* **A Security Administrator adds AND removes other Security Administrators,
+  and the last one of a realm is never removed** (rcbj, 2026-12-19, #3072:
+  "the security administrator should be able to add other security
+  administrators", "... remove other security admins from the group as
+  well"). `revoke()` refuses a revoke of `security` that would leave the
+  roster's group naming no present person (`STS-ADMIN-1135`), whoever asks —
+  the service's own call included — with nothing that yields between its
+  read and its write, so two revokes in one process cannot both pass.
+  Across nodes each would pass against a copy the other's write had not
+  reached, so `revokeOnce()` (what `rbacAction()` calls, and so
+  `/admin-api/rbac/revoke` and a two-person approval's replay) first claims
+  the roster's state — the realm and the sorted DNs of its present people —
+  in `cluster/cluster_claims.js` for a minute: of two removals from one
+  state exactly one holds it, the other is `STS-ADMIN-1136`, and a revoke
+  refused after the claim gives it back. A claim's only false refusal is a
+  second removal from the SAME state inside the minute (a holder removed,
+  granted again and another removed), which a retry a minute later makes.
+  **Not covered: an LDAP modify or a SCIM PATCH of `cn=security-admin`**,
+  which `security_operations.ts` already reserves to a Security
+  Administrator and which do not go through `revoke()`; deleting a person
+  has its own last-holder rule (`STS-ADMIN-0944`). `tests/protected_fields.js`
+  D18–D24.
 
 `holdsSecurity()` is membership only — never the open window, for the LDAP
 socket's reason. `personValues()` / `groupValues()` are here because this

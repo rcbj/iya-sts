@@ -673,9 +673,9 @@ async function sectionsIn(t, mode) {
                              { via: 'api', actor: sec, realm: realmId });
     });
     const otherHolds = adminRbac.rolesOf(other, realmId).security === true;
-    const removedOther = ProtectedFields.as(asSec, function () {
-      return adminRbac.revoke(other, 'security',
-                              { via: 'api', actor: sec, realm: realmId });
+    const removedOther = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce(other, 'security',
+                                  { via: 'api', actor: sec, realm: realmId });
     });
     const grantRow = audit.list().filter(function (event) {
       return event.action === 'admin.role.change' &&
@@ -688,8 +688,8 @@ async function sectionsIn(t, mode) {
             adminRbac.rolesOf(other, realmId).security !== true &&
             grantRow.length >= 2,
             'D18. (' + mode + ') a Security Administrator without Admin ' +
-            'Write adds another, audited as who added whom, and removes ' +
-            'one as before', JSON.stringify([addedOther, removedOther,
+            'Write adds another and removes one, each audited as who ' +
+            'changed whom', JSON.stringify([addedOther, removedOther,
                                              grantRow.length]));
     adminRbac.revoke('pf-joe-' + mode, 'security',
                      { via: 'test', actor: 'test', realm: realmId });
@@ -713,6 +713,91 @@ async function sectionsIn(t, mode) {
             'D20. (' + mode + ') an owner of the roster group who is not a ' +
             'Security Administrator adds nobody to it',
             JSON.stringify(ownerOfRoster));
+
+    // D21–D24. THE LAST SECURITY ADMINISTRATOR (rcbj, 2026-12-19): never
+    // removed, by anybody, and two removals of the last two from one roster
+    // cannot both pass, here or across nodes.
+    const holders = function () {
+      return (adminRbac.rosterFor('security', realmId).members || [])
+        .filter(function (one) {
+          return one.present;
+        }).length;
+    };
+    const lastBySec = await ProtectedFields.as(asSec, function () {
+      return adminRbac.revokeOnce(sec, 'security',
+                                  { via: 'api', actor: sec, realm: realmId });
+    });
+    const lastByService = adminRbac.revoke(sec, 'security',
+      { via: 'test', actor: 'test', realm: realmId });
+    t.check(holders() === 1 && lastBySec.ok === false &&
+            errorCodes.codeOf(lastBySec) === 'STS-ADMIN-1135' &&
+            lastByService.ok === false &&
+            errorCodes.codeOf(lastByService) === 'STS-ADMIN-1135' &&
+            adminRbac.rolesOf(sec, realmId).security === true,
+            'D21. (' + mode + ') the realm\'s last Security Administrator ' +
+            'is not removed, by a Security Administrator or by anybody, ' +
+            'STS-ADMIN-1135', JSON.stringify([lastBySec, lastByService]));
+    const again = ProtectedFields.as(asSec, function () {
+      return adminRbac.grant(other, 'security',
+                             { via: 'api', actor: sec, realm: realmId });
+    });
+    const asOther = securityToken(['admin:security'], other);
+    const both = await Promise.all([
+      ProtectedFields.as(asSec, function () {
+        return adminRbac.revokeOnce(other, 'security',
+          { via: 'api', actor: sec, realm: realmId });
+      }),
+      ProtectedFields.as(asOther, function () {
+        return adminRbac.revokeOnce(sec, 'security',
+          { via: 'api', actor: other, realm: realmId });
+      })
+    ]);
+    const won = both.filter(function (one) {
+      return one.ok === true;
+    });
+    const lost = both.filter(function (one) {
+      return one.ok === false;
+    });
+    t.check(again.ok === true && won.length === 1 && lost.length === 1 &&
+            ['STS-ADMIN-1135', 'STS-ADMIN-1136']
+              .indexOf(errorCodes.codeOf(lost[0])) >= 0 &&
+            holders() === 1,
+            'D22. (' + mode + ') two removals of the last two at once: ' +
+            'exactly one is made, and one Security Administrator is left',
+            JSON.stringify(both));
+    // Whoever is left, and two more Security Administrators, for D23: a
+    // roster D22's claim did not see.
+    const left = adminRbac.rolesOf(sec, realmId).security === true
+      ? sec : other;
+    const leftToken = left === sec ? asSec : asOther;
+    const removedName = left === sec ? other : sec;
+    const third = 'pf-sec3-' + mode;
+    person(t, third);
+    [removedName, third].forEach(function (one) {
+      ProtectedFields.as(leftToken, function () {
+        return adminRbac.grant(one, 'security',
+                               { via: 'api', actor: left, realm: realmId });
+      });
+    });
+    const byOwner = await ProtectedFields.as(ownerToken(own), function () {
+      return adminRbac.revokeOnce(removedName, 'security',
+        { via: 'api', actor: own, realm: realmId });
+    });
+    t.check(holders() === 3 && byOwner.ok === false &&
+            byOwner.reason === 'protected-field' &&
+            adminRbac.rolesOf(removedName, realmId).security === true,
+            'D23. (' + mode + ') an owner of the roster group who is not a ' +
+            'Security Administrator removes nobody from it',
+            JSON.stringify(byOwner));
+    const lastRow = audit.list().filter(function (event) {
+      return event.action === 'admin.role.change' &&
+        String(event.actor || '') === (won[0] && both[0] === won[0]
+          ? sec : other) &&
+        String(event.summary || '').indexOf('stripped') >= 0;
+    });
+    t.check(lastRow.length >= 1,
+            'D24. (' + mode + ') the removal that was made is audited, ' +
+            'naming who removed whom', JSON.stringify(lastRow[0] || null));
 
     t.log.info('=== E. (' + mode + ') the account API\'s principal ===');
     const account = new accountApi.AccountApi(

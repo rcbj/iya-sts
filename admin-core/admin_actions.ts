@@ -10612,10 +10612,13 @@ class AdminActions {
       return this.refusedBy('STS-ADMIN-0539', result);
     }
     if (action === 'revoke') {
-      const result = rbac.revoke(username, role, ctx);
-      log.debug("Leaving AdminActions.rbacAction(). revoke " +
-                (result.ok ? "ok." : "refused."));
-      return this.refusedBy('STS-ADMIN-0539', result);
+      // A PROMISE (rcbj, 2026-12-19): the Security Administrator's role is
+      // claimed across nodes before it is taken (`revokeOnce()`).
+      const self = this;
+      log.debug("Leaving AdminActions.rbacAction(). revoke, claimed.");
+      return rbac.revokeOnce(username, role, ctx).then(function (result) {
+        return self.refusedBy('STS-ADMIN-0539', result);
+      });
     }
 
     log.debug("Leaving AdminActions.rbacAction(). Unknown action.");

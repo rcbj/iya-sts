@@ -1759,6 +1759,24 @@ class AdminRbac {
                         '. Nothing was changed.' };
     }
 
+    // THE LAST SECURITY ADMINISTRATOR IS NEVER REMOVED (rcbj, 2026-12-19):
+    // a Security Administrator may remove another, and nobody may remove
+    // the realm's last one — a realm with none has nobody who can grant the
+    // role again, Admin Write being unable to (#645). Asked here, between
+    // the read above and the write below, with nothing that yields between
+    // them, so two removals in this process cannot both pass it; across
+    // nodes `revokeOnce()` claims the roster's state first.
+    if (role.id === 'security' &&
+        !self.holdersAfter(existing, hits).length) {
+      log.debug("Leaving AdminRbac.revoke(). The last Security " +
+                "Administrator.");
+      return self.refused('STS-ADMIN-1135',
+                     { ok: false, errors: [name + ' is the ' +
+          'last person holding ' + role.label + ' here, and the last one ' +
+          'is never removed: nobody else could grant the role again. ' +
+          'Grant it to somebody else first.'] });
+    }
+
     // Removed from EVERY membership attribute that named them rather than from
     // the first one found. A person listed as both `member` and `memberUid` —
     // two clients, two conventions, one directory — would otherwise still hold
@@ -1825,6 +1843,103 @@ class AdminRbac {
                             : 'nobody can use this console at all. POST ' +
                               '/admin-api/rbac/grant is the way back in.')
                         : '') };
+  }
+
+  // The present people a security roster group would still name once the
+  // member values at `removing` are gone, by DN, lower-cased and sorted. A
+  // dangling value holds nothing, so it counts for nobody.
+  private holdersAfter(existing, removing: number[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.holdersAfter().");
+    const gone = removing.map(function (index) {
+      return String((existing.members[index] || {}).dn || '').toLowerCase();
+    });
+    const out: string[] = [];
+    (existing.members || []).forEach(function (member, index) {
+      const dn = String(member.dn || '').toLowerCase();
+      if (!member.present || !dn || removing.indexOf(index) >= 0 ||
+          gone.indexOf(dn) >= 0 || out.indexOf(dn) >= 0) {
+        return;
+      }
+      out.push(dn);
+    });
+    out.sort();
+    log.debug("Leaving AdminRbac.holdersAfter(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Revokes a console role as `revoke()` does, and for the Security
+   * Administrator's role across nodes too (rcbj, 2026-12-19): two removals
+   * of the last two, each made at its own node from the same roster, would
+   * each pass `revoke()`'s last-one check against a copy the other's write
+   * had not reached yet. So a removal that would leave holders first claims
+   * the roster's state — the realm and the people it names now — in
+   * `cluster/cluster_claims.js` (one atomic insert on a database store, this
+   * process's memory otherwise): of two removals from one state exactly one
+   * holds the claim, and the other is refused (`STS-ADMIN-1136`) and may
+   * retry once the first has replicated, when its state is another. The
+   * claim lives a minute, the change log's window many times over; a
+   * revoke that is then refused gives it back.
+   *
+   * @param username - the person to take the role from
+   * @param roleId - the role id
+   * @param context - as for `revoke()`
+   * @returns a promise of what `revoke()` answers
+   */
+  revokeOnce(username, roleId, context): Promise<any> {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.revokeOnce(). role=" + roleId);
+    const role = self.roleFor(roleId);
+    const name = String(username == null ? '' : username).trim();
+    const existing = role && role.id === 'security' && directory && name
+      ? directory.readGroupEntry(self.dnForRole(role)) : null;
+    const hits = existing
+      ? self.memberIndex(existing, name, self.memberValueFor(name).dn) : [];
+    if (!existing || !hits.length || !self.holdersAfter(existing,
+                                                        hits).length) {
+      // Not the security role, nobody to take, or the last one, which
+      // `revoke()` refuses: nothing to claim.
+      log.debug("Leaving AdminRbac.revokeOnce(). No claim needed.");
+      return Promise.resolve(self.revoke(username, roleId, context));
+    }
+    const state = self.holdersAfter(existing, []);
+    const claims = require('../cluster/cluster_claims');
+    log.debug("Leaving AdminRbac.revokeOnce(). Claiming the roster.");
+    const realmId = self.realmIdOf((context || {}).realm);
+    const asked: any = { scope: 'admin.security-revoke',
+                         value: state.join('\n'), ttlMs: 60 * 1000 };
+    if (realmId) {
+      asked.realm = realmId;
+    }
+    return claims.claim(asked)
+      .then(function (claimed) {
+        if (!claimed.ok) {
+          log.info('admin-rbac: not revoking ' + role.label + ' from ' +
+                   name + ': ' + (claimed.reason === 'used'
+                     ? 'another removal from the same roster holds it'
+                     : 'the claim store could not be asked') + '.');
+          return self.refused('STS-ADMIN-1136', { ok: false,
+            errors: [claimed.reason === 'used'
+              ? 'Another removal of a ' + role.label + ' in this realm was ' +
+                'made from the same roster a moment ago. Try again in a ' +
+                'minute; the last one is never removed.'
+              : 'The removal of a ' + role.label + ' could not be made ' +
+                'safely: the store that keeps two removals apart could ' +
+                'not be asked. Nothing was changed.'] });
+        }
+        // The roster's realm is bound for a synchronous call only
+        // (`inRosterRealm()`), and this runs after an await: bind it again.
+        const result = self.inRosterRealm((context || {}).realm,
+          function () {
+            return self.revoke(username, roleId, context);
+          });
+        if (!result.ok) {
+          claims.release(claimed.handle);
+        }
+        return result;
+      });
   }
 
   private refusalText(written, dn) {
@@ -2147,6 +2262,7 @@ class AdminRbac {
       groupValues: this.bound(this.groupValues, 2),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
+      revokeOnce: this.inContextRealm(this.revokeOnce),
       candidates: this.bound(this.candidates, 1),
       describe: this.bound(this.describe, 0)
     };
@@ -2243,6 +2359,8 @@ export = {
   groupValues: wrapped('groupValues'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
+  // rcbj, 2026-12-19: the security role's revoke, claimed across nodes.
+  revokeOnce: wrapped('revokeOnce'),
   candidates: wrapped('candidates'),
   describe: wrapped('describe'),
   isServiceRealm: slot.forward('isServiceRealm')

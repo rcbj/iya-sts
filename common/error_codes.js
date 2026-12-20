@@ -32134,6 +32134,17 @@ const CODES = [
       'refused: an unknown action, no relying party named, no metadata ' +
       'document sent, or consuming it was refused (#2993).',
     spec: 'HTTP 400 (API) or a 303 with error=' },
+  { code: 'STS-ADMIN-1135',
+    summary: 'A revoke of the Security Administrator\'s role was refused: ' +
+      'the person is the last one holding it in the realm, and the last ' +
+      'one is never removed, by anybody (rcbj, 2026-12-19, #3072).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
+  { code: 'STS-ADMIN-1136',
+    summary: 'A revoke of the Security Administrator\'s role was refused: ' +
+      'another removal from the same roster held the claim that keeps two ' +
+      'removals of the last two apart across nodes, or the claim store ' +
+      'could not be asked. Nothing was changed (#3072).',
+    spec: 'HTTP 400 { ok: false, errors }; the code is recorded, not sent' },
   { code: 'STS-API-0001',
     summary: 'A management API request carried no Bearer access token while ' +
       'adminApi.authRequired is on.',

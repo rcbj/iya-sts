@@ -6797,13 +6797,27 @@ class AdminApi {
           // passes its signed-in user here; this API passes the subject of
           // the token its gate verified (#446), and nobody where no token was
           // required.
-          const result = adminActions.rbacAction(self.withAction(req, body),
-            { via: 'api', actor: self.callerNameOf(res) });
-          if (!result.ok) {
-            errorCodes.mark(res, errorCodes.codeOf(result) || 'STS-API-0034');
-          }
-          self.sendJson(res, result.ok ? 200 : 400, result);
-          log.debug("Leaving the management API admin roles action endpoint.");
+          // A revoke answers a promise (`revokeOnce()`), a grant a value.
+          return Promise.resolve(adminActions.rbacAction(
+            self.withAction(req, body),
+            { via: 'api', actor: self.callerNameOf(res) }))
+            .then(function (result) {
+              if (!result.ok) {
+                errorCodes.mark(res, errorCodes.codeOf(result) ||
+                                'STS-API-0034');
+              }
+              self.sendJson(res, result.ok ? 200 : 400, result);
+              log.debug("Leaving the management API admin roles action " +
+                        "endpoint.");
+            }, function (e) {
+              log.error(errorCodes.tag('STS-API-0034') + 'admin-api: an ' +
+                        'admin role action threw: ' + ((e && e.stack) || e));
+              errorCodes.mark(res, 'STS-API-0034');
+              self.sendJson(res, 400, { ok: false, errors: ['That could not ' +
+                'be done: the service failed.'] });
+              log.debug("Leaving the management API admin roles action " +
+                        "endpoint. Threw.");
+            });
         },
         actions: [
           { action: 'grant', operationId: 'grantAdminRole' },
