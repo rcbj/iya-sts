@@ -1628,8 +1628,11 @@ development" row names it as the exception.
   fields)`, asked only when `holdsAdminWrite()` says no. `/admin-api` states
   it for a Security Administrator's `admin:security` token, covering only
   who holds SECURITY_ADMIN — the role entry's member lists and the roster's
-  Security Administrator group's `member` (rcbj, 2026-12-19); an owner's
-  token stays refused (`mgmt-api/CLAUDE.md`).
+  Security Administrator group's `member` (rcbj, 2026-12-19) — and for an
+  owner's `owner:write` token, covering only the three member lists of a
+  role its subject owns and that is open to its owners, SECURITY_ADMIN
+  never, and the three member lists of a group it owns, a console roster
+  group never (rcbj, 2026-12-19, after #2978; `mgmt-api/CLAUDE.md`).
 * **Asked at the write.** A principal's `holdsAdminWrite()` reads the roster
   or the role register when the directory asks, not when the request arrived:
   a role revoked while a request waits is revoked for its write
@@ -3976,6 +3979,22 @@ as given, which is how a directory moves between two instances. Two values, and
 an unchanged hash written back, are handled before any of that. A refusal is
 **LDAP_CONSTRAINT_VIOLATION (19)**, what a ppolicy server answers.
 `tests/password_policy.js` drives both handlers in process.
+
+## THE LAST SECURITY ADMINISTRATOR, AT THE FUNNEL (#3072, rcbj 2026-12-19)
+
+**"Never the last one", with no door excepted.** `securityRosterRefusal()`
+is asked by `putEntry()`, `deleteGroupEntry()` and the LDAP modify and
+delete of the realm's `admin.securityGroup` group, and
+`securityRosterPersonRefusal()` by `deletePerson()` and the LDAP delete of a
+person: leaving the group naming no present person, or deleting its last
+one, is `STS-ADMIN-1135` (`constraintViolation` over the socket), whoever
+writes. A write that takes somebody off and leaves somebody needs the
+roster state's claim (`common/security_roster.ts`); without it the directory
+answers `reason: 'security-roster-claim'` with the key and writes nothing,
+and the door claims it and writes again. The LDAP modify does that itself
+(`req.stsAsyncOperation`), `STS-ADMIN-1136` when the claim is held.
+`admin-ui/CLAUDE.md` 8a-ii carries the rest; `tests/protected_fields.js`
+D25–D28.
 
 ## THE SECURITY ADMINISTRATOR'S WRITES OVER THE SOCKET (#645, 2026-11-02)
 

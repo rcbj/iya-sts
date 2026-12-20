@@ -477,12 +477,26 @@ async function testBody() {
 
   await theKinds(writer);
 
-  // TIDY: the role taken back, through the harness's token.
+  // TIDIED ONLY WHERE THE RULE ALLOWS (#3072, rcbj 2026-12-19): the
+  // realm's last Security Administrator is never removed. The realm is
+  // this run's own (REALM is stamped), so an officer left holding the role
+  // carries nothing over. Where the realm made a holder of its own the
+  // revoke is made (200); where the officer is the only one it is refused
+  // (400) and they still hold it. Either way the code is never sent.
   const revoked = await asHarness("POST", "/admin-api/rbac/revoke",
                                   { username: OFFICER, role: "security" });
-  assert.strictEqual(revoked.status, HttpStatus.OK,
-                     "revoking the role answered " +
-                     revoked.status + " " + revoked.text.slice(0, 200));
+  check("10. the revoke is made, or refused 400 when the officer is the " +
+        "realm's last Security Administrator", function () {
+    assert.ok(revoked.status === HttpStatus.OK ||
+              revoked.status === HttpStatus.BAD_REQUEST,
+              "revoking the role answered " +
+              revoked.status + " " + revoked.text.slice(0, 200));
+    assert.ok(revoked.status === HttpStatus.OK ||
+              /last/i.test(revoked.text),
+              "the refusal does not say why: " + revoked.text.slice(0, 200));
+    assert.ok(!/STS-ADMIN-1135/.test(String(revoked.text)),
+      "the error code was SENT, and a code is recorded, never sent");
+  });
 
   assert.ok(checks >= 6, "only " + checks + " checks ran: a section " +
             "stopped being called");

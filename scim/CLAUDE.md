@@ -385,6 +385,15 @@ into the LDAP directory, entry for entry, with **no store of its own**.
 
 ---
 
+## THE LAST SECURITY ADMINISTRATOR (#3072, rcbj 2026-12-19)
+
+A Group write through `SecurityRoster.writeWithClaim()`, so a removal from
+the Security Administrator's group takes the roster's claim, and the
+directory's refusal of a write, Group DELETE or User DELETE that would leave
+the realm none is `400` `scimType: mutability`, `STS-ADMIN-1135` (`1136`
+when the claim is held). `ldap/CLAUDE.md`, *The last Security
+Administrator*; `tests/scim_protect_administrators.js` H.
+
 ## THE SECURITY ADMINISTRATOR'S GROUP AND HOLDERS (#645, 2026-11-02)
 
 (Since #2733 every caller is refused these writes first while

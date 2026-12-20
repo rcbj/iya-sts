@@ -4542,6 +4542,30 @@ API's gate asks `admin:security` (SECURITY_ADMIN) for it INSTEAD of
   get it, and a realm's open window hands out read and write only
   (`windowRoleIds()`).
 * **`sts-api-client`** is a member of SECURITY_ADMIN, as of the other two.
+* **A Security Administrator adds AND removes other Security Administrators,
+  and the last one of a realm is never removed** (rcbj, 2026-12-19, #3072:
+  "the security administrator should be able to add other security
+  administrators", "... remove other security admins from the group as
+  well"). **BY EVERY DOOR**: the directory asks
+  `securityRosterRefusal()` (`ldap/ldap_server.js`) wherever the realm's
+  `admin.securityGroup` group is written or deleted — `putEntry()` (so
+  `revoke()`, SCIM, the console's group acts), the LDAP modify and delete,
+  `deleteGroupEntry()` — and `securityRosterPersonRefusal()` at
+  `deletePerson()` and the LDAP delete of a person: a write leaving it
+  naming no present person, or deleting the last one, is `STS-ADMIN-1135`,
+  whoever writes, the service's own writes included (a consequence of a
+  person's delete runs after the entry is gone, so it takes nobody
+  present). `revoke()` asks it first itself for a sentence in this page's
+  words. **Across nodes** a write that takes a present person off and
+  leaves somebody is refused UNLESS it runs inside the roster state's claim
+  (`common/security_roster.ts`, `writeWithClaim()`): `revokeOnce()` (what
+  `rbacAction()` calls, so `/admin-api/rbac/revoke` and a two-person
+  approval's replay), SCIM's Group write and the LDAP modify each claim and
+  write again; of two removals of the last two exactly one is made, the
+  other `STS-ADMIN-1136`. The claim lives ten seconds, and its one false
+  refusal is a second removal from the same state inside them.
+  `tests/protected_fields.js` D18–D28, `tests/scim_protect_administrators.js`
+  H.
 
 `holdsSecurity()` is membership only — never the open window, for the LDAP
 socket's reason. `personValues()` / `groupValues()` are here because this
