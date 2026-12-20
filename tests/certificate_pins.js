@@ -30,6 +30,7 @@ const ROOT = path.join(__dirname, '..');
 const CERTIFICATE_SETTING = /(TrustAnchors|TrustedCertificates|Certificates|CaBundle|TrustBundle)$/;
 const NOT_PINS = {
   'listener.trustIssuedClientCertificates': 'a switch, holding no certificate',
+  'tls.acceptSha224ClientCertificates': 'a switch, holding no certificate',
   'tls.trustIssuedClientCertificates': 'a switch, holding no certificate'
 };
 

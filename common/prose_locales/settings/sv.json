@@ -6055,6 +6055,14 @@
     "en": "73935115ee7cf9a2",
     "text": "En återupptagen TLS-session ger den här tjänsten enbart klientcertifikatet; den kedja som dess fullständiga handskakning verifierade replikeras från den nod som såg den. När en session återupptas här innan kedjan har kommit fram väntar en begäran upp till så här många millisekunder på den och hämtar från lagret under tiden; därefter fortsätter den utan, och en återkallelsekontroll som behöver kedjan svarar som för en kedja den inte kan bygga. 0 väntar aldrig."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Godta klientcertifikat signerade med SHA-224"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "7021ceb1dbc8b950",
+    "text": "Om produktläget godtar en TLS-klientcertifikatkedja där lövcertifikatet, eller ett certifikat ovanför det som inte är förtroendeankaret, är signerat över SHA-224 eller SHA3-224, en hash med 112 bitars kollisionsmotstånd där en signatur behöver 256 (ASVS 5.0.0 11.4.3). Av, standardvärdet, behandlas en sådan kedja som overifierad (STS-TLS-0104) och ett sådant X509-SVID avvisas (STS-SPIFFE-0160). På godtar båda det, och varje certifikat som godtas så loggas en gång som svagt (STS-TLS-0105). Inställningen finns bara för en partner vars certifikatutfärdare ännu inte kan utfärda på nytt med SHA-256 eller bättre: låt den vara av, och stäng av den igen så snart partnern har utfärdat på nytt. Utvecklingsläget godtar dessa kedjor oavsett vad inställningen säger."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "Fil med förtroendeankare för klientcertifikat"

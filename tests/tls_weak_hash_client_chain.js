@@ -31,7 +31,11 @@
 //      demoted Intermediate chain — the leaf alone, OpenSSL's verdict of the
 //      full handshake — is still unverified;
 //   D. the SPIRE Server API's own verifier refuses a SHA-224 SVID in product
-//      (`STS-SPIFFE-0160`) and not in development.
+//      (`STS-SPIFFE-0160`) and not in development;
+//   F. `tls.acceptSha224ClientCertificates` (#3081), off by default, admits
+//      all of them in product at every one of those doors, and each
+//      certificate admitted is logged as weak (STS-TLS-0105) once. (The
+//      letter is develop's; 1.1.x has no section E.)
 //
 // The 1.1.x port (for 1.1.2) leaves out develop's section E, an RFC 9440
 // forwarded certificate: 1.1.x reads no certificate out of a header
@@ -417,8 +421,76 @@ async function run(t) {
             'development: the SHA-224 SVID is not refused for its hash ' +
             '(it is refused later, by an authority that did not issue it)',
             JSON.stringify(devSvid));
+
+    // -----------------------------------------------------------------------
+    t.log.info('F. tls.acceptSha224ClientCertificates admits them in ' +
+               'product, each said once (#3081)');
+    // -----------------------------------------------------------------------
+    // crypto.js's logger writes to standard output, so the warning is read
+    // there while this section runs.
+    const said = [];
+    const write = process.stdout.write;
+    process.stdout.write = function (chunk) {
+      if (String(chunk).indexOf('STS-TLS-0105') >= 0) {
+        said.push(String(chunk));
+      }
+      return write.apply(process.stdout, arguments);
+    };
+    const fingerprint = function (pem) {
+      log.debug("Entering fingerprint().");
+      log.debug("Leaving fingerprint().");
+      return crypto.createHash('sha256')
+        .update(new crypto.X509Certificate(pem).raw).digest('hex');
+    };
+    const saidOf = function (pem) {
+      log.debug("Entering saidOf().");
+      const hex = fingerprint(pem);
+      log.debug("Leaving saidOf().");
+      return said.filter(function (line) {
+        return line.indexOf(hex) >= 0;
+      }).length;
+    };
+    try {
+      config.setOverride('global.mode', 'product');
+      t.equal(config.value('tls.acceptSha224ClientCertificates'), false,
+              'the setting is off by default');
+      const turned = config.setOverride('tls.acceptSha224ClientCertificates',
+                                        true);
+      t.check(!turned || turned.ok !== false, 'the setting is turned on',
+              JSON.stringify(turned));
+      for (const [what, material] of cases) {
+        const seen = await overHttps(httpsListener, material);
+        t.equal(seen.line, 'verified', 'product with the setting on, the ' +
+                'main port: ' + what + ' verifies (' + seen.error + ')');
+      }
+      const onTls = await overTls(tlsListener, chained);
+      t.equal(onTls.line, 'verified', 'product with the setting on, the ' +
+              'LDAPS shape: the SHA-224 Intermediate chain verifies (' +
+              onTls.error + ')');
+      t.equal(saidOf(sha224.cert), 1, 'the SHA-224 leaf is logged as weak, ' +
+              'STS-TLS-0105, once');
+      t.equal(saidOf(weakIntermediate.cert), 1, 'the SHA-224 Intermediate ' +
+              'is logged once, though two listeners accepted it');
+      t.equal(saidOf(sha3.cert) + saidOf(pss.cert) + saidOf(ecdsa224.cert),
+              3, 'and the SHA3-224, RSASSA-PSS and ECDSA leaves once each');
+      t.equal(saidOf(control.cert), 0, 'the SHA-256 control is not');
+      await overHttps(httpsListener, sha224);
+      t.equal(saidOf(sha224.cert), 1, 'a second connection with the same ' +
+              'certificate adds no line');
+      const onSvid = svidVerdict(sha224.cert);
+      t.check(onSvid.errorCode !== 'STS-SPIFFE-0160', 'product with the ' +
+              'setting on: the SPIRE Server API does not refuse the SHA-224 ' +
+              'SVID for its hash', JSON.stringify(onSvid));
+      config.clearOverride('tls.acceptSha224ClientCertificates');
+      const offAgain = await overHttps(httpsListener, sha224);
+      t.equal(offAgain.line, 'unverified', 'turned off again, the SHA-224 ' +
+              'leaf is unverified at once (' + offAgain.error + ')');
+    } finally {
+      process.stdout.write = write;
+    }
   } finally {
     config.clearOverride('global.mode');
+    config.clearOverride('tls.acceptSha224ClientCertificates');
     config.clearOverride('ldap.ldapsDisableOptionalClientCertificate');
     if (before) {
       tlsServer.truststore.list().anchors.forEach(function (one) {
@@ -443,6 +515,8 @@ module.exports = {
   describe: 'a TLS client certificate chain signed over SHA-224 or ' +
             'SHA3-224 is unverified in product and verified in ' +
             'development, on the main port\'s shape and LDAPS\', resumed ' +
-            'or not, and refused by the SPIRE Server API in product (#3070)',
+            'or not, and refused by the SPIRE Server API in product (#3070), ' +
+            'unless tls.acceptSha224ClientCertificates admits them, logged ' +
+            'once (#3081)',
   run: run
 };

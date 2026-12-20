@@ -6055,6 +6055,14 @@
     "en": "73935115ee7cf9a2",
     "text": "Ang ipinagpatuloy na TLS session ay nagbibigay sa serbisyong ito ng client certificate lang; nire-replicate ang chain na vine-verify ng buong handshake nito mula sa node na nakakita rito. Kapag nagpatuloy rito ang isang session bago dumating ang chain na iyon, naghihintay ang request nang hanggang ganitong dami ng millisecond para dito, habang hinihila ang store; pagkatapos noon, nagpapatuloy ito nang wala nito, at ang revocation check na nangangailangan ng chain ay sumasagot gaya ng sa chain na hindi nito mabuo. Ang 0 ay hindi kailanman naghihintay."
   },
+  "tls.acceptSha224ClientCertificates|label": {
+    "en": "86b7d19f204c3c45",
+    "text": "Tanggapin ang mga client certificate na nilagdaan gamit ang SHA-224"
+  },
+  "tls.acceptSha224ClientCertificates|description": {
+    "en": "7021ceb1dbc8b950",
+    "text": "Kung tatanggapin ng product mode ang isang TLS client certificate chain kung saan ang leaf, o isang certificate sa itaas nito maliban sa anchor, ay nilagdaan gamit ang SHA-224 o SHA3-224, isang hash na may 112 bit ng collision resistance gayong 256 ang kailangan ng isang lagda (ASVS 5.0.0 11.4.3). Kapag naka-off, ang default, ang ganitong chain ay itinuturing na hindi na-verify (STS-TLS-0104) at ang ganitong X509-SVID ay tinatanggihan (STS-SPIFFE-0160). Kapag naka-on, tinatanggap ito ng dalawa, at ang bawat certificate na tinanggap nang ganito ay isang beses na itinatala bilang mahina (STS-TLS-0105). Umiiral lamang ito para sa isang partner na ang certificate authority ay hindi pa makapag-isyu muli gamit ang SHA-256 o mas mahusay: hayaan itong naka-off, at i-off itong muli kapag nakapag-isyu na muli ang partner. Tinatanggap ng development mode ang mga chain na ito anuman ang sabihin ng setting na ito."
+  },
   "tls.trustAnchorsFile|label": {
     "en": "0e04d1a4479f4a9d",
     "text": "File ng mga trust anchor ng client certificate"

@@ -18326,7 +18326,8 @@ const CODES = [
     summary: 'In product mode, an X509-SVID presented to the SPIRE Server ' +
       'API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit ' +
       'hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). ' +
-      'Development mode accepts it.',
+      'Development mode accepts it, and tls.acceptSha224ClientCertificates ' +
+      'admits it (STS-TLS-0105).',
     spec: 'gRPC PERMISSION_DENIED' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
@@ -18682,9 +18683,18 @@ const CODES = [
       'default security level allows it at the handshake. The connection ' +
       'stays open and the certificate is treated as unverified on the main ' +
       'port, a custom listener, LDAPS and the debugger listener; it may ' +
-      'still bind an RFC 8705 token. Development mode accepts it.',
+      'still bind an RFC 8705 token. Development mode accepts it, and ' +
+      'tls.acceptSha224ClientCertificates admits it (STS-TLS-0105).',
     spec: 'none (logged and audited): the certificate is treated as ' +
       'unverified' },
+  { code: 'STS-TLS-0105',
+    summary: 'In product mode, a client certificate signed over SHA-224 or ' +
+      'SHA3-224 was accepted, on a listener or by the SPIRE Server or ' +
+      'Broker API, because tls.acceptSha224ClientCertificates is on ' +
+      '(#3081). Logged once per certificate and process, naming its ' +
+      'SHA-256 fingerprint: turn the ' +
+      'setting off once the issuing CA signs with SHA-256 or better.',
+    spec: 'none (logged): the certificate is accepted' },
   { code: 'STS-VC-0001',
     summary: 'An oid4vci encryption setting names no content encryption ' +
       '(enc) this issuer implements, so the implemented list is ' +

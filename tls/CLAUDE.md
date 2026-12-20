@@ -1697,6 +1697,17 @@ things in this module's policy, all fixed here.
   of it. **On 1.1.x since 1.1.2** (the port of #3078): 1.1.x reads no
   certificate out of a header, so develop's RFC 9440 half
   (`common/forwarded_client_certificate.ts`) has nothing to port to.
+  **ONE SETTING ADMITS SUCH A CHAIN IN PRODUCT (#3081, rcbj 2026-12-20; on
+  1.1.x since the port of #3086)**: `tls.acceptSha224ClientCertificates`,
+  off by default in every mode, for a partner whose CA cannot re-issue yet.
+  It is read in ONE place, `crypto.admit224BitClientSignature()`, which both
+  doors on 1.1.x (the listeners and SPIFFE) ask before they refuse a link,
+  so it cannot open one door and leave another shut. A link it admits is
+  logged as weak (`STS-TLS-0105`) once per certificate and process, keyed by
+  the certificate's SHA-256 in a bounded per-process set
+  (`WEAK_HASH_ADMITTED_ENTRIES` in `common/crypto.js`): once, so a partner's
+  every connection is not a line, and never silently. Development never
+  asks it.
 * **A RESUMED SESSION MEETS THE CHAIN GUARDS' VERDICT ON ANY NODE (#3082,
   rcbj 2026-12-20; on 1.1.x since
   the port of #3087).** Both guards above, the hash guard and #212's curve
