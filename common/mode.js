@@ -3977,9 +3977,11 @@ const REQUIREMENTS = [
     development: 'A parameter repeated in the query string or the body, or ' +
                  'given in both, is merged: the body wins over the query, ' +
                  'and the last of a repeated form field counts.',
-    product: 'It is refused with HTTP 400 (STS-CORE-0173), on the ' +
-             'protocol\'s error page, or as invalid_request at the ' +
-             'back-channel logout endpoint.',
+    product: 'It is refused with HTTP 400 (STS-CORE-0173): on the ' +
+             'protocol\'s error page at an endpoint that has one, as ' +
+             'invalid_request at the back-channel logout endpoint, and as ' +
+             'plain text on every other path under /saml2, /saml11 and ' +
+             '/wsfed.',
     where: 'common/protocol_repeats.ts' },
   { id: 'no-known-secrets',
     what: 'Logs and the database hold no well-known secrets',

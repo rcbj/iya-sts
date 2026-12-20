@@ -271,7 +271,7 @@ The record of each item below, with why it is missing and whether it is coming, 
 | `shire` | used as it stands; with none, the registered one, and with none registered the flow is refused | must be a registered `samlAssertionConsumerService`, exact match; an address development merely observed is refused until confirmed |
 | `AttributeQuery`, `AuthenticationQuery` | answered, to anybody who can reach the port — logged as such | answered only to a registered, authenticated relying party about a person it holds a live session for, by the NameIdentifier it was given |
 | Artifact resolver authentication | not required (follows `saml2.requireSignedAuthnRequests`) | required |
-| A parameter given twice — repeated in the query string, repeated in a form body, or in both | merged: the body wins over the query, and the last of a repeated form field counts | refused, 400, on the error page (`STS-CORE-0173`) |
+| A parameter given twice, at any path under `/saml11` (metadata, SOAP and scripts included) — repeated in the query string, repeated in a form body, or in both | merged: the body wins over the query, and the last of a repeated form field counts | refused, 400 (`STS-CORE-0173`): on the error page at a sign-in or sign-out endpoint, as plain text everywhere else |
 | Given name, surname, mail, display name | invented | read off the directory entry, or omitted |
 
 The query policy in product is not a bare client-certificate gate on purpose:

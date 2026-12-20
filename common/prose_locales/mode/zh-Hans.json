@@ -644,8 +644,8 @@
     "text": "在查询字符串或正文中重复、或在两者中都提供的参数会被合并：正文优先于查询，重复表单字段以最后一个为准。"
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "它会以 HTTP 400 (STS-CORE-0173) 被拒绝，显示在协议的错误页面上，或在反向通道注销端点以 invalid_request 返回。"
+    "en": "ee99882a4e1b7ae2",
+    "text": "以 HTTP 400（STS-CORE-0173）拒绝：在有协议错误页的端点上显示该错误页，在反向通道注销端点上作为 invalid_request 返回，在 /saml2、/saml11 和 /wsfed 下的其他所有路径上以纯文本返回。"
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

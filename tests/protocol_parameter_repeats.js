@@ -24,6 +24,14 @@
 //      Connect relationship's /federation/backchannel-logout/{id} with
 //      logout_token twice, answered as JSON invalid_request.
 //   E. Each door given every parameter once is not refused for a repeat.
+//   F. Every other path under /saml2, /saml11 and /wsfed (#3077): the
+//      metadata documents, a script, the artifact resolution SOAP
+//      endpoint and the attribute authority, with a repeat in the query
+//      or a form body, refused as plain text in product and answered in
+//      development; a SOAP envelope whose XML would read as a repeat if it
+//      were a form is not refused; a path in capitals is still checked.
+//      Every refusal of A to F is marked exactly once, so a door and the
+//      prefix-wide check never both answer.
 //
 // The code is read off a wrapper around `errorCodes.mark()`: it is recorded
 // and never sent, so a client could not read it.
@@ -189,8 +197,11 @@ function childMain() {
       };
       const expect = function (r, label, html) {
         if (product) {
-          note(refused(r) && (!html || /text\/html/.test(r.type)),
-               label + ': refused, 400, STS-CORE-0173' +
+          note(refused(r) && (!html || /text\/html/.test(r.type)) &&
+               r.codes.filter(function (code) {
+                 return code === 'STS-CORE-0173';
+               }).length === 1,
+               label + ': refused, 400, STS-CORE-0173 marked once' +
                (html ? ', on the HTML error page' : ''),
                r.status + ' ' + r.type + ' ' + r.codes.join(',') + ' ' +
                r.text.slice(0, 200));
@@ -261,6 +272,51 @@ function childMain() {
       }
       once(await request('POST', '/federation/backchannel-logout/' + OIDC,
                          'logout_token=a.b.c'), 'E6. back-channel logout');
+
+      // F. Every other path under the three prefixes (#3077): refused by the
+      // one prefix-wide check, as plain text, where no door judges.
+      const plain = function (r, label) {
+        expect(r, label, false);
+        if (product) {
+          note(/text\/plain/.test(r.type),
+               label + ': as plain text, no door\'s page', r.type);
+        }
+      };
+      const answered = function (r, label) {
+        note(r.status === HttpStatus.OK && notForRepeat(r),
+             label + ': answered 200', r.status + ' ' + r.codes.join(','));
+      };
+      for (const at of ['/saml2/metadata', '/saml11/metadata',
+                        '/wsfed/autopost.js']) {
+        const r = await request('GET', at + '?x=1&x=2');
+        plain(r, 'F1. ' + at + ', a parameter twice in the query');
+        if (!product) {
+          answered(r, 'F1b. ' + at + ' in development');
+        }
+        answered(await request('GET', at + '?x=1'),
+                 'F1c. ' + at + ', each parameter once');
+      }
+      plain(await request('GET', '/wsfed/metadata/ppr-nobody?x=1&x=2'),
+            'F1d. a relying party\'s WS-Federation metadata, a parameter ' +
+            'twice in the query');
+      const ENVELOPE = '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.' +
+        'org/soap/envelope/"><soap:Body><samlp:ArtifactResolve xmlns:samlp=' +
+        '"urn:oasis:names:tc:SAML:2.0:protocol" ID="_ppr" Version="2.0" ' +
+        'IssueInstant="2026-12-19T00:00:00Z"><samlp:Artifact>AAQAA' +
+        '</samlp:Artifact></samlp:ArtifactResolve></soap:Body>' +
+        '</soap:Envelope>';
+      plain(await request('POST', '/saml2/ars?x=1&x=2', ENVELOPE,
+                          'text/xml; charset=utf-8'),
+            'F2. the artifact resolution service, a parameter twice in ' +
+            'the query');
+      plain(await request('POST', '/saml2/aa', 'a=1&a=2'),
+            'F3. the attribute authority, a field twice in a form body');
+      plain(await request('GET', '/SAML2/METADATA?x=1&x=2'),
+            'F4. a path in capitals, which express routes the same');
+      once(await request('POST', '/saml2/ars', ENVELOPE.replace('_ppr',
+             '_p&amp;y=1&amp;y=2'), 'text/xml; charset=utf-8'),
+           'F5. a SOAP envelope is no form: XML that would read as a ' +
+           'repeat');
       federation.remove(WSFED);
       federation.remove(OIDC);
     } finally {
@@ -333,7 +389,8 @@ module.exports = {
   name: 'protocol_parameter_repeats',
   describe: 'a SAML, WS-Federation or federation parameter given more than ' +
             'once — in the query, the body, or both — is refused in product ' +
-            '(STS-CORE-0173) in each door\'s own shape, and merged in ' +
-            'development (#3041, ASVS 5.0.0 15.3.7)',
+            '(STS-CORE-0173) in each door\'s own shape, and as plain text ' +
+            'on every other path under /saml2, /saml11 and /wsfed, and ' +
+            'merged in development (#3041, #3077, ASVS 5.0.0 15.3.7)',
   run: run
 };

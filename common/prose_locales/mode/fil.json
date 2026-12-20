@@ -644,8 +644,8 @@
     "text": "Ang isang parameter na inulit sa query string o sa body, o ibinigay sa pareho, ay pinagsasama: nananaig ang body sa query, at ang huli sa isang inulit na field ng form ang binibilang."
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "Ito ay tinatanggihan nang may HTTP 400 (STS-CORE-0173), sa pahina ng error ng protocol, o bilang invalid_request sa back-channel logout endpoint."
+    "en": "ee99882a4e1b7ae2",
+    "text": "Tinatanggihan ito gamit ang HTTP 400 (STS-CORE-0173): sa pahina ng error ng protocol sa endpoint na mayroon nito, bilang invalid_request sa back-channel logout endpoint, at bilang plain text sa bawat iba pang path sa ilalim ng /saml2, /saml11 at /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",

@@ -3852,14 +3852,18 @@ class Saml11Sso {
     app.get(METADATA_PATH, serveMetadata);
     app.get(METADATA_PATH + '/:rp', serveMetadata);
 
-    app.get(SSO_PATH, interSiteTransfer);
-    app.get(SSO_PATH + '/:rp', interSiteTransfer);
+    // The one door here that refuses a repeated parameter in its own shape,
+    // declared to `common/protocol_repeats.ts`; every other path here is
+    // refused by its prefix-wide check (#3077).
+    app.get(ProtocolRepeats.door('GET', SSO_PATH), interSiteTransfer);
+    app.get(ProtocolRepeats.door('GET', SSO_PATH + '/:rp'), interSiteTransfer);
     // The POST spelling exists because somebody's relying party will post a
     // form at this endpoint whatever the specification says, and answering that
     // with a 405 would be a worse mock than reading it. It needs no POST-to-GET
     // dance — see the note above interSiteTransfer().
-    app.post(SSO_PATH, interSiteTransfer);
-    app.post(SSO_PATH + '/:rp', interSiteTransfer);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH), interSiteTransfer);
+    app.post(ProtocolRepeats.door('POST', SSO_PATH + '/:rp'),
+             interSiteTransfer);
 
     app.post(RESPONDER_PATH, respond);
     app.post(RESPONDER_PATH + '/:rp', respond);

@@ -644,8 +644,8 @@
     "text": "Ein in der Abfragezeichenfolge oder im Rumpf wiederholter oder in beiden angegebener Parameter wird zusammengeführt: der Rumpf hat Vorrang vor der Abfrage, und das letzte eines wiederholten Formularfelds zählt."
   },
   "mode.requirements.repeated-protocol-parameters.product": {
-    "en": "4d13981b2f5d73e0",
-    "text": "Er wird mit HTTP 400 (STS-CORE-0173) abgelehnt, auf der Fehlerseite des Protokolls oder als invalid_request am Back-Channel-Logout-Endpunkt."
+    "en": "ee99882a4e1b7ae2",
+    "text": "Er wird mit HTTP 400 (STS-CORE-0173) abgelehnt: auf der Fehlerseite des Protokolls an einem Endpunkt, der eine hat, als invalid_request am Back-Channel-Logout-Endpunkt und als reiner Text auf jedem anderen Pfad unter /saml2, /saml11 und /wsfed."
   },
   "mode.requirements.no-known-secrets.what": {
     "en": "f3805d37f47556e7",
