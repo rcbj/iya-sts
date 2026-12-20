@@ -110,5 +110,6 @@
   "refusal.STS-RISK-0016": "Nabigo ang authentication.",
   "refusal.STS-RISK-0017": "Nabigo ang authentication: kailangan ng pag-sign in na ito ng dagdag na hakbang na hindi kayang hingin ng address na ito.",
   "refusal.STS-RISK-0018": "Nabigo ang authentication: kailangan ng pag-sign in na ito ng dagdag na hakbang, at walang paraan ang account para gawin ito.",
-  "refusal.STS-ATTR-0012": "Hindi mabasa ang impormasyong kailangan ng pag-sign in na ito, kaya tinanggihan ito."
+  "refusal.STS-ATTR-0012": "Hindi mabasa ang impormasyong kailangan ng pag-sign in na ito, kaya tinanggihan ito.",
+  "refusal.STS-CORE-0173": "Ibinigay ng kahilingang ito ang parehong parameter nang higit sa isang beses — sa address nito, sa form nito, o sa pareho — at ang bawat parameter ay maaaring ibigay nang isang beses lamang."
 }

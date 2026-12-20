@@ -29,6 +29,7 @@
   "refusal.STS-FED-0138": "Ein verschlüsselter Teil der Abmeldenachricht (ihr EncryptedID) konnte nicht entschlüsselt werden oder enthielt keine NameID.",
   "refusal.STS-FED-0139": "Ein Teil der Abmeldenachricht ist mit einem Algorithmus verschlüsselt, den diese Beziehung nicht annimmt.",
   "refusal.STS-AUTHN-0338": "Dieser Dienst konnte die Anmeldesitzungen gerade nicht lesen und daher nicht erkennen, was abzumelden ist. Versuchen Sie es in einem Moment erneut.",
+  "refusal.STS-CORE-0173": "Diese Anforderung hat denselben Parameter mehr als einmal angegeben – in ihrer Adresse, in ihrem Formular oder in beiden –, und jeder Parameter darf nur einmal angegeben werden.",
   "outcome.partnerRefused.title": "Hier abgemeldet",
   "outcome.partnerRefused.heading": "Hier abgemeldet, und nicht beim Partner",
   "outcome.partnerRefused.lead": "Die Sitzung hier war bereits beendet. {partner} hat <code>{status}</code> geantwortet, daher sind Sie dort möglicherweise noch angemeldet.",

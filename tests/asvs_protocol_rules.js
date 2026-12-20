@@ -272,11 +272,13 @@ async function run(t) {
   t.equal(ignored(0, asked - 3600), false,
           'and an old time is fine when nothing fresh was asked');
   const repeats = require(ROOT + '/common/protocol_repeats');
-  t.equal(repeats.repeatedIn({ a: ['1', '2'] }, null), 'a',
+  t.equal(repeats.repeatedIn(['a', 'a'], []), 'a',
           'a parameter repeated in the query is found');
-  t.equal(repeats.repeatedIn({ a: '1' }, { a: '2' }), 'a',
+  t.equal(repeats.repeatedIn(['a'], ['a']), 'a',
           'and one given in both places');
-  t.equal(repeats.repeatedIn({ a: '1' }, { b: '2' }), '', 'and others pass');
+  t.equal(repeats.repeatedIn([], repeats.namesIn('b=1&b=2')), 'b',
+          'and one repeated in a form body (#3041)');
+  t.equal(repeats.repeatedIn(['a'], ['b']), '', 'and others pass');
   const passwordPolicy = require(ROOT + '/common/password_policy');
   const scryptP = function () {
     return passwordPolicy.hashSpec({ hashAlgorithm: 'scrypt', scryptLogN: 15,

@@ -32,6 +32,7 @@
   "refusal.STS-WSFED-0031": "Sie haben sich entschieden, sich bei dieser Anwendung nicht anzumelden, daher wurde nichts an sie gesendet.",
   "refusal.STS-SAML-0023": "Das Token für die vertrauende Seite <code>{realm}</code> konnte nicht signiert werden; daher wurde ihr nichts gesendet statt eines Tokens, dem sie nicht vertrauen sollte.",
   "refusal.STS-SAML-0024": "Das Token für die vertrauende Seite <code>{realm}</code> konnte nicht signiert werden; daher wurde ihr nichts gesendet statt eines Tokens, dem sie nicht vertrauen sollte.",
+  "refusal.STS-CORE-0173": "Diese Anforderung hat denselben Parameter mehr als einmal angegeben – in ihrer Adresse, in ihrem Formular oder in beiden –, und jeder Parameter darf nur einmal angegeben werden.",
   "accepts.heading": "Was akzeptiert wird",
   "accepts.note": "Es lehnt absichtlich ab, statt mit einer Anmeldung per Passwort zu antworten: <code>wauth</code> ist das Mittel, mit dem eine Relying Party ein Verfahren verlangt, und es zu ignorieren ließe die Forderung erfüllt erscheinen.",
   "forward.heading": "Zwei Wege weiter",

@@ -147,6 +147,9 @@ import PageLocale = require('../common/page_locale');
 // The one error page (#1327). A library: it requires `audit`, `realms`, the
 // page's language and `helpers`, none of which requires this module.
 import ErrorPage = require('../common/error_page');
+// A parameter given more than once (#3041): a leaf over `helpers` and
+// `mode`, so it closes no cycle and moves no route.
+import ProtocolRepeats = require('../common/protocol_repeats');
 
 type Helpers = typeof helpers;
 
@@ -480,6 +483,34 @@ class FederationSlo {
   // The back channel answers a server, not a person: section 2.8's 400 with
   // RFC 6749 section 5.2's two members, and never a page.
   // error-code: none — the definition of the helper, not a call to it
+  // A PARAMETER GIVEN MORE THAN ONCE (ASVS 5.0.0 15.3.7, #3041): none of the
+  // sign-out messages defines one, so product refuses a repeat the way the
+  // door refuses any malformed message — on the relationship, and as the
+  // error page, or as Back-Channel Logout 1.0 section 2.8's JSON 400 when
+  // `json` is set. Development keeps the merge. True when it answered.
+  private refusedRepeat(req, res, record, json: boolean): boolean {
+    const { errorCodes, log } = this.deps;
+    log.debug("Entering FederationSlo.refusedRepeat().");
+    const name = ProtocolRepeats.refusedOf(req);
+    if (!name) {
+      log.debug("Leaving FederationSlo.refusedRepeat(). No repeat to refuse.");
+      return false;
+    }
+    const why = 'the request gives "' + name + '" more than once, in the ' +
+                'query string, in the body, or in both; a sign-out message ' +
+                'carries one value of each parameter';
+    if (json) {
+      errorCodes.mark(res, 'STS-CORE-0173');
+      this.refuseJson(res, record, 400, why);
+    } else {
+      errorCodes.mark(res, 'STS-CORE-0173');
+      this.refuse(res, record, 400,
+                  'A parameter was given more than once', why + '.');
+    }
+    log.debug("Leaving FederationSlo.refusedRepeat(). Refused.");
+    return true;
+  }
+
   private refuseJson(res, record, status, why) {
     const { federation, log } = this.deps;
     log.debug("Entering FederationSlo.refuseJson(). " + status);
@@ -562,20 +593,14 @@ class FederationSlo {
     return record;
   }
 
-  // Query and body, the body winning, as the ACS reads them.
+  // Query and body, the body winning, as the ACS reads them
+  // (`common/protocol_repeats.ts`'s merge). In product a parameter given twice
+  // never gets this far: `refusedRepeat()` answers it first (#3041).
   private paramsOf(req) {
     const { log, parseBody } = this.deps;
     log.debug("Entering FederationSlo.paramsOf().");
-    const out: any = {};
-    Object.keys(req.query || {}).forEach(function (k) {
-      out[k] = req.query[k];
-    });
-    if (req.method === 'POST') {
-      const body = parseBody(req);
-      Object.keys(body).forEach(function (k) {
-        out[k] = body[k];
-      });
-    }
+    const out: any = ProtocolRepeats.merged(req.query,
+      req.method === 'POST' ? parseBody(req) : null);
     log.debug("Leaving FederationSlo.paramsOf().");
     return out;
   }
@@ -977,6 +1002,10 @@ class FederationSlo {
     const record = this.relationshipFor(req, res, false);
     if (!record) {
       log.debug("Leaving FederationSlo.sloEndpoint().");
+      return undefined;
+    }
+    if (this.refusedRepeat(req, res, record, false)) {
+      log.debug("Leaving FederationSlo.sloEndpoint(). A repeated parameter.");
       return undefined;
     }
     const params = this.paramsOf(req);
@@ -1819,6 +1848,11 @@ class FederationSlo {
       log.debug("Leaving FederationSlo.backchannelEndpoint().");
       return undefined;
     }
+    if (this.refusedRepeat(req, res, record, true)) {
+      log.debug("Leaving FederationSlo.backchannelEndpoint(). A repeated " +
+                "parameter.");
+      return undefined;
+    }
     if (record.fedProtocol !== 'oidc') {
       errorCodes.mark(res, 'STS-FED-0135');
       log.debug("Leaving FederationSlo.backchannelEndpoint(). Not OIDC.");
@@ -2031,6 +2065,11 @@ class FederationSlo {
     const record = this.relationshipFor(req, res, false);
     if (!record) {
       log.debug("Leaving FederationSlo.frontchannelEndpoint().");
+      return undefined;
+    }
+    if (this.refusedRepeat(req, res, record, false)) {
+      log.debug("Leaving FederationSlo.frontchannelEndpoint(). A repeated " +
+                "parameter.");
       return undefined;
     }
     const partnerOrigins = this.partnerOrigins(record);
