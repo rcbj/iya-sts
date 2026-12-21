@@ -136,7 +136,39 @@ const STUBS = {
     'echo "gh $*" >> "${STUB_DIR}/calls"',
     'case "$*" in',
     '  *releases/tags/*) printf \'false\\tfalse\\n\' ;;',
-    '  *"releases?per_page"*) printf \'%s\\n\' ${RELEASES} ;;',
+    // check-held's candidate question (#3114): the whole list, as JSON,
+    // when RELEASES_JSON is set and no --jq asks for the names alone.
+    '  *"releases?per_page"*)',
+    '    if [ -n "${GH_FAIL_RELEASES:-}" ]; then exit 1; fi',
+    '    if [ -n "${RELEASES_JSON:-}" ] && [[ "$*" != *--jq* ]]; then',
+    '      printf \'%s\\n\' "${RELEASES_JSON}"; exit 0; fi',
+    '    printf \'%s\\n\' ${RELEASES} ;;',
+    // A git tag: GIT_TAGS names the ones that exist; GH_FAIL_TAGS makes
+    // the read fail as something other than a 404.
+    '  *git/ref/tags/*)',
+    '    all="$*"; t="${all##*git/ref/tags/}"; t="${t%% *}"',
+    '    if [ -n "${GH_FAIL_TAGS:-}" ]; then',
+    '      echo "gh: Server Error (HTTP 500)" >&2; exit 1; fi',
+    '    if [[ " ${GIT_TAGS:-} " == *" ${t} "* ]]; then',
+    '      printf \'{"object":{"type":"commit","sha":"%s"}}\\n\' ' +
+      '"$(printf "%040d" 7)"; exit 0; fi',
+    '    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;',
+    // The release runs (the merger's review of #3115): RUNS_JSON is the
+    // runs page, JOBS_JSON maps a run id to its jobs page, VERSION_AT is
+    // VERSION at every commit; GH_FAIL_RUNS fails the listing.
+    '  *build-container.yml/runs*)',
+    '    if [ -n "${GH_FAIL_RUNS:-}" ]; then exit 1; fi',
+    '    printf \'%s\\n\' "${RUNS_JSON:-}" ;;',
+    '  *actions/runs/*/jobs*)',
+    // The key is the run id, or `ID/attempts/N` for one attempt's jobs.
+    '    all="$*"; id="${all##*actions/runs/}"; id="${id%%/jobs*}"',
+    '    if [ -n "${GH_FAIL_ATTEMPTS:-}" ] && [[ "${id}" == */attempts/* ]]',
+    '    then exit 1; fi',
+    '    j="${JOBS_JSON:-}"; [ -n "${j}" ] || j="{}"',
+    '    jq -c --arg r "${id}" \'.[$r] // {"jobs":[]}\' <<<"${j}" ;;',
+    '  *contents/VERSION*)',
+    '    printf \'{"content":"%s"}\\n\' ' +
+      '"$(printf \'%s\\n\' "${VERSION_AT:-}" | base64)" ;;',
     '  *) exit 1 ;;',
     'esac'
   ]
@@ -166,6 +198,9 @@ function stubbed(args, state, env) {
         process.env.PATH,
       STUB_DIR: dir,
       GITHUB_REPOSITORY: 'rcbj/iya-sts',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_RUN_ID: '99',
+      GITHUB_RUN_ATTEMPT: '1',
       GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
       GITHUB_ENV: path.join(dir, 'env'),
       GITHUB_OUTPUT: path.join(dir, 'output'),
@@ -185,6 +220,7 @@ function stubbed(args, state, env) {
   fs.rmSync(dir, { recursive: true, force: true });
   log.debug("Leaving stubbed().");
   return { status: r.status, calls: calls, stderr: r.stderr,
+    stdout: r.stdout,
     summary: summary, output: output, published: published };
 }
 
@@ -318,12 +354,12 @@ function stubSections(t) {
     ['nothing published yet', {}, 0],
     ['every tag already holds this build (a re-run of failed jobs)',
       { '1.1.1': mine('1.1.1.0'), '1.1.1.0': mine('1.1.1.0') }, 0],
-    ['ghcr.io\'s :1.1.1 holds another build of the same version (a full ' +
-     're-run of a release build)',
+    ['ghcr.io\'s :1.1.1 holds another build of the same version, and ' +
+     'v1.1.1 is tagged (a full re-run of a release build)',
     { '1.1.1': function (reg, name) {
       return reg === 'ghcr.io/rcbj' && name === 'iya-sts' ?
         '1.1.1.0:' + cfg('9') : mine('1.1.1.0')(reg, name);
-    }, '1.1.1.0': mine('1.1.1.0') }, 1],
+    }, '1.1.1.0': mine('1.1.1.0') }, 1, { GIT_TAGS: 'v1.1.1' }],
     ['docker.io\'s PEP :1.1.1.0 holds another image',
       { '1.1.1.0': function (reg, name) {
         return reg === 'docker.io/iyasec' && name !== 'iya-sts' ?
@@ -332,7 +368,8 @@ function stubSections(t) {
     ['a registry answering 503', { '1.1.1': '503' }, 1],
     ['a registry answering 401', { '1.1.1.0': '401' }, 1]
   ].forEach(function (c) {
-    const r = stubbed(['check-held'], registry(c[1]), held);
+    const r = stubbed(['check-held'], registry(c[1]),
+      Object.assign({}, held, c[3] || {}));
     t.check(c[2] === 0 ? r.status === 0 : r.status !== 0,
             'check-held, ' + c[0] + ': ' +
             (c[2] === 0 ? 'passes' : 'refuses'),
@@ -360,9 +397,213 @@ function stubSections(t) {
     Object.assign({ TOKEN_FAIL: 'auth.docker.io' }, held));
   t.check(tokenless.status !== 0,
           'check-held, the token fetch failing: refuses', tokenless.stderr);
+  candidateSections(t, held, mine);
   pointSections(t);
   pushSections(t);
   log.debug("Leaving stubSections().");
+}
+
+/**
+ * What the stub registry answers as REPO:TAG's manifest digest when it
+ * holds ANSWER (the stub's own sum, `curl` in STUBS).
+ */
+function stubDigest(repo, tag, answer) {
+  log.debug("Entering stubDigest().");
+  const sum = require('crypto').createHash('sha256')
+    .update(repo + ':' + tag + ':' + answer).digest('hex');
+  log.debug("Leaving stubDigest().");
+  return 'sha256:' + sum;
+}
+
+/**
+ * A CANDIDATE'S :M.N.O IS REPLACED BY THE RELEASE (#3114, rcbj
+ * 2026-12-21: builds before a release tag M.N.O, "it will be like that
+ * every time"). 1.2.0's state that day: both images' :1.2.0, in both
+ * registries, held a build of main that was never released, with no git
+ * tag v1.2.0 and no GitHub release. check-held passes (pushed=false, so
+ * the push replaces it) with a notice per tag naming the digest; a git
+ * tag, a published or draft release, or a release body naming the digest
+ * makes it a release's, refused as before; and a question it cannot
+ * answer refuses.
+ */
+function candidateSections(t, held, mine) {
+  log.debug("Entering candidateSections().");
+  t.log.info('=== publish-images.sh check-held: a candidate\'s :M.N.O is ' +
+             'replaced ===');
+  function candidate(reg, name) {
+    return '1.1.1.7:' + (name === 'iya-sts' ? cfg('c') : cfg('d'));
+  }
+  const state = registry({ '1.1.1': candidate });
+  const ghcrDigest = stubDigest('ghcr.io/rcbj/iya-sts', '1.1.1',
+    candidate('ghcr.io/rcbj', 'iya-sts'));
+  function release(over) {
+    return JSON.stringify([Object.assign({ tag_name: 'v1.1.0',
+      name: 'v1.1.0 (1.1.0.5)', draft: false, prerelease: false,
+      body: '## Images' }, over)]);
+  }
+  const older = JSON.stringify([{ tag_name: 'v1.1.0',
+    name: 'v1.1.0 (1.1.0.5)', draft: false, prerelease: false,
+    body: '| `ghcr.io/rcbj/iya-sts:1.1.0.5` | `sha256:' + '0'.repeat(64) +
+      '` |' }]);
+  const replaced = stubbed(['check-held'], state,
+    Object.assign({ RELEASES_JSON: older }, held));
+  const notices = (replaced.stdout.match(/^::notice::.*$/gm) || []);
+  t.check(replaced.status === 0 && replaced.output === 'pushed=false\n' &&
+          replaced.published === '' && notices.length === 4 &&
+          notices.some(function (l) {
+            return l.indexOf('ghcr.io/rcbj/iya-sts:1.1.1 holds the ' +
+              'candidate ' + ghcrDigest) >= 0;
+          }) && notices.every(function (l) {
+            return /replaces it with sha256:/.test(l) &&
+              !/error|warning|refus/i.test(l);
+          }),
+  'check-held, a candidate holding :1.1.1 in both registries for both ' +
+  'images, no git tag, no release: passes with pushed=false (the push ' +
+  'replaces it) and one notice per tag naming the digest replaced',
+  replaced.stdout + replaced.output + replaced.stderr.slice(-300));
+  t.check((replaced.calls.match(/git\/ref\/tags\/v1\.1\.1/g) || [])
+    .length === 1 && (replaced.calls.match(/releases\?per_page/g) || [])
+    .length === 1,
+  'check-held asks for the git tag and the releases once, not per tag',
+  replaced.calls);
+  const half = stubbed(['check-held'], registry({ '1.1.1':
+    function (reg, name) {
+      return reg === 'ghcr.io/rcbj' ? mine('1.1.1.0')(reg, name) :
+        candidate(reg, name);
+    } }), Object.assign({ RELEASES_JSON: '[]' }, held));
+  t.check(half.status === 0 && half.output === 'pushed=false\n' &&
+          (half.stdout.match(/^::notice::/gm) || []).length === 2,
+  'check-held, this build in ghcr.io and the candidate still in docker.io ' +
+  '(a push that failed half way): passes, two notices, and pushes again',
+  half.stdout + half.stderr.slice(-300));
+  [
+    ['git tag v1.1.1 exists', { GIT_TAGS: 'v1.1.1', RELEASES_JSON: '[]' },
+      /git tag v1\.1\.1 exists/],
+    ['a published GitHub release v1.1.1 exists',
+      { RELEASES_JSON: release({ tag_name: 'v1.1.1',
+        name: 'v1.1.1 (1.1.1.7)' }) },
+      /a published GitHub release v1\.1\.1 exists/],
+    ['a draft GitHub release v1.1.1 exists',
+      { RELEASES_JSON: release({ tag_name: 'v1.1.1',
+        name: 'v1.1.1 (1.1.1.7)', draft: true }) },
+      /a draft GitHub release v1\.1\.1 exists/],
+    ['an untagged draft titled for v1.1.1 exists',
+      { RELEASES_JSON: release({ tag_name: 'untagged-1',
+        name: 'v1.1.1 (1.1.1.7)', draft: true }) },
+      /a draft GitHub release untagged-1 exists/],
+    ['a release\'s body names the digest :1.1.1 holds',
+      { RELEASES_JSON: release({ body: '| x | `' + ghcrDigest + '` |' }) },
+      /the GitHub release v1\.1\.0 names it as published/],
+    ['the git tag cannot be read (500)',
+      { GH_FAIL_TAGS: '1', RELEASES_JSON: '[]' },
+      /git tag v1\.1\.1 could not be read|tag v1\.1\.1 could not be read/],
+    ['the releases cannot be listed',
+      { GH_FAIL_RELEASES: '1' }, /could not be listed/]
+  ].forEach(function (c) {
+    const r = stubbed(['check-held'], state,
+      Object.assign({}, held, c[1]));
+    t.check(r.status !== 0 && c[2].test(r.stderr) &&
+            /made once|could not/.test(r.stderr) &&
+            !/^::notice::/m.test(r.stdout) &&
+            !/^pushed=/m.test(r.output),
+    'check-held, a digest other than this run\'s under :1.1.1 and ' + c[0] +
+    ': refused, as a release\'s', 'status ' + r.status + '; ' +
+    r.stderr.slice(-400));
+  });
+  // AN EARLIER RELEASE ATTEMPT'S PUSH IS NOT A CANDIDATE (the merger's
+  // review of #3115): a run that reached *Publish the images* for 1.1.1
+  // and failed before it tagged git makes :1.1.1 a release's.
+  function runs(ids) {
+    return JSON.stringify({ workflow_runs: ids.map(function (id) {
+      return { id: id, head_sha: 'f'.repeat(40) };
+    }) });
+  }
+  function jobs(conclusion, status) {
+    return { jobs: [{ name: 'Publish the release', steps: [
+      { name: 'Check the release is still this run\'s',
+        status: 'completed', conclusion: 'success' },
+      { name: 'Publish the images', status: status || 'completed',
+        conclusion: conclusion }] }] };
+  }
+  // THIS run's earlier attempts count too (the second review of #3115):
+  // a "Re-run all jobs" builds b2, and attempt 1's b1 under :1.1.1 must
+  // not read as a candidate's. Run 99 is this run, 41 and 40 others.
+  [
+    ['another run reached Publish the images for 1.1.1 and failed after',
+      { 41: jobs('success') }, '1.1.1', 1, '1', /run 41 already pushed/],
+    ['another run is pushing 1.1.1 now', { 41: jobs(null, 'in_progress') },
+      '1.1.1', 1, '1', /run 41 already pushed/],
+    ['another run\'s Publish the images was skipped (refused before its ' +
+     'push, as 1.2.0\'s run 50843268411 was)', { 41: jobs('skipped') },
+    '1.1.1', 0, '1'],
+    ['another run pushed a different release (VERSION 1.1.0)',
+      { 41: jobs('success') }, '1.1.0', 0, '1'],
+    ['THIS run\'s attempt 1 pushed and attempt 2 is a "Re-run all jobs" ' +
+     '(a new build)', { '99/attempts/1': jobs('failure') }, '1.1.1', 1, '2',
+    /run 99 \(attempt 1, this run\) already pushed/],
+    ['THIS run\'s attempt 2 pushed, attempt 3 rebuilt',
+      { '99/attempts/1': jobs('skipped'), '99/attempts/2': jobs('success') },
+      '1.1.1', 1, '3', /run 99 \(attempt 2, this run\) already pushed/],
+    ['THIS run\'s attempt 1 was refused before its push (skipped)',
+      { '99/attempts/1': jobs('skipped') }, '1.1.1', 0, '2'],
+    ['THIS run\'s jobs show a push, but this is its first attempt',
+      { 99: jobs('success') }, '1.1.1', 0, '1']
+  ].forEach(function (c) {
+    const r = stubbed(['check-held'], state, Object.assign({
+      RELEASES_JSON: '[]', RUNS_JSON: runs([99, 41, 40]),
+      JOBS_JSON: JSON.stringify(c[1]), VERSION_AT: c[2],
+      GITHUB_RUN_ATTEMPT: c[4] }, held));
+    if (c[3] === 1) {
+      t.check(r.status !== 0 && c[5].test(r.stderr) &&
+              /made once/.test(r.stderr) && !/^::notice::/m.test(r.stdout),
+      'check-held, :1.1.1 held by another image and ' + c[0] + ': refused, ' +
+      'as a release\'s', 'status ' + r.status + '; ' + r.stderr.slice(-400));
+    } else {
+      t.check(r.status === 0 && r.output === 'pushed=false\n' &&
+              (r.stdout.match(/^::notice::/gm) || []).length === 4,
+      'check-held, :1.1.1 held by another image and ' + c[0] + ': a ' +
+      'candidate, replaced', 'status ' + r.status + '; ' + r.stdout +
+      r.stderr.slice(-400));
+    }
+  });
+  // "Re-run failed jobs" reuses the approved build: attempt 1 left THIS
+  // build under :1.1.1, which is "already holds this build", and the
+  // release runs are never asked.
+  const failedOnly = stubbed(['check-held'],
+    registry({ '1.1.1': mine('1.1.1.0') }), Object.assign({
+      RELEASES_JSON: '[]', RUNS_JSON: runs([99]),
+      JOBS_JSON: JSON.stringify({ '99/attempts/1': jobs('failure') }),
+      VERSION_AT: '1.1.1', GITHUB_RUN_ATTEMPT: '2' }, held));
+  t.check(failedOnly.status === 0 && failedOnly.output === 'pushed=false\n' &&
+          !/actions\/runs/.test(failedOnly.calls) &&
+          !/^::notice::/m.test(failedOnly.stdout),
+  'check-held, "Re-run failed jobs" after attempt 1 pushed :1.1.1 (this ' +
+  'build): passes as before, without asking the release runs',
+  failedOnly.stderr.slice(-300) + failedOnly.calls);
+  const attemptsFail = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', RUNS_JSON: runs([99]), VERSION_AT: '1.1.1',
+    GITHUB_RUN_ATTEMPT: '2', GH_FAIL_ATTEMPTS: '1' }, held));
+  t.check(attemptsFail.status !== 0 &&
+          /attempt 1 of this run \(99\) could not be read/
+            .test(attemptsFail.stderr),
+  'check-held, an earlier attempt\'s jobs cannot be read: refused',
+  attemptsFail.stderr.slice(-300));
+  const runsFail = stubbed(['check-held'], state,
+    Object.assign({ RELEASES_JSON: '[]', GH_FAIL_RUNS: '1' }, held));
+  t.check(runsFail.status !== 0 && /could not be/.test(runsFail.stderr) &&
+          !/^::notice::/m.test(runsFail.stdout),
+  'check-held, the release runs cannot be listed: refused',
+  runsFail.stderr.slice(-300));
+
+  // The image's own :M.N.O.<build> is never a candidate's to replace.
+  const own = stubbed(['check-held'], registry({ '1.1.1.0': candidate }),
+    Object.assign({ RELEASES_JSON: '[]' }, held));
+  t.check(own.status !== 0 && /:1\.1\.1\.0 already holds/.test(own.stderr) &&
+          !/git\/ref\/tags/.test(own.calls),
+  'check-held, another image under this run\'s own :1.1.1.0 with no ' +
+  'release at all: refused, without asking whether it is a candidate',
+  own.stderr.slice(-300) + own.calls);
+  log.debug("Leaving candidateSections().");
 }
 
 /**

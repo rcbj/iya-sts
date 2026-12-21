@@ -1176,8 +1176,11 @@ function releasePath(docs, judged) {
 // their tokens, exactly.
 const GATED = {
   // `pull-requests: read` for the stale-run check (#2908), never write.
+  // `actions: read` for check-held's question whether an earlier release
+  // attempt pushed :M.N.O (#3114), never write: `actions: write` would
+  // let the job re-run or dispatch workflows.
   'build-container.yml/release': { contents: 'write', packages: 'write',
-    'pull-requests': 'read' },
+    'pull-requests': 'read', actions: 'read' },
   'release-published.yml/floats': { contents: 'read', packages: 'write' },
   'point-latest.yml/point': { contents: 'read', packages: 'write' }
 };
