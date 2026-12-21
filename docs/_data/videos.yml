@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+#
+# The documentation's videos on YouTube, the channel @iyasec (rcbj,
+# 2026-12-21). Each key is a video's file name, the name it had under
+# v1.2.x/videos/, and its value the video's YouTube `id` and `title`.
+# _includes/video.html draws the player from it, and
+# _includes/video-link.html the link, for every page of every version.
+# A video with no entry is drawn from its MP4, as before the switch.
+#
+# Do not edit the entries by hand. When more uploads have finished:
+#
+#   node tests/tools/video-ids.js \
+#     ../youtube-tools/videos-manifest.json
+#
+# which rewrites everything below the next line and keeps this header.
+# --- generated below by tests/tools/video-ids.js ---
+authentication-libraries.mp4:
+  id: "RWgQDd3ByYA"
+  title: "iya-sts authentication libraries, with the Node.js demos"
+caep-and-risc-signals.mp4:
+  id: "kHmhhIeleWc"
+  title: "CAEP and RISC: the Shared Signals iya-sts sends"
+delegation-1-configuration.mp4:
+  id: "umRAsseOZdI"
+  title: "Delegation 1 of 6: one configuration for every protocol | iya-sts"
+delegation-2-token-exchange.mp4:
+  id: "4mv6q9Y8mJc"
+  title: "Delegation 2 of 6: RFC 8693 token exchange | iya-sts"
+delegation-3-wstrust-actas-onbehalfof.mp4:
+  id: "O3JDFZMEM2Q"
+  title: "Delegation 3 of 6: WS-Trust ActAs and OnBehalfOf | iya-sts"
+delegation-4-kerberos-s4u.mp4:
+  id: "lXBIMS1mJRo"
+  title: "Delegation 4 of 6: Kerberos S4U2Proxy and S4U2Self | iya-sts"
+delegation-5-kerberos-microsoft-extensions.mp4:
+  id: "sHxj7bqQaLg"
+  title: "Delegation 5 of 6: Kerberos, the Microsoft extensions | iya-sts"
+delegation-6-gnap.mp4:
+  id: "WY96Uv8kJ9o"
+  title: "Delegation 6 of 6: GNAP interaction, user assertion and derivation | iya-sts"
+federation-oidc.mp4:
+  id: "TLsWbLZQPTM"
+  title: "Federation between two trust realms: OpenID Connect | iya-sts"

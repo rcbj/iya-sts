@@ -40,9 +40,9 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 ## 1. One configuration for every protocol
 
-* **Video:** [delegation-1-configuration.mp4](videos/delegation-1-configuration.mp4) (3 min 08 s)
+* **Video:** {% include video-link.html file="delegation-1-configuration.mp4" %} (3 min 08 s)
 
-  <video controls preload="metadata" width="100%" src="videos/delegation-1-configuration.mp4"></video>
+  {% include video.html file="delegation-1-configuration.mp4" length="3 min 08 s" %}
 
 * **The chain in the abstract**: four tiers, one person, and what the last token says under each semantics.
 * **One entry per tier**: webapp1's protocol families, all ticked on one application, and its delegation rules on the *Every protocol* tab.
@@ -51,9 +51,9 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 ## 2. RFC 8693 token exchange: delegation and impersonation
 
-* **Video:** [delegation-2-token-exchange.mp4](videos/delegation-2-token-exchange.mp4) (4 min 39 s)
+* **Video:** {% include video-link.html file="delegation-2-token-exchange.mp4" %} (4 min 39 s)
 
-  <video controls preload="metadata" width="100%" src="videos/delegation-2-token-exchange.mp4"></video>
+  {% include video.html file="delegation-2-token-exchange.mp4" length="4 min 39 s" %}
 
 * **bob signs in** to webapp1 with the code flow and PKCE, a password and then his authenticator app, and consents; his access token is for apigw1.
 * **Delegation**: each tier exchanges the token it was handed, with its own actor token, and `act` grows by one actor per hop. sp1's token is bob's, with `act` esb1, then apigw1, then webapp1, nested.
@@ -61,9 +61,9 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 ## 3. WS-Trust: ActAs and OnBehalfOf
 
-* **Video:** [delegation-3-wstrust-actas-onbehalfof.mp4](videos/delegation-3-wstrust-actas-onbehalfof.mp4) (4 min 39 s)
+* **Video:** {% include video-link.html file="delegation-3-wstrust-actas-onbehalfof.mp4" %} (4 min 39 s)
 
-  <video controls preload="metadata" width="100%" src="videos/delegation-3-wstrust-actas-onbehalfof.mp4"></video>
+  {% include video.html file="delegation-3-wstrust-actas-onbehalfof.mp4" length="4 min 39 s" %}
 
 * **bob signs in** to webapp1 with a WS-Trust Issue for a SAML 2.0 token.
 * **ActAs**: each tier presents the token it was handed in `ActAs`, with its own credential. sp1's SAML 2.0 token names three delegates, oldest first; the last hop again as SAML 1.1 carries a delegates attribute, and as a JWT the RFC 8693 `act` claim.
@@ -71,9 +71,9 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 ## 4. Kerberos: S4U2Proxy and S4U2Self
 
-* **Video:** [delegation-4-kerberos-s4u.mp4](videos/delegation-4-kerberos-s4u.mp4) (4 min 34 s)
+* **Video:** {% include video-link.html file="delegation-4-kerberos-s4u.mp4" %} (4 min 34 s)
 
-  <video controls preload="metadata" width="100%" src="videos/delegation-4-kerberos-s4u.mp4"></video>
+  {% include video.html file="delegation-4-kerberos-s4u.mp4" length="4 min 34 s" %}
 
 * **bob's ticket-granting ticket**: in product mode the KDC issues none on a password alone. bob's laptop armors the request (FAST, RFC 6113) with its own host principal, and inside the armor go the code from his authenticator app and his password as the PIN (RFC 6560).
 * **S4U2Proxy all the way**: each tier presents the ticket it received as evidence; sp1's ticket is bob's, with webapp1, apigw1 and esb1 in the transited list.
@@ -81,9 +81,9 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 ## 5. Kerberos: the Microsoft extensions
 
-* **Video:** [delegation-5-kerberos-microsoft-extensions.mp4](videos/delegation-5-kerberos-microsoft-extensions.mp4) (3 min 35 s)
+* **Video:** {% include video-link.html file="delegation-5-kerberos-microsoft-extensions.mp4" %} (3 min 35 s)
 
-  <video controls preload="metadata" width="100%" src="videos/delegation-5-kerberos-microsoft-extensions.mp4"></video>
+  {% include video.html file="delegation-5-kerberos-microsoft-extensions.mp4" length="3 min 35 s" %}
 
 * **Unconstrained delegation**: webapp1 is trusted for delegation, so bob's ticket to it carries `ok-as-delegate`, and bob's forwarded TGT reaches esb1 as bob with no rule asked.
 * **Resource-based constrained delegation**: apigw1 → sp1 is refused without the resource-based bit (`KDC_ERR_BADOPTION`); with it the KDC reads sp1's own list, `appAllowedToActOnBehalfOf`, which names apigw1.
@@ -91,9 +91,9 @@ curl -s -X POST "$STS/admin-api/applications/add" -H "Authorization: Bearer $TOK
 
 ## 6. GNAP: interaction, user assertion and derivation
 
-* **Video:** [delegation-6-gnap.mp4](videos/delegation-6-gnap.mp4) (4 min 54 s)
+* **Video:** {% include video-link.html file="delegation-6-gnap.mp4" %} (4 min 54 s)
 
-  <video controls preload="metadata" width="100%" src="videos/delegation-6-gnap.mp4"></video>
+  {% include video.html file="delegation-6-gnap.mp4" length="4 min 54 s" %}
 
 * **Interaction**: webapp1 asks for apigw1's rights with a redirect interaction; bob signs in at iya-sts and approves the grant himself. His token is bound to webapp1's key and carries no `act`.
 * **Derivation** (RFC 9767): apigw1 derives a narrower token for esb1, and esb1 one for sp1; `act` names esb1, then apigw1, then webapp1.

@@ -39,9 +39,9 @@ What the video shows:
 
 ## The video
 
-* **Video:** [authentication-libraries.mp4](videos/authentication-libraries.mp4) (6 min 12 s)
+* **Video:** {% include video-link.html file="authentication-libraries.mp4" %} (6 min 12 s)
 
-  <video controls preload="metadata" width="100%" src="videos/authentication-libraries.mp4"></video>
+  {% include video.html file="authentication-libraries.mp4" length="6 min 12 s" %}
 
 ## The setup
 

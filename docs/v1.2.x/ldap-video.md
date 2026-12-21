@@ -18,9 +18,9 @@ What the video shows:
 
 ## The video
 
-* **Video:** [ldap-ldaps-session-demo.mp4](videos/ldap-ldaps-session-demo.mp4) (4 min 33 s)
+* **Video:** {% include video-link.html file="ldap-ldaps-session-demo.mp4" %} (4 min 33 s)
 
-  <video controls preload="metadata" width="100%" src="videos/ldap-ldaps-session-demo.mp4"></video>
+  {% include video.html file="ldap-ldaps-session-demo.mp4" length="4 min 33 s" %}
 
 ## The setup
 

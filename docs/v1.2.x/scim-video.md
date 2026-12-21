@@ -18,9 +18,9 @@ What the video shows:
 
 ## The video
 
-* **Video:** [scim-servers-and-clients.mp4](videos/scim-servers-and-clients.mp4) (3 min 52 s)
+* **Video:** {% include video-link.html file="scim-servers-and-clients.mp4" %} (3 min 52 s)
 
-  <video controls preload="metadata" width="100%" src="videos/scim-servers-and-clients.mp4"></video>
+  {% include video.html file="scim-servers-and-clients.mp4" length="3 min 52 s" %}
 
 ## The setup
 

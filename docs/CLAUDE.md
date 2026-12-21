@@ -421,6 +421,21 @@ the scripting by Claude Code. Name only what that video used. A new video page
 owes its section there. An unlisted video page is not named on it: its own
 unlisted production page carries the tools.
 
+**The videos are on YouTube, on the channel @iyasec** (rcbj, 2026-12-21:
+the Pages artifact had passed GitHub's 1 GB limit, the MP4s being most of
+it). A page plays one with `{% include video.html file="x.mp4"
+length="N min M s" %}` and links to it with `{% include video-link.html
+file="x.mp4" %}`, never a `<video>`, an `<iframe>` or a link into
+`videos/` of its own. Both read the video's YouTube id from
+`_data/videos.yml`, keyed by the file name, which
+`tests/tools/video-ids.js <videos-manifest.json>` writes from the
+uploader's manifest; a video with no id is drawn from its MP4 while the
+MP4s are still in the repository. The player is YouTube's
+privacy-enhanced one, in a box of the recordings' shape (1280 by 1040,
+`.video-embed` in `assets/main.scss`). `tests/docs_videos.js` holds it.
+A new video is uploaded first, and its page names it by the file name it
+was uploaded under.
+
 `search.md` stays at this root, outside every version folder, so a frozen
 version's pages are not edited to add a results page. The box on a frozen
 version still searches that version: the script indexes every folder

@@ -116,6 +116,15 @@ FFmpeg joins the frames, each with its own duration, and the narration into an
 MP4: H.264 video (`libx264`) and AAC audio, at 30 frames a second, with
 `+faststart` so a browser can play it before it has downloaded.
 
+## Publishing
+
+The videos are published on YouTube, on the channel
+[@iyasec](https://www.youtube.com/@iyasec), and each page plays them in
+YouTube's privacy-enhanced player (`www.youtube-nocookie.com`), which sets no
+cookie until the video is played. A video's *Watch on YouTube* link opens it
+on YouTube itself. A script uploads each MP4 through the YouTube Data API
+with its title and a description linking back to its page here.
+
 ## Licences
 
 Every tool here permits commercial use, and none of them places a licence on

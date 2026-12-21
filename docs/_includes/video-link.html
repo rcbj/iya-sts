@@ -1,0 +1,18 @@
+{%- comment -%}
+  The link to one documentation video, as markdown, for a page's
+  `* **Video:**` line and the tables that list videos.
+
+  In a page, in Liquid braces, after `* **Video:**`:
+
+    include video-link.html file="scim-servers-and-clients.mp4"
+
+  With an id in _data/videos.yml it is "Watch on YouTube", to the video's
+  page on youtube.com; without one it is the MP4's name, to the MP4, as it
+  was. One line, so it can sit in a table cell.
+{%- endcomment -%}
+{%- assign video = site.data.videos[include.file] -%}
+{%- if video and video.id -%}
+[Watch on YouTube](https://www.youtube.com/watch?v={{ video.id | uri_escape }})
+{%- else -%}
+[{{ include.file }}](videos/{{ include.file }})
+{%- endif -%}

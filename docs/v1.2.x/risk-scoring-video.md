@@ -22,9 +22,9 @@ What the video shows:
 
 ## The video
 
-* **Video:** [risk-scoring.mp4](videos/risk-scoring.mp4) (6 min 44 s)
+* **Video:** {% include video-link.html file="risk-scoring.mp4" %} (6 min 44 s)
 
-  <video controls preload="metadata" width="100%" src="videos/risk-scoring.mp4"></video>
+  {% include video.html file="risk-scoring.mp4" length="6 min 44 s" %}
 
 ## The setup
 

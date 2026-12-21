@@ -46,9 +46,9 @@ What the video shows:
 
 ## The video
 
-* **Video:** [pqc-hybrid-overview.mp4](videos/pqc-hybrid-overview.mp4) (6 min 34 s)
+* **Video:** {% include video-link.html file="pqc-hybrid-overview.mp4" %} (6 min 34 s)
 
-  <video controls preload="metadata" width="100%" src="videos/pqc-hybrid-overview.mp4"></video>
+  {% include video.html file="pqc-hybrid-overview.mp4" length="6 min 34 s" %}
 
 ## The setup
 
