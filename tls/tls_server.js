@@ -4366,6 +4366,11 @@ function passedKinds(socket) {
 // that is not written only makes a resumption of it unverified.
 function writeTicketRow(socket, label, ticket) {
   log.debug("Entering writeTicketRow().");
+  if (!passedKinds(socket).length) {
+    // Refused, or asked nothing: no row, and nothing to digest.
+    log.debug("Leaving writeTicketRow(). Nothing passed.");
+    return false;
+  }
   let wrote = false;
   try {
     wrote = revocationStatus.recordVerifiedTicket(listenerIdOf(socket, label),

@@ -275,9 +275,9 @@ function delay(ms) {
   });
 }
 
-// The rows the listeners write while a test runs, so that it can withhold
-// them and let them arrive at a read barrier. `stop()` puts the real
-// function back.
+// The rows the listeners write while a test runs (a call that writes
+// nothing is not one), so that it can withhold them and let them arrive at
+// a read barrier. `stop()` puts the real function back.
 function captureRows(revocation) {
   log.debug("Entering captureRows().");
   const real = revocation.recordVerifiedTicket;
@@ -302,8 +302,11 @@ function captureRows(revocation) {
     }
   };
   revocation.recordVerifiedTicket = function () {
-    capture.rows.push(Array.prototype.slice.call(arguments));
-    return real.apply(revocation, arguments);
+    const wrote = real.apply(revocation, arguments);
+    if (wrote === true) {
+      capture.rows.push(Array.prototype.slice.call(arguments));
+    }
+    return wrote;
   };
   log.debug("Leaving captureRows().");
   return capture;
@@ -1057,6 +1060,10 @@ async function run(t) {
     // -----------------------------------------------------------------------
     t.log.info('W. TLS 1.2: a ticket is keyed by its master secret');
     // -----------------------------------------------------------------------
+    // TLS 1.2 is off by default (#429). The listeners' contexts are built
+    // from the policy by applyAnchors(), so they are rebuilt here.
+    config.setOverride('tls.disableTls12', false);
+    tlsServer.reapplyTruststore();
     revocation.resetCache();
     capture.clear();
     const made12 = await ask(nodes.a, good, null, 'TLSv1.2');
@@ -1098,6 +1105,8 @@ async function run(t) {
     // -----------------------------------------------------------------------
     t.log.info('X. a resumption is issued no NewSessionTicket');
     // -----------------------------------------------------------------------
+    config.clearOverride('tls.disableTls12');
+    tlsServer.reapplyTruststore();
     revocation.resetCache();
     const fullX = await ask(nodes.a, good, null);
     t.check(fullX.tickets >= 1,
@@ -1122,6 +1131,7 @@ async function run(t) {
     config.clearOverride('global.mode');
     config.clearOverride('pki.paranoid');
     config.clearOverride('tls.resumedChainWaitMs');
+    config.clearOverride('tls.disableTls12');
     revocation.resetCache();
     if (before) {
       tlsServer.truststore.list().anchors.forEach(function (one) {

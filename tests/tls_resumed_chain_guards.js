@@ -235,8 +235,11 @@ function captureRows(revocation) {
     }
   };
   revocation.recordVerifiedTicket = function () {
-    capture.rows.push(Array.prototype.slice.call(arguments));
-    return real.apply(revocation, arguments);
+    const wrote = real.apply(revocation, arguments);
+    if (wrote === true) {
+      capture.rows.push(Array.prototype.slice.call(arguments));
+    }
+    return wrote;
   };
   log.debug("Leaving captureRows().");
   return capture;
