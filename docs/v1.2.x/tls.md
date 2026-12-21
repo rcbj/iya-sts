@@ -254,6 +254,19 @@ then gets the verdict of the full handshake it resumes:
 * **Development mode** does not wait. A session with no record resumes as it
   always did.
 
+**The path rules get the same treatment, in every mode (#3105).** On the
+main port and the custom listeners, every chain OpenSSL verifies is also
+held to the path rules (RFC 5280's, which OpenSSL does not fully enforce),
+and a chain that breaks one is unverified. A resumed session cannot be
+checked against them either, so each full handshake records that verdict
+too:
+
+* **The full handshake broke a path rule**: the resumed session is
+  unverified (`STS-TLS-0058`).
+* **No record has reached this node yet**: the connection waits for it, as
+  above, in development mode as well as product. A single node always has
+  its own record, so only a session that resumes on another node waits.
+
 Paranoid PKI mode already waited for its own verdict on every resumed
 session, and it still does.
 

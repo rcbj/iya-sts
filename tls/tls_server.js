@@ -7643,6 +7643,8 @@ function holdToPathRules(socket, label) {
         }
         revocationStatus.rememberHold(peer.raw, !problem);
       }
+    } else if (peer && peer.raw) {
+      problem = pathVerdictOfResumption(socket, peer, problem);
     }
   } catch (e) {
     // Not in force: a defect here must not make an unverified chain look
@@ -7666,6 +7668,79 @@ function holdToPathRules(socket, label) {
   }
   log.debug('Leaving holdToPathRules().' + (problem ? ' Demoted.' : ''));
   return problem;
+}
+
+// ---------------------------------------------------------------------------
+// A RESUMED SESSION OUTSIDE PARANOID PKI MODE, AND THE PATH RULES (#3105,
+// rcbj 2026-12-21, following #3082).
+//
+// The rules above are asked of the chain OpenSSL built, and a resumption
+// hands over the leaf alone, with its issuer completed from this listener's
+// anchors: the Intermediate that broke a rule at the full handshake is never
+// asked again, so a session resumed from a demoted handshake verified, on
+// this node and on any other that shares the ticket key. Paranoid PKI mode
+// closed that for itself (`resumedProblem()`, its `held`); outside it this
+// does, by #3082's mechanism and with a field of its own:
+//
+//   * A FULL HANDSHAKE whose chain OpenSSL verified records the rules'
+//     verdict for its leaf on the replicated `tls.presentedChains` row
+//     (`revocation_status.rememberPathVerdict()`): false where a rule broke,
+//     true where every rule held. NOT the guards' field: the row is the
+//     leaf's, and the guards write theirs on LDAPS and the debugger's
+//     listener too, where these rules are not asked outside paranoid mode,
+//     so a `guards: true` from there would overwrite a refusal from here.
+//     Only this function writes `paths`. A check that threw writes nothing,
+//     and a resumption of that handshake fails closed below.
+//   * A RESUMED SESSION recorded false is demoted at once (`STS-TLS-0058`);
+//     one with no record here is marked `stsResumedPathPending`, and
+//     `revocation_status.awaitResumedChain()` (`common/app.js`'s middleware,
+//     above the request pool) settles it before any request is answered,
+//     pulling the store for at most `tls.resumedChainWaitMs`: true leaves it
+//     verified, false or nothing demotes it. IN EVERY MODE, because these
+//     rules demote in every mode — unlike the guards' wait, which is
+//     product's because the hash guard is.
+//
+// Concurrency: the shared state is that row, a replicated shared map, last
+// write wins, written by each process from its one thread synchronously in
+// `secureConnection`, before node's HTTP parser reads the first request. A
+// resumption keeps `authorized` only when THIS node holds `paths: true` for
+// its leaf, and only a full handshake whose chain met the rules writes it,
+// so replication timing decides how long a good session waits, never
+// whether a demoted chain is trusted. Two full handshakes of one leaf over
+// different chains: last write wins, and either answer is sound — a leaf
+// these rules exist for verifies only through the path that breaks them,
+// and so never earns true. An evicted or expired row reads as no record and
+// fails closed. Only a chain OpenSSL verified writes, and a row is rewritten
+// only when its verdict changes or half its life has gone.
+// ---------------------------------------------------------------------------
+// The rules' verdict of a full handshake recorded, and a resumption held to
+// it. `problem` is what the rules said of what this connection presented,
+// for a socket OpenSSL verified; the answer is the problem to demote it for,
+// or null.
+function pathVerdictOfResumption(socket, peer, problem) {
+  log.debug("Entering pathVerdictOfResumption().");
+  if (!sessionResumed(socket)) {
+    revocationStatus.rememberPathVerdict(peer.raw, !problem);
+    log.debug("Leaving pathVerdictOfResumption(). Recorded.");
+    return problem;
+  }
+  if (problem) {
+    // The leaf itself breaks a rule, whatever its full handshake said.
+    log.debug("Leaving pathVerdictOfResumption(). The leaf.");
+    return problem;
+  }
+  const held = revocationStatus.rememberedPathVerdict(peer.raw);
+  if (held === false) {
+    log.debug("Leaving pathVerdictOfResumption(). Refused.");
+    return { check: 'path', code: 'STS-TLS-0058',
+             why: 'its full handshake was refused, and this session ' +
+                  'resumes it' };
+  }
+  if (held === null) {
+    socket.stsResumedPathPending = true;
+  }
+  log.debug("Leaving pathVerdictOfResumption(). " + held);
+  return null;
 }
 
 // A RESUMED SESSION UNDER PARANOID PKI MODE (#1360). Node hands over the leaf

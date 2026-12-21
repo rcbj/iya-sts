@@ -1,0 +1,404 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: tls_resumed_path_rules.js
+//
+// ===========================================================================
+// A SESSION RESUMED ON ANY NODE MEETS ITS FULL HANDSHAKE'S PATH-RULE
+// VERDICT, OUTSIDE PARANOID PKI MODE, IN EVERY MODE (#3105; follows #3082,
+// #201).
+//
+// `tls/tls_server.js`'s `holdToPathRules()` asks `pki.peerChainProblem()` of
+// the chain OpenSSL verified on the main port and the custom listeners, and
+// reports one that breaks a rule as unverified. A resumption hands the
+// listener the leaf alone, so an Intermediate that broke a rule is never
+// asked again: outside paranoid PKI mode a session resumed from a demoted
+// handshake verified, on the same node and on another. The rules' verdict is
+// now written on the leaf's replicated `tls.presentedChains` row (`paths`),
+// a resumption recorded false is demoted, and one with no record here waits
+// for it (`revocation_status.awaitResumedChain()`), demoted unless `true`
+// arrives.
+//
+// The fixture that breaks a rule: an Intermediate carrying an EMPTY
+// nameConstraints, which RFC 5280 section 4.2.1.10 forbids, x509-limbo found
+// OpenSSL accepting, and `pki`'s `nameConstraintsOf()` refuses. The leaf
+// under it is an ordinary one, so the leaf alone breaks nothing — exactly
+// what a resumption shows.
+//
+// Two listeners stand for two nodes, as in `tls_resumed_chain_guards.js`:
+// one process, one store, one shared session-ticket key; "replication
+// withheld" is `revocation_status.resetCache()` between the full handshake
+// on A and the resumption on B, and "the row arriving" is a second full
+// handshake on A. The main port's shape only (`observeConnectionsOn()` and
+// the wait as `common/app.js` mounts it): LDAPS and the debugger's listener
+// ask these rules only under paranoid PKI mode. With `pki.paranoid` off:
+//
+//   E. product:
+//      1. a good chain through a good Intermediate verifies on A, resumes
+//         verified on B with the row there, and with the row withheld waits
+//         and verifies once it arrives;
+//      2. the chain through the empty-constraint Intermediate is demoted on
+//         A (`ERR_STS_PATH_RULES`) with the refusal recorded, and a
+//         resumption of it is unverified on A, on B with the row there, and
+//         on B with the row withheld — the gap #3105 closes;
+//   F. development, where the rules demote too:
+//      1. the same demotion, and the same three resumptions unverified;
+//      2. the good chain resumes verified with the row there, waits for a
+//         withheld row and verifies once it arrives, and is demoted when it
+//         never does (fails closed, after `tls.resumedChainWaitMs`).
+//
+// Every anchor this file adds is removed before it returns, and every
+// setting it overrides is cleared.
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const childProcess = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const path = require('path');
+const tls = require('tls');
+
+const log = require('bunyan').createLogger({
+  name: 'tls_resumed_path_rules',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const SERVER = { key: '', cert: '' };
+const WAIT_MS = 1500;
+
+function certificateOf() {
+  log.debug("Entering certificateOf().");
+  log.debug("Leaving certificateOf().");
+  return { key: SERVER.key, cert: SERVER.cert };
+}
+
+function openssl(args) {
+  log.debug("Entering openssl(). " + args[0]);
+  const made = childProcess.spawnSync('openssl', args,
+    { encoding: 'utf8', timeout: 60000 });
+  if (made.status !== 0) {
+    log.debug("Leaving openssl(). Failed.");
+    throw new Error('openssl ' + args.join(' ') + ': ' +
+                    (made.stderr || made.error));
+  }
+  log.debug("Leaving openssl().");
+  return made.stdout;
+}
+
+// `emptyNc` is a CA whose nameConstraints is the empty SEQUENCE, written as
+// the raw extension because no configuration syntax makes one.
+function writeExtensions(dir) {
+  log.debug("Entering writeExtensions().");
+  const file = path.join(dir, 'ext.cnf');
+  fs.writeFileSync(file, [
+    '[ca]',
+    'basicConstraints = critical, CA:TRUE',
+    'keyUsage = critical, keyCertSign, cRLSign',
+    'subjectKeyIdentifier = hash',
+    'authorityKeyIdentifier = keyid:always',
+    '[emptyNc]',
+    'basicConstraints = critical, CA:TRUE',
+    'keyUsage = critical, keyCertSign, cRLSign',
+    'subjectKeyIdentifier = hash',
+    'authorityKeyIdentifier = keyid:always',
+    '2.5.29.30 = critical, DER:30:00',
+    '[leaf]',
+    'basicConstraints = CA:FALSE',
+    'keyUsage = critical, digitalSignature',
+    'extendedKeyUsage = clientAuth',
+    'subjectKeyIdentifier = hash',
+    'authorityKeyIdentifier = keyid:always',
+    ''
+  ].join('\n'));
+  log.debug("Leaving writeExtensions().");
+  return file;
+}
+
+// A certificate issued by `issuer` (self-signed when it is null), signed over
+// SHA-256 with an RSA-3072 key, with `section`'s extensions: nothing but the
+// section is what any check here could refuse.
+function issue(dir, ext, name, issuer, section) {
+  log.debug("Entering issue(). " + name);
+  const key = path.join(dir, name + '.key');
+  const csr = path.join(dir, name + '.csr');
+  const crt = path.join(dir, name + '.crt');
+  openssl(['req', '-new', '-nodes', '-newkey', 'rsa:3072', '-keyout', key,
+           '-out', csr, '-subj', '/CN=' + name]);
+  const signer = issuer
+    ? ['-CA', issuer.crtFile, '-CAkey', issuer.keyFile, '-set_serial',
+       '0x' + crypto.randomBytes(8).toString('hex')]
+    : ['-signkey', key];
+  openssl(['x509', '-req', '-in', csr, '-days', '2', '-sha256',
+           '-extfile', ext, '-extensions', section, '-out', crt]
+    .concat(signer));
+  log.debug("Leaving issue().");
+  return { keyFile: key, crtFile: crt,
+           key: fs.readFileSync(key, 'utf8'),
+           cert: fs.readFileSync(crt, 'utf8') };
+}
+
+// What a listener's socket came to say: verified or not, why, and whether
+// the connection resumed a session.
+function verdictLine(socket) {
+  log.debug("Entering verdictLine().");
+  const raw = socket.authorizationError;
+  log.debug("Leaving verdictLine().");
+  return (socket.authorized ? 'verified' : 'unverified') + '\n' +
+         String((raw && raw.code) || raw || '') + '\n' +
+         (socket.isSessionReused() ? 'resumed' : 'full') + '\n';
+}
+
+// One request over HTTPS, TLS 1.3 so that a resumption is a ticket's, with
+// `session` offered. Resolves with the listener's answer, the newest
+// session the client was given, and how long it took.
+function ask(server, material, session) {
+  log.debug("Entering ask().");
+  log.debug("Leaving ask().");
+  return new Promise(function (resolve) {
+    const started = Date.now();
+    let text = '';
+    let ticket = null;
+    const socket = tls.connect({
+      host: '127.0.0.1', port: server.address().port,
+      cert: material.cert, key: material.key, rejectUnauthorized: false,
+      minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3',
+      session: session || undefined
+    }, function () {
+      socket.write('GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+    });
+    socket.on('session', function (s) {
+      ticket = s;
+    });
+    socket.on('data', function (chunk) {
+      text += chunk;
+    });
+    socket.setTimeout(20000, function () {
+      socket.destroy();
+    });
+    socket.on('error', function (e) {
+      text = text || ('error\n' + e.message);
+    });
+    socket.on('close', function () {
+      const body = text.indexOf('\r\n\r\n') >= 0
+        ? text.slice(text.indexOf('\r\n\r\n') + 4) : text;
+      const lines = body.split('\n');
+      resolve({ line: lines[0] || 'closed', error: lines[1] || '',
+                resumed: lines[2] === 'resumed', session: ticket,
+                ms: Date.now() - started });
+    });
+  });
+}
+
+function stopListener(server) {
+  log.debug("Entering stopListener().");
+  if (typeof server.closeAllConnections === 'function') {
+    server.closeAllConnections();
+  }
+  log.debug("Leaving stopListener().");
+  return new Promise(function (resolve) {
+    server.close(function () {
+      resolve();
+    });
+  });
+}
+
+// Both nodes seal their tickets under one key, applied at every connection
+// as `session_tickets.ts`'s `track()` does.
+function shareTicketKey(server, key) {
+  log.debug("Entering shareTicketKey().");
+  server.on('connection', function () {
+    server.setTicketKeys(key);
+  });
+  log.debug("Leaving shareTicketKey().");
+}
+
+function delay(ms) {
+  log.debug("Entering delay().");
+  log.debug("Leaving delay().");
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
+}
+
+// A good chain, resumed on the other node: with the row there it verifies,
+// and with it withheld it waits and verifies once the row arrives.
+async function goodResumes(t, nodes, good, leafDer, mode) {
+  log.debug("Entering goodResumes(). " + mode);
+  const revocation = require('../common/revocation_status');
+  const made = await ask(nodes.a, good, null);
+  t.check(made.line === 'verified' && !made.resumed && !!made.session,
+          mode + ': a full handshake on A verifies the good chain and gives ' +
+          'the client a ticket', JSON.stringify(made));
+  t.equal(revocation.rememberedPathVerdict(leafDer), true,
+          mode + ': and the path rules\' verdict is recorded as held');
+  const there = await ask(nodes.b, good, made.session);
+  t.check(there.resumed && there.line === 'verified' && there.ms < WAIT_MS,
+          mode + ': resumed on B with the row there, it verifies at once',
+          JSON.stringify(there));
+  const fresh = await ask(nodes.a, good, null);
+  revocation.resetCache();
+  const late = ask(nodes.b, good, fresh.session);
+  await delay(300);
+  // The row arriving: another full handshake on A writes it.
+  await ask(nodes.a, good, null);
+  const waited = await late;
+  t.check(waited.resumed && waited.line === 'verified' && waited.ms >= 250,
+          mode + ': resumed on B before the row arrived, it waits for it ' +
+          'and then verifies', JSON.stringify(waited));
+  log.debug("Leaving goodResumes().");
+}
+
+// The chain through the empty-constraint Intermediate: demoted at the full
+// handshake, and no resumption of it trusted, here or on the other node,
+// with the row there or withheld.
+async function brokenStaysDemoted(t, nodes, broken, leafDer, mode) {
+  log.debug("Entering brokenStaysDemoted(). " + mode);
+  const revocation = require('../common/revocation_status');
+  revocation.resetCache();
+  const made = await ask(nodes.a, broken, null);
+  t.check(made.line === 'unverified' && !made.resumed &&
+          made.error.indexOf('ERR_STS_PATH_RULES') === 0 && !!made.session,
+          mode + ': the full handshake on A is demoted by a path rule ' +
+          '(#201), and the client still has a ticket', JSON.stringify(made));
+  t.equal(revocation.rememberedPathVerdict(leafDer), false,
+          mode + ': and the refusal is recorded for the leaf');
+  const here = await ask(nodes.a, broken, made.session);
+  t.check(here.resumed && here.line === 'unverified' &&
+          here.error.indexOf('ERR_STS_PATH_RULES') === 0,
+          mode + ': resumed on A, it is unverified', JSON.stringify(here));
+  const there = await ask(nodes.b, broken, made.session);
+  t.check(there.resumed && there.line === 'unverified' &&
+          there.ms < WAIT_MS,
+          mode + ': resumed on B with the row there, it is unverified at ' +
+          'once', JSON.stringify(there));
+  const again = await ask(nodes.a, broken, null);
+  revocation.resetCache();
+  const withheld = await ask(nodes.b, broken, again.session);
+  t.check(withheld.resumed && withheld.line === 'unverified' &&
+          withheld.error.indexOf('ERR_STS_PATH_RULES') === 0 &&
+          withheld.ms >= WAIT_MS - 100,
+          mode + ': resumed on B with the row withheld, it waits and is ' +
+          'unverified — before #3105 it verified', JSON.stringify(withheld));
+  log.debug("Leaving brokenStaysDemoted().");
+}
+
+async function run(t) {
+  log.debug("Entering run().");
+  const config = require('../common/config');
+  const tlsServer = require('../tls/tls_server');
+  const revocation = require('../common/revocation_status');
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-3105-'));
+  const stamp = String(process.pid) + '-' + Date.now();
+  const listeners = [];
+  let before = null;
+  try {
+    const ext = writeExtensions(scratch);
+    const root = issue(scratch, ext, 'root-3105-' + stamp, null, 'ca');
+    const goodInt = issue(scratch, ext, 'int-3105-' + stamp, root, 'ca');
+    const underGood = issue(scratch, ext, 'under-good', goodInt, 'leaf');
+    const emptyInt = issue(scratch, ext, 'intnc-3105-' + stamp, root,
+                           'emptyNc');
+    const underEmpty = issue(scratch, ext, 'under-empty-nc', emptyInt,
+                             'leaf');
+    const good = { key: underGood.key, cert: underGood.cert + goodInt.cert };
+    const broken = { key: underEmpty.key,
+                     cert: underEmpty.cert + emptyInt.cert };
+    const goodLeaf = new crypto.X509Certificate(underGood.cert).raw;
+    const brokenLeaf = new crypto.X509Certificate(underEmpty.cert).raw;
+    const server = issue(scratch, ext, 'server', root, 'leaf');
+    SERVER.key = server.key;
+    SERVER.cert = server.cert;
+    const ticketKey = crypto.randomBytes(48);
+
+    // The main port's shape, the wait mounted as `common/app.js` mounts it.
+    const resumedWait = revocation.resumedChainMiddleware();
+    const mainNode = function (name) {
+      log.debug("Entering mainNode().");
+      const listener = https.createServer(
+        Object.assign(tlsServer.clientAuthOptions('optional'),
+                      tlsServer.clientTruststoreOptions(),
+                      { key: SERVER.key, cert: SERVER.cert }),
+        function (req, res) {
+          resumedWait(req, res, function () {
+            res.end(verdictLine(req.socket));
+          });
+        });
+      tlsServer.trustClientCertificatesOn(listener, name, certificateOf);
+      tlsServer.observeConnectionsOn(listener, name);
+      shareTicketKey(listener, ticketKey);
+      listeners.push(listener);
+      log.debug("Leaving mainNode().");
+      return listener;
+    };
+    const nodes = { a: mainNode('issue-3105 main A'),
+                    b: mainNode('issue-3105 main B') };
+    for (const listener of [nodes.a, nodes.b]) {
+      await new Promise(function (ok) {
+        listener.listen(0, '127.0.0.1', ok);
+      });
+    }
+    before = new Set(tlsServer.truststore.list().anchors.map(
+      function (one) {
+        return one.fingerprint256;
+      }));
+    const added = tlsServer.truststore.add(root.cert, { strict: true });
+    t.equal(added.added, 1, 'the test Root is an anchor');
+    config.setOverride('pki.paranoid', 'off');
+    config.setOverride('tls.resumedChainWaitMs', WAIT_MS);
+
+    // -----------------------------------------------------------------------
+    t.log.info('E. product, paranoid PKI mode off');
+    // -----------------------------------------------------------------------
+    config.setOverride('global.mode', 'product');
+    await goodResumes(t, nodes, good, goodLeaf, 'product');
+    await brokenStaysDemoted(t, nodes, broken, brokenLeaf, 'product');
+
+    // -----------------------------------------------------------------------
+    t.log.info('F. development, where the path rules demote too');
+    // -----------------------------------------------------------------------
+    config.setOverride('global.mode', 'development');
+    await brokenStaysDemoted(t, nodes, broken, brokenLeaf, 'development');
+    await goodResumes(t, nodes, good, goodLeaf, 'development');
+    const lost = await ask(nodes.a, good, null);
+    revocation.resetCache();
+    const never = await ask(nodes.b, good, lost.session);
+    t.check(never.resumed && never.line === 'unverified' &&
+            never.error.indexOf('ERR_STS_PATH_RULES') === 0 &&
+            never.ms >= WAIT_MS - 100 && never.ms < 15000,
+            'development: resumed on B with the row never arriving, it is ' +
+            'demoted once tls.resumedChainWaitMs has passed: it fails ' +
+            'closed', JSON.stringify(never));
+  } finally {
+    config.clearOverride('global.mode');
+    config.clearOverride('pki.paranoid');
+    config.clearOverride('tls.resumedChainWaitMs');
+    revocation.resetCache();
+    if (before) {
+      tlsServer.truststore.list().anchors.forEach(function (one) {
+        if (!before.has(one.fingerprint256)) {
+          tlsServer.truststore.remove(one.fingerprint256);
+        }
+      });
+    }
+    for (const listener of listeners) {
+      tlsServer.forgetListener(listener);
+      await stopListener(listener);
+    }
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  log.debug("Leaving run().");
+}
+
+module.exports = {
+  name: 'tls_resumed_path_rules',
+  describe: 'a TLS session resumed on any node meets its full handshake\'s ' +
+            'path-rule verdict outside paranoid PKI mode, in every mode: a ' +
+            'chain a path rule demoted is never trusted on resumption, a ' +
+            'good chain waits for a withheld row, and nothing arriving ' +
+            'fails closed (#3105)',
+  run: run
+};

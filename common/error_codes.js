@@ -20830,7 +20830,10 @@ const CODES = [
       'signature over a 224-bit hash (STS-TLS-0104) or a key outside the ' +
       'NIST curves (STS-TLS-0035); in product mode, no record of the chain ' +
       'guards\' verdict on its full handshake reached this process within ' +
-      'tls.resumedChainWaitMs (#3082). The next full handshake settles it.',
+      'tls.resumedChainWaitMs (#3082); outside paranoid PKI mode, in any ' +
+      'mode, its full handshake broke a path rule (#201), or no record of ' +
+      'the path rules\' verdict on it reached this process within ' +
+      'tls.resumedChainWaitMs (#3105). The next full handshake settles it.',
     spec: 'none (logged): the certificate is treated as unverified' },
   { code: 'STS-TLS-0059',
     summary: 'GET /tls/sign-in was asked for by a browser other than as a ' +

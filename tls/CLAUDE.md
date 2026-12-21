@@ -1982,6 +1982,33 @@ things in this module's policy, all fixed here.
   a demoted connection, never a trusted one.
   `tests/tls_resumed_chain_guards.js` holds it with two listeners sharing a
   ticket key and the row withheld.
+* **A RESUMED SESSION MEETS THE PATH RULES' VERDICT TOO, ON ANY NODE, IN
+  EVERY MODE (#3105, rcbj 2026-12-21).** `holdToPathRules()` (#201, the
+  sighting above) asks `pki.peerChainProblem()` of the chain OpenSSL built,
+  and a resumption shows it the leaf alone, with its issuer completed from
+  the listener's anchors, so the Intermediate that broke a rule is never asked
+  again. Outside paranoid PKI mode it now does what `holdChainGuardVerdict()`
+  does, with **a field of its own, `paths`**: a full handshake OpenSSL verified
+  writes `rememberPathVerdict(leaf, ok)`, a resumption recorded false is
+  demoted (`STS-TLS-0058`), and one with no record here is marked
+  `stsResumedPathPending` and settled by the same `awaitResumedChain()` in
+  `common/app.js`, demoted unless `true` arrives in time. A socket marked by
+  both waits for both, and either `false` settles it at once. **Not `guards`**,
+  because the row is the leaf's and not the listener's: the guards write
+  `guards: true` on LDAPS and the debugger's listener too, where these rules
+  are not asked outside paranoid mode, and would have overwritten a refusal
+  written here (and on the main port the guards' handler runs first, so the
+  two writes could replicate apart). **Not `held`**, so paranoid mode is
+  untouched: under it `resumedProblem()` and `held` are what they were, and
+  `paths` is neither read nor written. **In every mode**, unlike the guards'
+  wait, because these rules demote in development too; a single node always
+  holds its own row, so the wait is a cluster's, and costs a session
+  resumed on another node before its row arrives up to
+  `tls.resumedChainWaitMs`. A check that throws writes nothing, so its
+  resumption fails closed. Only `holdToPathRules()` writes `paths`, and only a
+  chain meeting the rules earns `true`: a leaf #201 exists for verifies only
+  through the path that breaks them. `tests/tls_resumed_chain_guards.js`, E
+  and F, holds it.
 * **`tls.groups`**: the key-exchange groups, as OpenSSL tuples. The three
   post-quantum hybrids come first, then X25519 and P-256, then X448, P-384
   and P-521. Node's `auto` offered one hybrid of the three, plus ffdhe2048

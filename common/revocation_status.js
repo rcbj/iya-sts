@@ -673,9 +673,13 @@ function rememberChain(raw, chain) {
   if (held && typeof held.held === 'boolean') {
     row.held = held.held;
   }
-  // And the chain guards' verdict (#3082), for the same reason.
+  // And the chain guards' verdict (#3082) and the path rules' (#3105), for
+  // the same reason.
   if (held && typeof held.guards === 'boolean') {
     row.guards = held.guards;
+  }
+  if (held && typeof held.paths === 'boolean') {
+    row.paths = held.paths;
   }
   presentedChains.set(key, row);
   log.debug("Leaving rememberChain().");
@@ -741,20 +745,7 @@ function rememberedHold(raw) {
  */
 function rememberGuardVerdict(raw, ok) {
   log.debug("Entering rememberGuardVerdict().");
-  const key = leafKey(raw);
-  const held = presentedChains.get(key);
-  const life = presentedChainLifetimeMs();
-  const now = Date.now();
-  if (!held || held.guards !== !!ok || Number(held.until) - now <= life / 2) {
-    const row = held ? Object.assign({}, held) : { chain: [] };
-    row.until = now + life;
-    row.guards = !!ok;
-    if (!held) {
-      cacheRegistry.makeRoom(presentedChains, PRESENTED_CHAIN_ENTRIES,
-                             { counter: presentedCount });
-    }
-    presentedChains.set(key, row);
-  }
+  rememberVerdictField(raw, 'guards', ok);
   log.debug("Leaving rememberGuardVerdict().");
 }
 
@@ -766,11 +757,78 @@ function rememberGuardVerdict(raw, ok) {
  */
 function rememberedGuardVerdict(raw) {
   log.debug("Entering rememberedGuardVerdict().");
+  const verdict = rememberedVerdictField(raw, 'guards');
+  log.debug("Leaving rememberedGuardVerdict().");
+  return verdict;
+}
+
+// WHAT THE PATH RULES SAID OF THIS LEAF OUTSIDE PARANOID PKI MODE (#3105):
+// `tls_server.js`'s `holdToPathRules()` (#201), which asks `pki`'s rules of
+// the chain OpenSSL built at a full handshake, and at a resumption sees the
+// leaf alone. A field of its own, beside the guards' and the hold's, because
+// the row is the LEAF's and not the listener's: the guards write theirs on
+// every guarded listener, LDAPS and the debugger's included, where these
+// rules are not asked outside paranoid mode, so a `guards: true` from there
+// would have overwritten a path rule's refusal on the main port. Only
+// `holdToPathRules()` writes this one, and only where it asks the rules.
+// Paranoid PKI mode keeps its own verdict (`held`), which includes these
+// rules, and neither reads nor writes this.
+/**
+ * Remembers what the path rules said of a leaf on a full handshake.
+ *
+ * @param raw - the leaf's DER
+ * @param ok - whether the chain met every path rule
+ */
+function rememberPathVerdict(raw, ok) {
+  log.debug("Entering rememberPathVerdict().");
+  rememberVerdictField(raw, 'paths', ok);
+  log.debug("Leaving rememberPathVerdict().");
+}
+
+/**
+ * What the path rules said of a leaf on its full handshake, outside paranoid
+ * PKI mode.
+ *
+ * @param raw - the leaf's DER
+ * @returns true, false, or null when nothing is remembered
+ */
+function rememberedPathVerdict(raw) {
+  log.debug("Entering rememberedPathVerdict().");
+  const verdict = rememberedVerdictField(raw, 'paths');
+  log.debug("Leaving rememberedPathVerdict().");
+  return verdict;
+}
+
+// One verdict field of a leaf's row, written only when it changes or half the
+// row's life has gone: every full handshake with a client certificate would
+// otherwise be a replicated write. Written from this process's one thread,
+// last write wins, replicated with the row.
+function rememberVerdictField(raw, field, ok) {
+  log.debug("Entering rememberVerdictField(). " + field);
+  const key = leafKey(raw);
+  const held = presentedChains.get(key);
+  const life = presentedChainLifetimeMs();
+  const now = Date.now();
+  if (!held || held[field] !== !!ok || Number(held.until) - now <= life / 2) {
+    const row = held ? Object.assign({}, held) : { chain: [] };
+    row.until = now + life;
+    row[field] = !!ok;
+    if (!held) {
+      cacheRegistry.makeRoom(presentedChains, PRESENTED_CHAIN_ENTRIES,
+                             { counter: presentedCount });
+    }
+    presentedChains.set(key, row);
+  }
+  log.debug("Leaving rememberVerdictField().");
+}
+
+// A HOT PATH: read per pull while a resumed session waits, so no
+// Entering/Leaving pair — one would drown the log.
+function rememberedVerdictField(raw, field) {
   const held = presentedChains.get(leafKey(raw));
   const known = held && Number(held.until) > Date.now() &&
-                typeof held.guards === 'boolean';
-  log.debug("Leaving rememberedGuardVerdict().");
-  return known ? held.guards : null;
+                typeof held[field] === 'boolean';
+  return known ? held[field] : null;
 }
 
 // A HOT PATH: one lookup per resumed connection and per pull while waiting,
@@ -842,22 +900,31 @@ async function awaitResumedChain(socket, options) {
 // THE CHAIN GUARDS' VERDICT IS SETTLED THE SAME WAY (#3082): in product,
 // outside paranoid PKI mode, `tls_server.js`'s `holdChainGuardVerdict()`
 // marks a resumed session whose leaf has no record here
-// (`stsResumedGuardPending`), and the same rule applies to it.
+// (`stsResumedGuardPending`), and the same rule applies to it. SO IS THE
+// PATH RULES' (#3105), in every mode outside paranoid PKI mode:
+// `holdToPathRules()` marks `stsResumedPathPending`. A socket marked by both
+// needs both: either one refused, or either one missing, demotes it.
 function settleResumedHold(socket) {
   log.debug("Entering settleResumedHold().");
   if (!socket || (!socket.stsResumedHoldPending &&
-                  !socket.stsResumedGuardPending)) {
+                  !socket.stsResumedGuardPending &&
+                  !socket.stsResumedPathPending)) {
     log.debug("Leaving settleResumedHold(). Nothing pending.");
     return;
   }
   const holdPending = !!socket.stsResumedHoldPending;
+  const guardPending = !!socket.stsResumedGuardPending;
+  const pathPending = !!socket.stsResumedPathPending;
   socket.stsResumedHoldPending = false;
   socket.stsResumedGuardPending = false;
-  // The verdict the socket was marked for: the hold's, or the guards'.
+  socket.stsResumedPathPending = false;
+  // The verdict the socket was marked for: the hold's, or the guards' and
+  // the path rules'.
   let held = null;
   try {
     const raw = socket.getPeerCertificate().raw;
-    held = holdPending ? rememberedHold(raw) : rememberedGuardVerdict(raw);
+    held = holdPending ? rememberedHold(raw)
+      : pendingVerdict(raw, guardPending, pathPending);
   } catch (e) {
     log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));
   }
@@ -874,6 +941,24 @@ function settleResumedHold(socket) {
   log.debug("Leaving settleResumedHold(). " + held);
 }
 
+// What the verdicts a socket outside paranoid PKI mode is marked for say of
+// its leaf together: false when either says false, true when every one
+// asked says true, null while one is still missing. A HOT PATH: read per pull
+// while a resumed session waits, so no Entering/Leaving pair.
+function pendingVerdict(raw, guardPending, pathPending) {
+  const verdicts = [];
+  if (guardPending) {
+    verdicts.push(rememberedGuardVerdict(raw));
+  }
+  if (pathPending) {
+    verdicts.push(rememberedPathVerdict(raw));
+  }
+  if (verdicts.indexOf(false) !== -1) {
+    return false;
+  }
+  return verdicts.indexOf(null) === -1 ? true : null;
+}
+
 async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
   // What the socket is marked as waiting for: paranoid PKI mode's hold
@@ -881,6 +966,8 @@ async function waitForResumedRow(socket, options) {
   // (#3082) the verdict, and the chain only where this wait is for it too.
   const holdPending = !!(socket && socket.stsResumedHoldPending);
   const guardPending = !!(socket && socket.stsResumedGuardPending);
+  // And the path rules' verdict (#3105), the same way as the guards'.
+  const pathPending = !!(socket && socket.stsResumedPathPending);
   if (!socket || typeof socket.isSessionReused !== 'function' ||
       socket.authorized !== true || !socket.isSessionReused()) {
     log.debug("Leaving waitForResumedRow(). Nothing to wait for.");
@@ -898,7 +985,7 @@ async function waitForResumedRow(socket, options) {
     peer.issuerCertificate.raw &&
     !peer.issuerCertificate.raw.equals(peer.raw));
   if (!peer || !peer.raw || !peer.raw.length ||
-      (!holdPending && !guardPending && chainShown)) {
+      (!holdPending && !guardPending && !pathPending && chainShown)) {
     log.debug("Leaving waitForResumedRow(). No certificate, or a chain.");
     return true;
   }
@@ -910,10 +997,10 @@ async function waitForResumedRow(socket, options) {
     if (holdPending) {
       return !!heldChain(key) && rememberedHold(peer.raw) !== null;
     }
-    if (guardPending) {
-      // A refusal settles it at once; a verdict that held, with the chain
+    if (guardPending || pathPending) {
+      // A refusal settles it at once; verdicts that held, with the chain
       // when the chain is what this wait is also for.
-      const verdict = rememberedGuardVerdict(peer.raw);
+      const verdict = pendingVerdict(peer.raw, guardPending, pathPending);
       return verdict === false ||
              (verdict === true && (!needsChain || !!heldChain(key)));
     }
@@ -6320,6 +6407,8 @@ module.exports = {
   awaitResumedChain: awaitResumedChain,
   rememberGuardVerdict: rememberGuardVerdict,
   rememberedGuardVerdict: rememberedGuardVerdict,
+  rememberPathVerdict: rememberPathVerdict,
+  rememberedPathVerdict: rememberedPathVerdict,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the
   // same question about the same chain — which held authority signed each
