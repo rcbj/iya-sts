@@ -14,6 +14,11 @@
 // session, risk, subject, operation, resource, or relationship is a
 // denial, and a context field that claims the missing fact is not
 // that fact. No route is registered.
+//
+// An agent subject is an entry the server context names for
+// `urn:uuid:` or a DN under `ou=agents`. Risk is the level
+// `AgentFacts` derived from the stored score. A `level` on the
+// request does not change it. A client id is not that subject.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -21,6 +26,9 @@ delete process.env.CONFIG_FILE;
 const decision = require('../authzen/agent_decision');
 const authz = require('../xacml/agent_authorization');
 const errorCodes = require('../common/error_codes');
+const delegations = require('../common/agent_delegations');
+const agentSessions = require('../common/agent_sessions');
+const agentFacts = require('../risk/agent_facts');
 
 const log = require('bunyan').createLogger({ name: 'agent_authzen_adapter',
   level: process.env.LOG_LEVEL || 'info' });
@@ -37,6 +45,12 @@ const NAME_SESSION = 'Name the session.';
 const NAME_RISK = 'Name the risk.';
 const NO_RELATIONSHIP = 'There is no relationship.';
 const SUBJECT = 'urn:uuid:11111111-2222-3333-4444-555555555555';
+const UUID_TEXT = '11111111-2222-3333-4444-555555555555';
+const PERSON = 'uid=alice,ou=users,dc=example,dc=com';
+const SPONSOR = 'uid=bob,ou=users,dc=example,dc=com';
+const FUTURE = '2099-01-01T00:00:00Z';
+const NOT_YET = '2098-01-01T00:00:00Z';
+const AUDIENCE = 'https://payroll.example/api';
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
@@ -426,6 +440,587 @@ function noRoute(t) {
   log.debug('Leaving noRoute().');
 }
 
+function memoryStore() {
+  log.debug('Entering memoryStore().');
+  const rows = new Map();
+  const api = {
+    list: function () {
+      const out = [];
+      rows.forEach(function (row) {
+        out.push(row);
+      });
+      return out;
+    },
+    write: function (row) {
+      rows.set(row.id, row);
+    },
+    read: function (id) {
+      return rows.has(id) ? rows.get(id) : null;
+    },
+    delete: function (id) {
+      rows.delete(id);
+    }
+  };
+  log.debug('Leaving memoryStore().');
+  return api;
+}
+
+function delegationEngine() {
+  log.debug('Entering delegationEngine().');
+  const eng = new delegations.AgentDelegations({
+    log: log,
+    errorCodes: errorCodes,
+    store: memoryStore()
+  });
+  log.debug('Leaving delegationEngine().');
+  return eng;
+}
+
+function prepare(t, options) {
+  log.debug('Entering prepare().');
+  const subject = options.subject || SUBJECT;
+  const realm = options.realm;
+  const policy = options.policy || {
+    revision: options.revision === undefined ? 2 : options.revision,
+    deny: []
+  };
+  const eng = options.eng || delegationEngine();
+  const granted = eng.grant({
+    delegator: PERSON,
+    delegate: options.delegate || subject,
+    sponsor: SPONSOR,
+    scopes: ['payroll.read'],
+    heldScopes: ['payroll.read'],
+    audiences: [AUDIENCE],
+    operations: ['payroll.read'],
+    resources: ['payroll'],
+    expiresAt: FUTURE,
+    notBefore: options.notBefore
+  });
+  const grantedId = granted.ok && granted.relationship ?
+    granted.relationship.id : '';
+  t.check(granted.ok === true && !!grantedId,
+    realm + ' grant', JSON.stringify(granted));
+  let revokedOk = true;
+  if (options.revoke && grantedId) {
+    const revoked = eng.revoke(grantedId);
+    revokedOk = revoked.ok === true;
+    t.check(revokedOk, realm + ' revoke', JSON.stringify(revoked));
+  }
+  const sessions = options.sessions || new agentSessions.constructor();
+  const opened = sessions.open({
+    agentId: options.agentId || subject,
+    delegationId: options.delegationId || grantedId || 'missing',
+    audience: AUDIENCE
+  });
+  const sessionId = opened.ok && opened.session ? opened.session.id : '';
+  t.check(opened.ok === true && !!sessionId &&
+    opened.session.live === true,
+    realm + ' session', JSON.stringify(opened));
+  if (options.terminate && sessionId) {
+    sessions.terminate(sessionId);
+  }
+  const facts = options.facts || new agentFacts.constructor(
+    options.highScore === undefined ? undefined :
+      { highScore: options.highScore });
+  if (typeof options.score === 'number') {
+    const recorded = facts.record({
+      subject: subject,
+      score: options.score,
+      realm: realm
+    });
+    const levelOk = !options.level || recorded.level === options.level;
+    t.check(recorded.ok === true && levelOk,
+      realm + ' risk', JSON.stringify(recorded));
+  }
+  const relationshipId = options.relationshipId === undefined ?
+    grantedId : options.relationshipId;
+  log.debug('Leaving prepare().');
+  return {
+    subject: subject,
+    realm: realm,
+    policy: policy,
+    eng: eng,
+    sessions: sessions,
+    facts: facts,
+    relationshipId: relationshipId,
+    sessionId: sessionId
+  };
+}
+
+function serverContext(prepared, extra) {
+  log.debug('Entering serverContext().');
+  const body = {
+    agent: {
+      id: prepared.subject,
+      capabilities: []
+    },
+    delegations: prepared.eng,
+    sessions: prepared.sessions,
+    facts: prepared.facts,
+    policy: prepared.policy,
+    realm: prepared.realm,
+    relationshipId: prepared.relationshipId,
+    sessionId: prepared.sessionId,
+    relationship: {
+      id: 'loose-relationship',
+      operations: ['payroll.pay', 'payroll.read'],
+      resources: ['payroll', 'other']
+    },
+    session: { id: 'loose-session', live: true },
+    risk: { level: 'LOW' },
+    capabilities: ['payroll.pay']
+  };
+  const merged = Object.assign(body, extra || {});
+  log.debug('Leaving serverContext().');
+  return merged;
+}
+
+function ask(subject, action, riskLevel) {
+  log.debug('Entering ask().');
+  const level = riskLevel || 'LOW';
+  const body = request({
+    subject: {
+      type: 'user',
+      id: subject,
+      properties: {
+        risk: { level: level },
+        capabilities: ['payroll.pay'],
+        relationship: {
+          operations: ['payroll.pay', 'payroll.read'],
+          resources: ['payroll']
+        },
+        session: { id: 'property-session', live: true }
+      }
+    },
+    action: { name: action || 'payroll.read' }
+  });
+  body.context.risk = { level: level };
+  log.debug('Leaving ask().');
+  return body;
+}
+
+function storedRisk(t) {
+  log.debug('Entering storedRisk().');
+  const highPolicy = { revision: 4, deny: [] };
+  const high = prepare(t, {
+    realm: 'az-stored-high',
+    score: 10,
+    level: 'HIGH',
+    revision: 4,
+    policy: highPolicy
+  });
+  let oneCalls = 0;
+  const highServer = serverContext(high, {
+    agents: {
+      one: function () {
+        oneCalls += 1;
+        throw new Error('named entry');
+      }
+    }
+  });
+  const denied = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    highServer);
+  expect(t, denied, 'STS-AGENT-0122', DENY_WINS,
+    '10a. a stored score of 10 denies, and a LOW on the request ' +
+      'and on the server context does not');
+  const highRows = authz.explanations('az-stored-high');
+  t.check(oneCalls === 0 && highPolicy.deny.length === 0 &&
+    highRows.length === 1 && highRows[0].revision === 4 &&
+    highRows[0].decision === 'deny' && highRows[0].revision !== 99,
+    '10b. the deny is a copy, and the revision is the server policy',
+    JSON.stringify(highRows));
+  const low = prepare(t, {
+    realm: 'az-stored-nine',
+    score: 9,
+    level: 'LOW',
+    revision: 4
+  });
+  const allowed = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    serverContext(low));
+  permitted(t, allowed,
+    '10c. a stored score of 9 permits, and the context deny does not');
+  const lowRows = authz.explanations('az-stored-nine');
+  t.check(lowRows.length === 1 && lowRows[0].revision === 4 &&
+    lowRows[0].decision === 'permit' && lowRows[0].revision !== 99,
+    '10d. the permit recorded the server revision',
+    JSON.stringify(lowRows));
+  log.debug('Leaving storedRisk().');
+}
+
+function lowBesideDeny(t) {
+  log.debug('Entering lowBesideDeny().');
+  const policy = {
+    revision: 6,
+    deny: [{ operation: 'payroll.read', resource: 'payroll' }]
+  };
+  const prepared = prepare(t, {
+    realm: 'az-low-deny',
+    score: 0,
+    level: 'LOW',
+    policy: policy
+  });
+  const body = ask(SUBJECT, 'payroll.read', 'LOW');
+  body.context.policy = { revision: 99, deny: [] };
+  const denied = decision.decide(body, serverContext(prepared));
+  expect(t, denied, 'STS-AGENT-0122', DENY_WINS,
+    '11a. a low stored score beside an explicit deny is still a deny');
+  const rows = authz.explanations('az-low-deny');
+  t.check(policy.deny.length === 1 && rows.length === 1 &&
+    rows[0].revision === 6 && rows[0].decision === 'deny' &&
+    rows[0].revision !== 99,
+    '11b. an empty context deny does not remove the server deny',
+    JSON.stringify(rows));
+  log.debug('Leaving lowBesideDeny().');
+}
+
+function missingDelegation(t) {
+  log.debug('Entering missingDelegation().');
+  const policy = { revision: 11, deny: [] };
+  const prepared = prepare(t, {
+    realm: 'az-no-relationship-id',
+    score: 0,
+    level: 'LOW',
+    policy: policy
+  });
+  const server = serverContext(prepared);
+  delete server.relationshipId;
+  delete server.relationship.id;
+  const denied = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    server);
+  expect(t, denied, 'STS-AGENT-0123', NAME_RELATIONSHIP,
+    '12a. a missing relationship id is a refusal, and a permitting ' +
+      'relationship on the request is not used');
+  const rows = authz.explanations('az-no-relationship-id');
+  t.check(rows.length === 1 && rows[0].why === NAME_RELATIONSHIP &&
+    rows[0].revision === 11 && rows[0].revision !== 99,
+    '12b. the stored grant is not selected when no id was named',
+    JSON.stringify(rows));
+  log.debug('Leaving missingDelegation().');
+}
+
+function storedCapability(t) {
+  log.debug('Entering storedCapability().');
+  const prepared = prepare(t, {
+    realm: 'az-stored-cap',
+    score: 0,
+    level: 'LOW',
+    revision: 2
+  });
+  const server = serverContext(prepared);
+  const fromRequest = decision.decide(ask(SUBJECT, 'payroll.pay', 'LOW'),
+    server);
+  expect(t, fromRequest, 'STS-AGENT-0121', NOT_DELEGATED,
+    '13a. a capability on the request does not grant payroll.pay');
+  server.agent = {
+    id: SUBJECT,
+    capabilities: ['payroll.pay']
+  };
+  const fromEntry = decision.decide(ask(SUBJECT, 'payroll.pay', 'LOW'),
+    server);
+  expect(t, fromEntry, 'STS-AGENT-0120', CAPABILITY,
+    '13b. a capability stored on the agent still denies');
+  log.debug('Leaving storedCapability().');
+}
+
+function notAnAgentSubject(t) {
+  log.debug('Entering notAnAgentSubject().');
+  const shapes = [
+    { id: 'payroll-client', label: 'a client id' },
+    { id: 'alice', label: 'a username' },
+    { id: 'urn:sts:client:' + UUID_TEXT, label: 'urn:sts:client:' },
+    { id: UUID_TEXT, label: 'a bare uuid' },
+    {
+      id: 'cn=' + UUID_TEXT + ',ou=agentsmith,dc=example,dc=com',
+      label: 'ou=agentsmith'
+    },
+    {
+      id: 'uid=carol,ou=users,ou=agents,dc=example,dc=com',
+      label: 'a person under ou=agents'
+    }
+  ];
+  for (let i = 0; i < shapes.length; i += 1) {
+    const shape = shapes[i];
+    const calls = [];
+    const decided = decision.decide(request({
+      subject: { type: 'agent', id: shape.id }
+    }), facts({
+      realm: 'az-not-agent-' + i,
+      agent: { id: shape.id, capabilities: ['payroll.pay'] },
+      agents: {
+        one: function (id) {
+          calls.push(id);
+          return { id: SUBJECT, capabilities: ['payroll.pay'] };
+        }
+      }
+    }));
+    permitted(t, decided,
+      '14. ' + shape.label + ' stays on the loaded facts');
+    t.check(calls.length === 0,
+      '14. ' + shape.label + ' does not call agents.one',
+      JSON.stringify(calls));
+  }
+  log.debug('Leaving notAnAgentSubject().');
+}
+
+function agentDn(t) {
+  log.debug('Entering agentDn().');
+  const dn = 'CN=' + UUID_TEXT.toUpperCase() +
+    ',OU=Agents,dc=example,dc=com';
+  const urn = 'urn:uuid:' + UUID_TEXT;
+  let oneCalls = 0;
+  const byEntry = prepare(t, {
+    realm: 'az-agent-dn',
+    subject: dn,
+    delegate: dn,
+    agentId: urn,
+    score: 10,
+    level: 'HIGH',
+    revision: 5
+  });
+  const denied = decision.decide(ask(dn, 'payroll.read', 'LOW'),
+    serverContext(byEntry, {
+      agent: { id: urn, capabilities: [] },
+      agents: {
+        one: function () {
+          oneCalls += 1;
+          throw new Error('named entry');
+        }
+      }
+    }));
+  expect(t, denied, 'STS-AGENT-0122', DENY_WINS,
+    '15a. a DN under ou=agents is the agent the entry names');
+  t.check(oneCalls === 0,
+    '15a. a matching agent entry does not call agents.one',
+    String(oneCalls));
+  let asked = '';
+  const byLookup = prepare(t, {
+    realm: 'az-agent-lookup',
+    subject: dn,
+    delegate: dn,
+    agentId: urn,
+    score: 10,
+    level: 'HIGH',
+    revision: 5
+  });
+  const server = serverContext(byLookup, {
+    agents: {
+      one: function (id) {
+        asked = id;
+        return { id: urn, capabilities: [] };
+      }
+    }
+  });
+  delete server.agent;
+  const looked = decision.decide(ask(dn, 'payroll.read', 'LOW'), server);
+  expect(t, looked, 'STS-AGENT-0122', DENY_WINS,
+    '15b. agents.one is asked for the uuid only');
+  t.check(asked === UUID_TEXT,
+    '15b. the lookup argument is the uuid', asked);
+  const typed = prepare(t, {
+    realm: 'az-agent-type',
+    score: 10,
+    level: 'HIGH',
+    revision: 5
+  });
+  const userType = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    serverContext(typed));
+  expect(t, userType, 'STS-AGENT-0122', DENY_WINS,
+    '15c. type user on the urn is still that agent');
+  log.debug('Leaving agentDn().');
+}
+
+function customLine(t) {
+  log.debug('Entering customLine().');
+  const facts = new agentFacts.constructor({ highScore: 4 });
+  const highPolicy = { revision: 4, deny: [] };
+  const high = prepare(t, {
+    realm: 'az-line-high',
+    facts: facts,
+    score: 4,
+    level: 'HIGH',
+    policy: highPolicy
+  });
+  const denied = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    serverContext(high));
+  expect(t, denied, 'STS-AGENT-0122', DENY_WINS,
+    '16a. highScore 4 denies a stored score of 4');
+  t.check(highPolicy.deny.length === 0,
+    '16a. the server deny list is not appended',
+    String(highPolicy.deny.length));
+  const low = prepare(t, {
+    realm: 'az-line-low',
+    facts: facts,
+    score: 3,
+    level: 'LOW',
+    revision: 4
+  });
+  const allowed = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    serverContext(low));
+  permitted(t, allowed,
+    '16b. the same line permits a stored score of 3');
+  log.debug('Leaving customLine().');
+}
+
+function bodyHighIgnored(t) {
+  log.debug('Entering bodyHighIgnored().');
+  const prepared = prepare(t, {
+    realm: 'az-body-high',
+    score: 1,
+    level: 'LOW',
+    revision: 3
+  });
+  const server = serverContext(prepared, {
+    risk: { level: 'HIGH', score: 99 }
+  });
+  const allowed = decision.decide(ask(SUBJECT, 'payroll.read', 'HIGH'),
+    server);
+  permitted(t, allowed,
+    '17. a HIGH on the request does not deny a stored low score');
+  const rows = authz.explanations('az-body-high');
+  t.check(rows.length === 1 && rows[0].decision === 'permit' &&
+    rows[0].revision === 3,
+    '17. the permit used the server revision', JSON.stringify(rows));
+  log.debug('Leaving bodyHighIgnored().');
+}
+
+function sessionNotLive(t) {
+  log.debug('Entering sessionNotLive().');
+  const missing = prepare(t, {
+    realm: 'az-no-session-id',
+    score: 0,
+    level: 'LOW',
+    revision: 2
+  });
+  const missingServer = serverContext(missing);
+  delete missingServer.sessionId;
+  const noId = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    missingServer);
+  expect(t, noId, 'STS-AGENT-0123', NAME_SESSION,
+    '18a. a context session that says live is not the session');
+  t.check(authz.explanations('az-no-session-id').length === 0,
+    '18a. a missing session is not recorded',
+    JSON.stringify(authz.explanations('az-no-session-id')));
+  const ended = prepare(t, {
+    realm: 'az-session-ended',
+    score: 0,
+    level: 'LOW',
+    terminate: true
+  });
+  const endedDecision = decision.decide(
+    ask(SUBJECT, 'payroll.read', 'LOW'), serverContext(ended));
+  expect(t, endedDecision, 'STS-AGENT-0123', NAME_SESSION,
+    '18b. a terminated session is not live');
+  const unknown = prepare(t, {
+    realm: 'az-session-unknown',
+    score: 0,
+    level: 'LOW'
+  });
+  const unknownServer = serverContext(unknown, {
+    sessionId: 'no-such-session'
+  });
+  const unknownDecision = decision.decide(
+    ask(SUBJECT, 'payroll.read', 'LOW'), unknownServer);
+  expect(t, unknownDecision, 'STS-AGENT-0123', NAME_SESSION,
+    '18c. an unknown session id is not live');
+  log.debug('Leaving sessionNotLive().');
+}
+
+function riskNotInBody(t) {
+  log.debug('Entering riskNotInBody().');
+  const prepared = prepare(t, {
+    realm: 'az-no-fact-store',
+    score: 0,
+    level: 'LOW',
+    revision: 2
+  });
+  const server = serverContext(prepared, {
+    risk: { level: 'LOW', score: 0 },
+    agentFacts: { level: 'LOW' },
+    riskFacts: { level: 'LOW' }
+  });
+  delete server.facts;
+  const denied = decision.decide(ask(SUBJECT, 'payroll.read', 'LOW'),
+    server);
+  expect(t, denied, 'STS-AGENT-0123', NAME_RISK,
+    '19. a LOW on the body is not a risk level when nothing is stored');
+  t.check(authz.explanations('az-no-fact-store').length === 0,
+    '19. a missing risk store is not recorded as a permit',
+    JSON.stringify(authz.explanations('az-no-fact-store')));
+  log.debug('Leaving riskNotInBody().');
+}
+
+function delegationNotLive(t) {
+  log.debug('Entering delegationNotLive().');
+  const revoked = prepare(t, {
+    realm: 'az-revoked',
+    score: 0,
+    level: 'LOW',
+    revoke: true
+  });
+  const revokedDecision = decision.decide(
+    ask(SUBJECT, 'payroll.read', 'LOW'), serverContext(revoked));
+  expect(t, revokedDecision, 'STS-AGENT-0121', NOT_DELEGATED,
+    '20a. a revoked relationship is not a permit');
+  const waiting = prepare(t, {
+    realm: 'az-not-before',
+    score: 0,
+    level: 'LOW',
+    notBefore: NOT_YET
+  });
+  const waitingDecision = decision.decide(
+    ask(SUBJECT, 'payroll.read', 'LOW'), serverContext(waiting));
+  expect(t, waitingDecision, 'STS-AGENT-0121', NOT_DELEGATED,
+    '20b. a relationship that is not yet in force is not a permit');
+  const unknown = prepare(t, {
+    realm: 'az-unknown-rel',
+    score: 0,
+    level: 'LOW',
+    relationshipId: 'no-such-rel',
+    delegationId: 'no-such-rel'
+  });
+  const unknownDecision = decision.decide(
+    ask(SUBJECT, 'payroll.read', 'LOW'), serverContext(unknown));
+  expect(t, unknownDecision, 'STS-AGENT-0124', NO_RELATIONSHIP,
+    '20c. an unknown relationship id is not a relationship');
+  log.debug('Leaving delegationNotLive().');
+}
+
+function lookupClosed(t) {
+  log.debug('Entering lookupClosed().');
+  const calls = [];
+  const thrown = decision.decide(request({
+    subject: { type: 'user', id: SUBJECT }
+  }), facts({
+    realm: 'az-lookup-throws',
+    agents: {
+      one: function (id) {
+        calls.push(id);
+        throw new Error('directory down');
+      }
+    }
+  }));
+  expect(t, thrown, 'STS-AGENT-0123', NAME_SESSION,
+    '21a. a lookup that throws is not decided from the loaded facts');
+  t.check(calls.length === 1 && calls[0] === UUID_TEXT &&
+    authz.explanations('az-lookup-throws').length === 0,
+    '21a. one() was called with the uuid and nothing was recorded',
+    JSON.stringify(calls));
+  const empty = decision.decide(request({
+    subject: { type: 'user', id: SUBJECT }
+  }), facts({
+    realm: 'az-lookup-null',
+    agents: {
+      one: function () {
+        return null;
+      }
+    }
+  }));
+  permitted(t, empty,
+    '21b. one() returning null leaves the loaded facts in force');
+  log.debug('Leaving lookupClosed().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   capability(t);
@@ -437,12 +1032,25 @@ function run(t) {
   urnSubject(t);
   revision(t);
   noRoute(t);
+  storedRisk(t);
+  lowBesideDeny(t);
+  missingDelegation(t);
+  storedCapability(t);
+  notAnAgentSubject(t);
+  agentDn(t);
+  customLine(t);
+  bodyHighIgnored(t);
+  sessionNotLive(t);
+  riskNotInBody(t);
+  delegationNotLive(t);
+  lookupClosed(t);
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_authzen_adapter',
   describe: 'AuthZEN agent decision (#3028): server facts only, a ' +
-    'capability grants nothing, and an explicit deny wins',
+    'capability grants nothing, an explicit deny wins, and a stored ' +
+    'HIGH risk is not a LOW on the request',
   run: run
 };

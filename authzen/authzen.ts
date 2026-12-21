@@ -815,55 +815,12 @@ class AuthzenSurface {
   }
 
   /**
-   * The risk level the server derived for this subject. The
-   * relationship and the session have to be named, or there is no
-   * level: a missing fact is not a low risk. A level on the request
-   * is not read.
-   *
-   * @param subjectId - the agent
-   * @param relationship - the live relationship, or null
-   * @param session - the live session, or null
-   * @param realm - the realm the facts were stored in
-   * @returns `{ level }`, or null
-   */
-  private agentRisk(subjectId: string, relationship: any, session: any,
-      realm: string): any {
-    const { log } = this.deps;
-    log.debug("Entering AuthzenSurface.agentRisk().");
-    const relationshipId = relationship && relationship.id ?
-      String(relationship.id) : '';
-    const sessionId = session && session.id ? String(session.id) : '';
-    let risk: any = null;
-    if (!relationshipId || !sessionId) {
-      log.debug("Leaving AuthzenSurface.agentRisk(). Unnamed.");
-      return null;
-    }
-    try {
-      const facts = require('../risk/agent_facts');
-      const evaluated = facts.evaluate({
-        subject: subjectId,
-        relationshipId: relationshipId,
-        sessionId: sessionId,
-        realm: realm
-      });
-      if (evaluated && evaluated.ok === true &&
-          typeof evaluated.level === 'string' && evaluated.level.trim()) {
-        risk = { level: evaluated.level.trim() };
-      }
-    } catch (e) {
-      log.debug("Caught in AuthzenSurface.agentRisk(): " +
-        ((e && (e as Error).message) || e));
-      risk = null;
-    }
-    log.debug("Leaving AuthzenSurface.agentRisk(). " + !!risk);
-    return risk;
-  }
-
-  /**
-   * The facts the agent decision is given. Relationship, session and
-   * risk come from the server. Policy is not on the request, and this
-   * route has no policy object of its own, so none is passed. A
-   * capability is the entry's, never the request's.
+   * The facts the agent decision re-reads. The entry's id is the
+   * subject, so the decision takes the agent path. The relationship
+   * id and the session id are the ones this server already found.
+   * `delegations.read`, `sessions.get` and `facts.evaluate` are the
+   * stores. A level object is not passed: the decision derives the
+   * level from the stored score. Capabilities are the entry's.
    *
    * @param subjectId - the agent
    * @param action - the operation
@@ -882,19 +839,21 @@ class AuthzenSurface {
     const relationship = this.liveRelationship(subjectId, owners,
       resourceId, action);
     const session = this.liveSession(subjectId);
-    const risk = this.agentRisk(subjectId, relationship, session, realm);
     const facts: any = {
-      capabilities: this.agentCapabilities(read.entry),
+      agent: {
+        id: subjectId,
+        capabilities: this.agentCapabilities(read.entry)
+      },
+      delegations: require('../common/agent_delegations'),
+      sessions: require('../common/agent_sessions'),
+      facts: require('../risk/agent_facts'),
       realm: realm
     };
-    if (relationship) {
-      facts.relationship = relationship;
+    if (relationship && relationship.id) {
+      facts.relationshipId = String(relationship.id);
     }
-    if (session && session.id) {
-      facts.session = { id: String(session.id) };
-    }
-    if (risk) {
-      facts.risk = risk;
+    if (session && session.live === true && session.id) {
+      facts.sessionId = String(session.id);
     }
     log.debug("Leaving AuthzenSurface.agentServerFacts().");
     return facts;
